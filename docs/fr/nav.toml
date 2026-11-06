@@ -20,6 +20,7 @@ nav = [
     { "Gouvernance" = [
       { "Membres" = "organisation/membres.md" },
       { "Invitations" = "organisation/invitations.md" },
+      { "Règles d'inscription" = "organisation/inscription.md" },
       { "Rôles et permissions" = "organisation/roles.md" },
       { "Équipes" = "organisation/equipes.md" },
       { "Budget" = "organisation/budget.md" },
