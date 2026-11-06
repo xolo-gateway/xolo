@@ -172,6 +172,8 @@ func MigrateDatabase(ctx context.Context, db *gorm.DB, artifact *RecoveryArtifac
 					&ProvisioningProjection{}, &ProvisioningEvent{}, &ProvisioningFeed{},
 					// Event system
 					&Event{}, &Alert{}, &AlertIncident{}, &EventSettings{},
+					// Enrollment rules
+					&EnrollmentRule{}, &EnrollmentApplication{}, &EnrollmentPendingActivation{},
 					// Interactive OIDC sessions
 					&OIDCIdentity{}, &OIDCSession{}, &OIDCLogoutReplay{},
 					// Cross-instance cache invalidation
@@ -929,6 +931,15 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 				return errors.WithStack(tx.Migrator().DropTable(&ResponseHourly{}))
 			},
 		},
+		{
+			ID: enrollmentRulesMigrationID,
+			Migrate: func(tx *gorm.DB) error {
+				return errors.WithStack(tx.AutoMigrate(&EnrollmentRule{}, &EnrollmentApplication{}, &EnrollmentPendingActivation{}))
+			},
+			Rollback: func(tx *gorm.DB) error {
+				return errors.WithStack(tx.Migrator().DropTable(&EnrollmentPendingActivation{}, &EnrollmentApplication{}, &EnrollmentRule{}))
+			},
+		},
 	}
 }
 
@@ -954,4 +965,5 @@ const (
 	performanceRollupsMigrationID     = "202611290002"
 	pipelineDailyUserIndexMigrationID = "202611300001"
 	responseHourlyMigrationID         = "202611300002"
+	enrollmentRulesMigrationID        = "202612020001"
 )
