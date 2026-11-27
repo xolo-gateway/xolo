@@ -30,8 +30,8 @@ github.com/bornholm/go-fuzzy v0.0.0-20250815131223-76b121e8632d h1:IUrWuFur+t1DK
 github.com/bornholm/go-fuzzy v0.0.0-20250815131223-76b121e8632d/go.mod h1:0qK9yh4PmCaXwWNvIYDJ9GGIZv/72b90QaSBti6ZZUs=
 github.com/bornholm/go-x v0.0.0-20260127104343-c6737ea35324 h1:urrNBFQGXI3uvAivANnjEBdZVMDfmWn/okKIwDDqJ/w=
 github.com/bornholm/go-x v0.0.0-20260127104343-c6737ea35324/go.mod h1:LrDsNbXXqkdlQ/tlcbWKUF/FoFA/WjUEtNDRa/Xl19c=
-github.com/bornholm/indecis v0.8.0 h1:bMxz4v4TieK5FZgGt04VfO3G1uKVnKMDglr0r/C5r2A=
-github.com/bornholm/indecis v0.8.0/go.mod h1:nNkoX8XEWjrabPBAQQBdwkaZBPcaFSjYQWMD4FMTf/I=
+github.com/bornholm/indecis v0.11.0 h1:L6HJf3xjztVVerskLNv22YRqNA7CUNx/d2ItjcXhTAo=
+github.com/bornholm/indecis v0.11.0/go.mod h1:nNkoX8XEWjrabPBAQQBdwkaZBPcaFSjYQWMD4FMTf/I=
 github.com/bornholm/indecis-ner v0.4.0 h1:LtoSJxMRGnvWAx5syKk1uox8OYBjB/McBNqODfjxcVo=
 github.com/bornholm/indecis-ner v0.4.0/go.mod h1:NIDm0+nlLWKP0TrAQpMTu7VsNeTIrPQHE1P9lQlfZw4=
 github.com/bufbuild/protocompile v0.14.1 h1:iA73zAf/fyljNjQKwYzUHD6AD4R8KMasmwa/FBatYVw=
