@@ -3,7 +3,6 @@ package component
 import (
 	"context"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -310,7 +309,8 @@ func providerLabel(ctx context.Context, in RequestDetailsInput) string {
 // personalModel reports a member's own virtual model, whose pipeline is theirs
 // to see.
 func personalModel(name string) bool {
-	return strings.HasPrefix(name, "~")
+	parsed, ok := model.ParseModelName(name, nil)
+	return ok && parsed.Personal()
 }
 
 func hasPipeline(trace *model.UsageTrace) bool {

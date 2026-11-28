@@ -40,13 +40,16 @@ func TestWebUIRequestDetails(t *testing.T) {
 
 		owner := model.NewUser(tenant.ID(), "test", "owner", "owner@example.test", "Owner", true, model.PlatformRoleUser)
 		member := model.NewUser(tenant.ID(), "test", "member", "member@example.test", "Member", true, model.PlatformRoleUser)
-		for _, user := range []model.User{owner, member} {
+		admin := model.NewUser(tenant.ID(), "test", "admin", "admin@example.test", "Admin", true, model.PlatformRoleUser)
+		for _, user := range []model.User{owner, member, admin} {
 			must(store.SaveUser(ctx, user))
 		}
 		ownerMembership := model.NewMembership(owner.ID(), own.ID())
 		memberMembership := model.NewMembership(member.ID(), own.ID())
 		must(store.AddMember(ctx, ownerMembership))
 		must(store.AddMember(ctx, memberMembership))
+		adminMembership := model.NewMembership(admin.ID(), own.ID())
+		must(store.AddMember(ctx, adminMembership))
 		must(store.EnsureBuiltinRoles(ctx, own.ID()))
 		roles, err := store.ListOrgRoles(ctx, own.ID())
 		must(err)
@@ -54,6 +57,10 @@ func TestWebUIRequestDetails(t *testing.T) {
 			switch role.BuiltinKind() {
 			case model.BuiltinKindOwner:
 				must(store.SetMembershipRoles(ctx, ownerMembership.ID(), []model.RoleID{role.ID()}))
+			case model.BuiltinKindAdmin:
+				// The administrator reads the providers through the role's
+				// permissions, not through the owner's bypass.
+				must(store.SetMembershipRoles(ctx, adminMembership.ID(), []model.RoleID{role.ID()}))
 			case model.BuiltinKindMember:
 				// The member role reads the organization's usage, not its
 				// providers.
@@ -148,6 +155,16 @@ func TestWebUIRequestDetails(t *testing.T) {
 			}
 			if !strings.Contains(body, "Anthropic plan") {
 				t.Error("the member view does not name the provider that answered")
+			}
+		})
+
+		t.Run("organization view of an administrator shows the keys", func(t *testing.T) {
+			rr := get(admin, "/orgs/own/usage/requests/"+string(mine.ID()))
+			if rr.Code != http.StatusOK {
+				t.Fatalf("status = %d: %s", rr.Code, rr.Body.String())
+			}
+			if !strings.Contains(rr.Body.String(), "key-secret-1") {
+				t.Error("an administrator does not see the attempts on the provider keys")
 			}
 		})
 
