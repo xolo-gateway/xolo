@@ -67,6 +67,11 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 			case out <- chunk:
 				return true
 			case <-ctx.Done():
+				// The client left before the model's answer ended: the call
+				// ends abandoned, before the backward pass, as on the other
+				// paths. After message_delta it has already ended.
+				call.fail(incompleteStream(ctx))
+				call.end()
 				if !ran {
 					flush(true)
 				}

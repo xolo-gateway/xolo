@@ -350,3 +350,39 @@ func TestPipelineWrappedClient_RelayMessages_BackwardPassRunsWhenTheClientLeaves
 		t.Error("the backward pass has no deadline: a hanging node would hold the relay forever")
 	}
 }
+
+// TestPipelineWrappedClient_RelayMessages_AbandonedCallIsNotRecordedOK asserts
+// that a client leaving while the relay still writes the answer ends the model
+// call as canceled, not as a call that succeeded. The pings fill the output
+// buffer nobody reads, so the relay is blocked writing when the client leaves.
+func TestPipelineWrappedClient_RelayMessages_AbandonedCallIsNotRecordedOK(t *testing.T) {
+	events := []string{sse("message_start", `{"type":"message_start","message":{"id":"msg_1","usage":{"input_tokens":10}}}`)}
+	for range 16 {
+		events = append(events, sse("ping", `{"type":"ping"}`))
+	}
+	events = append(events, pseudonymizedTurn[1:]...)
+	wrapped, rewriter := newCountingRelay(events)
+	metadata := map[string]any{}
+	trace := requestTraceOf(metadata)
+	wrapped.WithTracer(trace)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	if _, err := wrapped.RelayMessages(ctx, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond) // the relay fills its buffer and blocks
+	cancel()
+
+	deadline := time.After(2 * time.Second)
+	for rewriter.count() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("the backward pass never ran after the client left")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	calls := callSpans(trace)
+	if len(calls) != 1 || calls[0].Status != model.TraceSpanError || calls[0].ErrorClass != "canceled" {
+		t.Errorf("model call spans = %+v, want one ended canceled", calls)
+	}
+}
