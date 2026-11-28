@@ -1975,7 +1975,7 @@
   "request_details.timeline.tokens_rate": "%s tokens · %s tok/s",
   "request_details.timeline.total": "Total : %s",
   "request_details.timeline.unmeasured": "Cette requête a été enregistrée avant que sa chronologie soit mesurée.",
-  "request_details.timeline.folded": "Le pipeline de l'organisation est présenté comme une seule étape.",
+  "request_details.timeline.folded": "Le pipeline est présenté comme une seule étape.",
   "request_details.phase.forward": "aller",
   "request_details.phase.backward": "retour",
   "request_details.kind.model_call": "appel au modèle",

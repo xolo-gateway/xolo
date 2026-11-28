@@ -17,10 +17,11 @@ import (
 )
 
 // TestWebUIRequestDetails asserts who may open the details of a request, and
-// what each view shows of it: the organization's usage readers see every
-// span, provider keys included; the member who made the request sees the
-// provider, but neither the keys nor the attempts on them, and the
-// organization's pipeline folded. A request someone may not read answers the
+// what each view shows of it: in the organization's log, its readers of the
+// providers (owner, administrator) see every span, provider keys included,
+// and its other usage readers the restricted view; the member who made the
+// request sees, on their personal page, the provider, but neither the keys
+// nor the attempts on them, and the organization's pipeline folded. A request someone may not read answers the
 // same 404 as one that does not exist.
 func TestWebUIRequestDetails(t *testing.T) {
 	eachBackend(t, func(t *testing.T, store *xologorm.Store) {

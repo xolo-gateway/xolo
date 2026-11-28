@@ -96,8 +96,9 @@ en une seule étape, et les clés d'API du fournisseur n'y apparaissent pas.
 Sur le tableau de bord de l'organisation, ceux qui consultent ses fournisseurs
 (propriétaires, administrateurs, ou rôle doté de la permission de lecture des
 fournisseurs) voient la chronologie complète : chaque nœud, chaque tentative sur
-une clé du fournisseur et son statut HTTP. Les autres lecteurs de l'usage y
-voient chaque requête comme son auteur la voit.
+une clé du fournisseur et son statut HTTP. Les autres lecteurs de l'usage n'y
+voient ni les clés ni les tentatives, et le pipeline y tient en une seule étape,
+y compris celui du modèle virtuel personnel d'un autre membre.
 
 ## Changer d'organisation
 
