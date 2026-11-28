@@ -160,8 +160,10 @@ func (c *fallbackClient) ChatCompletion(ctx context.Context, funcs ...llm.ChatCo
 		if ctx.Err() != nil {
 			break
 		}
+		candidateCtx, span := StartSpan(ctx, model.TraceSpanModelCandidate, c.candidates[i], nil)
 		rc, err := c.candidate(ctx, i)
 		if err != nil {
+			span.EndWith(model.TraceSpanError, "unresolved")
 			resolveErr = err
 			if ctx.Err() != nil {
 				break
@@ -169,7 +171,8 @@ func (c *fallbackClient) ChatCompletion(ctx context.Context, funcs ...llm.ChatCo
 			slog.WarnContext(ctx, "model fallback: could not resolve candidate", slog.String("node", c.nodeID), slog.String("model", c.candidates[i]), slog.Any("error", err))
 			continue
 		}
-		resp, err := rc.client.ChatCompletion(ctx, funcs...)
+		resp, err := rc.client.ChatCompletion(candidateCtx, funcs...)
+		span.End(err)
 		if err == nil {
 			c.markUsed(rc)
 			return resp, nil
@@ -196,8 +199,12 @@ func (c *fallbackClient) ChatCompletionStream(ctx context.Context, funcs ...llm.
 		if ctx.Err() != nil {
 			break
 		}
+		// The span of a streamed candidate covers the wait for its first
+		// chunk: that is when the fallback commits to it or moves on.
+		spanCtx, span := StartSpan(ctx, model.TraceSpanModelCandidate, c.candidates[i], nil)
 		rc, err := c.candidate(ctx, i)
 		if err != nil {
+			span.EndWith(model.TraceSpanError, "unresolved")
 			resolveErr = err
 			if ctx.Err() != nil {
 				break
@@ -205,7 +212,7 @@ func (c *fallbackClient) ChatCompletionStream(ctx context.Context, funcs ...llm.
 			slog.WarnContext(ctx, "model fallback: could not resolve candidate", slog.String("node", c.nodeID), slog.String("model", c.candidates[i]), slog.Any("error", err))
 			continue
 		}
-		candidateCtx, cancel := context.WithCancel(ctx)
+		candidateCtx, cancel := context.WithCancel(spanCtx)
 		ch, err := rc.client.ChatCompletionStream(candidateCtx, funcs...)
 		if err == nil {
 			var firstChunkTimer *time.Timer
@@ -220,6 +227,7 @@ func (c *fallbackClient) ChatCompletionStream(ctx context.Context, funcs ...llm.
 				if firstChunkTimer != nil {
 					firstChunkTimer.Stop()
 				}
+				span.End(ctx.Err())
 				go llm.DrainStream(ch, c.drainTimeout)
 				return nil, ctx.Err()
 			case <-firstChunkTimeout:
@@ -253,6 +261,7 @@ func (c *fallbackClient) ChatCompletionStream(ctx context.Context, funcs ...llm.
 					if firstChunkTimer != nil {
 						firstChunkTimer.Stop()
 					}
+					span.End(nil)
 					return out, nil
 				} else {
 					err = first.Error()
@@ -264,6 +273,7 @@ func (c *fallbackClient) ChatCompletionStream(ctx context.Context, funcs ...llm.
 			}
 		}
 		cancel()
+		span.End(err)
 		lastErr = err
 		if ctx.Err() != nil {
 			break

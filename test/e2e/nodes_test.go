@@ -3,12 +3,16 @@
 package e2e
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	gormadapter "github.com/xolo-gateway/xolo/internal/adapter/gorm"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/port"
 )
 
 const eventTrace = "pipeline.trace"
@@ -94,6 +98,7 @@ func TestNodes_LogicPipeline(t *testing.T) {
 // the next one and that the client never sees the failure.
 func TestNodes_ModelFallback(t *testing.T) {
 	before := len(env.provider.Requests())
+	start := time.Now()
 
 	res := chat(t, tokenAlice, vmFallback, "Quel temps fait-il ?")
 	if res.Status != 200 {
@@ -113,6 +118,58 @@ func TestNodes_ModelFallback(t *testing.T) {
 	if last := upstream[len(upstream)-1].Model; last != "e2e-fast" {
 		t.Errorf("last upstream model = %q, want e2e-fast", last)
 	}
+
+	// The request keeps the trace of its pipeline: the fallback node, the
+	// call to the model under it, and the two candidates under the call.
+	trace := waitForTrace(t, vmFallback, start)
+	byKind := map[model.TraceSpanKind][]int{}
+	for i, span := range trace.Spans {
+		byKind[span.Kind] = append(byKind[span.Kind], i)
+	}
+	calls, candidates := byKind[model.TraceSpanModelCall], byKind[model.TraceSpanModelCandidate]
+	if len(byKind[model.TraceSpanPipelineNode]) == 0 || len(calls) != 1 || len(candidates) != 2 {
+		t.Fatalf("trace spans = %+v, want pipeline nodes, one model call and two candidates", trace.Spans)
+	}
+	call := trace.Spans[calls[0]]
+	if parent := trace.Spans[call.Parent]; parent.Kind != model.TraceSpanPipelineNode || parent.Attributes["node_type"] != string(model.NodeTypeModelFallback) {
+		t.Errorf("the model call opens under %+v, want the fallback node", parent)
+	}
+	broken, fallback := trace.Spans[candidates[0]], trace.Spans[candidates[1]]
+	if broken.Parent != calls[0] || broken.Status != model.TraceSpanError || fallback.Parent != calls[0] || fallback.Status != model.TraceSpanOK {
+		t.Errorf("candidates = %+v, %+v; want the broken one failed, then the fallback, under the call", broken, fallback)
+	}
+}
+
+// waitForTrace polls the usage store until the request to proxyName recorded
+// after start, and returns its trace.
+func waitForTrace(t *testing.T, proxyName string, start time.Time) *model.UsageTrace {
+	t.Helper()
+	db, err := openDB(env.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, _ := db.DB()
+	defer sqlDB.Close()
+
+	store := gormadapter.NewStore(db)
+	orgID := model.OrgID(orgAcme)
+	filter := port.UsageFilter{OrgID: &orgID, ProxyModelName: &proxyName, Since: &start}
+	for range 50 {
+		records, err := store.QueryUsage(context.Background(), filter)
+		if err != nil {
+			t.Fatalf("query usage: %v", err)
+		}
+		if len(records) == 1 {
+			trace, err := store.GetUsageTrace(context.Background(), records[0].ID())
+			if err != nil {
+				t.Fatalf("no trace for the request to %s: %v", proxyName, err)
+			}
+			return trace
+		}
+		sleepShort()
+	}
+	t.Fatalf("no usage record for %s since %s", proxyName, start.Format(time.RFC3339Nano))
+	return nil
 }
 
 // TestNodes_Block refuses through a block node fed by prompt-guard's risk: the

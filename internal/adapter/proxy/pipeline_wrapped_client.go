@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/bornholm/genai/llm"
+	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/pipeline"
 )
 
@@ -37,6 +39,53 @@ type PipelineWrappedClient struct {
 	ec          pipeline.ExecutionContext
 
 	backwardTimeout time.Duration
+	// tracer receives the spans of the call to the model and of the
+	// backward pass; nil traces nothing.
+	tracer pipeline.Tracer
+}
+
+// WithTracer sends the spans of the call and of the backward pass to tracer.
+func (c *PipelineWrappedClient) WithTracer(tracer pipeline.Tracer) *PipelineWrappedClient {
+	c.tracer = tracer
+	return c
+}
+
+// startCall returns the context the backward pass derives from, at the top
+// of the trace, and the one the call to the model runs on, under the span of
+// the node that resolved the model.
+func (c *PipelineWrappedClient) startCall(ctx context.Context) (base context.Context, call context.Context, span *callSpan) {
+	if c.tracer == nil {
+		return ctx, ctx, &callSpan{}
+	}
+	base = pipeline.WithTracer(ctx, c.tracer)
+	call, s := pipeline.StartSpan(pipeline.WithSpanParent(base, c.forwardExec.ModelSpan), model.TraceSpanModelCall, c.forwardExec.ResolvedModel, nil)
+	return base, call, &callSpan{span: s}
+}
+
+// callSpan is the span of a call to the model, closed once whichever path ends
+// it first: the end of the stream, or the goroutine reading it giving up.
+type callSpan struct {
+	once sync.Once
+	span *pipeline.Span
+	err  error
+}
+
+// observe keeps the first error a chunk carries, which the span ends on.
+func (s *callSpan) observe(chunk llm.StreamChunk) {
+	if s.err == nil && chunk != nil {
+		s.err = chunk.Error()
+	}
+}
+
+// fail keeps err as what the span ends on, unless an error was seen first.
+func (s *callSpan) fail(err error) {
+	if s.err == nil {
+		s.err = err
+	}
+}
+
+func (s *callSpan) end() {
+	s.once.Do(func() { s.span.End(s.err) })
 }
 
 // NewPipelineWrappedClient creates a PipelineWrappedClient.
@@ -60,7 +109,10 @@ func (c *PipelineWrappedClient) WithBackwardTimeout(timeout time.Duration) *Pipe
 // result, on a context the caller leaving cannot cancel, as on the streaming
 // paths.
 func (c *PipelineWrappedClient) ChatCompletion(ctx context.Context, funcs ...llm.ChatCompletionOptionFunc) (llm.ChatCompletionResponse, error) {
-	resp, err := c.inner.ChatCompletion(ctx, funcs...)
+	ctx, callCtx, call := c.startCall(ctx)
+	resp, err := c.inner.ChatCompletion(callCtx, funcs...)
+	call.fail(err)
+	call.end()
 	if err != nil {
 		c.runBackwardDetached(ctx, "", nil, true)
 		return resp, err
@@ -101,18 +153,22 @@ func (c *PipelineWrappedClient) ChatCompletion(ctx context.Context, funcs ...llm
 // pseudonymizer's de-anonymization step — is the stream buffered, since the
 // rewrite needs the whole text before anything can be emitted.
 func (c *PipelineWrappedClient) ChatCompletionStream(ctx context.Context, funcs ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
-	sourceCh, err := c.inner.ChatCompletionStream(ctx, funcs...)
+	ctx, callCtx, call := c.startCall(ctx)
+	sourceCh, err := c.inner.ChatCompletionStream(callCtx, funcs...)
 	if err != nil {
+		call.fail(err)
+		call.end()
 		return nil, err
 	}
 
 	if !c.engine.MayModifyResponse(ctx, c.forwardExec) {
-		return c.streamPassthrough(ctx, sourceCh), nil
+		return c.streamPassthrough(ctx, sourceCh, call), nil
 	}
 
 	outCh := make(chan llm.StreamChunk, 8)
 	go func() {
 		defer close(outCh)
+		defer call.end()
 
 		var chunks []llm.StreamChunk
 		var buf bytes.Buffer
@@ -122,6 +178,7 @@ func (c *PipelineWrappedClient) ChatCompletionStream(ctx context.Context, funcs 
 		var usage llm.ChatCompletionUsage
 
 		for chunk := range sourceCh {
+			call.observe(chunk)
 			chunks = append(chunks, chunk)
 			complete = complete || chunk.IsComplete()
 			if d := chunk.Delta(); d != nil {
@@ -136,6 +193,12 @@ func (c *PipelineWrappedClient) ChatCompletionStream(ctx context.Context, funcs 
 				}
 			}
 		}
+		// The call ends with the stream, before the backward pass and the
+		// emission of the buffered answer.
+		if !complete {
+			call.fail(ctx.Err())
+		}
+		call.end()
 
 		content := buf.String()
 
@@ -262,17 +325,19 @@ func (c *PipelineWrappedClient) ChatCompletionStream(ctx context.Context, funcs 
 // content and token usage needed by the backward pass, which runs once the
 // source stream is exhausted. Nothing is held back, so the caller sees the
 // provider's own streaming cadence.
-func (c *PipelineWrappedClient) streamPassthrough(ctx context.Context, sourceCh <-chan llm.StreamChunk) <-chan llm.StreamChunk {
+func (c *PipelineWrappedClient) streamPassthrough(ctx context.Context, sourceCh <-chan llm.StreamChunk, call *callSpan) <-chan llm.StreamChunk {
 	outCh := make(chan llm.StreamChunk, 8)
 
 	go func() {
 		defer close(outCh)
+		defer call.end()
 
 		var buf bytes.Buffer
 		var lastTokens *pipeline.TokensUsed
 		complete := false
 
 		for chunk := range sourceCh {
+			call.observe(chunk)
 			complete = complete || chunk.IsComplete()
 			buf.WriteString(chunkText(chunk))
 			if u := chunk.Usage(); u != nil {
@@ -288,10 +353,16 @@ func (c *PipelineWrappedClient) streamPassthrough(ctx context.Context, sourceCh 
 				// The caller is gone. Still run the backward pass below so
 				// nodes that record state (usage, quotas…) see the partial
 				// response instead of nothing.
+				call.fail(ctx.Err())
+				call.end()
 				c.runBackwardDetached(ctx, buf.String(), lastTokens, true)
 				return
 			}
 		}
+		if !complete {
+			call.fail(ctx.Err())
+		}
+		call.end()
 
 		// The response was already delivered: a rewrite here would be ignored,
 		// which is exactly why this path was chosen.

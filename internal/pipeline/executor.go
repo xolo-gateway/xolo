@@ -149,6 +149,10 @@ type ForwardResult struct {
 	// (virtual-model recursion or middleware chaining). The engine splices them
 	// into the parent execution so their backward (post-response) pass runs.
 	NestedExecutedNodes []ExecutedNode
+	// NestedModelSpan is the span of the node of a nested pipeline that
+	// resolved ResolvedClient, nil when this node resolved it itself. The
+	// call to the model opens under it.
+	NestedModelSpan *int
 }
 
 // BackwardInput is what a node's Backward execution is given.

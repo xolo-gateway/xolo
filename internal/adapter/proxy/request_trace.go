@@ -1,14 +1,11 @@
 package proxy
 
 import (
-	"context"
-	"strconv"
 	"sync"
 	"time"
 
-	"github.com/bornholm/genai/llm"
-	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/pipeline"
 )
 
 // metaRequestTrace carries the *requestTrace of a request in its metadata,
@@ -24,12 +21,49 @@ type requestTrace struct {
 	truncated bool
 }
 
-// tracedSpan is a span as it was recorded, with absolute times.
+// tracedSpan is a span as it was recorded, with absolute times. open marks a
+// span begun and not ended yet.
 type tracedSpan struct {
 	span  model.TraceSpan
 	start time.Time
 	end   time.Time
+	open  bool
 }
+
+// BeginSpan implements pipeline.Tracer.
+func (t *requestTrace) BeginSpan(span model.TraceSpan) int {
+	if t == nil {
+		return -1
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.spans) >= model.MaxTraceSpans {
+		t.truncated = true
+		return -1
+	}
+	t.spans = append(t.spans, tracedSpan{span: span, start: time.Now(), open: true})
+	return len(t.spans) - 1
+}
+
+// EndSpan implements pipeline.Tracer.
+func (t *requestTrace) EndSpan(index int, status model.TraceSpanStatus, httpStatus int, errorClass string) {
+	if t == nil || index < 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if index >= len(t.spans) || !t.spans[index].open {
+		return
+	}
+	recorded := &t.spans[index]
+	recorded.end = time.Now()
+	recorded.open = false
+	recorded.span.Status = status
+	recorded.span.HTTPStatus = httpStatus
+	recorded.span.ErrorClass = errorClass
+}
+
+var _ pipeline.Tracer = &requestTrace{}
 
 // requestTraceOf returns the trace of the request metadata belongs to,
 // creating it on first use. A nil metadata has none.
@@ -96,14 +130,20 @@ func (t *requestTrace) usageTrace(origin time.Time) *model.UsageTrace {
 	for i, recorded := range t.spans {
 		span := recorded.span
 		span.Start = recorded.start.Sub(origin)
-		span.Duration = recorded.end.Sub(recorded.start)
+		if recorded.open {
+			// Still running when the request was accounted for: its end is
+			// unknown, not now.
+			span.Status = model.TraceSpanUnfinished
+		} else {
+			span.Duration = recorded.end.Sub(recorded.start)
+		}
 		trace.Spans[i] = span
 	}
 	return trace
 }
 
 // upstreamAttemptSpan describes a call to a provider through key, ended by
-// err.
+// err, at the top of the trace.
 func upstreamAttemptSpan(key model.ProviderKeyID, err error) model.TraceSpan {
 	span := model.TraceSpan{
 		Kind:   model.TraceSpanUpstreamAttempt,
@@ -119,19 +159,8 @@ func upstreamAttemptSpan(key model.ProviderKeyID, err error) model.TraceSpan {
 }
 
 // classifyUpstreamError sorts the failure of a call to a provider without
-// keeping its message, which may quote the request or the provider's account.
-// The status is the one the provider answered: a timeout, the gateway's own
-// included, has none, though the client receives a 504.
+// keeping its message, see pipeline.ClassifyError. The gateway's own timeout
+// is a timeout there too, though the client receives a 504.
 func classifyUpstreamError(err error) (status int, class string) {
-	var httpErr *llm.HTTPError
-	switch {
-	case errors.Is(err, errUpstreamTimeout), errors.Is(err, context.DeadlineExceeded):
-		return 0, "timeout"
-	case errors.As(err, &httpErr):
-		return httpErr.StatusCode, "http_" + strconv.Itoa(httpErr.StatusCode)
-	case errors.Is(err, context.Canceled):
-		return 0, "canceled"
-	default:
-		return 0, "error"
-	}
+	return pipeline.ClassifyError(err)
 }

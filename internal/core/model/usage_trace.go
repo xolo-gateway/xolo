@@ -11,6 +11,24 @@ const (
 	// tried. For a stream it covers the opening of the stream, up to the
 	// provider's answer or refusal, not the generation that follows.
 	TraceSpanUpstreamAttempt TraceSpanKind = "upstream_attempt"
+	// TraceSpanPipelineNode is the run of one node of a pipeline, in its
+	// forward or backward pass (attribute phase), named after its type or,
+	// for a plugin, its plugin. The node_id attribute designates it in the
+	// graph.
+	TraceSpanPipelineNode TraceSpanKind = "pipeline_node"
+	// TraceSpanModelCall is the call to the model a pipeline resolved, under
+	// the span of the node that resolved it. For a stream it lasts until the
+	// stream ends.
+	TraceSpanModelCall TraceSpanKind = "model_call"
+	// TraceSpanModelCandidate is one model a fallback node tried, named after
+	// it. For a stream it covers the wait for its first chunk.
+	TraceSpanModelCandidate TraceSpanKind = "model_candidate"
+	// TraceSpanModelTurn is one call to the model in a tool loop, named after
+	// its round, from 1.
+	TraceSpanModelTurn TraceSpanKind = "model_turn"
+	// TraceSpanToolCall is the run of a tool the gateway executes itself in a
+	// tool loop, named after the tool.
+	TraceSpanToolCall TraceSpanKind = "tool_call"
 )
 
 // TraceSpanStatus tells how the operation a span measures ended.
@@ -19,7 +37,28 @@ type TraceSpanStatus string
 const (
 	TraceSpanOK    TraceSpanStatus = "ok"
 	TraceSpanError TraceSpanStatus = "error"
+	// TraceSpanRejected is a node that refused the request.
+	TraceSpanRejected TraceSpanStatus = "rejected"
+	// TraceSpanSkipped is a node of a backward pass that did not run because
+	// the pass ran out of time.
+	TraceSpanSkipped TraceSpanStatus = "skipped"
+	// TraceSpanUnfinished is a span still open when the trace was kept: the
+	// operation outlived the request's accounting.
+	TraceSpanUnfinished TraceSpanStatus = "unfinished"
 )
+
+// HasDetail reports whether the trace says more than its usage record does:
+// several upstream attempts, or anything else than one attempt, a pipeline
+// for one. A trace without detail is not kept.
+func (t *UsageTrace) HasDetail() bool {
+	if t == nil || len(t.Spans) == 0 {
+		return false
+	}
+	if len(t.Spans) > 1 {
+		return true
+	}
+	return t.Spans[0].Kind != TraceSpanUpstreamAttempt
+}
 
 // MaxTraceSpans bounds the spans a usage trace keeps. The spans past it are
 // dropped and the trace marked truncated: a request looping on a provider must

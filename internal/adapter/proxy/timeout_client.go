@@ -11,8 +11,16 @@ import (
 )
 
 // errUpstreamTimeout is the cancellation cause set when the watchdog fires,
-// which tells a context error apart from a client that went away.
-var errUpstreamTimeout = errors.New("upstream timeout")
+// which tells a context error apart from a client that went away. It says it
+// is a timeout, so that the traces and the request logs, which sort errors
+// through pipeline.ClassifyError, record it as one rather than as the 504 the
+// client receives.
+var errUpstreamTimeout error = upstreamTimeoutError{}
+
+type upstreamTimeoutError struct{}
+
+func (upstreamTimeoutError) Error() string { return "upstream timeout" }
+func (upstreamTimeoutError) Timeout() bool { return true }
 
 // timeoutClient bounds the time spent waiting on the upstream provider.
 //
