@@ -83,12 +83,13 @@ func TestClassifyError(t *testing.T) {
 		"network timeout": {netTimeout{}, 0, "timeout"},
 		// A status the provider answered wins over an error that only says
 		// it is a timeout.
-		"timeout with a provider status": {netTimeout{&llm.HTTPError{StatusCode: http.StatusBadGateway}}, http.StatusBadGateway, "http_502"},
-		"truncated":                      {pipeline.ErrStreamTruncated, 0, "truncated"},
-		"canceled":                       {context.Canceled, 0, "canceled"},
-		"rejected":                       {&pipeline.RejectionError{Reason: "no"}, 0, "rejected"},
-		"access":                         {&pipeline.ModelAccessError{Name: "org/secret"}, 0, "access"},
-		"other":                          {errors.New("connection refused to 10.0.0.1"), 0, "error"},
+		"timeout with a provider status":  {netTimeout{&llm.HTTPError{StatusCode: http.StatusBadGateway}}, http.StatusBadGateway, "http_502"},
+		"truncated":                       {pipeline.ErrStreamTruncated, 0, "truncated"},
+		"canceled with a provider status": {errors.Join(context.Canceled, &llm.HTTPError{StatusCode: http.StatusBadGateway}), http.StatusBadGateway, "http_502"},
+		"canceled":                        {context.Canceled, 0, "canceled"},
+		"rejected":                        {&pipeline.RejectionError{Reason: "no"}, 0, "rejected"},
+		"access":                          {&pipeline.ModelAccessError{Name: "org/secret"}, 0, "access"},
+		"other":                           {errors.New("connection refused to 10.0.0.1"), 0, "error"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			status, class := pipeline.ClassifyError(c.err)

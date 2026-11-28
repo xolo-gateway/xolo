@@ -162,9 +162,10 @@ var ErrStreamTruncated = errors.New("stream ended before completion")
 // "rejected", "access" or "error". A timeout has no status: the provider
 // answered nothing.
 //
-// A status the provider answered wins over an error that only says it is a
-// timeout: a network error implementing Timeout() bool is a timeout when it
-// carries no status, and keeps the status when it does.
+// A status the provider answered wins over what else the error says, but the
+// gateway's own timeout and an expired deadline: a cancellation or a network
+// error implementing Timeout() bool keeps the status it carries, and is a
+// cancellation or a timeout when it carries none.
 func ClassifyError(err error) (status int, class string) {
 	var (
 		httpErr      *llm.HTTPError
@@ -175,6 +176,8 @@ func ClassifyError(err error) (status int, class string) {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, ErrUpstreamTimeout):
 		return 0, "timeout"
+	case errors.As(err, &httpErr):
+		return httpErr.StatusCode, "http_" + strconv.Itoa(httpErr.StatusCode)
 	case errors.Is(err, context.Canceled):
 		return 0, "canceled"
 	case errors.Is(err, ErrStreamTruncated):
@@ -183,8 +186,6 @@ func ClassifyError(err error) (status int, class string) {
 		return 0, "rejected"
 	case errors.As(err, &accessErr):
 		return 0, "access"
-	case errors.As(err, &httpErr):
-		return httpErr.StatusCode, "http_" + strconv.Itoa(httpErr.StatusCode)
 	case errors.As(err, &timeout) && timeout.Timeout():
 		return 0, "timeout"
 	default:
