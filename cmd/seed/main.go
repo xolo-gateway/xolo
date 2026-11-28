@@ -125,6 +125,9 @@ func run(ctx context.Context, dsn, secretKey string, days int, randSeed int64, f
 		secretKey: secretKey,
 		days:      days,
 		rand:      newRand(randSeed),
+		// A source of its own, so that the timeline of the requests leaves
+		// the history drawn from the main one exactly as it was.
+		timelineRand: newRand(randSeed + 1),
 	}
 
 	if err := s.seed(ctx); err != nil {

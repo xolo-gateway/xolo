@@ -1,0 +1,259 @@
+package component
+
+import (
+	"fmt"
+
+	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/icon"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/sheet"
+	"github.com/xolo-gateway/xolo/internal/i18n"
+)
+
+// RequestDetailsSheetID is the one details panel of a page, which every row of
+// its request log opens.
+const RequestDetailsSheetID = "request-details"
+
+const requestDetailsBodyID = "request-details-body"
+
+// RequestDetailsSheet renders the panel the rows of a request log open. Its
+// body is loaded by the row that opens it, see RequestDetailsTrigger.
+templ RequestDetailsSheet() {
+	@sheet.Sheet(sheet.Props{ID: RequestDetailsSheetID, Side: sheet.SideRight}) {
+		@sheet.Content(sheet.ContentProps{Class: "w-full overflow-y-auto sm:max-w-xl"}) {
+			<div id={ requestDetailsBodyID } aria-live="polite">
+				@requestDetailsLoading()
+			</div>
+		}
+	}
+}
+
+templ requestDetailsLoading() {
+	<div class="flex flex-col gap-4 p-4">
+		@SkeletonBlock()
+		@SkeletonRows(6)
+	</div>
+}
+
+// RequestDetailsTrigger renders the button of a log row that opens the details
+// panel on the request served at href.
+templ RequestDetailsTrigger(href string) {
+	@sheet.Trigger(sheet.TriggerProps{For: RequestDetailsSheetID}) {
+		@button.Button(button.Props{
+			Variant: button.VariantGhost,
+			Size:    button.SizeIcon,
+			Class:   "size-7",
+			Attributes: templ.Attributes{
+				"aria-label":  i18n.T(ctx, "request_details.open"),
+				"title":       i18n.T(ctx, "request_details.open"),
+				"hx-get":      href,
+				"hx-target":   "#" + requestDetailsBodyID,
+				"hx-swap":     "innerHTML",
+				"hx-push-url": "false",
+				// <body> carries the boost defaults; this request is a plain
+				// fragment fetch and must not inherit them.
+				"hx-select":     "unset",
+				"hx-select-oob": "unset",
+			},
+		}) {
+			@icon.PanelRight(icon.Props{Class: "size-4"})
+		}
+	}
+}
+
+// RequestLatencyCell renders the provider latency of a log row: the time to
+// the first output of a stream, the duration of the call otherwise.
+templ RequestLatencyCell(timing model.UsageTiming) {
+	if timing.FirstOutput != nil {
+		<span class="tnum" title={ i18n.T(ctx, "request_details.kpi.first_output") }>{ FormatLatency(ctx, *timing.FirstOutput) }</span>
+	} else if timing.Upstream != nil {
+		<span class="tnum" title={ i18n.T(ctx, "request_details.kpi.call_duration") }>{ FormatLatency(ctx, *timing.Upstream) }</span>
+	} else {
+		<span class="text-muted-foreground">—</span>
+	}
+}
+
+// RequestStatusCell renders how a request ended: its status when it did not
+// complete, its finish reason otherwise.
+templ RequestStatusCell(record model.UsageRecord) {
+	if record.Status() != model.UsageStatusOK {
+		@Badge(RequestStatusTone(record.Status()), RequestStatusLabel(ctx, record.Status()))
+	} else if record.FinishReason() != "" {
+		@Badge(FinishReasonTone(record.FinishReason()), record.FinishReason())
+	} else {
+		@Badge(TonePositive, RequestStatusLabel(ctx, model.UsageStatusOK))
+	}
+}
+
+// RequestFailureCell renders how the provider failed a request of the log.
+templ RequestFailureCell(failure *model.RequestFailure) {
+	@Badge(ToneNegative, FailureLabel(ctx, failure.HTTPStatus, failure.ErrorClass))
+}
+
+// RequestDetails renders the body of the details panel of one request.
+templ RequestDetails(vm RequestDetailsVModel) {
+	<div class="flex flex-col">
+		<header class="flex flex-col gap-2 border-b p-4 pr-12">
+			<h2 class="text-base font-semibold">{ i18n.T(ctx, "request_details.title") }</h2>
+			<div class="flex flex-wrap items-center gap-1.5">
+				@Badge(ToneNeutral, vm.RequestedModel)
+				if vm.ProviderName != "" {
+					@Badge(ToneInfo, vm.ProviderName)
+				}
+				if vm.Failure != "" {
+					@Badge(ToneNegative, vm.Failure)
+				} else if vm.Status != model.UsageStatusOK {
+					@Badge(RequestStatusTone(vm.Status), RequestStatusLabel(ctx, vm.Status))
+				}
+				if vm.CachedTokens > 0 {
+					@Badge(ToneNeutral, i18n.T(ctx, "request_details.badge.cached"))
+				}
+				if vm.PlanCovered {
+					@Badge(ToneNeutral, i18n.T(ctx, "request_details.badge.plan_covered"))
+				}
+			</div>
+		</header>
+		<div class="flex flex-col gap-6 p-4">
+			@KPIBand(KPIBandProps{Class: "grid-cols-2"}) {
+				if vm.Latency != nil {
+					if vm.LatencyIsFirstOutput {
+						@KPI(KPIProps{Label: i18n.T(ctx, "request_details.kpi.first_output"), Value: FormatLatency(ctx, *vm.Latency)})
+					} else {
+						@KPI(KPIProps{Label: i18n.T(ctx, "request_details.kpi.call_duration"), Value: FormatLatency(ctx, *vm.Latency)})
+					}
+				} else {
+					@KPIPending(i18n.T(ctx, "request_details.kpi.first_output"), i18n.T(ctx, "request_details.kpi.not_measured"))
+				}
+				if vm.Failure != "" {
+					@KPIPending(i18n.T(ctx, "request_details.kpi.throughput"), i18n.T(ctx, "request_details.kpi.no_output"))
+					@KPIPending(i18n.T(ctx, "request_details.kpi.cost"), i18n.T(ctx, "request_details.kpi.not_billed"))
+					@KPIPending(i18n.T(ctx, "request_details.kpi.tokens"), i18n.T(ctx, "request_details.kpi.no_output"))
+				} else {
+					if !vm.Measured {
+						@KPIPending(i18n.T(ctx, "request_details.kpi.throughput"), i18n.T(ctx, "request_details.kpi.not_measured"))
+					} else if vm.Throughput > 0 {
+						@KPI(KPIProps{Label: i18n.T(ctx, "request_details.kpi.throughput"), Value: i18n.T(ctx, "request_details.kpi.throughput_value", FormatDecimal(ctx, vm.Throughput, 1))})
+					} else {
+						@KPIPending(i18n.T(ctx, "request_details.kpi.throughput"), i18n.T(ctx, "request_details.kpi.not_streamed"))
+					}
+					@KPI(KPIProps{Label: i18n.T(ctx, "request_details.kpi.cost"), Value: FormatCost(ctx, vm.DisplayCost, vm.DisplayCurrency), Note: costNote(ctx, vm)})
+					@KPI(KPIProps{
+						Label: i18n.T(ctx, "request_details.kpi.tokens"),
+						Value: i18n.T(ctx, "request_details.kpi.tokens_value", FormatCount(ctx, int64(vm.PromptTokens)), FormatCount(ctx, int64(vm.Completion))),
+						Note:  cachedNote(ctx, vm),
+					})
+				}
+			}
+			if vm.Failure != "" {
+				<p class="text-xs text-muted-foreground">{ i18n.T(ctx, "request_details.failure.note") }</p>
+			}
+			<section class="flex flex-col gap-2">
+				<h3 class="text-2xs font-semibold uppercase tracking-caps text-muted-foreground">{ i18n.T(ctx, "request_details.section.overview") }</h3>
+				<dl class="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+					@detailRow(i18n.T(ctx, "request_details.field.date")) {
+						@Mono(vm.CreatedAt.Format("2006-01-02 15:04:05"))
+					}
+					if vm.Caller != "" {
+						@detailRow(i18n.T(ctx, "request_details.field.caller")) {
+							{ vm.Caller }
+						}
+					}
+					@detailRow(i18n.T(ctx, "request_details.field.requested_model")) {
+						@Mono(vm.RequestedModel)
+					}
+					if vm.ResolvedModel != "" && vm.ResolvedModel != vm.RequestedModel {
+						@detailRow(i18n.T(ctx, "request_details.field.resolved_model")) {
+							@Mono(vm.ResolvedModel)
+						}
+					}
+					if vm.ProviderKey != "" {
+						@detailRow(i18n.T(ctx, "request_details.field.provider_key")) {
+							@Mono(vm.ProviderKey)
+						}
+					}
+					if vm.Failure != "" {
+						@detailRow(i18n.T(ctx, "request_details.field.failure")) {
+							{ vm.Failure }
+						}
+					} else {
+						@detailRow(i18n.T(ctx, "request_details.field.finish_reason")) {
+							if vm.FinishReason != "" {
+								@Mono(vm.FinishReason)
+							} else {
+								<span class="text-muted-foreground">—</span>
+							}
+						}
+					}
+					@detailRow(i18n.T(ctx, "request_details.field.streamed")) {
+						if !vm.Measured {
+							<span class="text-muted-foreground">—</span>
+						} else if vm.Streamed {
+							{ i18n.T(ctx, "request_details.yes") }
+						} else {
+							{ i18n.T(ctx, "request_details.no") }
+						}
+					}
+					if vm.SessionID != "" {
+						@detailRow(i18n.T(ctx, "request_details.field.session")) {
+							@Mono(vm.SessionID)
+						}
+					}
+					@detailRow(i18n.T(ctx, "request_details.field.request_id")) {
+						@Mono(vm.ID)
+					}
+				</dl>
+			</section>
+			<section class="flex flex-col gap-2">
+				<h3 class="text-2xs font-semibold uppercase tracking-caps text-muted-foreground">{ i18n.T(ctx, "request_details.section.timeline") }</h3>
+				if len(vm.Timeline) == 0 {
+					<p class="text-sm text-muted-foreground">{ i18n.T(ctx, "request_details.timeline.unmeasured") }</p>
+				} else {
+					<div class="flex flex-col gap-1.5 rounded-lg border p-3">
+						for _, row := range vm.Timeline {
+							@timelineRow(row)
+						}
+						<div class="mt-1 text-right font-mono text-2xs text-muted-foreground">
+							{ i18n.T(ctx, "request_details.timeline.total", FormatLatency(ctx, vm.Total)) }
+						</div>
+					</div>
+					if vm.Folded {
+						<p class="text-xs text-muted-foreground">{ i18n.T(ctx, "request_details.timeline.folded") }</p>
+					}
+				}
+			</section>
+		</div>
+	</div>
+}
+
+templ detailRow(label string) {
+	<dt class="text-muted-foreground">{ label }</dt>
+	<dd class="min-w-0 break-words">
+		{ children... }
+	</dd>
+}
+
+templ timelineRow(row TimelineRow) {
+	<div class="grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)_4.5rem] items-center gap-2 text-xs">
+		<div class="flex min-w-0 items-center gap-1.5" style={ fmt.Sprintf("padding-left: %.2frem", float64(row.Depth)*0.75) }>
+			<span class="truncate font-medium" title={ row.Label }>{ row.Label }</span>
+			if row.Badge != "" {
+				@Badge(row.Tone, row.Badge)
+			}
+		</div>
+		<div class="relative h-4 overflow-hidden rounded-sm bg-muted" title={ row.Detail }>
+			<div
+				class={ "absolute inset-y-0 rounded-sm", timelineBarClass(row.Tone) }
+				style={ fmt.Sprintf("left: %.3f%%; width: %.3f%%", row.Offset, row.Width) }
+			></div>
+			if row.Detail != "" {
+				// The label starts with its bar, and runs past it on the track
+				// when the bar is too short to hold it.
+				<span
+					class="pointer-events-none absolute inset-y-0 flex items-center whitespace-nowrap pl-1.5 font-mono text-2xs text-foreground/80"
+					style={ fmt.Sprintf("left: %.3f%%", detailOffset(row)) }
+				>{ row.Detail }</span>
+			}
+		</div>
+		<div class="text-right font-mono text-2xs tnum text-muted-foreground">{ FormatLatency(ctx, row.Duration) }</div>
+	</div>
+}

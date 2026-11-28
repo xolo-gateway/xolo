@@ -108,8 +108,36 @@ func (s *seeder) seedUsage(ctx context.Context) error {
 		orgs[o.ID] = o
 	}
 
-	var batch []*gormadapter.UsageRecord
+	var (
+		batch    []*gormadapter.UsageRecord
+		traces   []*gormadapter.UsageTrace
+		failures []*gormadapter.RequestFailure
+	)
 	seq := 0
+	sessions := map[string]string{}
+	// flush writes the rows drawn so far. The records go first: a trace and a
+	// failure stand beside them.
+	flush := func() error {
+		if len(batch) > 0 {
+			if err := s.db.Create(&batch).Error; err != nil {
+				return errors.WithStack(err)
+			}
+			batch = batch[:0]
+		}
+		if len(traces) > 0 {
+			if err := s.db.Create(&traces).Error; err != nil {
+				return errors.WithStack(err)
+			}
+			traces = traces[:0]
+		}
+		if len(failures) > 0 {
+			if err := s.db.Create(&failures).Error; err != nil {
+				return errors.WithStack(err)
+			}
+			failures = failures[:0]
+		}
+		return nil
+	}
 
 	for day := s.days - 1; day >= 0; day-- {
 		date := now.AddDate(0, 0, -day)
@@ -162,24 +190,32 @@ func (s *seeder) seedUsage(ctx context.Context) error {
 					ProviderCost: providerCost,
 				}
 
+				trace, err := s.timeline(record, m, provider, sessions)
+				if err != nil {
+					return err
+				}
+				if trace != nil {
+					traces = append(traces, trace)
+				}
+				if failure := s.maybeFail(record); failure != nil {
+					failures = append(failures, failure)
+				}
+
 				batch = append(batch, record)
 				s.usageCost[c.orgID] += cost
 				s.usageRecords++
 
 				if len(batch) >= 500 {
-					if err := s.db.Create(&batch).Error; err != nil {
-						return errors.WithStack(err)
+					if err := flush(); err != nil {
+						return err
 					}
-					batch = batch[:0]
 				}
 			}
 		}
 	}
 
-	if len(batch) > 0 {
-		if err := s.db.Create(&batch).Error; err != nil {
-			return errors.WithStack(err)
-		}
+	if err := flush(); err != nil {
+		return err
 	}
 
 	// The records were written in bulk, not through the store, so the budget

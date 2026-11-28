@@ -11,6 +11,10 @@ type UsageStore interface {
 	// RecordUsage writes a usage record, with the trace it carries when it
 	// implements model.UsageTraceCarrier and carries one.
 	RecordUsage(ctx context.Context, record model.UsageRecord) error
+	// GetUsageRecord returns one usage record, ErrNotFound when there is none.
+	// The caller asserts the organization and the user it belongs to: the
+	// identifier is global.
+	GetUsageRecord(ctx context.Context, id model.UsageRecordID) (model.UsageRecord, error)
 	// GetUsageTrace returns the trace kept beside a usage record, ErrNotFound
 	// when the request kept none or its trace was purged.
 	GetUsageTrace(ctx context.Context, id model.UsageRecordID) (*model.UsageTrace, error)
@@ -22,9 +26,18 @@ type UsageStore interface {
 	// RecordRequestFailure writes a call the provider failed before
 	// answering. It feeds no counter: a failure is neither usage nor cost.
 	RecordRequestFailure(ctx context.Context, failure *model.RequestFailure) error
+	// GetRequestFailure returns one request failure, ErrNotFound when there is
+	// none. The caller asserts the organization and the user it belongs to.
+	GetRequestFailure(ctx context.Context, id model.RequestFailureID) (*model.RequestFailure, error)
 	// QueryRequestFailures returns the failures matching filter, the most
 	// recent first.
 	QueryRequestFailures(ctx context.Context, filter RequestFailureFilter) ([]*model.RequestFailure, error)
+	// QueryRequestLog returns the requests matching filter, the most recent
+	// first: the usage records and, with them, the requests the provider
+	// failed, paginated together. A filter on the currency or on the
+	// subscription coverage keeps the usage records only, a failure having
+	// neither.
+	QueryRequestLog(ctx context.Context, filter UsageFilter) ([]RequestLogEntry, error)
 	// PurgeRequestFailures removes the failures recorded before the given
 	// time, and returns how many it removed. They share the retention of the
 	// traces.
@@ -220,6 +233,21 @@ type UsageFilter struct {
 	Until          *time.Time
 	Limit          *int
 	Offset         *int
+}
+
+// RequestLogEntry is one request of a log: a usage record, or a request the
+// provider failed. Exactly one of the two is set.
+type RequestLogEntry struct {
+	Record  model.UsageRecord
+	Failure *model.RequestFailure
+}
+
+// CreatedAt returns when the request was recorded.
+func (e RequestLogEntry) CreatedAt() time.Time {
+	if e.Failure != nil {
+		return e.Failure.CreatedAt
+	}
+	return e.Record.CreatedAt()
 }
 
 // RequestFailureFilter selects request failures. Unset fields do not filter.

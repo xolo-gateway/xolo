@@ -149,6 +149,19 @@ dans les quotas monétaires.
 Les requêtes servies par le fournisseur à l'abonnement portent `plan_covered=1`
 et conservent leur coût PAYG équivalent dans `provider_cost`.
 
+Chaque requête porte sa chronologie (routage, latence fournisseur, durée de
+l'appel, streaming, raison de fin, session), tirée d'un profil de latence par
+type de fournisseur et d'une graine dédiée : ajouter des données ailleurs ne
+déplace pas l'historique. Environ 1 % des flux sont interrompus par le client.
+Les requêtes d'Acme passent par son middleware et gardent leur trace
+(`usage_traces`) : nœuds du pipeline à l'aller et au retour, appel au modèle,
+et, sur le fournisseur à l'abonnement, parfois une tentative refusée en 429
+sur la clé `primary` avant que `key-2` ne réponde.
+
+Environ 2 % des requêtes échouent chez le fournisseur (429, 502, 503 ou délai
+dépassé) : elles sont écrites dans `request_failures` (`fail-000001`…), sans
+enregistrement d'usage, et apparaissent dans les journaux de requêtes.
+
 ### Événements et alertes
 
 Événements de plateforme (création de fournisseur/modèle/invitation), une rafale

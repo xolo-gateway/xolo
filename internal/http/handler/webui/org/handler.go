@@ -237,6 +237,8 @@ func NewHandler(
 	// usage:read held on the organization shows every request; held on teams
 	// only, the requests of those teams (see usageScope).
 	h.mux.Handle("GET /{orgSlug}/usage", http.HandlerFunc(h.getUsagePage))
+	h.mux.Handle("GET /{orgSlug}/usage/requests/{id}", http.HandlerFunc(h.getUsageRequestDetails))
+	h.mux.Handle("GET /{orgSlug}/usage/failures/{id}", http.HandlerFunc(h.getUsageFailureDetails))
 
 	h.mux.Handle("GET /{orgSlug}/admin/settings", assertPerm(rbac.PermSettingsRead)(http.HandlerFunc(h.getSettingsPage)))
 	h.mux.Handle("POST /{orgSlug}/admin/settings", assertPerm(rbac.PermSettingsWrite)(http.HandlerFunc(h.saveSettings)))

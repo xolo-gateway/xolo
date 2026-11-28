@@ -82,6 +82,13 @@ func (r *UsageTrace) toModel() (*model.UsageTrace, error) {
 	return &model.UsageTrace{Spans: spans, Truncated: r.Truncated}, nil
 }
 
+// EncodeTraceSpans returns the stored form of spans, the Spans column of
+// UsageTrace and RequestFailure, for a tool writing rows directly, such as the
+// demo seed.
+func EncodeTraceSpans(spans []model.TraceSpan) (string, error) {
+	return encodeSpans(spans)
+}
+
 // encodeSpans returns the stored form of spans.
 func encodeSpans(spans []model.TraceSpan) (string, error) {
 	rows := make([]traceSpanRow, len(spans))
@@ -126,6 +133,23 @@ func decodeSpans(data string) ([]model.TraceSpan, error) {
 		}
 	}
 	return spans, nil
+}
+
+// GetUsageRecord implements port.UsageStore.
+func (s *Store) GetUsageRecord(ctx context.Context, id model.UsageRecordID) (model.UsageRecord, error) {
+	var record model.UsageRecord
+	err := s.withRetry(ctx, false, func(ctx context.Context, db *gorm.DB) error {
+		var row UsageRecord
+		if err := db.Where("id = ?", string(id)).First(&row).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errors.WithStack(port.ErrNotFound)
+			}
+			return errors.WithStack(err)
+		}
+		record = &wrappedUsageRecord{r: &row}
+		return nil
+	})
+	return record, err
 }
 
 // GetUsageTrace implements port.UsageStore.

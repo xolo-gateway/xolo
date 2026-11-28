@@ -70,6 +70,32 @@ Le bas du tableau de bord affiche une liste paginée des requêtes avec :
 | **Modèle** | Modèle LLM utilisé |
 | **Tokens** | Nombre de tokens consommés |
 | **Coût** | Coût de la requête |
+| **Latence** | Délai avant le premier token d'une réponse streamée, durée de l'appel au fournisseur sinon |
+| **Statut** | Raison de fin donnée par le modèle (`stop`, `length`, `tool_calls`…), ou ce qui a interrompu la requête |
+
+Les requêtes en échec chez le fournisseur (erreur HTTP, délai dépassé) figurent
+aussi dans la liste, à leur date, avec l'erreur à la place du statut. Elles ne
+sont ni facturées ni décomptées des budgets, et Xolo ne les conserve que pendant
+la durée de rétention des traces (30 jours par défaut).
+
+### Détails d'une requête
+
+Le bouton en bout de ligne ouvre le panneau de détails de la requête :
+
+- **Latence fournisseur**, **débit** (tokens par seconde d'une réponse
+  streamée), **coût** et **tokens**, dont ceux lus dans le cache du fournisseur ;
+- une **vue d'ensemble** : modèle demandé et modèle utilisé, raison de fin,
+  streaming, session, identifiant ;
+- une **chronologie** : le routage dans Xolo, l'attente du fournisseur, puis la
+  génération.
+
+Sur vos propres modèles virtuels, la chronologie détaille chaque nœud du
+pipeline. Le pipeline d'un modèle ou d'un middleware de l'organisation y tient
+en une seule étape, et les clés d'API du fournisseur n'y apparaissent pas.
+
+Sur le tableau de bord de l'organisation, les lecteurs de l'usage voient la
+chronologie complète : chaque nœud, chaque tentative sur une clé du fournisseur
+et son statut HTTP.
 
 ## Changer d'organisation
 

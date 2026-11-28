@@ -23,7 +23,10 @@ type OrgUsage struct {
 }
 
 type DisplayUsageRecord struct {
+	// Record is the request, unless the provider failed it: Failure is then
+	// set instead, and the cost and energy fields are zero.
 	Record           model.UsageRecord
+	Failure          *model.RequestFailure
 	DisplayModelName string
 	DisplayCost      int64
 	DisplayCurrency  string
@@ -259,9 +262,21 @@ templ DashboardPage(vmodel DashboardPageVModel) {
 								@table.Head() {
 									{ i18n.T(ctx, "profile.dashboard.records.col.co2") }
 								}
+								@table.Head() {
+									{ i18n.T(ctx, "profile.dashboard.records.col.latency") }
+								}
+								@table.Head() {
+									{ i18n.T(ctx, "profile.dashboard.records.col.status") }
+								}
+								@table.Head(table.HeadProps{Class: "w-0"}) {
+									<span class="sr-only">{ i18n.T(ctx, "request_details.open") }</span>
+								}
 							}
 							@table.Body() {
 								for _, dr := range vmodel.Records {
+									if dr.Failure != nil {
+										@failureRow(vmodel, dr.Failure)
+									} else {
 									@table.Row() {
 										@table.Cell() {
 											{ dr.Record.CreatedAt().Format("2006-01-02 15:04") }
@@ -335,11 +350,22 @@ templ DashboardPage(vmodel DashboardPageVModel) {
 												—
 											}
 										}
+										@table.Cell() {
+											@common.RequestLatencyCell(dr.Record.Timing())
+										}
+										@table.Cell() {
+											@common.RequestStatusCell(dr.Record)
+										}
+										@table.Cell(table.CellProps{Class: "w-0 text-right"}) {
+											@common.RequestDetailsTrigger(common.BaseURLString(ctx, common.WithPath("/usage/requests/", string(dr.Record.ID()))))
+										}
+									}
 									}
 								}
 							}
 						}
 					</div>
+					@common.RequestDetailsSheet()
 				} else {
 					@common.SectionEmpty(common.EmptyStateProps{
 						Icon:        icon.Receipt,
@@ -389,4 +415,38 @@ templ personalOrgBudget(ou OrgUsage) {
 			@common.BudgetGauge(vm.Percent, 0, "", vm.Name)
 		}
 	</div>
+}
+
+// failureRow renders a request of the log the provider failed: no tokens,
+// cost nor energy, how it failed in place of its status.
+templ failureRow(vmodel DashboardPageVModel, failure *model.RequestFailure) {
+	@table.Row() {
+		@table.Cell() {
+			{ failure.CreatedAt.Format("2006-01-02 15:04") }
+		}
+		@table.Cell() {
+			<span class="font-mono">{ failure.ProxyModelName }</span>
+		}
+		@table.Cell() {
+			if org, ok := vmodel.Orgs[failure.OrgID]; ok {
+				@common.Badge(common.ToneNeutral, org.Name())
+			} else {
+				@common.Badge(common.ToneNeutral, string(failure.OrgID))
+			}
+		}
+		for range 4 {
+			@table.Cell(table.CellProps{Class: "text-muted-foreground"}) {
+				—
+			}
+		}
+		@table.Cell() {
+			@common.RequestLatencyCell(failure.Timing)
+		}
+		@table.Cell() {
+			@common.RequestFailureCell(failure)
+		}
+		@table.Cell(table.CellProps{Class: "w-0 text-right"}) {
+			@common.RequestDetailsTrigger(common.BaseURLString(ctx, common.WithPath("/usage/failures/", string(failure.ID))))
+		}
+	}
 }
