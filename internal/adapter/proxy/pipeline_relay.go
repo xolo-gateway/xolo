@@ -21,14 +21,17 @@ import (
 // held back until message_delta, restored, and re-emitted; message_start and
 // the pings go through at once, keeping the client's idle watchdog fed.
 func (c *PipelineWrappedClient) RelayMessages(ctx context.Context, body []byte, header http.Header) (<-chan llm.StreamChunk, error) {
-	stream, err := llm.RelayMessages(ctx, c.inner, body, header)
+	ctx, callCtx, call := c.startCall(ctx)
+	stream, err := llm.RelayMessages(callCtx, c.inner, body, header)
 	if err != nil {
+		call.fail(err)
+		call.end()
 		return nil, err
 	}
 	if !c.engine.MayModifyResponse(ctx, c.forwardExec) {
-		return c.streamPassthrough(ctx, stream), nil
+		return c.streamPassthrough(ctx, stream, call), nil
 	}
-	return c.relayRestoring(ctx, stream), nil
+	return c.relayRestoring(ctx, stream, call), nil
 }
 
 // SupportsMessagesRelay reports on the wrapped client, see
@@ -37,11 +40,14 @@ func (c *PipelineWrappedClient) SupportsMessagesRelay() bool {
 	return llm.SupportsMessagesRelay(c.inner)
 }
 
-func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-chan llm.StreamChunk) <-chan llm.StreamChunk {
+func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-chan llm.StreamChunk, call *callSpan) <-chan llm.StreamChunk {
 	out := make(chan llm.StreamChunk, 8)
 
 	go func() {
 		defer close(out)
+		// The call ends with the upstream stream; a client leaving earlier
+		// ends it when this goroutine gives up.
+		defer call.end()
 
 		// The backward pass runs once per response, whatever happens, and on a
 		// context of its own: a client that hung up must not cost the nodes
@@ -61,6 +67,11 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 			case out <- chunk:
 				return true
 			case <-ctx.Done():
+				// The client left before the model's answer ended: the call
+				// ends abandoned, before the backward pass, as on the other
+				// paths. After message_delta it has already ended.
+				call.fail(incompleteStream(ctx))
+				call.end()
 				if !ran {
 					flush(true)
 				}
@@ -77,6 +88,7 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 		}
 
 		for chunk := range source {
+			call.observe(chunk)
 			if u := chunk.Usage(); u != nil {
 				lastTokens = &pipeline.TokensUsed{Prompt: u.PromptTokens(), Completion: u.CompletionTokens()}
 			}
@@ -106,8 +118,13 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 				}
 			}
 
-			if closes && !ran && !sendAll(flush(chunk.Error() != nil)) {
-				return
+			if closes && !ran {
+				// The model has answered: its call ends here, before the
+				// backward pass the flush runs, as on the other paths.
+				call.end()
+				if !sendAll(flush(chunk.Error() != nil)) {
+					return
+				}
 			}
 			if !send(chunk) {
 				return
@@ -117,6 +134,8 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 		// Cut short before message_delta: the client still gets what was
 		// produced, restored.
 		if !ran {
+			call.fail(incompleteStream(ctx))
+			call.end()
 			sendAll(flush(true))
 		}
 	}()

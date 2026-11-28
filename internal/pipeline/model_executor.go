@@ -206,12 +206,17 @@ func nestedForwardResult(sub *ForwardExecution) *ForwardResult {
 	if sub.FinalMessagesJSON != "" {
 		out["messages_json"] = sub.FinalMessagesJSON
 	}
+	// The call to the model opens under the node of the nested pipeline that
+	// resolved it, whose client answers: a fallback's candidates then sit
+	// under the fallback node that chose them.
+	modelSpan := sub.ModelSpan
 	return &ForwardResult{
 		ResolvedClient:      sub.ResolvedClient,
 		ResolvedModel:       sub.ResolvedModel,
 		ResolvedModelID:     sub.ResolvedModelID,
 		OutputValues:        out,
 		NestedExecutedNodes: sub.ExecutedNodes,
+		NestedModelSpan:     &modelSpan,
 	}
 }
 

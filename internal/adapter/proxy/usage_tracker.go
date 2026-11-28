@@ -343,14 +343,14 @@ func usageTiming(timing genaiProxy.ExchangeTiming) model.UsageTiming {
 }
 
 // keptTrace returns the trace kept with the usage record of req: only one that
-// says more than the record does, a request that went through several
-// upstream attempts. A single attempt is the record's own timing.
+// says more than the record does, the nodes of a pipeline or several upstream
+// attempts. A single attempt is the record's own timing.
 func keptTrace(req *genaiProxy.ProxyRequest) *model.UsageTrace {
-	trace := existingRequestTrace(req.Metadata)
-	if trace.len() < 2 {
+	trace := existingRequestTrace(req.Metadata).usageTrace(req.Timing.ReceivedAt)
+	if !trace.HasDetail() {
 		return nil
 	}
-	return trace.usageTrace(req.Timing.ReceivedAt)
+	return trace
 }
 
 // observeTiming feeds the provider latency and throughput histograms. Token

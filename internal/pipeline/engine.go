@@ -45,6 +45,10 @@ type ForwardExecution struct {
 	// ModelOutcome reports, after the call, which model actually answered when
 	// the terminal node may switch models (fallback). Nil otherwise.
 	ModelOutcome UsedModelReporter
+	// ModelSpan is the index of the span of the node that resolved the
+	// client in the request's trace, which the call to the model opens under;
+	// -1 when the request is not traced.
+	ModelSpan int
 }
 
 // ExecutedNode pairs a node with the opaque state returned by its Forward call.
@@ -100,14 +104,20 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 		// child with the already-modified messages rather than the originals.
 		nodeEC := ec
 		nodeEC.MessagesJSON = currentMessagesJSON
-		result, err := exec.Forward(ctx, *node, inputs, nodeEC)
+		// The node's span encloses whatever it runs, a nested pipeline
+		// included: its nodes open under it.
+		nodeCtx, span := StartSpan(ctx, model.TraceSpanPipelineNode, nodeSpanName(*node), nodeSpanAttributes(*node, "forward"))
+		result, err := exec.Forward(nodeCtx, *node, inputs, nodeEC)
 		if err != nil {
+			span.End(err)
 			return nil, errors.Wrapf(err, "node %s (%s) forward failed", node.ID, node.Type)
 		}
 
 		if result.Rejected {
+			span.EndWith(model.TraceSpanRejected, "rejected")
 			return nil, &RejectionError{Reason: result.RejectionReason}
 		}
+		span.End(nil)
 
 		// Splice the executed nodes of any nested pipeline before this node's own
 		// entry, so the backward pass covers them (in reverse) too.
@@ -151,6 +161,7 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 				FinalMessagesJSON: currentMessagesJSON,
 				Tools:             tools,
 				ModelOutcome:      result.ModelOutcome,
+				ModelSpan:         modelSpanOf(result, span),
 			}, nil
 		}
 	}
@@ -230,13 +241,22 @@ func (e *Engine) RunBackwardWithToolCalls(
 				slog.Int("skipped", i+1),
 				slog.Any("error", err),
 			)
+			// The trace keeps the nodes that did not run, so that the
+			// missing rewrite shows where it would have been made, and why:
+			// the pass's deadline, or its cancellation.
+			_, class := ClassifyError(err)
+			for j := i; j >= 0; j-- {
+				_, skipped := StartSpan(ctx, model.TraceSpanPipelineNode, nodeSpanName(exec.ExecutedNodes[j].Node), nodeSpanAttributes(exec.ExecutedNodes[j].Node, "backward"))
+				skipped.EndWith(model.TraceSpanSkipped, class)
+			}
 			break
 		}
 		ex, ok := e.registry.Get(en.Node.Type)
 		if !ok {
 			continue
 		}
-		result, err := ex.Backward(ctx, BackwardInput{
+		nodeCtx, span := StartSpan(ctx, model.TraceSpanPipelineNode, nodeSpanName(en.Node), nodeSpanAttributes(en.Node, "backward"))
+		result, err := ex.Backward(nodeCtx, BackwardInput{
 			Node:            en.Node,
 			NodeState:       en.NodeState,
 			PluginContext:   en.PluginContext,
@@ -257,6 +277,9 @@ func (e *Engine) RunBackwardWithToolCalls(
 			// a gRPC status, so the context is checked instead.
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				msg = "pipeline: backward pass timed out for a node, keeping the response as it stands"
+				span.EndWith(model.TraceSpanError, "timeout")
+			} else {
+				span.End(err)
 			}
 			slog.WarnContext(ctx, msg,
 				slog.String("node", en.Node.ID),
@@ -265,6 +288,7 @@ func (e *Engine) RunBackwardWithToolCalls(
 			)
 			continue
 		}
+		span.End(nil)
 		if result.ModifiedResponseContent != "" {
 			current = result.ModifiedResponseContent
 		}
@@ -440,4 +464,13 @@ func nodeByID(g *model.PipelineGraph, id string) *model.PipelineNode {
 		}
 	}
 	return nil
+}
+
+// modelSpanOf returns the span the call to the model opens under: the node of
+// the innermost pipeline that resolved the client, this node's own otherwise.
+func modelSpanOf(result *ForwardResult, span *Span) int {
+	if result.NestedModelSpan != nil && *result.NestedModelSpan >= 0 {
+		return *result.NestedModelSpan
+	}
+	return span.Index()
 }

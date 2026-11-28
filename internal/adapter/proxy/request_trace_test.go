@@ -11,6 +11,7 @@ import (
 	genaiProxy "github.com/bornholm/genai/proxy"
 	"github.com/stretchr/testify/require"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/pipeline"
 )
 
 func TestRequestTraceTakesOffsetsFromTheRequest(t *testing.T) {
@@ -297,4 +298,160 @@ func TestUsageTrackerBoundsTheFailureWrite(t *testing.T) {
 	_, err := tracker.OnError(context.Background(), req, &llm.HTTPError{StatusCode: http.StatusBadGateway})
 	require.NoError(t, err)
 	require.Less(t, time.Since(start), 2*time.Second, "the hook returns once the timeout expires")
+}
+
+// streamingStub streams chunks, or fails to open the stream with err.
+type streamingStub struct {
+	llm.Client
+	chunks []llm.StreamChunk
+	err    error
+}
+
+func (s *streamingStub) ChatCompletion(context.Context, ...llm.ChatCompletionOptionFunc) (llm.ChatCompletionResponse, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return llm.NewChatCompletionResponse(llm.NewMessage(llm.RoleAssistant, "hi"), llm.NewChatCompletionUsage(1, 1, 2)), nil
+}
+
+func (s *streamingStub) ChatCompletionStream(context.Context, ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	ch := make(chan llm.StreamChunk, len(s.chunks))
+	for _, chunk := range s.chunks {
+		ch <- chunk
+	}
+	close(ch)
+	return ch, nil
+}
+
+// tracedPipelineClient returns a pipeline client over inner, traced into the
+// trace of metadata under a span standing for the node that resolved the
+// model.
+func tracedPipelineClient(inner llm.Client, metadata map[string]any) (*PipelineWrappedClient, *requestTrace, int) {
+	trace := requestTraceOf(metadata)
+	modelSpan := trace.BeginSpan(model.TraceSpan{Kind: model.TraceSpanPipelineNode, Name: "model", Parent: -1})
+	trace.EndSpan(modelSpan, model.TraceSpanOK, 0, "")
+	exec := &pipeline.ForwardExecution{ResolvedClient: inner, ResolvedModel: "real-model", ModelSpan: modelSpan}
+	client := NewPipelineWrappedClient(inner, pipeline.NewEngine(pipeline.NewRegistry()), exec, pipeline.ExecutionContext{}).
+		WithTracer(trace)
+	return client, trace, modelSpan
+}
+
+func callSpans(trace *requestTrace) []model.TraceSpan {
+	var spans []model.TraceSpan
+	for _, span := range trace.usageTrace(time.Time{}).Spans {
+		if span.Kind == model.TraceSpanModelCall {
+			spans = append(spans, span)
+		}
+	}
+	return spans
+}
+
+func TestPipelineClientTracesTheModelCall(t *testing.T) {
+	t.Run("stream", func(t *testing.T) {
+		inner := &streamingStub{chunks: []llm.StreamChunk{
+			llm.NewStreamChunk(llm.NewStreamDelta(llm.RoleAssistant, "Hel")),
+			llm.NewCompleteStreamChunk(llm.NewChatCompletionUsage(1, 1, 2)),
+		}}
+		client, trace, modelSpan := tracedPipelineClient(inner, map[string]any{})
+
+		chunks, err := client.ChatCompletionStream(context.Background())
+		require.NoError(t, err)
+		for range chunks {
+		}
+
+		require.Eventually(t, func() bool {
+			calls := callSpans(trace)
+			return len(calls) == 1 && calls[0].Status == model.TraceSpanOK
+		}, time.Second, time.Millisecond, "the call span closes with the stream")
+		call := callSpans(trace)[0]
+		require.Equal(t, "real-model", call.Name)
+		require.Equal(t, modelSpan, call.Parent, "the call opens under the node that resolved the model")
+	})
+
+	t.Run("truncated stream", func(t *testing.T) {
+		// The provider stops without its completion, the request still alive.
+		inner := &streamingStub{chunks: []llm.StreamChunk{llm.NewStreamChunk(llm.NewStreamDelta(llm.RoleAssistant, "Hel"))}}
+		client, trace, _ := tracedPipelineClient(inner, map[string]any{})
+
+		chunks, err := client.ChatCompletionStream(context.Background())
+		require.NoError(t, err)
+		for range chunks {
+		}
+
+		require.Eventually(t, func() bool {
+			calls := callSpans(trace)
+			return len(calls) == 1 && calls[0].Status == model.TraceSpanError
+		}, time.Second, time.Millisecond)
+		require.Equal(t, "truncated", callSpans(trace)[0].ErrorClass)
+	})
+
+	t.Run("failure", func(t *testing.T) {
+		client, trace, _ := tracedPipelineClient(&streamingStub{err: &llm.HTTPError{StatusCode: http.StatusBadGateway}}, map[string]any{})
+
+		_, err := client.ChatCompletion(context.Background())
+		require.Error(t, err)
+
+		calls := callSpans(trace)
+		require.Len(t, calls, 1)
+		require.Equal(t, model.TraceSpanError, calls[0].Status)
+		require.Equal(t, "http_502", calls[0].ErrorClass)
+	})
+
+	t.Run("upstream attempts nest under the call", func(t *testing.T) {
+		metadata := map[string]any{}
+		failover := newKeyFailoverClient([]keyedClient{
+			{"k1", &stubCompletionClient{err: planExhausted429}},
+			{"k2", &streamingStub{}},
+		}, metadata, nil)
+		client, trace, _ := tracedPipelineClient(failover, metadata)
+
+		_, _ = client.ChatCompletion(context.Background())
+
+		spans := trace.usageTrace(time.Time{}).Spans
+		callIndex := -1
+		for i, span := range spans {
+			if span.Kind == model.TraceSpanModelCall {
+				callIndex = i
+			}
+		}
+		require.NotEqual(t, -1, callIndex)
+		attempts := 0
+		for _, span := range spans {
+			if span.Kind == model.TraceSpanUpstreamAttempt {
+				attempts++
+				require.Equal(t, callIndex, span.Parent)
+			}
+		}
+		require.Equal(t, 2, attempts)
+	})
+}
+
+func TestRequestTraceMarksUnfinishedSpans(t *testing.T) {
+	trace := requestTraceOf(map[string]any{})
+	closed := trace.BeginSpan(model.TraceSpan{Kind: model.TraceSpanPipelineNode, Parent: -1})
+	trace.EndSpan(closed, model.TraceSpanOK, 0, "")
+	trace.BeginSpan(model.TraceSpan{Kind: model.TraceSpanModelCall, Parent: closed})
+
+	got := trace.usageTrace(time.Time{})
+
+	require.Equal(t, model.TraceSpanOK, got.Spans[0].Status)
+	require.Equal(t, model.TraceSpanUnfinished, got.Spans[1].Status)
+	require.Zero(t, got.Spans[1].Duration, "an unfinished span has no known end")
+	trace.EndSpan(-1, model.TraceSpanOK, 0, "")
+}
+
+func TestKeptTraceKeepsAPipeline(t *testing.T) {
+	req := &genaiProxy.ProxyRequest{Metadata: map[string]any{}}
+	require.Nil(t, keptTrace(req), "no span, no trace")
+
+	trace := requestTraceOf(req.Metadata)
+	trace.add(upstreamAttemptSpan("k", nil), time.Now(), time.Now())
+	require.Nil(t, keptTrace(req), "a single attempt is the record's own timing")
+
+	node := trace.BeginSpan(model.TraceSpan{Kind: model.TraceSpanPipelineNode, Parent: -1})
+	trace.EndSpan(node, model.TraceSpanOK, 0, "")
+	require.NotNil(t, keptTrace(req), "a pipeline is kept")
 }

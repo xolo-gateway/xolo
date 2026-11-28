@@ -8,6 +8,7 @@ import (
 	"github.com/bornholm/genai/llm"
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/pipeline"
 )
 
 // Request metadata naming the API key of the provider a request goes through,
@@ -70,7 +71,11 @@ func try[T any](ctx context.Context, c *keyFailoverClient, call func(llm.Client)
 		c.metadata[MetaProviderKeyUsed] = kc.key
 		start := time.Now()
 		res, err = call(kc.client)
-		trace.add(upstreamAttemptSpan(kc.key, err), start, time.Now())
+		// Under the span the call runs in, a fallback candidate's or the
+		// model call's of a pipeline; at the top of the trace otherwise.
+		span := upstreamAttemptSpan(kc.key, err)
+		span.Parent = pipeline.SpanParent(ctx)
+		trace.add(span, start, time.Now())
 		header, exhausted := planExhaustion(err)
 		if !exhausted || i == len(c.clients)-1 {
 			return res, err

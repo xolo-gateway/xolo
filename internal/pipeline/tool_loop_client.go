@@ -2,8 +2,10 @@ package pipeline
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/bornholm/genai/llm"
+	"github.com/xolo-gateway/xolo/internal/core/model"
 )
 
 // DefaultToolLoopMaxIterations bounds the number of LLM round-trips a
@@ -183,7 +185,9 @@ func (c *ToolLoopClient) ChatCompletion(ctx context.Context, funcs ...llm.ChatCo
 			callFuncs = append(callFuncs, toolChoiceFuncs(opts, tools)...)
 		}
 
-		resp, err := c.inner.ChatCompletion(ctx, callFuncs...)
+		turnCtx, turn := StartSpan(ctx, model.TraceSpanModelTurn, strconv.Itoa(i+1), nil)
+		resp, err := c.inner.ChatCompletion(turnCtx, callFuncs...)
+		turn.End(err)
 		if err != nil {
 			return nil, err
 		}
@@ -202,8 +206,8 @@ func (c *ToolLoopClient) ChatCompletion(ctx context.Context, funcs ...llm.ChatCo
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			toolMsg := executeToolCallResilient(ctx, tc, c.tools)
-			if blocked, reason := c.inspectToolResult(ctx, tc.Name(), toolMsg.Content()); blocked {
+			toolMsg, blocked, reason := c.runTool(ctx, tc)
+			if blocked {
 				return nil, &RejectionError{Reason: reason}
 			}
 			messages = append(messages, toolMsg)
@@ -211,6 +215,31 @@ func (c *ToolLoopClient) ChatCompletion(ctx context.Context, funcs ...llm.ChatCo
 	}
 
 	return nil, errTooManyToolIterations
+}
+
+// runTool executes a tool call and inspects its result, under a span named
+// after the tool. blocked reports a result an inspector refused, with its
+// reason.
+func (c *ToolLoopClient) runTool(ctx context.Context, tc llm.ToolCall) (msg llm.ToolMessage, blocked bool, reason string) {
+	toolCtx, span := StartSpan(ctx, model.TraceSpanToolCall, tc.Name(), nil)
+	msg, err := executeToolCallResilient(toolCtx, tc, c.tools)
+	if blocked, reason = c.inspectToolResult(ctx, tc.Name(), msg.Content()); blocked {
+		span.EndWith(model.TraceSpanRejected, "rejected")
+		return msg, true, reason
+	}
+	span.End(err)
+	return msg, false, ""
+}
+
+// streamTurnError returns the error a buffered stream turn ended on, nil when
+// it ended normally.
+func streamTurnError(chunks []llm.StreamChunk) error {
+	for _, chunk := range chunks {
+		if err := chunk.Error(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // inspectToolResult runs the registered inspectors on a fetched tool result.
@@ -227,12 +256,15 @@ func (c *ToolLoopClient) inspectToolResult(ctx context.Context, toolName, conten
 // instead of aborting the whole chat completion with a 500. This lets the
 // model react (apologize, retry differently, answer without the tool)
 // rather than the request failing outright on a transient backend hiccup.
-func executeToolCallResilient(ctx context.Context, tc llm.ToolCall, tools []llm.Tool) llm.ToolMessage {
+//
+// The error is returned alongside the message, for the trace to record the
+// failure the model only reads about.
+func executeToolCallResilient(ctx context.Context, tc llm.ToolCall, tools []llm.Tool) (llm.ToolMessage, error) {
 	toolMsg, err := llm.ExecuteToolCall(ctx, tc, tools...)
 	if err != nil {
-		return llm.NewToolMessage(tc.ID(), llm.NewToolResult("Tool \""+tc.Name()+"\" failed: "+err.Error()))
+		return llm.NewToolMessage(tc.ID(), llm.NewToolResult("Tool \""+tc.Name()+"\" failed: "+err.Error())), err
 	}
-	return toolMsg
+	return toolMsg, nil
 }
 
 // ChatCompletionStream implements llm.Client. Each turn is fully buffered;
@@ -293,13 +325,16 @@ func (c *ToolLoopClient) ChatCompletionStream(ctx context.Context, funcs ...llm.
 				callFuncs = append(callFuncs, toolChoiceFuncs(opts, tools)...)
 			}
 
-			sourceCh, err := c.inner.ChatCompletionStream(ctx, callFuncs...)
+			turnCtx, turn := StartSpan(ctx, model.TraceSpanModelTurn, strconv.Itoa(i+1), nil)
+			sourceCh, err := c.inner.ChatCompletionStream(turnCtx, callFuncs...)
 			if err != nil {
+				turn.End(err)
 				emit(llm.NewErrorStreamChunk(err))
 				return
 			}
 
 			chunks, toolCalls := bufferStreamTurn(sourceCh)
+			turn.End(streamTurnError(chunks))
 
 			if forceFinal || len(toolCalls) == 0 || !c.allKnown(toolCalls) {
 				for _, ch := range chunks {
@@ -316,8 +351,8 @@ func (c *ToolLoopClient) ChatCompletionStream(ctx context.Context, funcs ...llm.
 				if ctx.Err() != nil {
 					return
 				}
-				toolMsg := executeToolCallResilient(ctx, tc, c.tools)
-				if blocked, reason := c.inspectToolResult(ctx, tc.Name(), toolMsg.Content()); blocked {
+				toolMsg, blocked, reason := c.runTool(ctx, tc)
+				if blocked {
 					emit(llm.NewErrorStreamChunk(&RejectionError{Reason: reason}))
 					blockedInLoop = true
 					break

@@ -168,6 +168,9 @@ func (a *PipelineHookAdapter) Priority() int { return 3 }
 // ForwardExecution in req.Metadata for ResolveModel to pick up.
 func (a *PipelineHookAdapter) PreRequest(ctx context.Context, req *genaiProxy.ProxyRequest) (*genaiProxy.HookResult, error) {
 	PopulateMetaFromContext(ctx, req.Metadata)
+	// The nodes of the forward pass, nested pipelines included, record their
+	// spans in the request's trace.
+	ctx = pipeline.WithTracer(ctx, requestTraceOf(req.Metadata))
 
 	// Middlewares wrap the requested model (real or virtual) transparently. If
 	// any apply, they take over resolution before the standard virtual-model and
@@ -568,7 +571,9 @@ func (a *PipelineHookAdapter) ResolveModel(ctx context.Context, req *genaiProxy.
 	req.Metadata[MetaOriginalModel] = req.Model
 	req.Metadata[MetaResolvedModel] = forwardExec.ResolvedModel
 
-	client := NewPipelineWrappedClient(forwardExec.ResolvedClient, a.engine, forwardExec, ec).WithBackwardTimeout(a.backwardTimeout)
+	client := NewPipelineWrappedClient(forwardExec.ResolvedClient, a.engine, forwardExec, ec).
+		WithBackwardTimeout(a.backwardTimeout).
+		WithTracer(requestTraceOf(req.Metadata))
 	return client, forwardExec.ResolvedModel, nil
 }
 
