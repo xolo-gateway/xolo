@@ -45,6 +45,10 @@ plugin-%:
 			-o bin/plugins/$* \
 			./plugins/$*/
 
+# indecis computes the pseudonymizer's entities with Go's portable SIMD:
+# without it, a 500-token text takes about twice as long.
+plugin-pseudonymizer: export GOEXPERIMENT = simd
+
 build-%: generate
 	CGO_ENABLED=0 \
 		go build \

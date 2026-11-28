@@ -142,7 +142,7 @@ func run(m *testing.M) (int, error) {
 		return 1, fmt.Errorf("build server: %w", err)
 	}
 	for _, name := range e2ePlugins {
-		if err := goRun(root, "build", "-o", filepath.Join(pluginsDir, name), "./plugins/"+name); err != nil {
+		if err := goRunEnv(root, pluginBuildEnv[name], "build", "-o", filepath.Join(pluginsDir, name), "./plugins/"+name); err != nil {
 			return 1, fmt.Errorf("build %s plugin: %w", name, err)
 		}
 	}
@@ -202,10 +202,22 @@ func repoRoot() (string, error) {
 	return filepath.Abs(filepath.Join(filepath.Dir(file), "..", ".."))
 }
 
+// pluginBuildEnv holds the build environment of the plugins built as the
+// release builds them (Makefile, .goreleaser.yaml).
+var pluginBuildEnv = map[string][]string{
+	"pseudonymizer": {"GOEXPERIMENT=simd"},
+}
+
 func goRun(dir string, args ...string) error {
+	return goRunEnv(dir, nil, args...)
+}
+
+// goRunEnv runs go with extra environment variables, which override those of
+// the test process.
+func goRunEnv(dir string, extra []string, args ...string) error {
 	cmd := exec.Command("go", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	cmd.Env = append(append(os.Environ(), "CGO_ENABLED=0"), extra...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("go %s: %w\n%s", strings.Join(args, " "), err, out)
