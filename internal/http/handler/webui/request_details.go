@@ -47,6 +47,7 @@ func (h *Handler) getRequestDetails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Level = common.RequestDetailMember
+	in.OwnRequest = true
 	// The member's log shows a cost in the currency of its organization.
 	for _, m := range httpCtx.Memberships(ctx) {
 		if m.OrgID() == record.OrgID() && m.Org() != nil {
@@ -85,6 +86,7 @@ func (h *Handler) getFailureDetails(w http.ResponseWriter, r *http.Request) {
 
 	in := webcommon.RequestFailureDetailsInput(ctx, h.providerStore, failure)
 	in.Level = common.RequestDetailMember
+	in.OwnRequest = true
 
 	templ.Handler(common.RequestDetails(common.BuildRequestDetails(ctx, in))).ServeHTTP(w, r)
 }

@@ -9,12 +9,15 @@ import (
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/core/rbac"
+	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 )
 
 // getUsageRequestDetails serves the details panel of one request of the
-// organization's usage log, with every span of its trace.
+// organization's usage log. Its readers of the providers see every span of
+// its trace (see requestDetailLevel), the others what its author sees.
 //
 // It answers whoever may read the log: usage:read on the organization reads
 // every request, usage:read held on teams only the requests attributed to
@@ -55,7 +58,7 @@ func (h *Handler) getUsageRequestDetails(w http.ResponseWriter, r *http.Request)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	in.Level = common.RequestDetailFull
+	in.Level, in.OwnRequest = h.requestDetailLevel(r, org, record.UserID())
 	in.Caller = h.requestCaller(r, record.ApplicationID(), record.UserID())
 	webcommon.ConvertRequestCost(ctx, h.exchangeRateService, &in, org.Currency())
 
@@ -94,10 +97,33 @@ func (h *Handler) getUsageFailureDetails(w http.ResponseWriter, r *http.Request)
 	}
 
 	in := webcommon.RequestFailureDetailsInput(ctx, h.providerStore, failure)
-	in.Level = common.RequestDetailFull
+	in.Level, in.OwnRequest = h.requestDetailLevel(r, org, failure.UserID)
 	in.Caller = h.requestCaller(r, failure.ApplicationID, failure.UserID)
 
 	templ.Handler(common.RequestDetails(common.BuildRequestDetails(ctx, in))).ServeHTTP(w, r)
+}
+
+// requestDetailLevel returns how much of a request of the organization the
+// viewer sees, and whether they made it. The API keys of the providers, the
+// attempts on them and the pipelines of the organization are shown to whoever
+// reads its providers (providers:read on the organization: its owners and
+// administrators); usage:read alone, which the member role holds, shows what
+// the author of the request sees.
+func (h *Handler) requestDetailLevel(r *http.Request, org model.Organization, author model.UserID) (common.RequestDetailLevel, bool) {
+	ctx := r.Context()
+	own := false
+	if user := httpCtx.User(ctx); user != nil {
+		own = user.ID() == author
+	}
+	perms, err := httpCtx.ResolvePermissions(ctx, org.ID())
+	if err != nil {
+		slog.WarnContext(ctx, "could not resolve permissions, showing the restricted request details", slogx.Error(err))
+		return common.RequestDetailMember, own
+	}
+	if perms.Has(rbac.PermProvidersRead) {
+		return common.RequestDetailFull, own
+	}
+	return common.RequestDetailMember, own
 }
 
 // covers reports whether the viewer may read a request of the organization

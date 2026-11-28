@@ -44,14 +44,20 @@ func TestWebUIRequestDetails(t *testing.T) {
 			must(store.SaveUser(ctx, user))
 		}
 		ownerMembership := model.NewMembership(owner.ID(), own.ID())
+		memberMembership := model.NewMembership(member.ID(), own.ID())
 		must(store.AddMember(ctx, ownerMembership))
-		must(store.AddMember(ctx, model.NewMembership(member.ID(), own.ID())))
+		must(store.AddMember(ctx, memberMembership))
 		must(store.EnsureBuiltinRoles(ctx, own.ID()))
 		roles, err := store.ListOrgRoles(ctx, own.ID())
 		must(err)
 		for _, role := range roles {
-			if role.BuiltinKind() == model.BuiltinKindOwner {
+			switch role.BuiltinKind() {
+			case model.BuiltinKindOwner:
 				must(store.SetMembershipRoles(ctx, ownerMembership.ID(), []model.RoleID{role.ID()}))
+			case model.BuiltinKindMember:
+				// The member role reads the organization's usage, not its
+				// providers.
+				must(store.SetMembershipRoles(ctx, memberMembership.ID(), []model.RoleID{role.ID()}))
 			}
 		}
 
@@ -142,6 +148,23 @@ func TestWebUIRequestDetails(t *testing.T) {
 			}
 			if !strings.Contains(body, "Anthropic plan") {
 				t.Error("the member view does not name the provider that answered")
+			}
+		})
+
+		t.Run("organization view of a usage reader hides the keys", func(t *testing.T) {
+			ownerRequest := record(own.ID(), owner.ID())
+			for _, path := range []string{
+				"/orgs/own/usage/requests/" + string(ownerRequest.ID()),
+				"/orgs/own/usage/requests/" + string(mine.ID()),
+				"/orgs/own/usage/failures/" + string(myFailure.ID),
+			} {
+				rr := get(member, path)
+				if rr.Code != http.StatusOK {
+					t.Fatalf("%s: status = %d: %s", path, rr.Code, rr.Body.String())
+				}
+				if strings.Contains(rr.Body.String(), "key-secret") {
+					t.Errorf("%s: a reader of the usage only sees a provider key", path)
+				}
 			}
 		})
 
