@@ -328,7 +328,8 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		proxy.WithHook(orgModelRouter),
 		proxy.WithHook(proxyAdapter.NewXoloQuotaEnforcer(quotaService, usageStore, providerStore)),
 		proxy.WithHook(subscriptionEnforcer),
-		proxy.WithHook(proxyAdapter.NewXoloUsageTracker(usageStore, providerStore, orgStore, exchangeRateService)),
+		proxy.WithHook(proxyAdapter.NewXoloUsageTracker(usageStore, providerStore, orgStore, exchangeRateService,
+			proxyAdapter.WithFailureRecordTimeout(conf.Usage.FailureRecordTimeout))),
 		proxy.WithHook(proxyAdapter.NewXoloEventEmitterHook(eventEmitter)),
 	)
 

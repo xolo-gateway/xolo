@@ -28,3 +28,24 @@ func TestParse_UsageTracesRetention(t *testing.T) {
 		})
 	}
 }
+
+func TestParse_UsageFailureRecordTimeout(t *testing.T) {
+	t.Setenv("XOLO_SECRET_KEY", testSecretKey)
+	conf, err := Parse()
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if conf.Usage.FailureRecordTimeout != 5*time.Second {
+		t.Errorf("FailureRecordTimeout = %s, want 5s", conf.Usage.FailureRecordTimeout)
+	}
+
+	for value, valid := range map[string]bool{"500ms": true, "5s": true, "1m": true, "0": true, "-1s": false, "2m": false} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("XOLO_SECRET_KEY", testSecretKey)
+			t.Setenv("XOLO_USAGE_FAILURE_RECORD_TIMEOUT", value)
+			if _, err := Parse(); (err == nil) != valid {
+				t.Errorf("%s: got %v", value, err)
+			}
+		})
+	}
+}

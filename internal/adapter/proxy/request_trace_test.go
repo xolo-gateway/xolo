@@ -272,3 +272,29 @@ func TestUsageTrackerRecordsAFailureOnACanceledRequest(t *testing.T) {
 	require.Len(t, usageStore.failures, 1)
 	require.NoError(t, usageStore.failureCtxErr, "the write is detached from the request's cancellation")
 }
+
+// blockingFailureStore never finishes a failure write before its context ends,
+// the way a saturated database behaves.
+type blockingFailureStore struct {
+	fakeUsageStore
+}
+
+func (s *blockingFailureStore) RecordRequestFailure(ctx context.Context, _ *model.RequestFailure) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// TestUsageTrackerBoundsTheFailureWrite asserts that a stuck store delays the
+// error response by the configured timeout at most.
+func TestUsageTrackerBoundsTheFailureWrite(t *testing.T) {
+	_, _, req, llmModel := failureFixture(t)
+	orgID := model.OrgID("org-1")
+	provider := model.NewProvider(orgID, "openrouter", "openrouter", "https://openrouter.ai", "key", "USD")
+	tracker := NewXoloUsageTracker(&blockingFailureStore{}, &fakeProviderStore{provider: provider, llmModel: llmModel}, &fakeOrgStore{},
+		nil, WithFailureRecordTimeout(50*time.Millisecond))
+
+	start := time.Now()
+	_, err := tracker.OnError(context.Background(), req, &llm.HTTPError{StatusCode: http.StatusBadGateway})
+	require.NoError(t, err)
+	require.Less(t, time.Since(start), 2*time.Second, "the hook returns once the timeout expires")
+}

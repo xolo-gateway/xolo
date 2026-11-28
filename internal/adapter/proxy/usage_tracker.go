@@ -20,12 +20,28 @@ import (
 
 // XoloUsageTracker is a PostResponseHook that records one UsageRecord per
 // successful proxy call with cost frozen from the model's pricing, converted
-// to the organization's base currency.
+// to the organization's base currency, and an ErrorHook that records the
+// calls the provider failed.
 type XoloUsageTracker struct {
-	usageStore          port.UsageStore
-	providerStore       port.ProviderStore
-	orgStore            port.OrgStore
-	exchangeRateService *service.ExchangeRateService
+	usageStore           port.UsageStore
+	providerStore        port.ProviderStore
+	orgStore             port.OrgStore
+	exchangeRateService  *service.ExchangeRateService
+	failureRecordTimeout time.Duration
+}
+
+// UsageTrackerOption configures a XoloUsageTracker.
+type UsageTrackerOption func(*XoloUsageTracker)
+
+// WithFailureRecordTimeout bounds the write of a request failure, which runs
+// before the error response is sent: it is how long a slow store may delay
+// that response. A zero or negative timeout keeps the default.
+func WithFailureRecordTimeout(timeout time.Duration) UsageTrackerOption {
+	return func(t *XoloUsageTracker) {
+		if timeout > 0 {
+			t.failureRecordTimeout = timeout
+		}
+	}
 }
 
 func NewXoloUsageTracker(
@@ -33,13 +49,19 @@ func NewXoloUsageTracker(
 	providerStore port.ProviderStore,
 	orgStore port.OrgStore,
 	exchangeRateService *service.ExchangeRateService,
+	options ...UsageTrackerOption,
 ) *XoloUsageTracker {
-	return &XoloUsageTracker{
-		usageStore:          usageStore,
-		providerStore:       providerStore,
-		orgStore:            orgStore,
-		exchangeRateService: exchangeRateService,
+	tracker := &XoloUsageTracker{
+		usageStore:           usageStore,
+		providerStore:        providerStore,
+		orgStore:             orgStore,
+		exchangeRateService:  exchangeRateService,
+		failureRecordTimeout: defaultFailureRecordTimeout,
 	}
+	for _, option := range options {
+		option(tracker)
+	}
+	return tracker
 }
 
 func (t *XoloUsageTracker) Name() string  { return "xolo.usage-tracker" }
@@ -241,10 +263,13 @@ func zeroPlanCost(planCovered bool, cost float64, tokens int) bool {
 
 var _ genaiProxy.PostResponseHook = &XoloUsageTracker{}
 
-// failureRecordTimeout bounds the write of a request failure. The error hooks
-// run on the request's context, which a client hanging up cancels: the write
-// is detached from it, and this keeps a stuck store from holding the handler.
-const failureRecordTimeout = 5 * time.Second
+// defaultFailureRecordTimeout bounds the write of a request failure unless
+// WithFailureRecordTimeout says otherwise. The error hooks run on the
+// request's context, which a client hanging up cancels: the write is detached
+// from it, and this keeps a stuck store from holding the handler. The write
+// runs before the error response is sent, as the usage of a successful request
+// does before its answer: the bound is the latency a slow store may add to it.
+const defaultFailureRecordTimeout = 5 * time.Second
 
 // OnError implements proxy.ErrorHook: it records a call the provider failed
 // before answering anything, so that the request logs show the failures of a
@@ -283,7 +308,7 @@ func (t *XoloUsageTracker) OnError(ctx context.Context, req *genaiProxy.ProxyReq
 	failure.SessionID = req.SessionID
 	failure.Trace = keptTrace(req)
 
-	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), failureRecordTimeout)
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.failureRecordTimeout)
 	defer cancel()
 
 	if failure.ModelID != "" {
