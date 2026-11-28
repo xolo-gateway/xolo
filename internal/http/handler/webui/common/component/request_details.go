@@ -3,7 +3,6 @@ package component
 import (
 	"context"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -14,14 +13,16 @@ import (
 type RequestDetailLevel int
 
 const (
-	// RequestDetailMember is the view of the member who made the request, on
-	// their personal page: the provider that answered, but neither the API
-	// keys of the provider nor the attempts on them, and the pipeline of an
-	// organization's virtual model folded into one row — its routing is the
-	// organization's to know.
+	// RequestDetailMember is the view of whoever may not see how the
+	// organization routes its requests: the member who made the request, on
+	// their personal page, and the usage readers of the organization who do
+	// not read its providers. It shows the provider that answered, but
+	// neither the API keys of the provider nor the attempts on them, and the
+	// pipeline of an organization's virtual model folded into one row. The
+	// pipeline of a personal virtual model is shown to its author only.
 	RequestDetailMember RequestDetailLevel = iota
-	// RequestDetailFull is the view of the organization's usage readers:
-	// every span, the provider keys included.
+	// RequestDetailFull is the view of the organization's readers of its
+	// providers: every span, the provider keys included.
 	RequestDetailFull
 )
 
@@ -41,6 +42,9 @@ type RequestDetailsInput struct {
 	DisplayCost     int64
 	DisplayCurrency string
 	Level           RequestDetailLevel
+	// OwnRequest reports a request the viewer made: the pipeline of their
+	// personal virtual model is theirs to see.
+	OwnRequest bool
 }
 
 // RequestDetailsVModel is the details panel of one request.
@@ -231,7 +235,7 @@ func buildTimeline(ctx context.Context, in RequestDetailsInput, vm RequestDetail
 	var traced []span
 	switch trace := in.Trace; {
 	case trace == nil || len(trace.Spans) == 0:
-	case in.Level == RequestDetailMember && !personalModel(vm.RequestedModel) && hasPipeline(trace):
+	case in.Level == RequestDetailMember && !(in.OwnRequest && personalModel(vm.RequestedModel)) && hasPipeline(trace):
 		folded = true
 		traced = foldedSpans(ctx, in, trace)
 	default:
@@ -305,7 +309,8 @@ func providerLabel(ctx context.Context, in RequestDetailsInput) string {
 // personalModel reports a member's own virtual model, whose pipeline is theirs
 // to see.
 func personalModel(name string) bool {
-	return strings.HasPrefix(name, "~")
+	parsed, ok := model.ParseModelName(name, nil)
+	return ok && parsed.Personal()
 }
 
 func hasPipeline(trace *model.UsageTrace) bool {

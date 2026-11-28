@@ -73,9 +73,18 @@ func TestBuildRequestDetails_MemberViewFoldsAnOrganizationPipeline(t *testing.T)
 	}
 }
 
-func TestBuildRequestDetails_MemberViewOfAPersonalModel(t *testing.T) {
+func TestBuildRequestDetails_MemberViewOfSomeoneElsesPersonalModel(t *testing.T) {
 	vm := BuildRequestDetails(context.Background(), RequestDetailsInput{
 		Record: detailsRecord("~/notes"), Trace: pipelineTrace(), Level: RequestDetailMember,
+	})
+	if !vm.Folded {
+		t.Errorf("rows = %v: the pipeline of another member's personal model is not folded", labels(vm.Timeline))
+	}
+}
+
+func TestBuildRequestDetails_MemberViewOfAPersonalModel(t *testing.T) {
+	vm := BuildRequestDetails(context.Background(), RequestDetailsInput{
+		Record: detailsRecord("~/notes"), Trace: pipelineTrace(), Level: RequestDetailMember, OwnRequest: true,
 	})
 	for _, label := range labels(vm.Timeline) {
 		if label == "key-2" {

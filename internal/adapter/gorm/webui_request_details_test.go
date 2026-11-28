@@ -17,10 +17,11 @@ import (
 )
 
 // TestWebUIRequestDetails asserts who may open the details of a request, and
-// what each view shows of it: the organization's usage readers see every
-// span, provider keys included; the member who made the request sees the
-// provider, but neither the keys nor the attempts on them, and the
-// organization's pipeline folded. A request someone may not read answers the
+// what each view shows of it: in the organization's log, its readers of the
+// providers (owner, administrator) see every span, provider keys included,
+// and its other usage readers the restricted view; the member who made the
+// request sees, on their personal page, the provider, but neither the keys
+// nor the attempts on them, and the organization's pipeline folded. A request someone may not read answers the
 // same 404 as one that does not exist.
 func TestWebUIRequestDetails(t *testing.T) {
 	eachBackend(t, func(t *testing.T, store *xologorm.Store) {
@@ -40,18 +41,31 @@ func TestWebUIRequestDetails(t *testing.T) {
 
 		owner := model.NewUser(tenant.ID(), "test", "owner", "owner@example.test", "Owner", true, model.PlatformRoleUser)
 		member := model.NewUser(tenant.ID(), "test", "member", "member@example.test", "Member", true, model.PlatformRoleUser)
-		for _, user := range []model.User{owner, member} {
+		admin := model.NewUser(tenant.ID(), "test", "admin", "admin@example.test", "Admin", true, model.PlatformRoleUser)
+		for _, user := range []model.User{owner, member, admin} {
 			must(store.SaveUser(ctx, user))
 		}
 		ownerMembership := model.NewMembership(owner.ID(), own.ID())
+		memberMembership := model.NewMembership(member.ID(), own.ID())
 		must(store.AddMember(ctx, ownerMembership))
-		must(store.AddMember(ctx, model.NewMembership(member.ID(), own.ID())))
+		must(store.AddMember(ctx, memberMembership))
+		adminMembership := model.NewMembership(admin.ID(), own.ID())
+		must(store.AddMember(ctx, adminMembership))
 		must(store.EnsureBuiltinRoles(ctx, own.ID()))
 		roles, err := store.ListOrgRoles(ctx, own.ID())
 		must(err)
 		for _, role := range roles {
-			if role.BuiltinKind() == model.BuiltinKindOwner {
+			switch role.BuiltinKind() {
+			case model.BuiltinKindOwner:
 				must(store.SetMembershipRoles(ctx, ownerMembership.ID(), []model.RoleID{role.ID()}))
+			case model.BuiltinKindAdmin:
+				// The administrator reads the providers through the role's
+				// permissions, not through the owner's bypass.
+				must(store.SetMembershipRoles(ctx, adminMembership.ID(), []model.RoleID{role.ID()}))
+			case model.BuiltinKindMember:
+				// The member role reads the organization's usage, not its
+				// providers.
+				must(store.SetMembershipRoles(ctx, memberMembership.ID(), []model.RoleID{role.ID()}))
 			}
 		}
 
@@ -142,6 +156,33 @@ func TestWebUIRequestDetails(t *testing.T) {
 			}
 			if !strings.Contains(body, "Anthropic plan") {
 				t.Error("the member view does not name the provider that answered")
+			}
+		})
+
+		t.Run("organization view of an administrator shows the keys", func(t *testing.T) {
+			rr := get(admin, "/orgs/own/usage/requests/"+string(mine.ID()))
+			if rr.Code != http.StatusOK {
+				t.Fatalf("status = %d: %s", rr.Code, rr.Body.String())
+			}
+			if !strings.Contains(rr.Body.String(), "key-secret-1") {
+				t.Error("an administrator does not see the attempts on the provider keys")
+			}
+		})
+
+		t.Run("organization view of a usage reader hides the keys", func(t *testing.T) {
+			ownerRequest := record(own.ID(), owner.ID())
+			for _, path := range []string{
+				"/orgs/own/usage/requests/" + string(ownerRequest.ID()),
+				"/orgs/own/usage/requests/" + string(mine.ID()),
+				"/orgs/own/usage/failures/" + string(myFailure.ID),
+			} {
+				rr := get(member, path)
+				if rr.Code != http.StatusOK {
+					t.Fatalf("%s: status = %d: %s", path, rr.Code, rr.Body.String())
+				}
+				if strings.Contains(rr.Body.String(), "key-secret") {
+					t.Errorf("%s: a reader of the usage only sees a provider key", path)
+				}
 			}
 		})
 
