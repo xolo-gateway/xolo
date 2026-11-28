@@ -170,6 +170,10 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
     dir: ./plugins/pseudonymizer
     binary: xolo-plugin-pseudonymizer
+    # indecis computes the entities with Go's portable SIMD: without it, a
+    # 500-token text takes about twice as long.
+    env:
+      - GOEXPERIMENT=simd
     flags:
       - -trimpath
     ldflags:
