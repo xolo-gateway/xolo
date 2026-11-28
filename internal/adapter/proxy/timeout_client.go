@@ -41,8 +41,12 @@ func newTimeoutClient(inner llm.Client, timeout time.Duration) llm.Client {
 	return &timeoutClient{inner: inner, timeout: timeout}
 }
 
+// timeoutError is the 504 the client receives. It also wraps
+// errUpstreamTimeout, so that the request logs tell the gateway's own
+// timeout apart from a 504 the provider answered: the provider sent nothing.
 func (c *timeoutClient) timeoutError() error {
-	return llm.NewHTTPError(http.StatusGatewayTimeout, fmt.Sprintf("upstream provider did not answer within %s", c.timeout))
+	return fmt.Errorf("%w: %w", errUpstreamTimeout,
+		llm.NewHTTPError(http.StatusGatewayTimeout, fmt.Sprintf("upstream provider did not answer within %s", c.timeout)))
 }
 
 // translate replaces the context error raised by the watchdog with the 504.

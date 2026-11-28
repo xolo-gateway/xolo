@@ -61,11 +61,14 @@ func TestClassifyUpstreamError(t *testing.T) {
 		status int
 		class  string
 	}{
-		"http":     {&llm.HTTPError{StatusCode: http.StatusBadGateway}, http.StatusBadGateway, "http_502"},
-		"wrapped":  {errors.Join(errors.New("context"), &llm.HTTPError{StatusCode: 429}), 429, "http_429"},
-		"timeout":  {context.DeadlineExceeded, http.StatusGatewayTimeout, "timeout"},
-		"canceled": {context.Canceled, 0, "canceled"},
-		"other":    {errors.New("connection refused to 10.0.0.1"), 0, "error"},
+		"http":    {&llm.HTTPError{StatusCode: http.StatusBadGateway}, http.StatusBadGateway, "http_502"},
+		"wrapped": {errors.Join(errors.New("context"), &llm.HTTPError{StatusCode: 429}), 429, "http_429"},
+		"timeout": {context.DeadlineExceeded, 0, "timeout"},
+		// The gateway's own timeout reaches the client as a 504, but the
+		// provider answered nothing.
+		"gateway timeout": {(&timeoutClient{timeout: time.Second}).timeoutError(), 0, "timeout"},
+		"canceled":        {context.Canceled, 0, "canceled"},
+		"other":           {errors.New("connection refused to 10.0.0.1"), 0, "error"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			status, class := classifyUpstreamError(c.err)

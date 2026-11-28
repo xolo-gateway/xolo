@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"context"
-	"net/http"
 	"strconv"
 	"sync"
 	"time"
@@ -121,13 +120,15 @@ func upstreamAttemptSpan(key model.ProviderKeyID, err error) model.TraceSpan {
 
 // classifyUpstreamError sorts the failure of a call to a provider without
 // keeping its message, which may quote the request or the provider's account.
+// The status is the one the provider answered: a timeout, the gateway's own
+// included, has none, though the client receives a 504.
 func classifyUpstreamError(err error) (status int, class string) {
 	var httpErr *llm.HTTPError
 	switch {
+	case errors.Is(err, errUpstreamTimeout), errors.Is(err, context.DeadlineExceeded):
+		return 0, "timeout"
 	case errors.As(err, &httpErr):
 		return httpErr.StatusCode, "http_" + strconv.Itoa(httpErr.StatusCode)
-	case errors.Is(err, context.DeadlineExceeded):
-		return http.StatusGatewayTimeout, "timeout"
 	case errors.Is(err, context.Canceled):
 		return 0, "canceled"
 	default:
