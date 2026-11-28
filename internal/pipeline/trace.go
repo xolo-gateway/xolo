@@ -146,28 +146,47 @@ func nodeSpanAttributes(node model.PipelineNode, phase string) map[string]string
 	}
 }
 
+// ErrUpstreamTimeout marks the gateway's own timeout on a call to a provider.
+// The client receives a 504 for it, but the provider answered nothing: an
+// error wrapping it is classified as a timeout, whatever HTTP error it also
+// wraps.
+var ErrUpstreamTimeout = errors.New("upstream timeout")
+
+// ErrStreamTruncated is the failure of a stream that ended without its
+// completion, its context still alive: the provider stopped short.
+var ErrStreamTruncated = errors.New("stream ended before completion")
+
 // ClassifyError sorts a failure without keeping its message, which may quote
 // the request or a provider's account: the HTTP status a provider answered
-// and a class, "http_<status>", "timeout", "canceled", "rejected", "access"
-// or "error". A timeout has no status: the provider answered nothing.
+// and a class, "http_<status>", "timeout", "canceled", "truncated",
+// "rejected", "access" or "error". A timeout has no status: the provider
+// answered nothing.
+//
+// A status the provider answered wins over an error that only says it is a
+// timeout: a network error implementing Timeout() bool is a timeout when it
+// carries no status, and keeps the status when it does.
 func ClassifyError(err error) (status int, class string) {
 	var (
 		httpErr      *llm.HTTPError
 		rejectionErr *RejectionError
 		accessErr    *ModelAccessError
+		timeout      interface{ Timeout() bool }
 	)
-	var timeout interface{ Timeout() bool }
 	switch {
-	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, ErrUpstreamTimeout):
 		return 0, "timeout"
 	case errors.Is(err, context.Canceled):
 		return 0, "canceled"
+	case errors.Is(err, ErrStreamTruncated):
+		return 0, "truncated"
 	case errors.As(err, &rejectionErr):
 		return 0, "rejected"
 	case errors.As(err, &accessErr):
 		return 0, "access"
 	case errors.As(err, &httpErr):
 		return httpErr.StatusCode, "http_" + strconv.Itoa(httpErr.StatusCode)
+	case errors.As(err, &timeout) && timeout.Timeout():
+		return 0, "timeout"
 	default:
 		return 0, "error"
 	}

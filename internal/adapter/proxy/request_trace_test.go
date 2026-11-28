@@ -371,6 +371,23 @@ func TestPipelineClientTracesTheModelCall(t *testing.T) {
 		require.Equal(t, modelSpan, call.Parent, "the call opens under the node that resolved the model")
 	})
 
+	t.Run("truncated stream", func(t *testing.T) {
+		// The provider stops without its completion, the request still alive.
+		inner := &streamingStub{chunks: []llm.StreamChunk{llm.NewStreamChunk(llm.NewStreamDelta(llm.RoleAssistant, "Hel"))}}
+		client, trace, _ := tracedPipelineClient(inner, map[string]any{})
+
+		chunks, err := client.ChatCompletionStream(context.Background())
+		require.NoError(t, err)
+		for range chunks {
+		}
+
+		require.Eventually(t, func() bool {
+			calls := callSpans(trace)
+			return len(calls) == 1 && calls[0].Status == model.TraceSpanError
+		}, time.Second, time.Millisecond)
+		require.Equal(t, "truncated", callSpans(trace)[0].ErrorClass)
+	})
+
 	t.Run("failure", func(t *testing.T) {
 		client, trace, _ := tracedPipelineClient(&streamingStub{err: &llm.HTTPError{StatusCode: http.StatusBadGateway}}, map[string]any{})
 

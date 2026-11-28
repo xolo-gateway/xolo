@@ -8,19 +8,15 @@ import (
 
 	"github.com/bornholm/genai/llm"
 	"github.com/pkg/errors"
+	"github.com/xolo-gateway/xolo/internal/pipeline"
 )
 
 // errUpstreamTimeout is the cancellation cause set when the watchdog fires,
-// which tells a context error apart from a client that went away. It says it
-// is a timeout, so that the traces and the request logs, which sort errors
-// through pipeline.ClassifyError, record it as one rather than as the 504 the
-// client receives.
-var errUpstreamTimeout error = upstreamTimeoutError{}
-
-type upstreamTimeoutError struct{}
-
-func (upstreamTimeoutError) Error() string { return "upstream timeout" }
-func (upstreamTimeoutError) Timeout() bool { return true }
+// which tells a context error apart from a client that went away. It is
+// pipeline.ErrUpstreamTimeout, so that the traces and the request logs, which
+// sort errors through pipeline.ClassifyError, record it as a timeout rather
+// than as the 504 the client receives.
+var errUpstreamTimeout = pipeline.ErrUpstreamTimeout
 
 // timeoutClient bounds the time spent waiting on the upstream provider.
 //

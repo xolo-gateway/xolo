@@ -242,10 +242,12 @@ func (e *Engine) RunBackwardWithToolCalls(
 				slog.Any("error", err),
 			)
 			// The trace keeps the nodes that did not run, so that the
-			// missing rewrite shows where it would have been made.
+			// missing rewrite shows where it would have been made, and why:
+			// the pass's deadline, or its cancellation.
+			_, class := ClassifyError(err)
 			for j := i; j >= 0; j-- {
 				_, skipped := StartSpan(ctx, model.TraceSpanPipelineNode, nodeSpanName(exec.ExecutedNodes[j].Node), nodeSpanAttributes(exec.ExecutedNodes[j].Node, "backward"))
-				skipped.EndWith(model.TraceSpanSkipped, "timeout")
+				skipped.EndWith(model.TraceSpanSkipped, class)
 			}
 			break
 		}

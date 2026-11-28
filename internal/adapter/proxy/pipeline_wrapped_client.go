@@ -77,6 +77,15 @@ func (s *callSpan) observe(chunk llm.StreamChunk) {
 	}
 }
 
+// incompleteStream is what a stream that ended without its completion failed
+// on: the caller leaving, or the provider stopping short.
+func incompleteStream(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return pipeline.ErrStreamTruncated
+}
+
 // fail keeps err as what the span ends on, unless an error was seen first.
 func (s *callSpan) fail(err error) {
 	if s.err == nil {
@@ -196,7 +205,7 @@ func (c *PipelineWrappedClient) ChatCompletionStream(ctx context.Context, funcs 
 		// The call ends with the stream, before the backward pass and the
 		// emission of the buffered answer.
 		if !complete {
-			call.fail(ctx.Err())
+			call.fail(incompleteStream(ctx))
 		}
 		call.end()
 
@@ -360,7 +369,7 @@ func (c *PipelineWrappedClient) streamPassthrough(ctx context.Context, sourceCh 
 			}
 		}
 		if !complete {
-			call.fail(ctx.Err())
+			call.fail(incompleteStream(ctx))
 		}
 		call.end()
 

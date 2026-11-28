@@ -113,8 +113,13 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 				}
 			}
 
-			if closes && !ran && !sendAll(flush(chunk.Error() != nil)) {
-				return
+			if closes && !ran {
+				// The model has answered: its call ends here, before the
+				// backward pass the flush runs, as on the other paths.
+				call.end()
+				if !sendAll(flush(chunk.Error() != nil)) {
+					return
+				}
 			}
 			if !send(chunk) {
 				return
@@ -124,6 +129,8 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 		// Cut short before message_delta: the client still gets what was
 		// produced, restored.
 		if !ran {
+			call.fail(incompleteStream(ctx))
+			call.end()
 			sendAll(flush(true))
 		}
 	}()

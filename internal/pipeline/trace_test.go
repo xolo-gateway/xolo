@@ -3,8 +3,10 @@ package pipeline_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/bornholm/genai/llm"
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -53,12 +55,18 @@ func TestStartSpan_NestsUnderTheCurrentSpan(t *testing.T) {
 	}
 }
 
-// timeoutError is a timeout of the gateway's own, which a client receives as
-// an HTTP 504 the provider never sent.
-type timeoutError struct{ *llm.HTTPError }
+// netTimeout is a network error saying it is a timeout, optionally carrying
+// the HTTP error a provider answered.
+type netTimeout struct{ http *llm.HTTPError }
 
-func (timeoutError) Timeout() bool { return true }
-func (e timeoutError) Unwrap() error { return e.HTTPError }
+func (netTimeout) Error() string { return "i/o timeout" }
+func (netTimeout) Timeout() bool { return true }
+func (e netTimeout) Unwrap() error {
+	if e.http == nil {
+		return nil
+	}
+	return e.http
+}
 
 func TestClassifyError(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -66,14 +74,21 @@ func TestClassifyError(t *testing.T) {
 		status int
 		class  string
 	}{
-		"http":            {&llm.HTTPError{StatusCode: http.StatusBadGateway}, http.StatusBadGateway, "http_502"},
-		"wrapped http":    {errors.Join(errors.New("context"), &llm.HTTPError{StatusCode: 429}), 429, "http_429"},
-		"deadline":        {context.DeadlineExceeded, 0, "timeout"},
-		"gateway timeout": {timeoutError{&llm.HTTPError{StatusCode: http.StatusGatewayTimeout}}, 0, "timeout"},
-		"canceled":        {context.Canceled, 0, "canceled"},
-		"rejected":        {&pipeline.RejectionError{Reason: "no"}, 0, "rejected"},
-		"access":          {&pipeline.ModelAccessError{Name: "org/secret"}, 0, "access"},
-		"other":           {errors.New("connection refused to 10.0.0.1"), 0, "error"},
+		"http":         {&llm.HTTPError{StatusCode: http.StatusBadGateway}, http.StatusBadGateway, "http_502"},
+		"wrapped http": {errors.Join(errors.New("context"), &llm.HTTPError{StatusCode: 429}), 429, "http_429"},
+		"deadline":     {context.DeadlineExceeded, 0, "timeout"},
+		// The gateway's own timeout reaches the client as a 504 the provider
+		// never sent.
+		"gateway timeout": {fmt.Errorf("%w: %w", pipeline.ErrUpstreamTimeout, &llm.HTTPError{StatusCode: http.StatusGatewayTimeout}), 0, "timeout"},
+		"network timeout": {netTimeout{}, 0, "timeout"},
+		// A status the provider answered wins over an error that only says
+		// it is a timeout.
+		"timeout with a provider status": {netTimeout{&llm.HTTPError{StatusCode: http.StatusBadGateway}}, http.StatusBadGateway, "http_502"},
+		"truncated":                      {pipeline.ErrStreamTruncated, 0, "truncated"},
+		"canceled":                       {context.Canceled, 0, "canceled"},
+		"rejected":                       {&pipeline.RejectionError{Reason: "no"}, 0, "rejected"},
+		"access":                         {&pipeline.ModelAccessError{Name: "org/secret"}, 0, "access"},
+		"other":                          {errors.New("connection refused to 10.0.0.1"), 0, "error"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			status, class := pipeline.ClassifyError(c.err)
@@ -251,30 +266,68 @@ func TestTrace_ToolLoop(t *testing.T) {
 	}
 }
 
-// TestTrace_BackwardOutOfTime asserts that the nodes a backward pass skips for
-// want of time are kept in the trace, marked so.
+// TestTrace_BackwardOutOfTime asserts that the nodes a backward pass skips are
+// kept in the trace, marked so, with the cause of the skip.
 func TestTrace_BackwardOutOfTime(t *testing.T) {
+	expired := func(parent context.Context) (context.Context, context.CancelFunc) {
+		return context.WithDeadline(parent, time.Now().Add(-time.Second))
+	}
+	for name, c := range map[string]struct {
+		end   func(context.Context) (context.Context, context.CancelFunc)
+		class string
+	}{
+		"deadline": {expired, "timeout"},
+		"canceled": {func(parent context.Context) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(parent)
+			cancel()
+			return ctx, cancel
+		}, "canceled"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tracer := pipelinetest.NewTracer()
+			ctx, cancel := c.end(pipeline.WithTracer(context.Background(), tracer))
+			defer cancel()
+			engine := pipeline.NewEngine(pipeline.NewRegistry())
+			exec := &pipeline.ForwardExecution{ExecutedNodes: []pipeline.ExecutedNode{
+				{Node: model.PipelineNode{ID: "first", Type: model.NodeTypePlugin}},
+				{Node: model.PipelineNode{ID: "second", Type: model.NodeTypePlugin}},
+			}}
+
+			if _, err := engine.RunBackward(ctx, exec, "texte", nil, false); err != nil {
+				t.Fatalf("RunBackward: %v", err)
+			}
+
+			spans := spansOf(tracer, model.TraceSpanPipelineNode)
+			if len(spans) != 2 {
+				t.Fatalf("spans = %+v, want one per skipped node", spans)
+			}
+			for _, span := range spans {
+				if span.Status != model.TraceSpanSkipped || span.ErrorClass != c.class || span.Attributes["phase"] != "backward" {
+					t.Errorf("span = %+v, want a skipped backward node, class %q", span, c.class)
+				}
+			}
+		})
+	}
+}
+
+// TestTrace_FailingTool asserts that a tool whose run failed is recorded as a
+// failure, though the model only reads about it in the tool's result.
+func TestTrace_FailingTool(t *testing.T) {
 	tracer := pipelinetest.NewTracer()
-	ctx, cancel := context.WithCancel(pipeline.WithTracer(context.Background(), tracer))
-	cancel()
-	engine := pipeline.NewEngine(pipeline.NewRegistry())
-	exec := &pipeline.ForwardExecution{ExecutedNodes: []pipeline.ExecutedNode{
-		{Node: model.PipelineNode{ID: "first", Type: model.NodeTypePlugin}},
-		{Node: model.PipelineNode{ID: "second", Type: model.NodeTypePlugin}},
+	ctx := pipeline.WithTracer(context.Background(), tracer)
+	inner := &scriptedClient{responses: []*scriptedResponse{
+		{toolCalls: []llm.ToolCall{llm.NewToolCall("call-1", "search", `{}`)}},
+		{content: "final answer"},
 	}}
+	c := pipeline.NewToolLoopClient(inner, []llm.Tool{newFailingTool("search", &llm.HTTPError{StatusCode: http.StatusTooManyRequests})}, 0, 0, nil)
 
-	if _, err := engine.RunBackward(ctx, exec, "texte", nil, false); err != nil {
-		t.Fatalf("RunBackward: %v", err)
+	if _, err := c.ChatCompletion(ctx, llm.WithMessages(llm.NewMessage(llm.RoleUser, "hi"))); err != nil {
+		t.Fatalf("ChatCompletion: %v", err)
 	}
 
-	spans := spansOf(tracer, model.TraceSpanPipelineNode)
-	if len(spans) != 2 {
-		t.Fatalf("spans = %+v, want one per skipped node", spans)
-	}
-	for _, span := range spans {
-		if span.Status != model.TraceSpanSkipped || span.ErrorClass != "timeout" || span.Attributes["phase"] != "backward" {
-			t.Errorf("span = %+v, want a skipped backward node", span)
-		}
+	tools := spansOf(tracer, model.TraceSpanToolCall)
+	if len(tools) != 1 || tools[0].Status != model.TraceSpanError || tools[0].ErrorClass != "http_429" {
+		t.Errorf("tool spans = %+v, want the failed search", tools)
 	}
 }
 

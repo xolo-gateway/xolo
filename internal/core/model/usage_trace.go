@@ -17,8 +17,13 @@ const (
 	// graph.
 	TraceSpanPipelineNode TraceSpanKind = "pipeline_node"
 	// TraceSpanModelCall is the call to the model a pipeline resolved, under
-	// the span of the node that resolved it. For a stream it lasts until the
-	// stream ends.
+	// the span of the node that resolved it, the innermost one when pipelines
+	// nest. For a stream it lasts until the stream ends.
+	//
+	// It starts after its parent ended: a node's span times the node's own
+	// work, the resolution of a client for a model node, and the call it
+	// leads to is attributed to it without being counted in it. A reader
+	// wanting a model node's wall time takes the union with its descendants.
 	TraceSpanModelCall TraceSpanKind = "model_call"
 	// TraceSpanModelCandidate is one model a fallback node tried, named after
 	// it. For a stream it covers the wait for its first chunk.
@@ -94,6 +99,10 @@ type TraceSpan struct {
 // UsageTrace is the spans recorded during one proxy call, kept beside its
 // usage record when they say more than the record does: several upstream
 // attempts, or the nodes of a pipeline.
+//
+// The spans form a tree through TraceSpan.Parent. Their order in Spans is the
+// order they were opened in and carries no other meaning: the backward pass,
+// for one, opens its spans in the reverse order of the graph.
 type UsageTrace struct {
 	Spans []TraceSpan
 	// Truncated marks a trace that reached MaxTraceSpans and dropped the

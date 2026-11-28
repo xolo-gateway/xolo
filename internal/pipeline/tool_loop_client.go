@@ -222,12 +222,12 @@ func (c *ToolLoopClient) ChatCompletion(ctx context.Context, funcs ...llm.ChatCo
 // reason.
 func (c *ToolLoopClient) runTool(ctx context.Context, tc llm.ToolCall) (msg llm.ToolMessage, blocked bool, reason string) {
 	toolCtx, span := StartSpan(ctx, model.TraceSpanToolCall, tc.Name(), nil)
-	msg = executeToolCallResilient(toolCtx, tc, c.tools)
+	msg, err := executeToolCallResilient(toolCtx, tc, c.tools)
 	if blocked, reason = c.inspectToolResult(ctx, tc.Name(), msg.Content()); blocked {
 		span.EndWith(model.TraceSpanRejected, "rejected")
 		return msg, true, reason
 	}
-	span.End(nil)
+	span.End(err)
 	return msg, false, ""
 }
 
@@ -256,12 +256,15 @@ func (c *ToolLoopClient) inspectToolResult(ctx context.Context, toolName, conten
 // instead of aborting the whole chat completion with a 500. This lets the
 // model react (apologize, retry differently, answer without the tool)
 // rather than the request failing outright on a transient backend hiccup.
-func executeToolCallResilient(ctx context.Context, tc llm.ToolCall, tools []llm.Tool) llm.ToolMessage {
+//
+// The error is returned alongside the message, for the trace to record the
+// failure the model only reads about.
+func executeToolCallResilient(ctx context.Context, tc llm.ToolCall, tools []llm.Tool) (llm.ToolMessage, error) {
 	toolMsg, err := llm.ExecuteToolCall(ctx, tc, tools...)
 	if err != nil {
-		return llm.NewToolMessage(tc.ID(), llm.NewToolResult("Tool \""+tc.Name()+"\" failed: "+err.Error()))
+		return llm.NewToolMessage(tc.ID(), llm.NewToolResult("Tool \""+tc.Name()+"\" failed: "+err.Error())), err
 	}
-	return toolMsg
+	return toolMsg, nil
 }
 
 // ChatCompletionStream implements llm.Client. Each turn is fully buffered;
