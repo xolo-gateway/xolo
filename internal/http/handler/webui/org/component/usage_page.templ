@@ -3,6 +3,7 @@ package component
 import (
 	"context"
 	"fmt"
+	"github.com/xolo-gateway/xolo/internal/core/model"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/chart"
@@ -329,75 +330,81 @@ templ OrgUsagePage(vmodel OrgUsagePageVModel) {
 								@table.Head() {
 									{ i18n.T(ctx, "org.usage.records.status") }
 								}
+								@table.Head(table.HeadProps{Class: "w-0"}) {
+									<span class="sr-only">{ i18n.T(ctx, "request_details.open") }</span>
+								}
 							}
 							@table.Body() {
 								for _, dr := range vmodel.Records {
-									@table.Row() {
-										@table.Cell() {
-											@common.Mono(dr.Record.CreatedAt().Format("02/01 15:04:05"))
-										}
-										@table.Cell() {
-											{ displayOwner(vmodel.Users, vmodel.ApplicationsMap, dr.Record) }
-										}
-										@table.Cell(table.CellProps{Class: "font-mono text-xs"}) {
-											{ dr.DisplayModelName }
-										}
-										@table.Cell(table.CellProps{Class: "text-right tnum"}) {
-											<span class="inline-flex items-center gap-1.5">
-												{ fmt.Sprintf("%d / %d", dr.Record.PromptTokens(), dr.Record.CompletionTokens()) }
-												if dr.Record.CachedTokens() > 0 {
+									if dr.Failure != nil {
+										@orgFailureRow(vmodel, dr.Failure)
+									} else {
+										@table.Row() {
+											@table.Cell() {
+												@common.Mono(dr.Record.CreatedAt().Format("02/01 15:04:05"))
+											}
+											@table.Cell() {
+												{ displayOwner(vmodel.Users, vmodel.ApplicationsMap, dr.Record) }
+											}
+											@table.Cell(table.CellProps{Class: "font-mono text-xs"}) {
+												{ dr.DisplayModelName }
+											}
+											@table.Cell(table.CellProps{Class: "text-right tnum"}) {
+												<span class="inline-flex items-center gap-1.5">
+													{ fmt.Sprintf("%d / %d", dr.Record.PromptTokens(), dr.Record.CompletionTokens()) }
+													if dr.Record.CachedTokens() > 0 {
+														<span
+															title={ i18n.T(ctx, "org.usage.records.cached_tokens", dr.Record.CachedTokens()) }
+															class="cursor-help text-muted-foreground"
+														>
+															@icon.DatabaseZap(icon.Props{Class: "size-3.5"})
+														</span>
+													}
+												</span>
+											}
+											@table.Cell(table.CellProps{Class: "text-right"}) {
+												@common.RequestLatencyCell(dr.Record.Timing())
+											}
+											@table.Cell(table.CellProps{Class: "text-right tnum"}) {
+												<span class="inline-flex items-center gap-1.5">
+													if dr.Converted {
+														<span
+															title={ common.FormatCost(ctx, dr.Record.Cost(), dr.Record.Currency()) }
+															class="cursor-help underline decoration-dotted"
+														>
+															{ common.FormatCost(ctx, dr.DisplayCost, dr.DisplayCurrency) }
+														</span>
+													} else {
+														{ common.FormatCost(ctx, dr.DisplayCost, dr.DisplayCurrency) }
+													}
+													if dr.Record.PlanCovered() {
+														<span
+															title={ i18n.T(ctx, "org.usage.records.plan_covered") }
+															class="cursor-help text-muted-foreground"
+														>
+															@icon.Receipt(icon.Props{Class: "size-3.5"})
+														</span>
+													}
+												</span>
+											}
+											@table.Cell(table.CellProps{Class: "text-right tnum text-muted-foreground"}) {
+												if dr.EnergyWh > 0 {
 													<span
-														title={ i18n.T(ctx, "org.usage.records.cached_tokens", dr.Record.CachedTokens()) }
-														class="cursor-help text-muted-foreground"
-													>
-														@icon.DatabaseZap(icon.Props{Class: "size-3.5"})
-													</span>
-												}
-											</span>
-										}
-										// TODO(rework-ux): la maquette affiche la latence et le
-										// code de statut de chaque appel. model.UsageRecord ne
-										// porte ni l'un ni l'autre — le proxy n'enregistre que la
-										// consommation, pas l'issue de la requête (cf. lot 7).
-										@table.Cell(table.CellProps{Class: "text-right"}) {
-											@common.PendingValue(i18n.T(ctx, "org.usage.records.latency_pending"))
-										}
-										@table.Cell(table.CellProps{Class: "text-right tnum"}) {
-											<span class="inline-flex items-center gap-1.5">
-												if dr.Converted {
-													<span
-														title={ common.FormatCost(ctx, dr.Record.Cost(), dr.Record.Currency()) }
+														title={ i18n.T(ctx, "org.usage.records.energy_range", common.FormatEnergyWh(ctx, dr.EnergyLowWh), common.FormatEnergyWh(ctx, dr.EnergyHighWh), common.FormatCO2Grams(ctx, dr.CO2GramsMid)) }
 														class="cursor-help underline decoration-dotted"
 													>
-														{ common.FormatCost(ctx, dr.DisplayCost, dr.DisplayCurrency) }
+														{ common.FormatEnergyWh(ctx, dr.EnergyWh) }
 													</span>
 												} else {
-													{ common.FormatCost(ctx, dr.DisplayCost, dr.DisplayCurrency) }
+													—
 												}
-												if dr.Record.PlanCovered() {
-													<span
-														title={ i18n.T(ctx, "org.usage.records.plan_covered") }
-														class="cursor-help text-muted-foreground"
-													>
-														@icon.Receipt(icon.Props{Class: "size-3.5"})
-													</span>
-												}
-											</span>
-										}
-										@table.Cell(table.CellProps{Class: "text-right tnum text-muted-foreground"}) {
-											if dr.EnergyWh > 0 {
-												<span
-													title={ i18n.T(ctx, "org.usage.records.energy_range", common.FormatEnergyWh(ctx, dr.EnergyLowWh), common.FormatEnergyWh(ctx, dr.EnergyHighWh), common.FormatCO2Grams(ctx, dr.CO2GramsMid)) }
-													class="cursor-help underline decoration-dotted"
-												>
-													{ common.FormatEnergyWh(ctx, dr.EnergyWh) }
-												</span>
-											} else {
-												—
 											}
-										}
-										@table.Cell() {
-											@common.PendingValue(i18n.T(ctx, "org.usage.records.status_pending"))
+											@table.Cell() {
+												@common.RequestStatusCell(dr.Record)
+											}
+											@table.Cell(table.CellProps{Class: "w-0 text-right"}) {
+												@common.RequestDetailsTrigger(common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/usage/requests/", string(dr.Record.ID()))))
+											}
 										}
 									}
 								}
@@ -420,6 +427,7 @@ templ OrgUsagePage(vmodel OrgUsagePageVModel) {
 					}
 				}
 			}
+			@common.RequestDetailsSheet()
 			if len(vmodel.Records) > 0 {
 				@pagination.Pagination() {
 					@pagination.Content() {
@@ -602,5 +610,39 @@ func usageBudgetTitle(ctx context.Context, periodLabel string) string {
 		return i18n.T(ctx, "org.usage.budget.title_daily")
 	default:
 		return i18n.T(ctx, "org.usage.budget.title_monthly")
+	}
+}
+
+// orgFailureRow renders a request of the log the provider failed: no tokens,
+// cost nor energy, how it failed in place of its status.
+templ orgFailureRow(vmodel OrgUsagePageVModel, failure *model.RequestFailure) {
+	@table.Row() {
+		@table.Cell() {
+			@common.Mono(failure.CreatedAt.Format("02/01 15:04:05"))
+		}
+		@table.Cell() {
+			{ displayRequestOwner(vmodel.Users, vmodel.ApplicationsMap, failure.ApplicationID, failure.UserID) }
+		}
+		@table.Cell(table.CellProps{Class: "font-mono text-xs"}) {
+			{ failure.ProxyModelName }
+		}
+		@table.Cell(table.CellProps{Class: "text-right text-muted-foreground"}) {
+			—
+		}
+		@table.Cell(table.CellProps{Class: "text-right"}) {
+			@common.RequestLatencyCell(failure.Timing)
+		}
+		@table.Cell(table.CellProps{Class: "text-right text-muted-foreground"}) {
+			—
+		}
+		@table.Cell(table.CellProps{Class: "text-right text-muted-foreground"}) {
+			—
+		}
+		@table.Cell() {
+			@common.RequestFailureCell(failure)
+		}
+		@table.Cell(table.CellProps{Class: "w-0 text-right"}) {
+			@common.RequestDetailsTrigger(common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/usage/failures/", string(failure.ID))))
+		}
 	}
 }

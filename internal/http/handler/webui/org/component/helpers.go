@@ -18,16 +18,17 @@ import (
 )
 
 func displayOwner(users map[model.UserID]model.User, apps map[model.ApplicationID]model.Application, rec model.UsageRecord) string {
-	// Check if this is an Application record (has non-empty ApplicationID)
-	appID := rec.ApplicationID()
+	return displayRequestOwner(users, apps, rec.ApplicationID(), rec.UserID())
+}
+
+// displayRequestOwner names who made a request: the application, or the user.
+func displayRequestOwner(users map[model.UserID]model.User, apps map[model.ApplicationID]model.Application, appID model.ApplicationID, uid model.UserID) string {
 	if appID != "" {
 		if app, ok := apps[appID]; ok {
 			return app.Name()
 		}
 		return string(appID)
 	}
-	// Otherwise it's a User record
-	uid := rec.UserID()
 	if u, ok := users[uid]; ok {
 		return u.DisplayName()
 	}

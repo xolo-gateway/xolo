@@ -118,6 +118,8 @@ func NewHandler(
 	h.mux.Handle("POST /no-org/invitations/{tokenID}/decline", http.HandlerFunc(h.declineInvitation))
 	mount(h.mux, "/switcher", isActive(http.HandlerFunc(h.getSwitcherFragment)))
 	mount(h.mux, "/usage", isActive(http.HandlerFunc(h.getDashboardPage)))
+	h.mux.Handle("GET /usage/requests/{id}", isActive(http.HandlerFunc(h.getRequestDetails)))
+	h.mux.Handle("GET /usage/failures/{id}", isActive(http.HandlerFunc(h.getFailureDetails)))
 	mount(h.mux, "/events", isActive(http.HandlerFunc(h.getPersonalEventsRedirect)))
 	hasModelAccess := authz.Middleware(http.HandlerFunc(h.getForbiddenPage), h.canAccessModelsPage())
 	mount(h.mux, "/models", isActive(hasModelAccess(http.HandlerFunc(h.getModelsPage))))

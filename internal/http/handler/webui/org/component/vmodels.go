@@ -196,7 +196,10 @@ type OrgSettingsPageVModel struct {
 }
 
 type OrgDisplayUsageRecord struct {
+	// Record is the request, unless the provider failed it: Failure is then
+	// set instead, and the cost and energy fields are zero.
 	Record           model.UsageRecord
+	Failure          *model.RequestFailure
 	DisplayModelName string // display name: "virtual -> resolved" or just the model name
 	DisplayCost      int64
 	DisplayCurrency  string

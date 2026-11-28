@@ -1,0 +1,136 @@
+package component
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/xolo-gateway/xolo/internal/core/model"
+)
+
+func detailsRecord(proxyName string) *model.BaseUsageRecord {
+	r := model.NewUsageRecord(model.NewUserID(), "", model.NewOrgID(), "", model.NewProviderID(), model.NewLLMModelID(),
+		proxyName, "", 100, 0, 300, 0, "EUR", model.CostSourceComputed, "")
+	routing, firstOutput, upstream := 4*time.Millisecond, 200*time.Millisecond, 2200*time.Millisecond
+	r.SetTiming(model.UsageTiming{Routing: &routing, FirstOutput: &firstOutput, Upstream: &upstream})
+	return r
+}
+
+func pipelineTrace() *model.UsageTrace {
+	return &model.UsageTrace{Spans: []model.TraceSpan{
+		{Kind: model.TraceSpanPipelineNode, Name: "model", Parent: -1, Start: time.Millisecond, Duration: time.Millisecond,
+			Status: model.TraceSpanOK, Attributes: map[string]string{"node_id": "llm", "node_type": "model", "phase": "forward"}},
+		{Kind: model.TraceSpanModelCall, Name: "org/claude", Parent: 0, Start: 4 * time.Millisecond, Duration: 2200 * time.Millisecond, Status: model.TraceSpanOK},
+		{Kind: model.TraceSpanUpstreamAttempt, Name: "key-2", Parent: 1, Start: 4 * time.Millisecond, Duration: 2200 * time.Millisecond, Status: model.TraceSpanOK},
+	}}
+}
+
+func labels(rows []TimelineRow) []string {
+	out := make([]string, len(rows))
+	for i, row := range rows {
+		out[i] = row.Label
+	}
+	return out
+}
+
+func TestBuildRequestDetails_FullViewShowsEverySpan(t *testing.T) {
+	vm := BuildRequestDetails(context.Background(), RequestDetailsInput{
+		Record: detailsRecord("org-router"), Trace: pipelineTrace(), ProviderName: "Anthropic", Level: RequestDetailFull,
+	})
+	got := labels(vm.Timeline)
+	want := []string{"Routage", "model", "org/claude", "key-2", "Génération"}
+	if len(got) != len(want) {
+		t.Fatalf("rows = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("rows = %v, want %v", got, want)
+		}
+	}
+	if vm.Timeline[3].Depth != 2 {
+		t.Errorf("the attempt sits at depth %d, want 2 (under the call, under the node)", vm.Timeline[3].Depth)
+	}
+	if vm.Folded {
+		t.Error("the full view folds nothing")
+	}
+	if vm.Throughput != 150 {
+		t.Errorf("throughput = %v, want 150 tokens/s", vm.Throughput)
+	}
+}
+
+func TestBuildRequestDetails_MemberViewFoldsAnOrganizationPipeline(t *testing.T) {
+	vm := BuildRequestDetails(context.Background(), RequestDetailsInput{
+		Record: detailsRecord("org-router"), Trace: pipelineTrace(), ProviderName: "Anthropic", Level: RequestDetailMember,
+	})
+	got := labels(vm.Timeline)
+	want := []string{"Routage", "Pipeline", "Anthropic", "Génération"}
+	if len(got) != len(want) || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("rows = %v, want %v", got, want)
+	}
+	if !vm.Folded {
+		t.Error("an organization pipeline is not marked folded")
+	}
+}
+
+func TestBuildRequestDetails_MemberViewOfAPersonalModel(t *testing.T) {
+	vm := BuildRequestDetails(context.Background(), RequestDetailsInput{
+		Record: detailsRecord("~/notes"), Trace: pipelineTrace(), Level: RequestDetailMember,
+	})
+	for _, label := range labels(vm.Timeline) {
+		if label == "key-2" {
+			t.Error("the member sees an API key of the provider")
+		}
+	}
+	if vm.Folded {
+		t.Error("a personal virtual model is folded: its pipeline is the member's own")
+	}
+	if got := labels(vm.Timeline); len(got) != 4 || got[1] != "model" {
+		t.Errorf("rows = %v, want the personal pipeline in full, without the attempt", got)
+	}
+}
+
+func TestBuildRequestDetails_WithoutTiming(t *testing.T) {
+	r := model.NewUsageRecord(model.NewUserID(), "", model.NewOrgID(), "", model.NewProviderID(), model.NewLLMModelID(),
+		"m", "", 1, 0, 1, 0, "EUR", model.CostSourceComputed, "")
+	vm := BuildRequestDetails(context.Background(), RequestDetailsInput{Record: r, Level: RequestDetailFull})
+	if len(vm.Timeline) != 0 || vm.Latency != nil || vm.Throughput != 0 {
+		t.Errorf("a record without timing gets %+v", vm)
+	}
+}
+
+func TestBuildRequestDetails_Failure(t *testing.T) {
+	f := model.NewRequestFailure()
+	f.ProxyModelName = "org/claude"
+	f.HTTPStatus = 502
+	upstream := 900 * time.Millisecond
+	routing := 3 * time.Millisecond
+	f.Timing = model.UsageTiming{Routing: &routing, Upstream: &upstream}
+	f.ProviderKeyID = "key-2"
+	f.Trace = &model.UsageTrace{Spans: []model.TraceSpan{
+		{Kind: model.TraceSpanUpstreamAttempt, Name: "key-2", Parent: -1, Start: 3 * time.Millisecond, Duration: 900 * time.Millisecond,
+			Status: model.TraceSpanError, HTTPStatus: 502, ErrorClass: "http_502"},
+	}}
+
+	full := BuildRequestDetails(context.Background(), RequestDetailsInput{Failure: f, ProviderName: "Anthropic", Level: RequestDetailFull})
+	if full.Failure != "HTTP 502" {
+		t.Errorf("failure = %q, want HTTP 502", full.Failure)
+	}
+	if got := labels(full.Timeline); len(got) != 2 || got[1] != "key-2" {
+		t.Errorf("rows = %v, want the routing then the attempt", got)
+	}
+	if full.ProviderKey != "key-2" {
+		t.Errorf("provider key = %q", full.ProviderKey)
+	}
+
+	member := BuildRequestDetails(context.Background(), RequestDetailsInput{Failure: f, ProviderName: "Anthropic", Level: RequestDetailMember})
+	got := labels(member.Timeline)
+	if len(got) != 2 || got[1] != "Anthropic" {
+		t.Errorf("rows = %v, want the routing then the provider, without the attempt", got)
+	}
+	if member.Timeline[1].Tone != ToneNegative {
+		t.Errorf("the provider row of a failure has tone %v", member.Timeline[1].Tone)
+	}
+	if member.ProviderKey != "" {
+		t.Errorf("the member sees the provider key %q", member.ProviderKey)
+	}
+}

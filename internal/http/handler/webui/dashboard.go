@@ -136,8 +136,9 @@ func (h *Handler) getDashboardPage(w http.ResponseWriter, r *http.Request) {
 		agg.Currency = displayCurrency
 	}
 
-	// Paginated records
-	records, err := h.usageStore.QueryUsage(ctx, port.UsageFilter{
+	// Paginated requests: the usage records and, between them, the requests
+	// the providers failed.
+	entries, err := h.usageStore.QueryRequestLog(ctx, port.UsageFilter{
 		UserID: &userID,
 		Since:  &since,
 		Limit:  intPtr(dashboardPageSize + 1),
@@ -145,12 +146,18 @@ func (h *Handler) getDashboardPage(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "could not query usage records", slogx.Error(err))
-		records = nil
+		entries = nil
 	}
 
-	hasNext := len(records) > dashboardPageSize
+	hasNext := len(entries) > dashboardPageSize
 	if hasNext {
-		records = records[:dashboardPageSize]
+		entries = entries[:dashboardPageSize]
+	}
+	var records []model.UsageRecord
+	for _, e := range entries {
+		if e.Record != nil {
+			records = append(records, e.Record)
+		}
 	}
 
 	// Build org name map for the table
@@ -269,8 +276,13 @@ func (h *Handler) getDashboardPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Build display records with cost converted to org currency where needed
-	displayRecords := make([]component.DisplayUsageRecord, 0, len(records))
-	for _, rec := range records {
+	displayRecords := make([]component.DisplayUsageRecord, 0, len(entries))
+	for _, e := range entries {
+		if e.Failure != nil {
+			displayRecords = append(displayRecords, component.DisplayUsageRecord{Failure: e.Failure, DisplayModelName: e.Failure.ProxyModelName})
+			continue
+		}
+		rec := e.Record
 		displayModelName := rec.ProxyModelName()
 		if rec.ResolvedModelName() != "" && rec.ResolvedModelName() != rec.ProxyModelName() {
 			displayModelName = rec.ProxyModelName() + " → " + rec.ResolvedModelName()

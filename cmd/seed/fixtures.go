@@ -87,9 +87,13 @@ type seeder struct {
 	secretKey string
 	days      int
 	rand      *rand.Rand
+	// timelineRand draws the timing, traces and failures of the requests,
+	// apart from rand: the volumes and costs of a seed stay what they were.
+	timelineRand *rand.Rand
 
-	usageRecords int
-	usageCost    map[string]int64 // orgID -> total cost (microcents, org currency)
+	usageRecords    int
+	requestFailures int
+	usageCost       map[string]int64 // orgID -> total cost (microcents, org currency)
 
 	// tenantID is the default tenant, created by the schema migration. The
 	// fixture is single-tenant: everything hangs from it, exactly like an

@@ -155,8 +155,9 @@ func (h *Handler) getUsagePage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Fetch one extra record to detect whether a next page exists
-	rawRecords, err := h.usageStore.QueryUsage(ctx, port.UsageFilter{
+	// Fetch one extra entry to detect whether a next page exists. The log
+	// holds the requests the providers failed too, between the others.
+	entries, err := h.usageStore.QueryRequestLog(ctx, port.UsageFilter{
 		OrgID:          &orgID,
 		TeamID:         scope.filter(),
 		Since:          &since,
@@ -167,18 +168,35 @@ func (h *Handler) getUsagePage(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "could not query usage records", slogx.Error(err))
-		rawRecords = nil
+		entries = nil
 	}
 
-	hasNext := len(rawRecords) > usagePageSize
+	hasNext := len(entries) > usagePageSize
 	if hasNext {
-		rawRecords = rawRecords[:usagePageSize]
+		entries = entries[:usagePageSize]
+	}
+	var rawRecords []model.UsageRecord
+	type requestOwner struct {
+		user model.UserID
+		app  model.ApplicationID
+	}
+	owners := make([]requestOwner, 0, len(entries))
+	for _, e := range entries {
+		if e.Failure != nil {
+			owners = append(owners, requestOwner{e.Failure.UserID, e.Failure.ApplicationID})
+			continue
+		}
+		rawRecords = append(rawRecords, e.Record)
+		owners = append(owners, requestOwner{e.Record.UserID(), e.Record.ApplicationID()})
 	}
 
-	// Batch-load users for the records on this page
+	// Batch-load users for the requests on this page
 	users := make(map[model.UserID]model.User)
-	for _, rec := range rawRecords {
-		uid := rec.UserID()
+	for _, owner := range owners {
+		uid := owner.user
+		if uid == "" {
+			continue
+		}
 		if _, ok := users[uid]; ok {
 			continue
 		}
@@ -190,10 +208,10 @@ func (h *Handler) getUsagePage(w http.ResponseWriter, r *http.Request) {
 		users[uid] = u
 	}
 
-	// Batch-load applications for the records on this page
+	// Batch-load applications for the requests on this page
 	applicationsMap = make(map[model.ApplicationID]model.Application)
-	for _, rec := range rawRecords {
-		aid := rec.ApplicationID()
+	for _, owner := range owners {
+		aid := owner.app
 		if aid == "" {
 			continue
 		}
@@ -337,8 +355,13 @@ func (h *Handler) getUsagePage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Build display records with cost converted to org currency where needed
-	records := make([]component.OrgDisplayUsageRecord, 0, len(rawRecords))
-	for _, rec := range rawRecords {
+	records := make([]component.OrgDisplayUsageRecord, 0, len(entries))
+	for _, e := range entries {
+		if e.Failure != nil {
+			records = append(records, component.OrgDisplayUsageRecord{Failure: e.Failure, DisplayModelName: e.Failure.ProxyModelName})
+			continue
+		}
+		rec := e.Record
 		displayModelName := rec.ProxyModelName()
 		if rec.ResolvedModelName() != "" && rec.ResolvedModelName() != rec.ProxyModelName() {
 			displayModelName = rec.ProxyModelName() + " → " + rec.ResolvedModelName()

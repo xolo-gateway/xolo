@@ -184,3 +184,101 @@ func (s *Store) PurgeRequestFailures(ctx context.Context, before time.Time) (int
 		}
 	}
 }
+
+// requestLogRow is one row of the union the request log pages through.
+type requestLogRow struct {
+	ID        string
+	CreatedAt time.Time
+	Kind      string
+}
+
+// QueryRequestLog implements port.UsageStore. The two tables are paged
+// through together in one query, a UNION ALL of their identifiers and dates;
+// the rows of the page are then read from each table by identifier.
+func (s *Store) QueryRequestLog(ctx context.Context, filter port.UsageFilter) ([]port.RequestLogEntry, error) {
+	var entries []port.RequestLogEntry
+	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {
+		usage := applyUsageFilter(db.Model(&UsageRecord{}).Select("id, created_at, 'usage' AS kind"), filter)
+		log := usage
+		// A failure has no currency nor subscription coverage: a filter on
+		// either is a filter on the usage records only.
+		if filter.Currency == nil && filter.PlanCovered == nil {
+			failures := applyUsageFilter(db.Model(&RequestFailure{}).Select("id, created_at, 'failure' AS kind"), filter)
+			log = db.Raw("? UNION ALL ?", usage, failures)
+		}
+		query := db.Table("(?) AS request_log", log).Order("created_at DESC").Order("id DESC")
+		if filter.Limit != nil {
+			query = query.Limit(*filter.Limit)
+		}
+		if filter.Offset != nil {
+			query = query.Offset(*filter.Offset)
+		}
+		var rows []requestLogRow
+		if err := query.Scan(&rows).Error; err != nil {
+			return errors.WithStack(err)
+		}
+
+		var recordIDs, failureIDs []string
+		for _, row := range rows {
+			if row.Kind == "failure" {
+				failureIDs = append(failureIDs, row.ID)
+			} else {
+				recordIDs = append(recordIDs, row.ID)
+			}
+		}
+		records := map[string]*UsageRecord{}
+		if len(recordIDs) > 0 {
+			var found []*UsageRecord
+			if err := db.Where("id IN ?", recordIDs).Find(&found).Error; err != nil {
+				return errors.WithStack(err)
+			}
+			for _, r := range found {
+				records[r.ID] = r
+			}
+		}
+		failures := map[string]*RequestFailure{}
+		if len(failureIDs) > 0 {
+			var found []*RequestFailure
+			if err := db.Where("id IN ?", failureIDs).Find(&found).Error; err != nil {
+				return errors.WithStack(err)
+			}
+			for _, f := range found {
+				failures[f.ID] = f
+			}
+		}
+
+		entries = make([]port.RequestLogEntry, 0, len(rows))
+		for _, row := range rows {
+			switch {
+			case row.Kind == "failure" && failures[row.ID] != nil:
+				failure, err := failures[row.ID].toModel()
+				if err != nil {
+					return err
+				}
+				entries = append(entries, port.RequestLogEntry{Failure: failure})
+			case row.Kind != "failure" && records[row.ID] != nil:
+				entries = append(entries, port.RequestLogEntry{Record: &wrappedUsageRecord{records[row.ID]}})
+			}
+		}
+		return nil
+	})
+	return entries, err
+}
+
+// GetRequestFailure implements port.UsageStore.
+func (s *Store) GetRequestFailure(ctx context.Context, id model.RequestFailureID) (*model.RequestFailure, error) {
+	var failure *model.RequestFailure
+	err := s.withRetry(ctx, false, func(ctx context.Context, db *gorm.DB) error {
+		var row RequestFailure
+		if err := db.Where("id = ?", string(id)).First(&row).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errors.WithStack(port.ErrNotFound)
+			}
+			return errors.WithStack(err)
+		}
+		var err error
+		failure, err = row.toModel()
+		return err
+	})
+	return failure, err
+}
