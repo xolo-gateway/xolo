@@ -2,6 +2,7 @@ package component
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,7 +94,7 @@ func TestBuildRequestDetails_WithoutTiming(t *testing.T) {
 	r := model.NewUsageRecord(model.NewUserID(), "", model.NewOrgID(), "", model.NewProviderID(), model.NewLLMModelID(),
 		"m", "", 1, 0, 1, 0, "EUR", model.CostSourceComputed, "")
 	vm := BuildRequestDetails(context.Background(), RequestDetailsInput{Record: r, Level: RequestDetailFull})
-	if len(vm.Timeline) != 0 || vm.Latency != nil || vm.Throughput != 0 {
+	if len(vm.Timeline) != 0 || vm.Latency != nil || vm.Throughput != 0 || vm.Measured {
 		t.Errorf("a record without timing gets %+v", vm)
 	}
 }
@@ -132,5 +133,40 @@ func TestBuildRequestDetails_Failure(t *testing.T) {
 	}
 	if member.ProviderKey != "" {
 		t.Errorf("the member sees the provider key %q", member.ProviderKey)
+	}
+}
+
+func TestBuildRequestDetails_FoldsNoPipelineWithoutForwardNodes(t *testing.T) {
+	trace := &model.UsageTrace{Spans: []model.TraceSpan{
+		{Kind: model.TraceSpanPipelineNode, Name: "model", Parent: -1, Start: 3 * time.Second, Duration: time.Millisecond,
+			Status: model.TraceSpanOK, Attributes: map[string]string{"node_id": "llm", "node_type": "model", "phase": "backward"}},
+		{Kind: model.TraceSpanModelCall, Name: "org/claude", Parent: -1, Start: 4 * time.Millisecond, Duration: 2200 * time.Millisecond, Status: model.TraceSpanOK},
+	}}
+	vm := BuildRequestDetails(context.Background(), RequestDetailsInput{
+		Record: detailsRecord("org-router"), Trace: trace, ProviderName: "Anthropic", Level: RequestDetailMember,
+	})
+	for _, label := range labels(vm.Timeline) {
+		if label == "Pipeline" {
+			t.Errorf("rows = %v: a pipeline row without any forward node", labels(vm.Timeline))
+		}
+	}
+}
+
+func TestBuildRequestDetails_ConvertedCostKeepsTheRecordedOne(t *testing.T) {
+	r := detailsRecord("m")
+	vm := BuildRequestDetails(context.Background(), RequestDetailsInput{
+		Record: r, DisplayCost: 1_000_000, DisplayCurrency: "USD", Level: RequestDetailFull,
+	})
+	if vm.RecordedCost == "" {
+		t.Fatal("a converted cost does not keep the recorded one")
+	}
+	if note := costNote(context.Background(), vm); !strings.Contains(note, vm.RecordedCost) {
+		t.Errorf("cost note = %q, want it to mention %q", note, vm.RecordedCost)
+	}
+	same := BuildRequestDetails(context.Background(), RequestDetailsInput{
+		Record: r, DisplayCost: r.Cost(), DisplayCurrency: r.Currency(), Level: RequestDetailFull,
+	})
+	if same.RecordedCost != "" {
+		t.Errorf("an unconverted cost mentions a recorded one: %q", same.RecordedCost)
 	}
 }

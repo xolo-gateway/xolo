@@ -57,6 +57,7 @@ func (h *Handler) getUsageRequestDetails(w http.ResponseWriter, r *http.Request)
 	}
 	in.Level = common.RequestDetailFull
 	in.Caller = h.requestCaller(r, record.ApplicationID(), record.UserID())
+	webcommon.ConvertRequestCost(ctx, h.exchangeRateService, &in, org.Currency())
 
 	templ.Handler(common.RequestDetails(common.BuildRequestDetails(ctx, in))).ServeHTTP(w, r)
 }

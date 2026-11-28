@@ -129,7 +129,9 @@ templ RequestDetails(vm RequestDetailsVModel) {
 					@KPIPending(i18n.T(ctx, "request_details.kpi.cost"), i18n.T(ctx, "request_details.kpi.not_billed"))
 					@KPIPending(i18n.T(ctx, "request_details.kpi.tokens"), i18n.T(ctx, "request_details.kpi.no_output"))
 				} else {
-					if vm.Throughput > 0 {
+					if !vm.Measured {
+						@KPIPending(i18n.T(ctx, "request_details.kpi.throughput"), i18n.T(ctx, "request_details.kpi.not_measured"))
+					} else if vm.Throughput > 0 {
 						@KPI(KPIProps{Label: i18n.T(ctx, "request_details.kpi.throughput"), Value: i18n.T(ctx, "request_details.kpi.throughput_value", FormatDecimal(ctx, vm.Throughput, 1))})
 					} else {
 						@KPIPending(i18n.T(ctx, "request_details.kpi.throughput"), i18n.T(ctx, "request_details.kpi.not_streamed"))
@@ -183,7 +185,9 @@ templ RequestDetails(vm RequestDetailsVModel) {
 						}
 					}
 					@detailRow(i18n.T(ctx, "request_details.field.streamed")) {
-						if vm.Streamed {
+						if !vm.Measured {
+							<span class="text-muted-foreground">—</span>
+						} else if vm.Streamed {
 							{ i18n.T(ctx, "request_details.yes") }
 						} else {
 							{ i18n.T(ctx, "request_details.no") }

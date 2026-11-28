@@ -47,6 +47,12 @@ func (h *Handler) getRequestDetails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Level = common.RequestDetailMember
+	// The member's log shows a cost in the currency of its organization.
+	for _, m := range httpCtx.Memberships(ctx) {
+		if m.OrgID() == record.OrgID() && m.Org() != nil {
+			webcommon.ConvertRequestCost(ctx, h.exchangeRateService, &in, m.Org().Currency())
+		}
+	}
 
 	templ.Handler(common.RequestDetails(common.BuildRequestDetails(ctx, in))).ServeHTTP(w, r)
 }

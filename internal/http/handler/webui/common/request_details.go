@@ -8,6 +8,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/core/service"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 )
 
@@ -35,6 +36,24 @@ func RequestDetailsInput(ctx context.Context, usage port.UsageStore, providers p
 
 	in.ProviderName = providerName(ctx, providers, record.ProviderID())
 	return in, nil
+}
+
+// ConvertRequestCost shows the cost of a request in currency, the one its log
+// row is shown in, keeping the recorded amount for the panel to mention. The
+// recorded amount stays when there is no rate to convert it with, as in the
+// log.
+func ConvertRequestCost(ctx context.Context, rates *service.ExchangeRateService, in *component.RequestDetailsInput, currency string) {
+	if currency == "" {
+		currency = model.DefaultCurrency
+	}
+	if in.Record == nil || rates == nil || currency == in.Record.Currency() {
+		return
+	}
+	converted, err := rates.Convert(ctx, in.Record.Cost(), in.Record.Currency(), currency)
+	if err != nil {
+		return
+	}
+	in.DisplayCost, in.DisplayCurrency = converted, currency
 }
 
 // RequestFailureDetailsInput gathers what the details panel of a failed

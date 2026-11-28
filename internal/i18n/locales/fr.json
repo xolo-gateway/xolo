@@ -1945,6 +1945,7 @@
   "request_details.kpi.cost_plan_covered": "Couvert par l'abonnement.",
   "request_details.kpi.cost_estimated": "Estimé : le fournisseur n'a pas publié l'usage.",
   "request_details.kpi.cost_provider": "Publié par le fournisseur.",
+  "request_details.kpi.cost_converted": "Enregistré à %s.",
   "request_details.kpi.tokens": "Tokens",
   "request_details.kpi.tokens_value": "%s → %s",
   "request_details.kpi.tokens_cached": "dont %s en cache",

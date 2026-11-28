@@ -63,6 +63,8 @@ type RequestDetailsVModel struct {
 	Completion      int
 	DisplayCost     int64
 	DisplayCurrency string
+	// RecordedCost is the cost as recorded, when DisplayCost converts it.
+	RecordedCost string
 	// Latency is the provider latency: the time to the first output of a
 	// stream, the duration of the call otherwise. Nil when unknown.
 	Latency *time.Duration
@@ -70,6 +72,10 @@ type RequestDetailsVModel struct {
 	LatencyIsFirstOutput bool
 	// Throughput is the output tokens per second of a stream, 0 when unknown.
 	Throughput float64
+	// Measured reports a request whose timing was recorded. A record written
+	// before the timings were tells neither its latency nor whether it was
+	// streamed: Streamed is then false for want of knowing.
+	Measured bool
 	// Timeline is the waterfall of the request, empty for a record written
 	// before its timing was measured.
 	Timeline []TimelineRow
@@ -125,8 +131,12 @@ func BuildRequestDetails(ctx context.Context, in RequestDetailsInput) RequestDet
 	if in.Level == RequestDetailFull && r.ProviderKeyID() != model.PrimaryProviderKey {
 		vm.ProviderKey = string(r.ProviderKeyID())
 	}
+	if in.DisplayCurrency != "" && in.DisplayCurrency != r.Currency() {
+		vm.RecordedCost = FormatCost(ctx, r.Cost(), r.Currency())
+	}
 
 	timing := r.Timing()
+	vm.Measured = timing.Upstream != nil || timing.FirstOutput != nil
 	switch {
 	case timing.FirstOutput != nil:
 		vm.Latency, vm.LatencyIsFirstOutput = timing.FirstOutput, true
@@ -161,6 +171,7 @@ func buildFailureDetails(ctx context.Context, in RequestDetailsInput) RequestDet
 	if f.Timing.Upstream != nil {
 		vm.Latency = f.Timing.Upstream
 	}
+	vm.Measured = f.Timing.Upstream != nil || f.Timing.FirstOutput != nil
 	in.Trace = f.Trace
 	// A failure delivered nothing: its timeline stops with the provider's
 	// answer, and has no generation.
@@ -335,6 +346,10 @@ func foldedSpans(ctx context.Context, in RequestDetailsInput, trace *model.Usage
 			})
 		}
 	}
+	if !seenPipeline {
+		// No node ran forward: there is no pipeline row to show.
+		return spans
+	}
 	pipeline.row = TimelineRow{Label: i18n.T(ctx, "request_details.timeline.pipeline"), Tone: ToneNeutral}
 	return append([]span{pipeline}, spans...)
 }
@@ -471,6 +486,18 @@ func timelineBarClass(tone Tone) string {
 // costNote says what the cost tile does not: whether a subscription covered
 // the request, and whether the cost is an estimate.
 func costNote(ctx context.Context, vm RequestDetailsVModel) string {
+	note := costSourceNote(ctx, vm)
+	if vm.RecordedCost == "" {
+		return note
+	}
+	converted := i18n.T(ctx, "request_details.kpi.cost_converted", vm.RecordedCost)
+	if note == "" {
+		return converted
+	}
+	return note + " " + converted
+}
+
+func costSourceNote(ctx context.Context, vm RequestDetailsVModel) string {
 	switch {
 	case vm.PlanCovered:
 		return i18n.T(ctx, "request_details.kpi.cost_plan_covered")

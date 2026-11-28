@@ -198,13 +198,30 @@ type requestLogRow struct {
 func (s *Store) QueryRequestLog(ctx context.Context, filter port.UsageFilter) ([]port.RequestLogEntry, error) {
 	var entries []port.RequestLogEntry
 	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {
-		usage := applyUsageFilter(db.Model(&UsageRecord{}).Select("id, created_at, 'usage' AS kind"), filter)
-		log := usage
+		// Each table is read in the order of the log and, for a page, cut at
+		// its end: the page is within the first offset+limit rows of either,
+		// so neither is read past them, and their (org or user, date) indexes
+		// serve the scan as they serve the usage log.
+		branch := func(table any, kind string) *gorm.DB {
+			query := applyUsageFilter(db.Model(table).Select("id, created_at, ? AS kind", kind), filter).
+				Order("created_at DESC").Order("id DESC")
+			if filter.Limit != nil {
+				end := *filter.Limit
+				if filter.Offset != nil {
+					end += *filter.Offset
+				}
+				query = query.Limit(end)
+			}
+			return query
+		}
+		// SQLite takes no ORDER BY nor LIMIT in a member of a compound
+		// select: each branch is wrapped in a subquery.
+		log := db.Raw("SELECT * FROM (?) AS usage_log", branch(&UsageRecord{}, "usage"))
 		// A failure has no currency nor subscription coverage: a filter on
 		// either is a filter on the usage records only.
 		if filter.Currency == nil && filter.PlanCovered == nil {
-			failures := applyUsageFilter(db.Model(&RequestFailure{}).Select("id, created_at, 'failure' AS kind"), filter)
-			log = db.Raw("? UNION ALL ?", usage, failures)
+			log = db.Raw("SELECT * FROM (?) AS usage_log UNION ALL SELECT * FROM (?) AS failure_log",
+				branch(&UsageRecord{}, "usage"), branch(&RequestFailure{}, "failure"))
 		}
 		query := db.Table("(?) AS request_log", log).Order("created_at DESC").Order("id DESC")
 		if filter.Limit != nil {
