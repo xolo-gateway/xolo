@@ -68,6 +68,13 @@ func TestRebuildKeepsTheCountsTheSourcesNoLongerCover(t *testing.T) {
 		// What the purge left of the cut day, and a recent day.
 		pastFailure(t, db, partial, "u1", "org-r", "p1", "http_502", pipelineTrace(false))
 		pastFailure(t, db, recent, "u1", "org-r", "p1", "http_502", pipelineTrace(false))
+		// On the cut day, an organization whose counts are new, and one whose
+		// stored count is below its recount.
+		pastFailure(t, db, partial, "u1", "org-new", "p1", "http_502", nil)
+		require.NoError(t, db.Exec(`INSERT INTO failure_daily (org_id, day, user_id, application_id, team_id, provider_id, model_id, model_name, kind, failures)
+			VALUES ('org-low', ?, 'u1', '', '', 'p1', 'm-p1', 'router', 'provider', 1)`, partial.Format("2006-01-02")).Error)
+		pastFailure(t, db, partial.Add(time.Minute), "u1", "org-low", "p1", "http_502", nil)
+		pastFailure(t, db, partial.Add(2*time.Minute), "u1", "org-low", "p1", "http_502", nil)
 
 		require.NoError(t, xologorm.RebuildUsageDaily(db))
 
@@ -88,6 +95,14 @@ func TestRebuildKeepsTheCountsTheSourcesNoLongerCover(t *testing.T) {
 		require.Equal(t, int64(9), count("pipeline_daily", "runs", old))
 		require.Equal(t, int64(9), count("pipeline_daily", "runs", partial))
 		require.Equal(t, int64(1), count("pipeline_daily", "runs", recent))
+
+		org := func(id string) int64 {
+			var n int64
+			require.NoError(t, db.Raw("SELECT COALESCE(SUM(failures), 0) FROM failure_daily WHERE org_id = ? AND day = ?", id, partial.Format("2006-01-02")).Scan(&n).Error)
+			return n
+		}
+		require.Equal(t, int64(1), org("org-new"), "an organization new on the cut day gets its count")
+		require.Equal(t, int64(2), org("org-low"), "a stored count below the recount is repaired")
 	})
 }
 

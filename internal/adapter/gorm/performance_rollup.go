@@ -441,15 +441,38 @@ func backfillFailureDaily(tx *gorm.DB) error {
 	for key := range days {
 		recounted = append(recounted, key.Day)
 	}
-	replaced, err := replaceRecountedDays(tx, failureDailyTable, recounted)
+	first, err := replaceRecountedDays(tx, failureDailyTable, recounted)
 	if err != nil {
 		return err
 	}
+	// The first day keeps, for each key, the larger count: the stored one
+	// when the purge cut the day through.
+	var stored []FailureDaily
+	if err := tx.Where("day = ?", first).Find(&stored).Error; err != nil {
+		return errors.WithStack(err)
+	}
+	storedFailures := make(map[FailureDaily]int64, len(stored))
+	for _, row := range stored {
+		key := row
+		key.Failures = 0
+		storedFailures[key] = row.Failures
+	}
 	daily := make([]*FailureDaily, 0, len(days))
-	for _, row := range days {
-		if replaced[row.Day] {
-			daily = append(daily, row)
+	for key, row := range days {
+		if row.Day == first {
+			if n, ok := storedFailures[key]; ok {
+				if n >= row.Failures {
+					continue
+				}
+				err := tx.Where("org_id = ? AND day = ? AND user_id = ? AND application_id = ? AND team_id = ? AND provider_id = ? AND model_id = ? AND model_name = ? AND kind = ?",
+					key.OrgID, key.Day, key.UserID, key.ApplicationID, key.TeamID, key.ProviderID, key.ModelID, key.ModelName, key.Kind).
+					Delete(&FailureDaily{}).Error
+				if err != nil {
+					return errors.WithStack(err)
+				}
+			}
 		}
+		daily = append(daily, row)
 	}
 	if len(daily) == 0 {
 		return nil
@@ -458,41 +481,33 @@ func backfillFailureDaily(tx *gorm.DB) error {
 }
 
 // replaceRecountedDays deletes the rows of table for the days recounted from
-// sources the traces retention purges, and returns the days whose recount
-// replaces them. The days the sources no longer cover keep their rows: the
-// daily counts exist to outlive the sources. The first day the sources cover
-// may have lost the part of it the purge removed: when it already has rows,
-// they are kept rather than replaced by a partial recount.
-func replaceRecountedDays(tx *gorm.DB, table string, days []string) (map[string]bool, error) {
-	replace := make(map[string]bool, len(days))
+// sources the traces retention purges, but the first of them, which it
+// returns. The days the sources no longer cover keep their rows: the daily
+// counts exist to outlive the sources. The first day the sources cover may
+// have lost the part of it the purge removed: the caller reconciles it key by
+// key, keeping the larger count — a purge only ever removes requests.
+func replaceRecountedDays(tx *gorm.DB, table string, days []string) (string, error) {
 	first := ""
 	for _, day := range days {
-		replace[day] = true
 		if first == "" || day < first {
 			first = day
 		}
 	}
-	if first == "" {
-		return replace, nil
+	later := make([]string, 0, len(days))
+	seen := map[string]bool{first: true}
+	for _, day := range days {
+		if !seen[day] {
+			seen[day] = true
+			later = append(later, day)
+		}
 	}
-	var existing int64
-	if err := tx.Table(table).Where("day = ?", first).Count(&existing).Error; err != nil {
-		return nil, errors.WithStack(err)
+	if len(later) == 0 {
+		return first, nil
 	}
-	if existing > 0 {
-		delete(replace, first)
+	if err := tx.Exec("DELETE FROM "+table+" WHERE day IN ?", later).Error; err != nil {
+		return "", errors.WithStack(err)
 	}
-	if len(replace) == 0 {
-		return replace, nil
-	}
-	list := make([]string, 0, len(replace))
-	for day := range replace {
-		list = append(list, day)
-	}
-	if err := tx.Exec("DELETE FROM "+table+" WHERE day IN ?", list).Error; err != nil {
-		return nil, errors.WithStack(err)
-	}
-	return replace, nil
+	return first, nil
 }
 
 // backfillPipelineDaily recounts pipeline_daily from the traces of the usage
@@ -554,15 +569,36 @@ func backfillPipelineDaily(tx *gorm.DB) error {
 	for key := range days {
 		recounted = append(recounted, key.Day)
 	}
-	replaced, err := replaceRecountedDays(tx, pipelineDailyTable, recounted)
+	first, err := replaceRecountedDays(tx, pipelineDailyTable, recounted)
 	if err != nil {
 		return err
 	}
+	// The first day keeps, for each pipeline, the row with more runs: the
+	// stored one when the purge cut the day through.
+	var stored []PipelineDaily
+	if err := tx.Where("day = ?", first).Find(&stored).Error; err != nil {
+		return errors.WithStack(err)
+	}
+	storedRuns := make(map[pipelineKey]int64, len(stored))
+	for _, row := range stored {
+		storedRuns[pipelineKey{row.OrgID, row.Day, row.UserID, row.TeamID, row.GraphKind, row.GraphID}] = row.Runs
+	}
 	daily := make([]*PipelineDaily, 0, len(days))
-	for _, row := range days {
-		if replaced[row.Day] {
-			daily = append(daily, row)
+	for key, row := range days {
+		if row.Day == first {
+			if n, ok := storedRuns[key]; ok {
+				if n >= row.Runs {
+					continue
+				}
+				err := tx.Where("org_id = ? AND day = ? AND user_id = ? AND team_id = ? AND graph_kind = ? AND graph_id = ?",
+					key.OrgID, key.Day, key.UserID, key.TeamID, key.GraphKind, key.GraphID).
+					Delete(&PipelineDaily{}).Error
+				if err != nil {
+					return errors.WithStack(err)
+				}
+			}
 		}
+		daily = append(daily, row)
 	}
 	if len(daily) == 0 {
 		return nil
