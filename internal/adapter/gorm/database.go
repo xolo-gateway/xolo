@@ -865,6 +865,31 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 				return nil
 			},
 		},
+		{
+			// Add the OpenTelemetry trace of each request to usage_records
+			// and request_failures (#256). A constant default: adding the
+			// column rewrites no row.
+			ID: requestTraceIDMigrationID,
+			Migrate: func(tx *gorm.DB) error {
+				for _, table := range []any{&UsageRecord{}, &RequestFailure{}} {
+					if tx.Migrator().HasColumn(table, "trace_id") {
+						continue
+					}
+					if err := tx.Migrator().AddColumn(table, "TraceID"); err != nil {
+						return errors.WithStack(err)
+					}
+				}
+				return nil
+			},
+			Rollback: func(tx *gorm.DB) error {
+				for _, table := range []any{&UsageRecord{}, &RequestFailure{}} {
+					if err := tx.Migrator().DropColumn(table, "trace_id"); err != nil {
+						return errors.WithStack(err)
+					}
+				}
+				return nil
+			},
+		},
 	}
 }
 
@@ -884,4 +909,5 @@ const (
 	pluginUIConfigsMigrationID        = "202611100002"
 	planUsageMinutelyMigrationID      = "202611110001"
 	requestTimelineMigrationID        = "202611280001"
+	requestTraceIDMigrationID         = "202611290001"
 )

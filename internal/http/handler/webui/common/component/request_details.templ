@@ -203,6 +203,23 @@ templ RequestDetails(vm RequestDetailsVModel) {
 					@detailRow(i18n.T(ctx, "request_details.field.request_id")) {
 						@Mono(vm.ID)
 					}
+					if vm.TraceID != "" {
+						@detailRow(i18n.T(ctx, "request_details.field.trace")) {
+							if vm.TraceURL != "" {
+								<a
+									href={ templ.SafeURL(vm.TraceURL) }
+									target="_blank"
+									rel="noopener noreferrer"
+									class="inline-flex items-center gap-1 font-mono text-xs text-primary underline-offset-2 hover:underline"
+								>
+									{ vm.TraceID }
+									@icon.ExternalLink(icon.Props{Class: "size-3"})
+								</a>
+							} else {
+								@Mono(vm.TraceID)
+							}
+						}
+					}
 				</dl>
 			</section>
 			<section class="flex flex-col gap-2">

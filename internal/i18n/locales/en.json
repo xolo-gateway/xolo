@@ -1967,6 +1967,7 @@
   "request_details.field.resolved_model": "Resolved model",
   "request_details.field.provider_key": "Provider key",
   "request_details.field.finish_reason": "Finish reason",
+  "request_details.field.trace": "Trace",
   "request_details.field.streamed": "Streaming",
   "request_details.field.session": "Session",
   "request_details.field.request_id": "Request ID",

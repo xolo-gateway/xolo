@@ -1967,6 +1967,7 @@
   "request_details.field.resolved_model": "Modelo utilizado",
   "request_details.field.provider_key": "Clave del proveedor",
   "request_details.field.finish_reason": "Motivo de finalización",
+  "request_details.field.trace": "Traza",
   "request_details.field.streamed": "Streaming",
   "request_details.field.session": "Sesión",
   "request_details.field.request_id": "Identificador",

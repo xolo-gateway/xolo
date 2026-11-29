@@ -15,7 +15,9 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	"github.com/xolo-gateway/xolo/internal/estimator"
+	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/metrics"
+	"github.com/xolo-gateway/xolo/internal/telemetry"
 )
 
 // XoloUsageTracker is a PostResponseHook that records one UsageRecord per
@@ -244,11 +246,38 @@ func (t *XoloUsageTracker) PostResponse(ctx context.Context, req *genaiProxy.Pro
 		}
 	}
 
+	record.SetTraceID(telemetry.TraceID(ctx))
+	telemetry.ExchangeFrom(ctx).Record(telemetry.Outcome{
+		Operation:      operationName(req.Type),
+		RequestedModel: originalModel,
+		ResolvedModel:  resolvedModel,
+		ProviderName:   string(model.ModelAPIType(llmModel, p)),
+		InputTokens:    promptTokens,
+		OutputTokens:   completionTokens,
+		FinishReason:   string(res.FinishReason),
+		HTTPStatus:     res.StatusCode,
+		Status:         string(status),
+		TenantID:       string(httpCtx.TenantID(ctx)),
+		OrgID:          string(orgID),
+		TeamID:         string(record.TeamID()),
+		RequestID:      string(record.ID()),
+		ReceivedAt:     req.Timing.ReceivedAt,
+		Trace:          existingRequestTrace(req.Metadata).usageTrace(req.Timing.ReceivedAt),
+	})
+
 	if err := t.usageStore.RecordUsage(ctx, record); err != nil {
 		slog.ErrorContext(ctx, "usage tracker: could not record usage", slog.Any("error", errors.WithStack(err)))
 	}
 
 	return nil, nil
+}
+
+// operationName is the GenAI operation of a request of type t.
+func operationName(t genaiProxy.RequestType) string {
+	if requestKind(t) == model.ModelKindEmbeddings {
+		return "embeddings"
+	}
+	return "chat"
 }
 
 // zeroPlanCost reports whether a provider-reported cost is the zero a
@@ -291,7 +320,7 @@ func (t *XoloUsageTracker) OnError(ctx context.Context, req *genaiProxy.ProxyReq
 		return nil, nil
 	}
 	failure.HTTPStatus, failure.ErrorClass = classifyUpstreamError(err)
-	t.recordFailure(ctx, failure)
+	t.recordFailure(ctx, req, failure)
 	return nil, nil
 }
 
@@ -311,7 +340,7 @@ func (t *XoloUsageTracker) RecordRejection(ctx context.Context, req *genaiProxy.
 	// names: a plugin refusing late finds one resolved.
 	failure.ErrorClass = "rejected"
 	failure.ModelID, failure.ProviderKeyID, failure.ProviderID = "", "", ""
-	t.recordFailure(ctx, failure)
+	t.recordFailure(ctx, req, failure)
 }
 
 var _ RejectionRecorder = &XoloUsageTracker{}
@@ -344,8 +373,24 @@ func (t *XoloUsageTracker) newFailure(ctx context.Context, req *genaiProxy.Proxy
 	return failure
 }
 
-// recordFailure writes failure, within the failure record timeout.
-func (t *XoloUsageTracker) recordFailure(ctx context.Context, failure *model.RequestFailure) {
+// recordFailure writes failure, within the failure record timeout, and hands
+// it to the trace of the request.
+func (t *XoloUsageTracker) recordFailure(ctx context.Context, req *genaiProxy.ProxyRequest, failure *model.RequestFailure) {
+	failure.TraceID = telemetry.TraceID(ctx)
+	telemetry.ExchangeFrom(ctx).Record(telemetry.Outcome{
+		Operation:      operationName(req.Type),
+		RequestedModel: failure.ProxyModelName,
+		Status:         "failed",
+		ErrorClass:     failure.ErrorClass,
+		HTTPStatus:     failure.HTTPStatus,
+		TenantID:       string(httpCtx.TenantID(ctx)),
+		OrgID:          string(failure.OrgID),
+		TeamID:         string(failure.TeamID),
+		RequestID:      string(failure.ID),
+		ReceivedAt:     req.Timing.ReceivedAt,
+		Trace:          existingRequestTrace(req.Metadata).usageTrace(req.Timing.ReceivedAt),
+	})
+
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.failureRecordTimeout)
 	defer cancel()
 

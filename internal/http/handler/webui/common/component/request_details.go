@@ -2,7 +2,10 @@ package component
 
 import (
 	"context"
+	"net/url"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -92,6 +95,11 @@ type RequestDetailsVModel struct {
 	Failure string
 	// Rejected reports a request the pipeline refused before any provider.
 	Rejected bool
+	// TraceID is the OpenTelemetry trace of the request, shown in the full
+	// view only; TraceURL opens it in the operator's tracing tool, empty
+	// when none is configured.
+	TraceID  string
+	TraceURL string
 	// Graphs are the pipelines the request ran that the viewer may open,
 	// each with the request's timings laid over it. Set by the handler.
 	Graphs []RequestGraphLink
@@ -149,6 +157,9 @@ func BuildRequestDetails(ctx context.Context, in RequestDetailsInput) RequestDet
 	if in.Level == RequestDetailFull && r.ProviderKeyID() != model.PrimaryProviderKey {
 		vm.ProviderKey = string(r.ProviderKeyID())
 	}
+	if in.Level == RequestDetailFull {
+		vm.TraceID, vm.TraceURL = r.TraceID(), traceURL(r.TraceID())
+	}
 	if in.DisplayCurrency != "" && in.DisplayCurrency != r.Currency() {
 		vm.RecordedCost = FormatCost(ctx, r.Cost(), r.Currency())
 	}
@@ -187,6 +198,9 @@ func buildFailureDetails(ctx context.Context, in RequestDetailsInput) RequestDet
 	if in.Level == RequestDetailFull && f.ProviderKeyID != model.PrimaryProviderKey {
 		vm.ProviderKey = string(f.ProviderKeyID)
 	}
+	if in.Level == RequestDetailFull {
+		vm.TraceID, vm.TraceURL = f.TraceID, traceURL(f.TraceID)
+	}
 	if f.Timing.Upstream != nil {
 		vm.Latency = f.Timing.Upstream
 	}
@@ -209,6 +223,25 @@ func spanErrorLabel(ctx context.Context, class string) string {
 	default:
 		return class
 	}
+}
+
+// traceURLTemplate is the URL of a trace in the operator's tracing tool, its
+// "{trace_id}" replaced by the ID of a trace (XOLO_OTEL_TRACE_URL). Set once,
+// at startup.
+var traceURLTemplate atomic.Pointer[string]
+
+// SetTraceURLTemplate configures where the full view of a request's details
+// links its trace.
+func SetTraceURLTemplate(template string) { traceURLTemplate.Store(&template) }
+
+// traceURL returns the URL of the trace traceID, empty without one or
+// without a configured template.
+func traceURL(traceID string) string {
+	template := traceURLTemplate.Load()
+	if traceID == "" || template == nil || *template == "" {
+		return ""
+	}
+	return strings.ReplaceAll(*template, "{trace_id}", url.PathEscape(traceID))
 }
 
 // FailureLabel says how the provider failed a request: the HTTP status it

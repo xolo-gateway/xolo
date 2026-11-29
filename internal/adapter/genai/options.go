@@ -7,6 +7,7 @@ import (
 
 	"github.com/bornholm/genai/llm/provider"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/telemetry"
 )
 
 // SetCommonOptions fills the provider.CommonOptions embedded in opts, the
@@ -33,5 +34,10 @@ func SetCommonOptions(opts any, baseURL, apiKey, modelName string, headers *mode
 	if headers != nil {
 		common.Headers = maps.Clone(headers.Headers)
 		common.SessionHeader = headers.SessionHeader
+	}
+	// Left unset when the traces are not exported, so that each SDK keeps
+	// its own client.
+	if telemetry.Enabled() {
+		common.Transport = telemetry.Transport
 	}
 }

@@ -124,6 +124,9 @@ type UsageRecord interface {
 	// SessionID names the conversation the request belongs to, as the client
 	// sent it in a session header; empty for a standalone call.
 	SessionID() string
+	// TraceID is the OpenTelemetry trace of the request, empty when the
+	// traces were not exported or the request was not sampled.
+	TraceID() string
 }
 
 // UsageEnergy is the estimated energy of usage, mid estimates.
@@ -196,6 +199,7 @@ type BaseUsageRecord struct {
 	finishReason      string
 	streamed          bool
 	sessionID         string
+	traceID           string
 	trace             *UsageTrace
 }
 
@@ -227,6 +231,7 @@ func (r *BaseUsageRecord) Timing() UsageTiming          { return r.timing }
 func (r *BaseUsageRecord) FinishReason() string         { return r.finishReason }
 func (r *BaseUsageRecord) Streamed() bool               { return r.streamed }
 func (r *BaseUsageRecord) SessionID() string            { return r.sessionID }
+func (r *BaseUsageRecord) TraceID() string              { return r.traceID }
 
 // Trace implements UsageTraceCarrier: the spans recorded with the request,
 // nil when it kept none.
@@ -242,6 +247,7 @@ func (r *BaseUsageRecord) SetTiming(v UsageTiming)          { r.timing = v }
 func (r *BaseUsageRecord) SetFinishReason(v string)         { r.finishReason = v }
 func (r *BaseUsageRecord) SetStreamed(v bool)               { r.streamed = v }
 func (r *BaseUsageRecord) SetSessionID(v string)            { r.sessionID = v }
+func (r *BaseUsageRecord) SetTraceID(v string)              { r.traceID = v }
 func (r *BaseUsageRecord) SetTrace(v *UsageTrace)           { r.trace = v }
 
 var _ UsageRecord = &BaseUsageRecord{}

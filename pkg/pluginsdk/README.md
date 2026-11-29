@@ -88,3 +88,17 @@ Every gRPC message between Xolo and a plugin is bounded by
 `XOLO_PLUGINS_MAX_MESSAGE_SIZE` (64 MiB by default, between 1 MiB and 1 GiB). The plugin manager hands
 the bound to each plugin through `XOLO_PLUGIN_MAX_MESSAGE_SIZE`; `Serve` and
 `ServeWithUI` apply it.
+
+## Tracing
+
+When Xolo exports OpenTelemetry traces (`XOLO_OTEL_TRACES_ENABLED`), it sets
+`XOLO_OTEL_TRACES_ENABLED=true` in the environment of every plugin, along with
+its own `OTEL_*` variables. `Serve` and `ServeWithUI` then install the W3C trace
+context propagator — unless the plugin installed one of its own before serving, which it keeps — and the gRPC options of the SDK (`GRPCServerOptions`,
+`GRPCDialOptions`) carry the context across the plugin boundary with `otelgrpc`.
+
+The context a plugin method receives therefore belongs to the trace of the
+request. The SDK exports nothing itself: a plugin that wants its own spans in
+that trace installs a tracer provider in its `main`, for instance from the same
+`OTEL_*` variables, when `pluginsdk.TracesEnabled()` reports it.
+

@@ -17,6 +17,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/http/handler/metrics"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
+	webcomponent "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	pipelineAssets "github.com/xolo-gateway/xolo/internal/http/handler/webui/pipeline"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/authn"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/authz"
@@ -26,6 +27,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/http/middleware/ratelimit"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/tenant"
 	"github.com/xolo-gateway/xolo/internal/i18n"
+	"github.com/xolo-gateway/xolo/internal/telemetry"
 )
 
 func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Server, error) {
@@ -222,6 +224,8 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 	usageTracker := proxyAdapter.NewXoloUsageTracker(usageStore, providerStore, orgStore, exchangeRateService,
 		proxyAdapter.WithFailureRecordTimeout(conf.Usage.FailureRecordTimeout))
 
+	webcomponent.SetTraceURLTemplate(conf.OTel.TraceURL)
+
 	pipelineHookAdapter := proxyAdapter.NewPipelineHookAdapter(
 		pluginManager,
 		virtualModelStore,
@@ -409,7 +413,9 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		// requests are authenticated and already regulated by quotas, budgets and
 		// per-provider rate limits. The per-IP limiter (1 req/s by default) would
 		// otherwise reject concurrent embeddings/chat traffic with 429s.
-		http.WithMount("/api/v1/", apiAuthChain(proxyServer)),
+		// The trace of a proxied request starts before its authentication:
+		// a refused request is traced too.
+		http.WithMount("/api/v1/", telemetry.Middleware(apiAuthChain(proxyServer))),
 		http.WithRoute("GET /api/v1/models", apiAuthChain(apiHandler)),
 		// Read by the applications on behalf of their users, often from a
 		// single server address: like the catalogue, it is left out of the

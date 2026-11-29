@@ -7,6 +7,9 @@ import (
 	"os"
 	"strconv"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
 )
 
@@ -32,24 +35,58 @@ func MaxMessageSizeFromEnv() int {
 	return size
 }
 
-// GRPCServerOptions bounds the messages of a gRPC server exchanging with the
-// other side of the plugin boundary to size bytes.
-func GRPCServerOptions(size int) []grpc.ServerOption {
-	return []grpc.ServerOption{
-		grpc.MaxRecvMsgSize(size),
-		grpc.MaxSendMsgSize(size),
+// TracesEnabledEnv is the environment variable through which Xolo tells its
+// plugins that it exports OpenTelemetry traces. Serve and ServeWithUI then
+// extract the trace context of every call: a span a plugin starts from the
+// context it receives belongs to the trace of the request.
+const TracesEnabledEnv = "XOLO_OTEL_TRACES_ENABLED"
+
+// TracesEnabled reports whether Xolo exports OpenTelemetry traces. A plugin
+// that exports its own spans installs its tracer provider when it does; the
+// standard OTEL_* variables of Xolo are in its environment.
+func TracesEnabled() bool {
+	return os.Getenv(TracesEnabledEnv) == "true"
+}
+
+// configureTracingFromEnv installs the W3C trace context propagator when Xolo
+// exports traces, so that the context of each call is extracted. A plugin
+// that installed a propagator of its own before serving keeps it: one that
+// carries no traceparent field is not one Xolo's context reaches through,
+// so the default no-op is the only one replaced.
+func configureTracingFromEnv() {
+	if TracesEnabled() && len(otel.GetTextMapPropagator().Fields()) == 0 {
+		otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
 	}
 }
 
+// GRPCServerOptions bounds the messages of a gRPC server exchanging with the
+// other side of the plugin boundary to size bytes and, when Xolo exports
+// traces, extracts the trace context of the calls it receives.
+func GRPCServerOptions(size int) []grpc.ServerOption {
+	opts := []grpc.ServerOption{
+		grpc.MaxRecvMsgSize(size),
+		grpc.MaxSendMsgSize(size),
+	}
+	if TracesEnabled() {
+		opts = append(opts, grpc.StatsHandler(otelgrpc.NewServerHandler()))
+	}
+	return opts
+}
+
 // GRPCDialOptions bounds the messages of a gRPC client connection to the
-// other side of the plugin boundary to size bytes.
+// other side of the plugin boundary to size bytes and, when Xolo exports
+// traces, carries the trace context of the calls it makes.
 func GRPCDialOptions(size int) []grpc.DialOption {
-	return []grpc.DialOption{
+	opts := []grpc.DialOption{
 		grpc.WithDefaultCallOptions(
 			grpc.MaxCallRecvMsgSize(size),
 			grpc.MaxCallSendMsgSize(size),
 		),
 	}
+	if TracesEnabled() {
+		opts = append(opts, grpc.WithStatsHandler(otelgrpc.NewClientHandler()))
+	}
+	return opts
 }
 
 // GRPCServerFactory returns a gRPC server constructor that adds the message

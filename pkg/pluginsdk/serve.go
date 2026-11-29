@@ -67,6 +67,7 @@ func configureSlogFromEnv() {
 // The impl is automatically wrapped to handle Initialize with a no-op (returns port 0).
 func Serve(impl proto.XoloPluginServer) {
 	configureSlogFromEnv()
+	configureTracingFromEnv()
 	plugin.Serve(&plugin.ServeConfig{
 		HandshakeConfig: HandshakeConfig,
 		Plugins: map[string]plugin.Plugin{
@@ -81,6 +82,7 @@ func Serve(impl proto.XoloPluginServer) {
 // uiHandler serves the plugin's configuration UI.
 func ServeWithUI(impl proto.XoloPluginServer, pluginName string, uiHandler http.Handler) {
 	configureSlogFromEnv()
+	configureTracingFromEnv()
 	plugin.Serve(&plugin.ServeConfig{
 		HandshakeConfig: HandshakeConfig,
 		Plugins: map[string]plugin.Plugin{

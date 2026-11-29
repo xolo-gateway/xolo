@@ -36,6 +36,7 @@ type RequestFailure struct {
 	UpstreamUs     *int64
 	Streamed       bool   `gorm:"not null;default:false"`
 	SessionID      string `gorm:"not null;default:''"`
+	TraceID        string `gorm:"not null;default:''"`
 	// Spans is the JSON of the trace's spans, see traceSpanRow; NULL when the
 	// failure kept no trace.
 	Spans          *string `gorm:"type:text"`
@@ -62,6 +63,7 @@ func fromRequestFailure(f *model.RequestFailure) (*RequestFailure, error) {
 		UpstreamUs:     durationToMicros(f.Timing.Upstream),
 		Streamed:       f.Streamed,
 		SessionID:      f.SessionID,
+		TraceID:        f.TraceID,
 	}
 	if f.Trace != nil && len(f.Trace.Spans) > 0 {
 		spans, err := encodeSpans(f.Trace.Spans)
@@ -96,6 +98,7 @@ func (r *RequestFailure) toModel() (*model.RequestFailure, error) {
 		},
 		Streamed:  r.Streamed,
 		SessionID: r.SessionID,
+		TraceID:   r.TraceID,
 	}
 	if r.Spans != nil {
 		spans, err := decodeSpans(*r.Spans)
