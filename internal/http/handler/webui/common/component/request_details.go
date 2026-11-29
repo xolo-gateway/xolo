@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -227,19 +228,20 @@ func spanErrorLabel(ctx context.Context, class string) string {
 // traceURLTemplate is the URL of a trace in the operator's tracing tool, its
 // "{trace_id}" replaced by the ID of a trace (XOLO_OTEL_TRACE_URL). Set once,
 // at startup.
-var traceURLTemplate string
+var traceURLTemplate atomic.Pointer[string]
 
 // SetTraceURLTemplate configures where the full view of a request's details
 // links its trace.
-func SetTraceURLTemplate(template string) { traceURLTemplate = template }
+func SetTraceURLTemplate(template string) { traceURLTemplate.Store(&template) }
 
 // traceURL returns the URL of the trace traceID, empty without one or
 // without a configured template.
 func traceURL(traceID string) string {
-	if traceID == "" || traceURLTemplate == "" {
+	template := traceURLTemplate.Load()
+	if traceID == "" || template == nil || *template == "" {
 		return ""
 	}
-	return strings.ReplaceAll(traceURLTemplate, "{trace_id}", url.PathEscape(traceID))
+	return strings.ReplaceAll(*template, "{trace_id}", url.PathEscape(traceID))
 }
 
 // FailureLabel says how the provider failed a request: the HTTP status it

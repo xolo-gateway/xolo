@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
@@ -58,6 +60,7 @@ func TestMiddlewareTracesARequestFromItsOutcome(t *testing.T) {
 			Status:         "ok",
 			OrgID:          "org-1",
 			RequestID:      "usg-1",
+			HTTPStatus:     200,
 			ReceivedAt:     received,
 			Trace: &model.UsageTrace{Spans: []model.TraceSpan{
 				{Kind: model.TraceSpanPipelineNode, Name: "pseudonymizer", Parent: -1, Start: time.Millisecond, Duration: 2 * time.Millisecond,
@@ -96,6 +99,9 @@ func TestMiddlewareTracesARequestFromItsOutcome(t *testing.T) {
 		if got := attrs[key].AsString(); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
+	}
+	if attrs["xolo.provider.http.status_code"].AsInt64() != 200 {
+		t.Errorf("provider status = %v", attrs["xolo.provider.http.status_code"])
 	}
 	if attrs["gen_ai.usage.input_tokens"].AsInt64() != 12 || attrs["gen_ai.usage.output_tokens"].AsInt64() != 34 {
 		t.Errorf("usage = %v / %v", attrs["gen_ai.usage.input_tokens"], attrs["gen_ai.usage.output_tokens"])
@@ -145,5 +151,32 @@ func TestMiddlewareWithoutOutcomeOrDisabled(t *testing.T) {
 	}
 	if Transport(http.DefaultTransport) != http.DefaultTransport {
 		t.Error("the transport is instrumented with the traces disabled")
+	}
+}
+
+func TestLayTraceKeepsASpanWithAnInvalidParent(t *testing.T) {
+	recorder := recording(t)
+	ctx, root := tracer().Start(context.Background(), "request")
+	layTrace(ctx, time.Now(), &model.UsageTrace{Spans: []model.TraceSpan{
+		{Kind: model.TraceSpanPipelineNode, Name: "orphan", Parent: 5, Duration: time.Millisecond, Status: model.TraceSpanOK},
+	}})
+	root.End()
+	for _, s := range recorder.Ended() {
+		if s.Name() == "pipeline orphan" {
+			if s.Parent().SpanID() != root.SpanContext().SpanID() {
+				t.Error("the span with an invalid parent is not laid under the request")
+			}
+			return
+		}
+	}
+	t.Error("the span with an invalid parent was dropped")
+}
+
+func TestWithEnvResourceKeepsTheDefaultsOnAMalformedVariable(t *testing.T) {
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "not a key value pair")
+	t.Setenv("OTEL_SERVICE_NAME", "")
+	res := withEnvResource(context.Background(), resource.NewSchemaless(attribute.String("service.name", "xolo")))
+	if got, _ := res.Set().Value("service.name"); got.AsString() != "xolo" {
+		t.Errorf("service.name = %q, want the default kept", got.AsString())
 	}
 }

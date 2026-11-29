@@ -71,11 +71,7 @@ func Setup(ctx context.Context, tracesEnabled bool) (func(context.Context) error
 		return noop, errors.WithStack(err)
 	}
 	// OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES win over the defaults.
-	if fromEnv, err := resource.New(ctx, resource.WithFromEnv()); err == nil {
-		if merged, err := resource.Merge(res, fromEnv); err == nil {
-			res = merged
-		}
-	}
+	res = withEnvResource(ctx, res)
 
 	// The sampler is read from OTEL_TRACES_SAMPLER and
 	// OTEL_TRACES_SAMPLER_ARG by the SDK itself.
@@ -94,6 +90,29 @@ func Setup(ctx context.Context, tracesEnabled bool) (func(context.Context) error
 
 	slog.InfoContext(ctx, "exporting the traces of the proxied requests with OpenTelemetry")
 	return provider.Shutdown, nil
+}
+
+// withEnvResource merges the resource the OTEL_* variables describe into res.
+// A variable it cannot read is reported, not fatal: the traces are exported
+// all the same, under the attributes that could be read.
+func withEnvResource(ctx context.Context, res *resource.Resource) *resource.Resource {
+	fromEnv, err := resource.New(ctx, resource.WithFromEnv())
+	if err != nil {
+		slog.WarnContext(ctx, "could not read the resource of the traces from the environment, check OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES", slog.Any("error", err))
+	}
+	if fromEnv == nil {
+		return res
+	}
+	merged, err := resource.Merge(res, fromEnv)
+	if err != nil {
+		// A conflict of schema URLs still merges the attributes.
+		if errors.Is(err, resource.ErrSchemaURLConflict) && merged != nil {
+			return merged
+		}
+		slog.WarnContext(ctx, "could not merge the resource of the traces read from the environment", slog.Any("error", err))
+		return res
+	}
+	return merged
 }
 
 // newExporter returns the OTLP exporter the standard variables describe:

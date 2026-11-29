@@ -3,6 +3,7 @@ package telemetry
 import (
 	"bufio"
 	"context"
+	"log/slog"
 	"net"
 	"net/http"
 	"sync"
@@ -152,6 +153,11 @@ func (e *Exchange) finish() {
 			semconv.GenAIUsageOutputTokens(outcome.OutputTokens),
 		)
 	}
+	if outcome.HTTPStatus != 0 {
+		// The status the provider answered; http.response.status_code is the
+		// one Xolo answered its client.
+		attributes = append(attributes, attribute.Int("xolo.provider.http.status_code", outcome.HTTPStatus))
+	}
 	if outcome.ErrorClass != "" {
 		attributes = append(attributes, semconv.ErrorTypeKey.String(outcome.ErrorClass))
 		e.span.SetStatus(codes.Error, outcome.ErrorClass)
@@ -169,8 +175,14 @@ func layTrace(ctx context.Context, receivedAt time.Time, t *model.UsageTrace) {
 	contexts := make([]context.Context, len(t.Spans))
 	for i, s := range t.Spans {
 		parent := ctx
-		if s.Parent >= 0 && s.Parent < i && contexts[s.Parent] != nil {
+		switch {
+		case s.Parent >= 0 && s.Parent < i && contexts[s.Parent] != nil:
 			parent = contexts[s.Parent]
+		case s.Parent >= 0:
+			// A span opens after its parent: a parent past it breaks the
+			// collector's invariant, and the span is laid under the request.
+			slog.WarnContext(ctx, "telemetry: span of the trace with an invalid parent, laid under the request",
+				slog.Int("span", i), slog.Int("parent", s.Parent))
 		}
 		start := receivedAt.Add(s.Start)
 		spanCtx, span := tracer().Start(parent, spanName(s),

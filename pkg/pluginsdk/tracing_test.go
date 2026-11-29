@@ -25,6 +25,7 @@ import (
 // GRPCDialOptions to a server built with GRPCServerOptions continues the
 // trace of the caller.
 func TestGRPCOptionsCarryTheTraceContext(t *testing.T) {
+	t.Setenv(pluginsdk.TracesEnabledEnv, "true")
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	previousProvider, previousPropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
@@ -69,6 +70,22 @@ func TestGRPCOptionsCarryTheTraceContext(t *testing.T) {
 	}
 	if sides != 2 {
 		t.Errorf("spans of the call = %d, want the client and the server side", sides)
+	}
+}
+
+// TestGRPCOptionsWithoutTraces asserts that nothing instruments the plugin
+// boundary when Xolo exports no trace.
+func TestGRPCOptionsWithoutTraces(t *testing.T) {
+	t.Setenv(pluginsdk.TracesEnabledEnv, "")
+	if got := len(pluginsdk.GRPCServerOptions(1)); got != 2 {
+		t.Errorf("server options = %d, want the message bounds only", got)
+	}
+	if got := len(pluginsdk.GRPCDialOptions(1)); got != 1 {
+		t.Errorf("dial options = %d, want the message bounds only", got)
+	}
+	t.Setenv(pluginsdk.TracesEnabledEnv, "true")
+	if len(pluginsdk.GRPCServerOptions(1)) != 3 || len(pluginsdk.GRPCDialOptions(1)) != 2 {
+		t.Error("the trace context is not carried when Xolo exports traces")
 	}
 }
 
