@@ -24,8 +24,9 @@ type PipelineOverlay struct {
 // OverlayNode is what one node did for the request.
 type OverlayNode struct {
 	// ForwardUs and BackwardUs are the node's own work in each pass, in
-	// microseconds, summed over its runs; ModelUs is the time of the model
-	// calls a model node opened.
+	// microseconds, summed over its runs: a nested pipeline it delegated to
+	// is left out, its nodes show on their own graph. ModelUs is the time of
+	// the model calls a model node opened.
 	ForwardUs  int64 `json:"forward_us"`
 	BackwardUs int64 `json:"backward_us"`
 	ModelUs    int64 `json:"model_us,omitempty"`
@@ -54,6 +55,15 @@ func BuildPipelineOverlay(trace *model.UsageTrace, ref model.PipelineGraphRef) m
 		return nodes
 	}
 	graph := ref.String()
+	// A node's span encloses the pipeline it delegates to, a nested virtual
+	// model or middleware: the nodes of that run open under it. Its own work
+	// is what remains once their time is taken out.
+	nested := map[int]time.Duration{}
+	for _, s := range trace.Spans {
+		if s.Kind == model.TraceSpanPipelineNode && s.Parent >= 0 {
+			nested[s.Parent] += s.Duration
+		}
+	}
 	// spanNode maps the index of a node span of the graph to its node.
 	spanNode := map[int]string{}
 	for i, s := range trace.Spans {
@@ -66,11 +76,15 @@ func BuildPipelineOverlay(trace *model.UsageTrace, ref model.PipelineGraphRef) m
 		}
 		spanNode[i] = id
 		node := nodes[id]
+		own := s.Duration - nested[i]
+		if own < 0 {
+			own = 0
+		}
 		switch s.Attributes["phase"] {
 		case "backward":
-			node.BackwardUs += s.Duration.Microseconds()
+			node.BackwardUs += own.Microseconds()
 		default:
-			node.ForwardUs += s.Duration.Microseconds()
+			node.ForwardUs += own.Microseconds()
 			node.Runs++
 		}
 		if worse(s.Status, node.Status) {
@@ -101,7 +115,8 @@ func BuildPipelineOverlay(trace *model.UsageTrace, ref model.PipelineGraphRef) m
 
 	slowest, longest := "", int64(0)
 	for id, node := range nodes {
-		if total := node.ForwardUs + node.BackwardUs + node.ModelUs; total > longest {
+		// Ties go to the smallest id, whatever the order of the map.
+		if total := node.ForwardUs + node.BackwardUs + node.ModelUs; total > longest || (total == longest && total > 0 && id < slowest) {
 			slowest, longest = id, total
 		}
 	}

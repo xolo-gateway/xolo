@@ -61,6 +61,32 @@ func TestBuildPipelineOverlay(t *testing.T) {
 		t.Errorf("block status = %q", got)
 	}
 
+	// A model node delegating to a nested virtual model: its span encloses
+	// the nested run, which is not its own work.
+	nestedRef := model.PipelineGraphRef{Kind: model.PipelineGraphVirtualModel, ID: "vm-2"}
+	outer := node("llm", "model", "forward", vm, 50*time.Millisecond, model.TraceSpanOK, nil)
+	inner := node("slow", "plugin", "forward", nestedRef, 45*time.Millisecond, model.TraceSpanOK, nil)
+	inner.Parent = 0
+	delegating := &model.UsageTrace{Spans: []model.TraceSpan{outer, inner}}
+	if got := BuildPipelineOverlay(delegating, vm)["llm"].ForwardUs; got != 5000 {
+		t.Errorf("own work of the delegating node = %d µs, want 5000", got)
+	}
+	if !BuildPipelineOverlay(delegating, nestedRef)["slow"].Slowest {
+		t.Error("the nested node that spent the time is not the slowest of its graph")
+	}
+
+	// A graph reached twice runs its nodes twice; a model call whose parent
+	// is not a node of the graph (a truncated trace) is ignored.
+	twice := &model.UsageTrace{Spans: []model.TraceSpan{
+		node("llm", "model", "forward", vm, 2*time.Millisecond, model.TraceSpanOK, nil),
+		node("llm", "model", "forward", vm, 3*time.Millisecond, model.TraceSpanOK, nil),
+		{Kind: model.TraceSpanModelCall, Name: "org/gpt", Parent: 42, Duration: time.Second, Status: model.TraceSpanError},
+	}}
+	again := BuildPipelineOverlay(twice, vm)["llm"]
+	if again.Runs != 2 || again.ForwardUs != 5000 || again.ModelUs != 0 || again.Status != model.TraceSpanOK {
+		t.Errorf("node reached twice = %+v", again)
+	}
+
 	refs := TraceGraphs(trace)
 	if len(refs) != 2 || refs[0] != vm || refs[1] != other {
 		t.Errorf("graphs = %v, want the virtual model then the middleware", refs)

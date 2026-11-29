@@ -67,9 +67,6 @@ type graphEntity struct {
 	id, name    string
 	contextType string
 	updatedAt   time.Time
-	navItem     string
-	navLabel    string
-	listHref    string
 }
 
 func (h *Handler) requestGraphEntity(ctx context.Context, org model.Organization, ref model.PipelineGraphRef) (graphEntity, bool) {
@@ -85,11 +82,7 @@ func (h *Handler) requestGraphEntity(ctx context.Context, org model.Organization
 			}
 			return graphEntity{}, false
 		}
-		return graphEntity{
-			id: string(vm.ID()), name: vm.Name(), updatedAt: vm.UpdatedAt(),
-			navItem: "org-" + org.Slug() + "-virtual-models", navLabel: i18n.T(ctx, "org.nav.virtual_models"),
-			listHref: "/orgs/" + org.Slug() + "/admin/virtual-models",
-		}, true
+		return graphEntity{id: string(vm.ID()), name: vm.Name(), updatedAt: vm.UpdatedAt()}, true
 	case model.PipelineGraphMiddleware:
 		if !common.HasPermission(ctx, org.ID(), rbac.PermMiddlewaresRead) {
 			return graphEntity{}, false
@@ -101,11 +94,7 @@ func (h *Handler) requestGraphEntity(ctx context.Context, org model.Organization
 			}
 			return graphEntity{}, false
 		}
-		return graphEntity{
-			id: string(mw.ID()), name: mw.Name(), contextType: "middleware", updatedAt: mw.UpdatedAt(),
-			navItem: "org-" + org.Slug() + "-middlewares", navLabel: i18n.T(ctx, "org.nav.middlewares"),
-			listHref: "/orgs/" + org.Slug() + "/admin/middlewares",
-		}, true
+		return graphEntity{id: string(mw.ID()), name: mw.Name(), contextType: "middleware", updatedAt: mw.UpdatedAt()}, true
 	default:
 		return graphEntity{}, false
 	}

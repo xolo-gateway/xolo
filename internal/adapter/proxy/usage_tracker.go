@@ -307,7 +307,10 @@ func (t *XoloUsageTracker) RecordRejection(ctx context.Context, req *genaiProxy.
 	if failure == nil {
 		return
 	}
+	// The refusal reached no provider, whatever model the metadata already
+	// names: a plugin refusing late finds one resolved.
 	failure.ErrorClass = "rejected"
+	failure.ModelID, failure.ProviderKeyID, failure.ProviderID = "", "", ""
 	t.recordFailure(ctx, failure)
 }
 

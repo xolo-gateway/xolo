@@ -59,7 +59,10 @@ func (h *Handler) ownPersonalModel(ctx context.Context, user model.User, ref mod
 }
 
 // getRequestGraph opens, read-only, a personal virtual model one of the
-// member's requests ran, with the request laid over its graph.
+// member's requests ran, with the request laid over its graph. Like the
+// details panel of the personal page, it answers the author of the request
+// whatever team it was charged to: a team's scope governs who reads the usage
+// of others, not a member's own.
 func (h *Handler) getRequestGraph(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
