@@ -38,6 +38,9 @@ type Outcome struct {
 	// a request the provider failed or the pipeline refused.
 	Status     string
 	ErrorClass string
+	// HTTPStatus is the status of the provider's answer as the proxy relayed
+	// it, the status the provider failed with, or zero when it answered
+	// nothing.
 	HTTPStatus int
 	TenantID   string
 	OrgID      string

@@ -10,11 +10,11 @@ type OTel struct {
 	// no span is created, and the provider calls are not instrumented.
 	TracesEnabled bool `env:"TRACES_ENABLED" envDefault:"false"`
 	// TrustIncomingContext continues the trace context a client sends
-	// (traceparent, baggage), as OpenTelemetry does by default. The context
-	// is read before authentication: disable it when Xolo is reached by
-	// clients the operator does not trust, and every request then opens a
-	// trace of its own.
-	TrustIncomingContext bool `env:"TRUST_INCOMING_CONTEXT" envDefault:"true"`
+	// (traceparent, baggage). The context is read before authentication, so
+	// it is off by default and every request opens a trace of its own: turn
+	// it on when Xolo is reached through services the operator trusts, whose
+	// traces it then continues.
+	TrustIncomingContext bool `env:"TRUST_INCOMING_CONTEXT" envDefault:"false"`
 	// TraceURL is the URL of a trace in the operator's tracing tool, its
 	// "{trace_id}" replaced by the ID of the trace. The organization's view
 	// of a request's details links its trace there. Empty shows the ID only.

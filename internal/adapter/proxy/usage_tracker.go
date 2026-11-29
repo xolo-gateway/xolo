@@ -255,6 +255,7 @@ func (t *XoloUsageTracker) PostResponse(ctx context.Context, req *genaiProxy.Pro
 		InputTokens:    promptTokens,
 		OutputTokens:   completionTokens,
 		FinishReason:   string(res.FinishReason),
+		HTTPStatus:     res.StatusCode,
 		Status:         string(status),
 		TenantID:       string(httpCtx.TenantID(ctx)),
 		OrgID:          string(orgID),
