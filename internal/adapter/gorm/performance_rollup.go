@@ -573,21 +573,31 @@ func backfillPipelineDaily(tx *gorm.DB) error {
 	if err != nil {
 		return err
 	}
-	// The first day keeps, for each pipeline, the row with more runs: the
-	// stored one when the purge cut the day through.
+	// The first day keeps, for each pipeline and each figure — runs,
+	// refusals, every bucket of the added latency — the larger of the stored
+	// and the recounted one: the stored ones still hold the requests whose
+	// traces the purge removed when it cut the day through.
 	var stored []PipelineDaily
 	if err := tx.Where("day = ?", first).Find(&stored).Error; err != nil {
 		return errors.WithStack(err)
 	}
-	storedRuns := make(map[pipelineKey]int64, len(stored))
+	storedRows := make(map[pipelineKey]PipelineDaily, len(stored))
 	for _, row := range stored {
-		storedRuns[pipelineKey{row.OrgID, row.Day, row.UserID, row.TeamID, row.GraphKind, row.GraphID}] = row.Runs
+		storedRows[pipelineKey{row.OrgID, row.Day, row.UserID, row.TeamID, row.GraphKind, row.GraphID}] = row
 	}
 	daily := make([]*PipelineDaily, 0, len(days))
 	for key, row := range days {
 		if row.Day == first {
-			if n, ok := storedRuns[key]; ok {
-				if n >= row.Runs {
+			if previous, ok := storedRows[key]; ok {
+				merged := *row
+				merged.Runs = max(previous.Runs, row.Runs)
+				merged.Refusals = max(previous.Refusals, row.Refusals)
+				storedLatency, recountLatency := previous.AddedLatency.histogram(), row.AddedLatency.histogram()
+				for i := range storedLatency {
+					recountLatency[i] = max(storedLatency[i], recountLatency[i])
+				}
+				merged.AddedLatency = latencyColumns(recountLatency)
+				if merged == previous {
 					continue
 				}
 				err := tx.Where("org_id = ? AND day = ? AND user_id = ? AND team_id = ? AND graph_kind = ? AND graph_id = ?",
@@ -596,6 +606,7 @@ func backfillPipelineDaily(tx *gorm.DB) error {
 				if err != nil {
 					return errors.WithStack(err)
 				}
+				row = &merged
 			}
 		}
 		daily = append(daily, row)

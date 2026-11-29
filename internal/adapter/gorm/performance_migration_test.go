@@ -103,6 +103,18 @@ func TestRebuildKeepsTheCountsTheSourcesNoLongerCover(t *testing.T) {
 		}
 		require.Equal(t, int64(1), org("org-new"), "an organization new on the cut day gets its count")
 		require.Equal(t, int64(2), org("org-low"), "a stored count below the recount is repaired")
+
+		// A stored pipeline row of the cut day keeps the refusals of the
+		// traces the purge removed, even when the recount has more runs.
+		require.NoError(t, db.Exec(`INSERT INTO pipeline_daily (org_id, day, user_id, team_id, graph_kind, graph_id, runs, refusals)
+			VALUES ('org-low', ?, 'u1', '', 'virtual_model', 'vm-1', 1, 1)`, partial.Format("2006-01-02")).Error)
+		pastFailure(t, db, partial.Add(3*time.Minute), "u1", "org-low", "p1", "http_502", pipelineTrace(false))
+		pastFailure(t, db, partial.Add(4*time.Minute), "u1", "org-low", "p1", "http_502", pipelineTrace(false))
+		require.NoError(t, xologorm.RebuildUsageDaily(db))
+		var merged struct{ Runs, Refusals int64 }
+		require.NoError(t, db.Raw("SELECT runs, refusals FROM pipeline_daily WHERE org_id = 'org-low' AND graph_id = 'vm-1' AND day = ?", partial.Format("2006-01-02")).Scan(&merged).Error)
+		require.Equal(t, int64(2), merged.Runs, "the recount has more runs")
+		require.Equal(t, int64(1), merged.Refusals, "the stored refusal of a purged trace is kept")
 	})
 }
 

@@ -178,7 +178,10 @@ func migrateUsageDaily(tx *gorm.DB) error {
 // The energy of every day is estimated again, with the models as they are at
 // the rebuild: the energy kept as the requests were recorded is lost. The
 // failure and pipeline counts are recounted only for the days their sources —
-// purged on the traces retention — still cover: older days keep theirs.
+// purged on the traces retention — still cover: older days keep theirs. The
+// oldest day they cover, which the purge may have cut through, keeps the
+// larger of each stored and recounted figure: a rebuild can raise its counts,
+// not lower them, since it cannot tell which part of that day was purged.
 //
 // Nothing else may record usage while it runs: it empties the table before
 // summing the records, so the daily increment of a request recorded in
