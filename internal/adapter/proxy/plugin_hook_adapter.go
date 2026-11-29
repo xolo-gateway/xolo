@@ -39,6 +39,20 @@ type PipelineHookAdapter struct {
 	teamStore         TeamReader
 	quotaInfo         *QuotaInfoResolver
 	backwardTimeout   time.Duration
+	rejections        RejectionRecorder
+}
+
+// RejectionRecorder records a request the pipeline refused: a block node or
+// a plugin rejecting it.
+type RejectionRecorder interface {
+	RecordRejection(ctx context.Context, req *genaiProxy.ProxyRequest)
+}
+
+// WithRejectionRecorder records the requests the pipeline refuses, so that
+// the request logs show them with their trace.
+func (a *PipelineHookAdapter) WithRejectionRecorder(recorder RejectionRecorder) *PipelineHookAdapter {
+	a.rejections = recorder
+	return a
 }
 
 // TeamReader reads the teams of an organization, to know which middlewares
@@ -221,6 +235,10 @@ func (a *PipelineHookAdapter) PreRequest(ctx context.Context, req *genaiProxy.Pr
 	if err != nil {
 		return nil, err
 	}
+	ec.Graph = model.PipelineGraphRef{Kind: model.PipelineGraphVirtualModel, ID: string(vm.ID())}
+	if personal, ok := vm.(*personalVMAdapter); ok {
+		ec.Graph = model.PipelineGraphRef{Kind: model.PipelineGraphPersonalVM, ID: string(personal.pvm.ID())}
+	}
 	forwardExec, err := a.engine.RunForward(ctx, vm.Graph(), ec)
 	return a.finishForwardExecution(ctx, req, ec, forwardExec, err), nil
 }
@@ -259,6 +277,9 @@ func (a *PipelineHookAdapter) finishForwardExecution(ctx context.Context, req *g
 			slog.InfoContext(ctx, "pipeline: request rejected by node",
 				slog.String("model", req.Model),
 				slog.String("reason", rejErr.Reason))
+			if a.rejections != nil {
+				a.rejections.RecordRejection(ctx, req)
+			}
 			return &genaiProxy.HookResult{
 				Response: &genaiProxy.ProxyResponse{
 					StatusCode: http.StatusForbidden,
@@ -418,6 +439,7 @@ func (a *PipelineHookAdapter) applyMiddlewares(ctx context.Context, req *genaiPr
 	// virtual model.
 	ec = a.withProtoLists(ctx, ec.Delegating(applicable[0].Graph()), org.ID())
 
+	ec.Graph = model.PipelineGraphRef{Kind: model.PipelineGraphMiddleware, ID: string(applicable[0].ID())}
 	forwardExec, err := a.engine.RunForward(ctx, applicable[0].Graph(), ec)
 	return true, a.finishForwardExecution(ctx, req, ec, forwardExec, err)
 }

@@ -179,3 +179,27 @@ func TestBuildRequestDetails_ConvertedCostKeepsTheRecordedOne(t *testing.T) {
 		t.Errorf("an unconverted cost mentions a recorded one: %q", same.RecordedCost)
 	}
 }
+
+func TestBuildRequestDetails_PipelineRejection(t *testing.T) {
+	f := model.NewRequestFailure()
+	f.ProxyModelName = "~/guarded"
+	f.ErrorClass = "rejected"
+	f.Trace = &model.UsageTrace{Spans: []model.TraceSpan{
+		{Kind: model.TraceSpanPipelineNode, Name: "value", Parent: -1, Start: time.Millisecond, Duration: time.Millisecond,
+			Status: model.TraceSpanOK, Attributes: map[string]string{"node_id": "flag", "node_type": "value", "phase": "forward"}},
+		{Kind: model.TraceSpanPipelineNode, Name: "block", Parent: -1, Start: 2 * time.Millisecond, Duration: time.Millisecond,
+			Status: model.TraceSpanRejected, ErrorClass: "rejected", Attributes: map[string]string{"node_id": "policy", "node_type": "block", "phase": "forward"}},
+	}}
+
+	vm := BuildRequestDetails(context.Background(), RequestDetailsInput{Failure: f, Level: RequestDetailMember, OwnRequest: true})
+	if !vm.Rejected {
+		t.Error("a refusal of the pipeline is not marked rejected")
+	}
+	got := labels(vm.Timeline)
+	if len(got) != 2 || got[1] != "block" {
+		t.Fatalf("rows = %v, want the nodes of the personal pipeline, from the trace alone", got)
+	}
+	if vm.Timeline[1].Tone != ToneNegative || vm.Total != 3*time.Millisecond {
+		t.Errorf("block row tone %v, total %v", vm.Timeline[1].Tone, vm.Total)
+	}
+}

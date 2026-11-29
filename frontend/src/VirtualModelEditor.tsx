@@ -28,7 +28,8 @@ import { validateGraph } from './validate'
 import { fetchVirtualModel, fetchNodeTypes, updateVirtualModel, vmId, orgSlug, isReadonly, backLink } from './api'
 import type { NodeTypeDescriptor, PipelineGraph, PipelineNode, PipelineEdge, PipelineBundle, PluginNodeData } from './types'
 import { ReadonlyContext } from './ReadonlyContext'
-import { plural, t } from './i18n'
+import { OverlayContext, overlayBack, overlayEdges, readOverlay } from './overlay'
+import { locale, plural, t } from './i18n'
 
 const nodeTypes = {
   generator: GeneratorNode,
@@ -146,7 +147,9 @@ function flowToGraph(nodes: Node[], edges: Edge[]): PipelineGraph {
 export function VirtualModelEditor() {
   const id = vmId()
   const slug = orgSlug()
-  const readonly = isReadonly()
+  const overlay = useMemo(() => readOverlay(), [])
+  // A request laid over the graph is a view of the past: nothing is edited.
+  const readonly = isReadonly() || overlay !== null
 
   const [vmName, setVmName] = useState('')
   const [vmDescription, setVmDescription] = useState('')
@@ -177,7 +180,8 @@ export function VirtualModelEditor() {
           setVmDescription(vm.description ?? '')
           const { nodes: n, edges: e } = graphToFlow(vm.graph, nts)
           setNodes(n)
-          setEdges(e)
+          const sinks = new Set(n.filter(node => node.type === 'sink').map(node => node.id))
+          setEdges(overlay ? overlayEdges(e, overlay, sinks) : e)
         }
       } catch (err) {
         setError(String(err))
@@ -186,7 +190,7 @@ export function VirtualModelEditor() {
       }
     }
     load()
-  }, [id, setNodes, setEdges])
+  }, [id, setNodes, setEdges, overlay])
 
   const onConnect = useCallback(
     (connection: Connection) => {
@@ -307,12 +311,16 @@ export function VirtualModelEditor() {
   // bare name would not be the identifier that matters.
   const qualifiedName = slug ? `${slug}/${vmName}` : vmName
 
-  const back = backLink()
+  const back = overlay ? { href: overlayBack(), label: t('overlay.back') } : backLink()
+
+  // The nodes the request ran that the graph no longer has: it changed since.
+  const missing = overlay ? Object.keys(overlay.nodes).filter(nodeId => !nodes.some(n => n.id === nodeId)).length : 0
 
   if (loading) return <div className="pipeline-loading">{t('common.loading')}</div>
 
   return (
     <ReadonlyContext.Provider value={readonly}>
+     <OverlayContext.Provider value={overlay}>
       <div className="pipeline-editor">
         <header className="pipeline-editor__toolbar">
           <a className="pipeline-editor__back" href={back.href} title={t('editor.back.title', { label: back.label })}>
@@ -381,6 +389,20 @@ export function VirtualModelEditor() {
           </span>
         </header>
 
+        {overlay && (
+          <div className={`pipeline-overlay-banner${overlay.rejected ? ' pipeline-overlay-banner--rejected' : ''}`} role="status">
+            <span>
+              {t('overlay.banner', {
+                id: overlay.request_id,
+                date: new Date(overlay.created_at).toLocaleString(locale),
+              })}
+            </span>
+            {overlay.rejected && <span>{t('overlay.rejected')}</span>}
+            {overlay.changed && <span className="pipeline-overlay-banner__warn">{t('overlay.changed')}</span>}
+            {missing > 0 && <span className="pipeline-overlay-banner__warn">{plural('overlay.missing', missing)}</span>}
+          </div>
+        )}
+
         <div className="pipeline-editor__body">
           {!readonly && <NodePalette nodeTypes={paletteTypes} onAddNode={addNode} />}
 
@@ -438,6 +460,7 @@ export function VirtualModelEditor() {
           />
         </div>
       </div>
+     </OverlayContext.Provider>
     </ReadonlyContext.Provider>
   )
 }

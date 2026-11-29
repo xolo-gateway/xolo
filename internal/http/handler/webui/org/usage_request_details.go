@@ -62,7 +62,11 @@ func (h *Handler) getUsageRequestDetails(w http.ResponseWriter, r *http.Request)
 	in.Caller = h.requestCaller(r, record.ApplicationID(), record.UserID())
 	webcommon.ConvertRequestCost(ctx, h.exchangeRateService, &in, org.Currency())
 
-	templ.Handler(common.RequestDetails(common.BuildRequestDetails(ctx, in))).ServeHTTP(w, r)
+	vm := common.BuildRequestDetails(ctx, in)
+	if in.Level == common.RequestDetailFull {
+		vm.Graphs = h.requestGraphLinks(ctx, org, overlaidRequest{trace: in.Trace, path: "requests/" + string(record.ID())})
+	}
+	templ.Handler(common.RequestDetails(vm)).ServeHTTP(w, r)
 }
 
 // getUsageFailureDetails serves the details panel of one request of the
@@ -100,7 +104,11 @@ func (h *Handler) getUsageFailureDetails(w http.ResponseWriter, r *http.Request)
 	in.Level, in.OwnRequest = h.requestDetailLevel(r, org, failure.UserID)
 	in.Caller = h.requestCaller(r, failure.ApplicationID, failure.UserID)
 
-	templ.Handler(common.RequestDetails(common.BuildRequestDetails(ctx, in))).ServeHTTP(w, r)
+	vm := common.BuildRequestDetails(ctx, in)
+	if in.Level == common.RequestDetailFull {
+		vm.Graphs = h.requestGraphLinks(ctx, org, overlaidRequest{trace: failure.Trace, path: "failures/" + string(failure.ID)})
+	}
+	templ.Handler(common.RequestDetails(vm)).ServeHTTP(w, r)
 }
 
 // requestDetailLevel returns how much of a request of the organization the

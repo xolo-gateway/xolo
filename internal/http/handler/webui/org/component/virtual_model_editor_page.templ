@@ -16,6 +16,11 @@ type PipelineEditorVModel struct {
 	APIBase     string
 	ContextType string
 	Readonly    bool
+	// Overlay is the JSON of a request laid over the graph (see
+	// common.PipelineOverlay), empty for the editor itself; OverlayBack is
+	// where its banner leads back to.
+	Overlay     string
+	OverlayBack string
 }
 
 templ PipelineEditorPage(vmodel PipelineEditorVModel) {
@@ -31,6 +36,10 @@ templ PipelineEditorPage(vmodel PipelineEditorVModel) {
 			}
 			if vmodel.Readonly {
 				data-readonly="true"
+			}
+			if vmodel.Overlay != "" {
+				data-overlay={ vmodel.Overlay }
+				data-overlay-back={ vmodel.OverlayBack }
 			}
 			style="flex: 1; min-height: 0; width: 100%; position: relative;"
 		></div>

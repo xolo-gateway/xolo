@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"hash/fnv"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -169,7 +170,10 @@ func (e *SelectExecutor) Forward(_ context.Context, node model.PipelineNode, inp
 	if !ok {
 		return nil, errors.Errorf("select node %s: %s port is not connected", node.ID, port)
 	}
-	return &ForwardResult{OutputValues: map[string]interface{}{"value": v}}, nil
+	return &ForwardResult{
+		OutputValues:   map[string]interface{}{"value": v},
+		SpanAttributes: map[string]string{"branch": port},
+	}, nil
 }
 
 // ─── math ───────────────────────────────────────────────────────────────────
@@ -286,10 +290,14 @@ func (e *SampleExecutor) Forward(_ context.Context, node model.PipelineNode, _ m
 		bucket = hashBucket(ec.UserID + "|" + data.Salt)
 	}
 
-	return &ForwardResult{OutputValues: map[string]interface{}{
-		"selected": bucket < data.Percent,
-		"bucket":   bucket,
-	}}, nil
+	selected := bucket < data.Percent
+	return &ForwardResult{
+		OutputValues: map[string]interface{}{
+			"selected": selected,
+			"bucket":   bucket,
+		},
+		SpanAttributes: map[string]string{"selected": strconv.FormatBool(selected)},
+	}, nil
 }
 
 // hashBucket maps a key onto [0, 100) with two decimals.

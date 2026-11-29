@@ -71,6 +71,9 @@ func TestWebUIRequestDetails(t *testing.T) {
 
 		provider := model.NewProvider(own.ID(), "Anthropic plan", "anthropic", "http://example.test", "", "EUR")
 		must(store.CreateProvider(ctx, provider))
+		router := model.NewVirtualModel(own.ID(), "org-router", "")
+		must(store.CreateVirtualModel(ctx, router))
+		routerRef := model.PipelineGraphRef{Kind: model.PipelineGraphVirtualModel, ID: string(router.ID())}
 
 		record := func(orgID model.OrgID, userID model.UserID) *model.BaseUsageRecord {
 			r := model.NewUsageRecord(userID, "", orgID, "", provider.ID(), model.NewLLMModelID(),
@@ -82,7 +85,7 @@ func TestWebUIRequestDetails(t *testing.T) {
 			r.SetProviderKeyID("key-secret-2")
 			r.SetTrace(&model.UsageTrace{Spans: []model.TraceSpan{
 				{Kind: model.TraceSpanPipelineNode, Name: "model", Parent: -1, Start: time.Millisecond, Duration: time.Millisecond,
-					Status: model.TraceSpanOK, Attributes: map[string]string{"node_id": "llm", "node_type": "model", "phase": "forward"}},
+					Status: model.TraceSpanOK, Attributes: map[string]string{"node_id": "llm", "node_type": "model", "phase": "forward", model.TraceAttributeGraph: routerRef.String()}},
 				{Kind: model.TraceSpanModelCall, Name: "own/claude", Parent: 0, Start: 5 * time.Millisecond, Duration: time.Second, Status: model.TraceSpanOK},
 				{Kind: model.TraceSpanUpstreamAttempt, Name: "key-secret-1", Parent: 1, Start: 5 * time.Millisecond, Duration: 40 * time.Millisecond,
 					Status: model.TraceSpanError, HTTPStatus: 429, ErrorClass: "http_429"},
@@ -210,6 +213,65 @@ func TestWebUIRequestDetails(t *testing.T) {
 			}
 			if !strings.Contains(body, "HTTP 503") || !strings.Contains(body, "Anthropic plan") {
 				t.Error("the member view of the failure does not say how and where it failed")
+			}
+		})
+
+		t.Run("organization graph of a request", func(t *testing.T) {
+			graph := "/orgs/own/usage/requests/" + string(mine.ID()) + "/graph?ref=" + routerRef.String()
+			if body := get(owner, "/orgs/own/usage/requests/"+string(mine.ID())).Body.String(); !strings.Contains(body, "/graph?ref=") {
+				t.Error("the full details do not link the virtual model the request ran")
+			}
+			rr := get(owner, graph)
+			if rr.Code != http.StatusOK {
+				t.Fatalf("status = %d: %s", rr.Code, rr.Body.String())
+			}
+			if body := rr.Body.String(); !strings.Contains(body, "data-overlay") || !strings.Contains(body, string(router.ID())) {
+				t.Error("the graph page carries no overlay of the request")
+			}
+			if body := get(member, "/orgs/own/usage/requests/"+string(mine.ID())).Body.String(); strings.Contains(body, "/graph?ref=") {
+				t.Error("a reader of the usage only is offered the organization's graph")
+			}
+			for name, c := range map[string]struct {
+				user model.User
+				path string
+			}{
+				"a reader of the usage only":      {member, graph},
+				"a graph the request did not run": {owner, "/orgs/own/usage/requests/" + string(mine.ID()) + "/graph?ref=virtual_model:other"},
+				"a malformed reference":           {owner, "/orgs/own/usage/requests/" + string(mine.ID()) + "/graph?ref=nothing"},
+				"another organization's request":  {owner, "/orgs/own/usage/requests/" + string(foreign.ID()) + "/graph?ref=" + routerRef.String()},
+			} {
+				if rr := get(c.user, c.path); rr.Code != http.StatusNotFound {
+					t.Errorf("%s: status = %d, want 404", name, rr.Code)
+				}
+			}
+		})
+
+		t.Run("personal graph of a request", func(t *testing.T) {
+			pvm := model.NewPersonalVirtualModel(member.ID(), "notes", "")
+			must(store.CreatePersonalVirtualModel(ctx, pvm))
+			ref := model.PipelineGraphRef{Kind: model.PipelineGraphPersonalVM, ID: string(pvm.ID())}
+			r := model.NewUsageRecord(member.ID(), "", own.ID(), "", provider.ID(), model.NewLLMModelID(),
+				"~/notes", "", 10, 0, 5, 100, "EUR", model.CostSourceComputed, "own/claude")
+			upstream := time.Second
+			r.SetTiming(model.UsageTiming{Upstream: &upstream})
+			r.SetTrace(&model.UsageTrace{Spans: []model.TraceSpan{
+				{Kind: model.TraceSpanPipelineNode, Name: "model", Parent: -1, Duration: time.Millisecond, Status: model.TraceSpanOK,
+					Attributes: map[string]string{"node_id": "llm", "node_type": "model", "phase": "forward", model.TraceAttributeGraph: ref.String()}},
+			}})
+			must(store.RecordUsage(ctx, r))
+
+			if body := get(member, "/usage/requests/"+string(r.ID())).Body.String(); !strings.Contains(body, "/graph?ref=") {
+				t.Error("the author is not offered their personal model's graph")
+			}
+			graph := "/usage/requests/" + string(r.ID()) + "/graph?ref=" + ref.String()
+			if rr := get(member, graph); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "data-overlay") {
+				t.Errorf("status = %d, or no overlay, on the author's own graph", rr.Code)
+			}
+			if rr := get(owner, graph); rr.Code != http.StatusNotFound {
+				t.Errorf("someone else opens the author's personal graph: status = %d", rr.Code)
+			}
+			if body := get(owner, "/orgs/own/usage/requests/"+string(r.ID())).Body.String(); strings.Contains(body, "/graph?ref=") {
+				t.Error("the organization's view links a member's personal graph")
 			}
 		})
 

@@ -100,6 +100,33 @@ une clé du fournisseur et son statut HTTP. Les autres lecteurs de l'usage n'y
 voient ni les clés ni les tentatives, et le pipeline y tient en une seule étape,
 y compris celui du modèle virtuel personnel d'un autre membre.
 
+### Voir une requête sur le graphe
+
+La section **Pipelines** du panneau liste les pipelines que la requête a
+traversés : un middleware, puis le modèle virtuel qu'il enveloppe, par exemple.
+Chacun ouvre son graphe en lecture seule, avec la requête superposée :
+
+- chaque nœud affiche son propre temps de travail, à l'aller et au retour, et
+  la durée de l'appel au modèle pour un nœud `model` ;
+- le nœud le plus lent est mis en évidence, à partir d'une milliseconde ;
+- un nœud `select` indique l'entrée qu'il a retenue, un nœud `sample` si la
+  requête a été échantillonnée ;
+- un nœud `block` déclenché, ou un plugin qui a refusé la requête, est encadré
+  en rouge ;
+- les nœuds que la requête n'a pas atteints sont estompés, et seules les
+  liaisons empruntées restent en couleur.
+
+Le bandeau prévient si le pipeline a été modifié après la requête : le graphe
+affiché peut alors différer de celui qu'elle a parcouru.
+
+Vos propres modèles virtuels s'ouvrent depuis votre tableau de bord. Ceux de
+l'organisation s'ouvrent depuis son tableau de bord, pour qui voit la
+chronologie complète et peut consulter le modèle virtuel ou le middleware.
+
+Les requêtes refusées par un pipeline (nœud `block` ou plugin) figurent aussi
+dans le journal, avec le statut **Refusée** : elles n'ont atteint aucun
+fournisseur et ne sont ni facturées ni décomptées des budgets.
+
 ## Changer d'organisation
 
 Si vous appartenez à plusieurs organisations, utilisez le menu déroulant dans l'en-tête pour passer de l'une à l'autre.

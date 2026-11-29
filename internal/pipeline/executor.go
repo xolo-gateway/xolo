@@ -12,6 +12,9 @@ import (
 
 // ExecutionContext carries per-request metadata through the pipeline engine.
 type ExecutionContext struct {
+	// Graph designates the graph being run, which the spans of its nodes
+	// name; zero when the caller did not say.
+	Graph model.PipelineGraphRef
 	// SecretScopeID is the graph owner, independent of the org used for models and quotas.
 	SecretScopeID string
 	OrgID         string
@@ -133,6 +136,10 @@ type ForwardResult struct {
 	// Rejected is true when a plugin node blocks the request.
 	Rejected        bool
 	RejectionReason string
+	// SpanAttributes are added to the span of the node: the decision it
+	// took, for a node that routes (the branch of a select, the side of a
+	// sample). Never a value from the request's content.
+	SpanAttributes map[string]string
 	// Tools are additional llm.Tool definitions contributed by this node
 	// (e.g. a TOOL_PROVIDER plugin), to be made available to the LLM call.
 	Tools []llm.Tool

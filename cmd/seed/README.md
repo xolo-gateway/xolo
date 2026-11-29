@@ -154,7 +154,7 @@ l'appel, streaming, raison de fin, session), tirée d'un profil de latence par
 type de fournisseur et d'une graine dédiée : ajouter des données ailleurs ne
 déplace pas l'historique. Environ 1 % des flux sont interrompus par le client.
 Les requêtes d'Acme passent par son middleware et gardent leur trace
-(`usage_traces`) : nœuds du pipeline à l'aller et au retour, appel au modèle,
+(`usage_traces`), dont chaque nœud nomme le graphe `middleware:mw-acme-guardrails` : nœuds du pipeline à l'aller et au retour, appel au modèle,
 et, sur le fournisseur à l'abonnement, parfois une tentative refusée en 429
 sur la clé `primary` avant que `key-2` ne réponde.
 

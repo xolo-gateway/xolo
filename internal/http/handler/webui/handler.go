@@ -33,6 +33,7 @@ type Handler struct {
 	providerStore       port.ProviderStore
 	virtualModelStore   port.VirtualModelStore
 	middlewareStore     port.MiddlewareStore
+	personalVMStore     port.PersonalVirtualModelStore
 	applicationStore    port.ApplicationStore
 	exchangeRateService *service.ExchangeRateService
 	pluginManager       pluginManagerIface
@@ -103,6 +104,7 @@ func NewHandler(
 		providerStore:       providerStore,
 		virtualModelStore:   virtualModelStore,
 		middlewareStore:     middlewareStore,
+		personalVMStore:     personalVMStore,
 		applicationStore:    applicationStore,
 		exchangeRateService: exchangeRateService,
 		pluginManager:       pluginManager,
@@ -120,6 +122,8 @@ func NewHandler(
 	mount(h.mux, "/usage", isActive(http.HandlerFunc(h.getDashboardPage)))
 	h.mux.Handle("GET /usage/requests/{id}", isActive(http.HandlerFunc(h.getRequestDetails)))
 	h.mux.Handle("GET /usage/failures/{id}", isActive(http.HandlerFunc(h.getFailureDetails)))
+	h.mux.Handle("GET /usage/requests/{id}/graph", isActive(http.HandlerFunc(h.getRequestGraph)))
+	h.mux.Handle("GET /usage/failures/{id}/graph", isActive(http.HandlerFunc(h.getFailureGraph)))
 	mount(h.mux, "/events", isActive(http.HandlerFunc(h.getPersonalEventsRedirect)))
 	hasModelAccess := authz.Middleware(http.HandlerFunc(h.getForbiddenPage), h.canAccessModelsPage())
 	mount(h.mux, "/models", isActive(hasModelAccess(http.HandlerFunc(h.getModelsPage))))

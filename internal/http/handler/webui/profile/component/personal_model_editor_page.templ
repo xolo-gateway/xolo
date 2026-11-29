@@ -13,6 +13,11 @@ templ PersonalModelEditorPage(vmodel PersonalModelEditorVModel) {
 			data-vm-id={ string(vmodel.VM.ID()) }
 			data-api-base-url={ vmodel.APIBase }
 			data-context-type="personal"
+			if vmodel.Overlay != "" {
+				data-readonly="true"
+				data-overlay={ vmodel.Overlay }
+				data-overlay-back={ vmodel.OverlayBack }
+			}
 			style="flex: 1; min-height: 0; width: 100%; position: relative;"
 		></div>
 		<link rel="stylesheet" href={ common.BaseURLString(ctx, common.WithPath("/assets/pipeline/pipeline-editor.css")) }/>

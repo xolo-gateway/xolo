@@ -103,6 +103,12 @@ func (b *GraphBuilder) Block(id, message string) *GraphBuilder {
 	return b
 }
 
+// Node adds a node of any type, its data marshalled to JSON.
+func (b *GraphBuilder) Node(id string, nodeType model.PipelineNodeType, data any) *GraphBuilder {
+	b.nodes = append(b.nodes, model.PipelineNode{ID: id, Type: nodeType, Data: MustJSON(data)})
+	return b
+}
+
 // Edge connects srcID's srcPort output to dstID's dstPort input.
 func (b *GraphBuilder) Edge(srcID, srcPort, dstID, dstPort string) *GraphBuilder {
 	b.edges = append(b.edges, model.PipelineEdge{
