@@ -27,9 +27,9 @@ func recording(t *testing.T) *tracetest.SpanRecorder {
 	previous := otel.GetTracerProvider()
 	otel.SetTracerProvider(provider)
 	otel.SetTextMapPropagator(propagation.TraceContext{})
-	enabled = true
+	enabled, trustIncomingContext = true, true
 	t.Cleanup(func() {
-		enabled = false
+		enabled, trustIncomingContext = false, false
 		otel.SetTracerProvider(previous)
 	})
 	return recorder
@@ -178,5 +178,21 @@ func TestWithEnvResourceKeepsTheDefaultsOnAMalformedVariable(t *testing.T) {
 	res := withEnvResource(context.Background(), resource.NewSchemaless(attribute.String("service.name", "xolo")))
 	if got, _ := res.Set().Value("service.name"); got.AsString() != "xolo" {
 		t.Errorf("service.name = %q, want the default kept", got.AsString())
+	}
+}
+
+func TestMiddlewareIgnoresAnUntrustedIncomingContext(t *testing.T) {
+	recorder := recording(t)
+	trustIncomingContext = false
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/chat/completions", nil)
+	request.Header.Set("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
+	Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})).ServeHTTP(httptest.NewRecorder(), request)
+
+	spans := recorder.Ended()
+	if len(spans) != 1 {
+		t.Fatalf("spans = %d", len(spans))
+	}
+	if spans[0].SpanContext().TraceID().String() == "0af7651916cd43dd8448eb211c80319c" || spans[0].Parent().IsValid() {
+		t.Error("the server span continued a context it was told not to trust")
 	}
 }

@@ -60,7 +60,10 @@ func main() {
 	// server, do not outlive the server.
 	// Installed before the HTTP server, which starts the plugins: they
 	// inherit from the environment whether the traces are exported.
-	shutdownTelemetry, err := telemetry.Setup(ctx, conf.OTel.TracesEnabled)
+	shutdownTelemetry, err := telemetry.Setup(ctx, telemetry.Options{
+		TracesEnabled:        conf.OTel.TracesEnabled,
+		TrustIncomingContext: conf.OTel.TrustIncomingContext,
+	})
 	if err != nil {
 		slog.ErrorContext(ctx, "could not setup the export of the traces", slog.Any("error", errors.WithStack(err)))
 		os.Exit(1)

@@ -80,15 +80,19 @@ func (e *Exchange) Record(outcome Outcome) {
 }
 
 // Middleware gives every request a server span, carrying the context the
-// client sent, and builds the spans of what Xolo did once the request is
-// over. It does nothing when the traces are not exported.
+// client sent when it is trusted (Options.TrustIncomingContext), and builds
+// the spans of what Xolo did once the request is over. It does nothing when
+// the traces are not exported.
 func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !enabled {
 			next.ServeHTTP(w, r)
 			return
 		}
-		ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
+		ctx := r.Context()
+		if trustIncomingContext {
+			ctx = otel.GetTextMapPropagator().Extract(ctx, propagation.HeaderCarrier(r.Header))
+		}
 		ctx, span := tracer().Start(ctx, r.Method+" "+r.URL.Path,
 			trace.WithSpanKind(trace.SpanKindServer),
 			trace.WithAttributes(

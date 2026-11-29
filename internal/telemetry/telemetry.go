@@ -41,19 +41,31 @@ const instrumentationName = "github.com/xolo-gateway/xolo"
 // receive (see pkg/pluginsdk).
 const EnabledEnv = "XOLO_OTEL_TRACES_ENABLED"
 
-var enabled bool
+var (
+	enabled              bool
+	trustIncomingContext bool
+)
 
 // Enabled reports whether the traces are exported.
 func Enabled() bool { return enabled }
 
+// Options configures the export of the traces.
+type Options struct {
+	// TracesEnabled exports the traces of the proxied requests.
+	TracesEnabled bool
+	// TrustIncomingContext continues the trace context the clients send.
+	TrustIncomingContext bool
+}
+
 // Setup installs the tracer provider and the propagator when the traces are
 // exported, and returns what flushes and stops them. Disabled, it installs
 // nothing and returns a shutdown that does nothing.
-func Setup(ctx context.Context, tracesEnabled bool) (func(context.Context) error, error) {
+func Setup(ctx context.Context, opts Options) (func(context.Context) error, error) {
 	noop := func(context.Context) error { return nil }
-	if !tracesEnabled {
+	if !opts.TracesEnabled {
 		return noop, nil
 	}
+	trustIncomingContext = opts.TrustIncomingContext
 
 	exporter, err := newExporter(ctx)
 	if err != nil {
