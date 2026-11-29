@@ -191,6 +191,8 @@ func deleteOrgWithin(db *gorm.DB, id model.OrgID) error {
 		&AlertIncident{},
 		&UsageRecord{},
 		&UsageDaily{},
+		&FailureDaily{},
+		&PipelineDaily{},
 		&PlanUsageHourly{},
 		&PlanUsageMinutely{},
 		&Event{},

@@ -162,6 +162,12 @@ Environ 2 % des requêtes échouent chez le fournisseur (429, 502, 503 ou délai
 dépassé) : elles sont écrites dans `request_failures` (`fail-000001`…), sans
 enregistrement d'usage, et apparaissent dans les journaux de requêtes.
 
+Une fois l'historique écrit, le seeder reconstruit les cumuls journaliers que
+lisent les pages d'usage et les indicateurs de performance : `usage_daily` (coûts,
+tokens, énergie, histogramme de latence, débit), `failure_daily` (échecs et refus)
+et `pipeline_daily` (exécutions, refus et latence ajoutée par modèle virtuel,
+middleware ou modèle personnel).
+
 ### Événements et alertes
 
 Événements de plateforme (création de fournisseur/modèle/invitation), une rafale
