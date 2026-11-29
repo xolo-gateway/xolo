@@ -23,8 +23,10 @@ export interface OverlayNode {
   status: '' | 'ok' | 'error' | 'rejected' | 'skipped' | 'unfinished'
   error_class?: string
   http_status?: number
-  branch?: 'when_true' | 'when_false'
-  selected?: 'true' | 'false'
+  /** Every input a select passed on: a node reached twice may take both. */
+  branches?: Array<'when_true' | 'when_false'>
+  /** Every decision of a sample node, for the same reason. */
+  selected?: Array<'true' | 'false'>
   slowest?: boolean
 }
 
@@ -62,9 +64,9 @@ export function overlayEdges(edges: Edge[], overlay: PipelineOverlay, sinks: Set
     const target = overlay.nodes[e.target]
     // The sink is where the response leaves: the engine never runs it.
     let taken = !!source && (!!target || sinks.has(e.target))
-    const branch = target?.branch
-    if (taken && branch && (e.targetHandle === 'when_true' || e.targetHandle === 'when_false')) {
-      taken = e.targetHandle === branch
+    const branches = target?.branches ?? []
+    if (taken && branches.length > 0 && (e.targetHandle === 'when_true' || e.targetHandle === 'when_false')) {
+      taken = branches.includes(e.targetHandle)
     }
     return { ...e, className: taken ? 'pipeline-edge--taken' : 'pipeline-edge--idle', animated: taken }
   })

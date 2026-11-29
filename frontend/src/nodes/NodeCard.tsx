@@ -94,8 +94,12 @@ function OverlayBadges({ kind, ran }: { kind: PipelineNodeType; ran?: OverlayNod
   if (ran.backward_us > 0) chips.push({ label: `↩ ${formatDuration(ran.backward_us, locale)}`, title: t('overlay.backward') })
   if (ran.model_us) chips.push({ label: t('overlay.modelCall', { duration: formatDuration(ran.model_us, locale) }), tone: 'info' })
   if (ran.runs > 1) chips.push({ label: `×${ran.runs}`, title: t('overlay.runs', { count: ran.runs }) })
-  if (ran.branch) chips.push({ label: t(ran.branch === 'when_true' ? 'overlay.branch.true' : 'overlay.branch.false'), tone: 'info' })
-  if (ran.selected) chips.push({ label: t(ran.selected === 'true' ? 'overlay.sample.selected' : 'overlay.sample.skipped'), tone: 'info' })
+  for (const branch of ran.branches ?? []) {
+    chips.push({ label: t(branch === 'when_true' ? 'overlay.branch.true' : 'overlay.branch.false'), tone: 'info' })
+  }
+  for (const selected of ran.selected ?? []) {
+    chips.push({ label: t(selected === 'true' ? 'overlay.sample.selected' : 'overlay.sample.skipped'), tone: 'info' })
+  }
   if (ran.status === 'rejected') chips.push({ label: t(kind === 'block' ? 'overlay.status.blocked' : 'overlay.status.rejected'), tone: 'negative' })
   else if (ran.status === 'error') chips.push({ label: ran.http_status ? `HTTP ${ran.http_status}` : (ran.error_class ?? t('overlay.status.error')), tone: 'negative' })
   else if (ran.status === 'skipped' || ran.status === 'unfinished') chips.push({ label: t(ran.status === 'skipped' ? 'overlay.status.skipped' : 'overlay.status.unfinished'), tone: 'warning' })

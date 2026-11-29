@@ -30,11 +30,11 @@ func TestBuildPipelineOverlay(t *testing.T) {
 	if len(nodes) != 3 {
 		t.Fatalf("nodes = %v, want those of the virtual model only", nodes)
 	}
-	if got := nodes["route"].Branch; got != "when_false" {
-		t.Errorf("branch = %q", got)
+	if got := nodes["route"].Branches; len(got) != 1 || got[0] != "when_false" {
+		t.Errorf("branches = %v", got)
 	}
-	if got := nodes["roll"].Selected; got != "false" {
-		t.Errorf("selected = %q", got)
+	if got := nodes["roll"].Selected; len(got) != 1 || got[0] != "false" {
+		t.Errorf("selected = %v", got)
 	}
 	llm := nodes["llm"]
 	if llm.ForwardUs != 1000 || llm.BackwardUs != 3000 || llm.ModelUs != 900_000 || llm.Runs != 1 {
@@ -85,6 +85,16 @@ func TestBuildPipelineOverlay(t *testing.T) {
 	again := BuildPipelineOverlay(twice, vm)["llm"]
 	if again.Runs != 2 || again.ForwardUs != 5000 || again.ModelUs != 0 || again.Status != model.TraceSpanOK {
 		t.Errorf("node reached twice = %+v", again)
+	}
+
+	// A select reached twice that went both ways keeps both.
+	both := &model.UsageTrace{Spans: []model.TraceSpan{
+		node("route", "select", "forward", vm, time.Millisecond, model.TraceSpanOK, map[string]string{"branch": "when_false"}),
+		node("route", "select", "forward", vm, time.Millisecond, model.TraceSpanOK, map[string]string{"branch": "when_true"}),
+		node("route", "select", "forward", vm, time.Millisecond, model.TraceSpanOK, map[string]string{"branch": "when_false"}),
+	}}
+	if got := BuildPipelineOverlay(both, vm)["route"].Branches; len(got) != 2 || got[0] != "when_true" || got[1] != "when_false" {
+		t.Errorf("branches = %v, want both, once each", got)
 	}
 
 	refs := TraceGraphs(trace)

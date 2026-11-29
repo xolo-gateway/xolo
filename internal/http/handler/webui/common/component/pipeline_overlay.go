@@ -37,11 +37,12 @@ type OverlayNode struct {
 	Status     model.TraceSpanStatus `json:"status"`
 	ErrorClass string                `json:"error_class,omitempty"`
 	HTTPStatus int                   `json:"http_status,omitempty"`
-	// Branch is the input a select node passed on, "when_true" or
+	// Branches are the inputs a select node passed on, "when_true" and/or
 	// "when_false"; Selected whether a sample node selected the request,
-	// "true" or "false".
-	Branch   string `json:"branch,omitempty"`
-	Selected string `json:"selected,omitempty"`
+	// "true" and/or "false". A node reached several times may have taken
+	// both ways: each decision is kept once, in this order.
+	Branches []string `json:"branches,omitempty"`
+	Selected []string `json:"selected,omitempty"`
 	// Slowest marks the node that took the longest, model calls included,
 	// when it took a millisecond at least: below, the ranking is noise.
 	Slowest bool `json:"slowest,omitempty"`
@@ -90,12 +91,8 @@ func BuildPipelineOverlay(trace *model.UsageTrace, ref model.PipelineGraphRef) m
 		if worse(s.Status, node.Status) {
 			node.Status, node.ErrorClass, node.HTTPStatus = s.Status, s.ErrorClass, s.HTTPStatus
 		}
-		if v := s.Attributes["branch"]; v != "" {
-			node.Branch = v
-		}
-		if v := s.Attributes["selected"]; v != "" {
-			node.Selected = v
-		}
+		node.Branches = addDecision(node.Branches, s.Attributes["branch"], "when_true", "when_false")
+		node.Selected = addDecision(node.Selected, s.Attributes["selected"], "true", "false")
 		nodes[id] = node
 	}
 	// A model call opens under the node that resolved it.
@@ -126,6 +123,28 @@ func BuildPipelineOverlay(trace *model.UsageTrace, ref model.PipelineGraphRef) m
 		nodes[slowest] = node
 	}
 	return nodes
+}
+
+// addDecision adds decision to decisions once, keeping the order of ways.
+func addDecision(decisions []string, decision string, ways ...string) []string {
+	if decision == "" {
+		return decisions
+	}
+	for _, d := range decisions {
+		if d == decision {
+			return decisions
+		}
+	}
+	decisions = append(decisions, decision)
+	ordered := decisions[:0:0]
+	for _, way := range ways {
+		for _, d := range decisions {
+			if d == way {
+				ordered = append(ordered, d)
+			}
+		}
+	}
+	return ordered
 }
 
 // slowestFloorUs is the time under which no node is called the slowest.
