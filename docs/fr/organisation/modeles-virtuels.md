@@ -62,3 +62,10 @@ Dans cet exemple, `acme/assistant-espagnol` s'appuie sur le modèle `acme/gpt-4o
 Le modèle virtuel est exposé aux utilisateurs sous la forme `nom-de-l'organisation/nom_du_modele`, soit `acme/assistant-espagnol` dans cet exemple.
 
 Pour l'utilisateur final, ce modèle fonctionne comme n'importe quel autre modèle. Il ne voit pas les traitements du pipeline.
+
+## Voir une requête sur le graphe
+
+Depuis le panneau de détails d'une requête du tableau de bord de l'organisation, la section
+**Pipelines** ouvre le graphe du modèle virtuel en lecture seule, la requête superposée : durée de
+chaque nœud, branche retenue par un `select`, échantillonnage d'un `sample`, `block` déclenché,
+nœuds non atteints. Voir [Tableau de bord](../utilisation/tableau-de-bord.md#voir-une-requete-sur-le-graphe).

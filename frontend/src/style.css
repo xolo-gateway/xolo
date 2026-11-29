@@ -677,3 +677,50 @@
 .schema-form__row-remove:hover,
 .schema-form__add:hover { background: var(--muted); }
 .schema-form__raw summary { font-size: 11px; color: var(--muted-foreground); cursor: pointer; }
+
+/* ── Request overlay ────────────────────────────────────────────────────────
+   A request laid over the graph (read-only): what each node did, the edges it
+   took, the nodes it never reached. */
+.pipeline-overlay-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklab, var(--primary) 6%, var(--background));
+  font-size: 0.8125rem;
+}
+.pipeline-overlay-banner--rejected { background: color-mix(in oklab, var(--destructive) 8%, var(--background)); }
+.pipeline-overlay-banner__warn { color: var(--warning); }
+
+.pipeline-node--not-run { opacity: 0.45; }
+.pipeline-node--slowest { border-color: var(--warning); box-shadow: 0 0 0 2px color-mix(in oklab, var(--warning) 25%, transparent); }
+.pipeline-node--status-rejected,
+.pipeline-node--status-error { border-color: var(--destructive); box-shadow: 0 0 0 2px color-mix(in oklab, var(--destructive) 20%, transparent); }
+
+.pipeline-node__overlay {
+  /* The badges wrap within the card: they never widen it. */
+  width: 0;
+  min-width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.375rem 0.625rem;
+  border-top: 1px dashed var(--border);
+}
+.pipeline-node__overlay-chip {
+  border-radius: 0.25rem;
+  padding: 0.0625rem 0.375rem;
+  background: var(--muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.6875rem;
+  color: var(--foreground);
+}
+.pipeline-node__overlay-chip--muted { color: var(--muted-foreground); }
+.pipeline-node__overlay-chip--info { background: color-mix(in oklab, var(--primary) 12%, transparent); color: var(--primary); }
+.pipeline-node__overlay-chip--warning { background: color-mix(in oklab, var(--warning) 15%, transparent); color: var(--warning); }
+.pipeline-node__overlay-chip--negative { background: color-mix(in oklab, var(--destructive) 14%, transparent); color: var(--destructive); }
+
+.react-flow__edge.pipeline-edge--idle .react-flow__edge-path { opacity: 0.2; }
+.react-flow__edge.pipeline-edge--taken .react-flow__edge-path { stroke: var(--primary); stroke-width: 2; }

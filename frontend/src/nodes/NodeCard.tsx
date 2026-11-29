@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react'
+import { useNodeId } from '@xyflow/react'
 import type { PipelineNodeType } from '../types'
 import { KIND_LABEL, NodeKindIcon } from './kind'
 import { InputPortRow, OutputPortRow } from './PortRow'
+import { formatDuration, useOverlay, type OverlayNode } from '../overlay'
+import { locale, t } from '../i18n'
 
 export interface CardPort {
   name: string
@@ -32,8 +35,22 @@ interface NodeCardProps {
  * canvas for "which of these is the model", not for a name they chose.
  */
 export function NodeCard({ kind, title, subtitle, inputs = [], outputs = [], children }: NodeCardProps) {
+  // The sink is where the response leaves: the engine never runs it, and it
+  // has nothing to say about the request.
+  const requestOverlay = useOverlay()
+  const overlay = kind === 'sink' ? null : requestOverlay
+  const nodeId = useNodeId()
+  const ran = overlay && nodeId ? overlay.nodes[nodeId] : undefined
+  // A truncated trace dropped spans: an absent node may have run.
+  const overlayClass = overlay
+    ? ran
+      ? ` pipeline-node--ran pipeline-node--status-${ran.status || 'ok'}${ran.slowest ? ' pipeline-node--slowest' : ''}`
+      : overlay.truncated
+        ? ''
+        : ' pipeline-node--not-run'
+    : ''
   return (
-    <div className={`pipeline-node pipeline-node--${kind}`}>
+    <div className={`pipeline-node pipeline-node--${kind}${overlayClass}`}>
       <div className="pipeline-node__kind">
         <NodeKindIcon kind={kind} />
         {KIND_LABEL[kind]}
@@ -45,6 +62,8 @@ export function NodeCard({ kind, title, subtitle, inputs = [], outputs = [], chi
       </div>
 
       {children}
+
+      {overlay && <OverlayBadges kind={kind} ran={ran} truncated={overlay.truncated} />}
 
       {(inputs.length > 0 || outputs.length > 0) && (
         <div className="pipeline-node__ports">
@@ -62,4 +81,61 @@ export function NodeCard({ kind, title, subtitle, inputs = [], outputs = [], chi
       )}
     </div>
   )
+}
+
+/** OverlayBadges says what the node did for the request laid over the graph. */
+function OverlayBadges({ kind, ran, truncated }: { kind: PipelineNodeType; ran?: OverlayNode; truncated: boolean }) {
+  if (!ran) {
+    return (
+      <div className="pipeline-node__overlay">
+        <span className="pipeline-node__overlay-chip pipeline-node__overlay-chip--muted">
+          {t(truncated ? 'overlay.notTraced' : 'overlay.notRun')}
+        </span>
+      </div>
+    )
+  }
+  const chips: Array<{ label: string; tone?: string; title?: string }> = []
+  chips.push({ label: formatDuration(ran.forward_us, locale), title: t('overlay.forward') })
+  if (ran.backward_us > 0) chips.push({ label: `↩ ${formatDuration(ran.backward_us, locale)}`, title: t('overlay.backward') })
+  if (ran.model_us) chips.push({ label: t('overlay.modelCall', { duration: formatDuration(ran.model_us, locale) }), tone: 'info' })
+  if (ran.runs > 1) chips.push({ label: `×${ran.runs}`, title: t('overlay.runs', { count: ran.runs }) })
+  for (const branch of ran.branches ?? []) {
+    chips.push({ label: t(branch === 'when_true' ? 'overlay.branch.true' : 'overlay.branch.false'), tone: 'info' })
+  }
+  for (const selected of ran.selected ?? []) {
+    chips.push({ label: t(selected === 'true' ? 'overlay.sample.selected' : 'overlay.sample.skipped'), tone: 'info' })
+  }
+  if (ran.status === 'rejected') chips.push({ label: t(kind === 'block' ? 'overlay.status.blocked' : 'overlay.status.rejected'), tone: 'negative' })
+  else if (ran.status === 'error') chips.push({ label: ran.http_status ? `HTTP ${ran.http_status}` : errorClassLabel(ran.error_class), tone: 'negative' })
+  else if (ran.status === 'skipped' || ran.status === 'unfinished') chips.push({ label: t(ran.status === 'skipped' ? 'overlay.status.skipped' : 'overlay.status.unfinished'), tone: 'warning' })
+  if (ran.slowest) chips.push({ label: t('overlay.slowest'), tone: 'warning' })
+  return (
+    <div className="pipeline-node__overlay">
+      {chips.map((c, i) => (
+        <span key={i} title={c.title} className={`pipeline-node__overlay-chip${c.tone ? ` pipeline-node__overlay-chip--${c.tone}` : ''}`}>
+          {c.label}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/** errorClassLabel names an error class, the class itself when it has no label. */
+function errorClassLabel(errorClass?: string): string {
+  switch (errorClass) {
+    case 'timeout':
+      return t('overlay.class.timeout')
+    case 'canceled':
+      return t('overlay.class.canceled')
+    case 'truncated':
+      return t('overlay.class.truncated')
+    case 'access':
+      return t('overlay.class.access')
+    case undefined:
+    case '':
+    case 'error':
+      return t('overlay.status.error')
+    default:
+      return errorClass
+  }
 }

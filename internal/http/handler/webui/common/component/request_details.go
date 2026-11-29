@@ -90,6 +90,20 @@ type RequestDetailsVModel struct {
 	// Failure says how the provider failed a request it never answered,
 	// empty for a request it answered: such a request has no tokens nor cost.
 	Failure string
+	// Rejected reports a request the pipeline refused before any provider.
+	Rejected bool
+	// Graphs are the pipelines the request ran that the viewer may open,
+	// each with the request's timings laid over it. Set by the handler.
+	Graphs []RequestGraphLink
+}
+
+// RequestGraphLink opens a pipeline the request ran, with the request's
+// timings laid over its graph.
+type RequestGraphLink struct {
+	// Kind names what holds the graph: a virtual model, a middleware.
+	Kind  string
+	Label string
+	Href  string
 }
 
 // TimelineRow is one bar of the waterfall.
@@ -168,6 +182,7 @@ func buildFailureDetails(ctx context.Context, in RequestDetailsInput) RequestDet
 		Streamed:       f.Streamed,
 		SessionID:      f.SessionID,
 		Failure:        FailureLabel(ctx, f.HTTPStatus, f.ErrorClass),
+		Rejected:       f.ErrorClass == "rejected",
 	}
 	if in.Level == RequestDetailFull && f.ProviderKeyID != model.PrimaryProviderKey {
 		vm.ProviderKey = string(f.ProviderKeyID)
@@ -183,6 +198,17 @@ func buildFailureDetails(ctx context.Context, in RequestDetailsInput) RequestDet
 	timing.FirstOutput = nil
 	vm.Timeline, vm.Total, vm.Folded = buildTimeline(ctx, in, vm, timing, ToneNegative)
 	return vm
+}
+
+// spanErrorLabel names the error class of a span: its label when it has
+// one, the class itself otherwise, more precise than a generic error.
+func spanErrorLabel(ctx context.Context, class string) string {
+	switch class {
+	case "timeout", "canceled", "truncated", "rejected", "access", "error":
+		return FailureLabel(ctx, 0, class)
+	default:
+		return class
+	}
 }
 
 // FailureLabel says how the provider failed a request: the HTTP status it
@@ -217,8 +243,15 @@ type span struct {
 // buildTimeline lays the request out; tone is the one of its provider row
 // when no trace says more.
 func buildTimeline(ctx context.Context, in RequestDetailsInput, vm RequestDetailsVModel, timing model.UsageTiming, tone Tone) ([]TimelineRow, time.Duration, bool) {
+	traced, folded := visibleTrace(ctx, in, vm)
 	if timing.Upstream == nil {
-		return nil, 0, false
+		// No call to a provider: a request the pipeline refused is laid out
+		// from its trace alone, a record written before the timings from
+		// nothing.
+		if len(traced) == 0 {
+			return nil, 0, false
+		}
+		return placeAll(traced, 0), spansEnd(traced, 0), folded
 	}
 	routing := time.Duration(0)
 	if timing.Routing != nil {
@@ -231,16 +264,6 @@ func buildTimeline(ctx context.Context, in RequestDetailsInput, vm RequestDetail
 		start: 0, end: routing,
 	}}
 
-	folded := false
-	var traced []span
-	switch trace := in.Trace; {
-	case trace == nil || len(trace.Spans) == 0:
-	case in.Level == RequestDetailMember && !(in.OwnRequest && personalModel(vm.RequestedModel)) && hasPipeline(trace):
-		folded = true
-		traced = foldedSpans(ctx, in, trace)
-	default:
-		traced = traceSpans(ctx, in, trace)
-	}
 	if len(traced) == 0 {
 		// No trace, or none the viewer may see: the provider's wait, then its
 		// generation.
@@ -267,17 +290,46 @@ func buildTimeline(ctx context.Context, in RequestDetailsInput, vm RequestDetail
 		})
 	}
 
-	total := callEnd
+	total := spansEnd(spans, callEnd)
+	return placeAll(spans, total), total, folded
+}
+
+// visibleTrace returns the spans of the trace the viewer may see, and
+// whether the pipeline is folded for them.
+func visibleTrace(ctx context.Context, in RequestDetailsInput, vm RequestDetailsVModel) ([]span, bool) {
+	trace := in.Trace
+	switch {
+	case trace == nil || len(trace.Spans) == 0:
+		return nil, false
+	case in.Level == RequestDetailMember && !(in.OwnRequest && personalModel(vm.RequestedModel)) && hasPipeline(trace):
+		return foldedSpans(ctx, in, trace), true
+	default:
+		return traceSpans(ctx, in, trace), false
+	}
+}
+
+// spansEnd returns the latest end of spans, at least floor.
+func spansEnd(spans []span, floor time.Duration) time.Duration {
+	end := floor
 	for _, s := range spans {
-		if s.end > total {
-			total = s.end
+		if s.end > end {
+			end = s.end
 		}
+	}
+	return end
+}
+
+// placeAll places spans on a timeline of total, the end of the latest when
+// total is zero.
+func placeAll(spans []span, total time.Duration) []TimelineRow {
+	if total == 0 {
+		total = spansEnd(spans, 0)
 	}
 	rows := make([]TimelineRow, len(spans))
 	for i, s := range spans {
 		rows[i] = place(s, total)
 	}
-	return rows, total, folded
+	return rows
 }
 
 // place converts a span to percentages of total, keeping a bar visible however
@@ -409,7 +461,7 @@ func traceRow(ctx context.Context, s model.TraceSpan, depth int) TimelineRow {
 	if s.HTTPStatus != 0 {
 		row.Badge = strconv.Itoa(s.HTTPStatus)
 	} else if s.ErrorClass != "" && s.Status != model.TraceSpanOK {
-		row.Badge = s.ErrorClass
+		row.Badge = spanErrorLabel(ctx, s.ErrorClass)
 	}
 	return row
 }

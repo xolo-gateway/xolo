@@ -20,7 +20,10 @@ func NewRequestFailureID() RequestFailureID {
 // usage record says it was interrupted.
 //
 // The calls the gateway refused itself, for a quota or an access rule, are
-// not recorded: they say nothing of the providers.
+// not recorded: they say nothing of the providers. Those a pipeline refused,
+// a block node or a plugin rejecting them, are: they show how the
+// organization routes its requests. They have the "rejected" class, and
+// neither provider nor HTTP status.
 type RequestFailure struct {
 	ID            RequestFailureID
 	CreatedAt     time.Time
@@ -49,7 +52,8 @@ type RequestFailure struct {
 	Streamed   bool
 	SessionID  string
 	// Trace holds the spans of the call when they say more than the failure
-	// does: several upstream attempts. Nil otherwise.
+	// does: several upstream attempts, or the nodes of a pipeline, the one
+	// that refused the request included. Nil otherwise.
 	Trace *UsageTrace
 }
 

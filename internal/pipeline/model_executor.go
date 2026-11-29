@@ -60,6 +60,7 @@ func (e *ModelExecutor) Forward(ctx context.Context, node model.PipelineNode, in
 			childEC := ec.delegating(next.Graph())
 			childEC.SecretScopeID = string(next.OrgID())
 			childEC.PendingMiddlewares = ec.PendingMiddlewares[1:]
+			childEC.Graph = model.PipelineGraphRef{Kind: model.PipelineGraphMiddleware, ID: string(next.ID())}
 			sub, err := e.engine.RunForward(ctx, next.Graph(), childEC)
 			if err != nil {
 				return nil, errors.Wrapf(err, "middleware %q pipeline failed", next.Name())
@@ -134,6 +135,7 @@ func (e *ModelExecutor) resolveByName(ctx context.Context, proxyName string, ec 
 			childEC.SecretScopeID = "~:" + string(pvm.UserID())
 			// Leaving the middleware chain: the VM resolves its own models.
 			childEC.ForcePassthrough = false
+			childEC.Graph = model.PipelineGraphRef{Kind: model.PipelineGraphPersonalVM, ID: string(pvm.ID())}
 
 			sub, err := e.engine.RunForward(ctx, pvm.Graph(), childEC)
 			if err != nil {
@@ -163,6 +165,7 @@ func (e *ModelExecutor) resolveByName(ctx context.Context, proxyName string, ec 
 			childEC.SecretScopeID = string(vm.OrgID())
 			// Leaving the middleware chain: the VM resolves its own models.
 			childEC.ForcePassthrough = false
+			childEC.Graph = model.PipelineGraphRef{Kind: model.PipelineGraphVirtualModel, ID: string(vm.ID())}
 
 			sub, err := e.engine.RunForward(ctx, vm.Graph(), childEC)
 			if err != nil {

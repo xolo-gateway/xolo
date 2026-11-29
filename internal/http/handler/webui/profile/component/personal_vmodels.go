@@ -33,6 +33,11 @@ type PersonalModelEditorVModel struct {
 	common.AppLayoutVModel
 	VM      model.PersonalVirtualModel
 	APIBase string
+	// Overlay is the JSON of a request laid over the graph, read-only (see
+	// common.PipelineOverlay), empty for the editor itself; OverlayBack is
+	// where its banner leads back to.
+	Overlay     string
+	OverlayBack string
 }
 
 // TeamOption is a team the user belongs to, offered when binding a token or a

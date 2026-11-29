@@ -21,6 +21,11 @@ type Tracer interface {
 	EndSpan(index int, status model.TraceSpanStatus, httpStatus int, errorClass string)
 }
 
+// SpanAnnotator is a Tracer that takes attributes on a span still open.
+type SpanAnnotator interface {
+	AnnotateSpan(index int, attributes map[string]string)
+}
+
 type tracerKey struct{}
 
 // traceScope is what the context carries: the tracer and the span the next
@@ -96,6 +101,16 @@ func StartSpan(ctx context.Context, kind model.TraceSpanKind, name string, attri
 	return context.WithValue(ctx, tracerKey{}, scope), span
 }
 
+// Annotate adds attributes to the span, when its tracer takes them.
+func (s *Span) Annotate(attributes map[string]string) {
+	if s == nil || s.index < 0 || len(attributes) == 0 {
+		return
+	}
+	if annotator, ok := s.tracer.(SpanAnnotator); ok {
+		annotator.AnnotateSpan(s.index, attributes)
+	}
+}
+
 // End closes the span, ok when err is nil, an error sorted by ClassifyError
 // otherwise.
 func (s *Span) End(err error) {
@@ -136,14 +151,19 @@ func nodeSpanName(node model.PipelineNode) string {
 }
 
 // nodeSpanAttributes are the attributes of the span of node in phase,
-// "forward" or "backward". They never carry the node's configuration nor the
-// values on its ports, which may hold the request's content.
-func nodeSpanAttributes(node model.PipelineNode, phase string) map[string]string {
-	return map[string]string{
+// "forward" or "backward", of the graph it belongs to. They never carry the
+// node's configuration nor the values on its ports, which may hold the
+// request's content.
+func nodeSpanAttributes(node model.PipelineNode, phase string, graph model.PipelineGraphRef) map[string]string {
+	attributes := map[string]string{
 		"node_id":   node.ID,
 		"node_type": string(node.Type),
 		"phase":     phase,
 	}
+	if !graph.IsZero() {
+		attributes[model.TraceAttributeGraph] = graph.String()
+	}
+	return attributes
 }
 
 // ErrUpstreamTimeout marks the gateway's own timeout on a call to a provider.

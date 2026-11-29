@@ -219,6 +219,9 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		return nil, errors.Wrap(err, "could not create team store from config")
 	}
 
+	usageTracker := proxyAdapter.NewXoloUsageTracker(usageStore, providerStore, orgStore, exchangeRateService,
+		proxyAdapter.WithFailureRecordTimeout(conf.Usage.FailureRecordTimeout))
+
 	pipelineHookAdapter := proxyAdapter.NewPipelineHookAdapter(
 		pluginManager,
 		virtualModelStore,
@@ -230,7 +233,8 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 	).WithQuotaInfo(proxyAdapter.NewQuotaInfoResolver(quotaService, usageStore)).WithTeams(teamStore).
 		WithBackwardTimeout(conf.Proxy.PipelineBackwardTimeout).
 		WithDrainTimeout(conf.Proxy.DrainTimeout).
-		WithFirstChunkTimeout(conf.Proxy.UpstreamTimeout)
+		WithFirstChunkTimeout(conf.Proxy.UpstreamTimeout).
+		WithRejectionRecorder(usageTracker)
 	// Plugins may ask the host for a completion (e.g. llm-classifier); it goes
 	// through the same model resolution as a proxied request.
 	pluginManager.HostService().SetModelCompleter(pipelineHookAdapter)
@@ -328,8 +332,7 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		proxy.WithHook(orgModelRouter),
 		proxy.WithHook(proxyAdapter.NewXoloQuotaEnforcer(quotaService, usageStore, providerStore)),
 		proxy.WithHook(subscriptionEnforcer),
-		proxy.WithHook(proxyAdapter.NewXoloUsageTracker(usageStore, providerStore, orgStore, exchangeRateService,
-			proxyAdapter.WithFailureRecordTimeout(conf.Usage.FailureRecordTimeout))),
+		proxy.WithHook(usageTracker),
 		proxy.WithHook(proxyAdapter.NewXoloEventEmitterHook(eventEmitter)),
 	)
 

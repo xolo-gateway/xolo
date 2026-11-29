@@ -40,6 +40,23 @@ func (t *Tracer) EndSpan(index int, status model.TraceSpanStatus, httpStatus int
 	t.open[index] = false
 }
 
+// AnnotateSpan implements pipeline.SpanAnnotator.
+func (t *Tracer) AnnotateSpan(index int, attributes map[string]string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if index < 0 || index >= len(t.spans) {
+		return
+	}
+	merged := make(map[string]string, len(t.spans[index].Attributes)+len(attributes))
+	for k, v := range t.spans[index].Attributes {
+		merged[k] = v
+	}
+	for k, v := range attributes {
+		merged[k] = v
+	}
+	t.spans[index].Attributes = merged
+}
+
 // Spans returns a copy of the spans recorded so far.
 func (t *Tracer) Spans() []model.TraceSpan {
 	t.mu.Lock()

@@ -275,19 +275,54 @@ const defaultFailureRecordTimeout = 5 * time.Second
 // before answering anything, so that the request logs show the failures of a
 // provider beside its answers. It never answers in the client's stead.
 //
-// Only a call that reached the provider is recorded. A refusal of the gateway
-// itself — a quota, an access rule, an unknown model — fails before the
-// upstream call starts and says nothing of the providers; a client hanging up
-// is not the provider's failure either.
+// Only a call that reached the provider is recorded here. A refusal of the
+// gateway itself — a quota, an access rule, an unknown model — fails before
+// the upstream call starts and says nothing of the providers; a client
+// hanging up is not the provider's failure either. The refusals of a pipeline
+// are recorded apart, see RecordRejection: they are the organization's own
+// routing, which the request logs and the graph of a pipeline show.
 func (t *XoloUsageTracker) OnError(ctx context.Context, req *genaiProxy.ProxyRequest, err error) (*genaiProxy.HookResult, error) {
 	if err == nil || req.UserID == "" || req.Timing.UpstreamStartAt.IsZero() || errors.Is(err, context.Canceled) {
 		return nil, nil
 	}
 
+	failure := t.newFailure(ctx, req)
+	if failure == nil {
+		return nil, nil
+	}
+	failure.HTTPStatus, failure.ErrorClass = classifyUpstreamError(err)
+	t.recordFailure(ctx, failure)
+	return nil, nil
+}
+
+// RecordRejection implements RejectionRecorder: it records a request the
+// pipeline refused, a block node or a plugin rejecting it, with its trace.
+// It reached no provider, so it has neither provider nor HTTP status. Like a
+// failure, it is written before the refusal is sent to the client.
+func (t *XoloUsageTracker) RecordRejection(ctx context.Context, req *genaiProxy.ProxyRequest) {
+	if req.UserID == "" {
+		return
+	}
+	failure := t.newFailure(ctx, req)
+	if failure == nil {
+		return
+	}
+	// The refusal reached no provider, whatever model the metadata already
+	// names: a plugin refusing late finds one resolved.
+	failure.ErrorClass = "rejected"
+	failure.ModelID, failure.ProviderKeyID, failure.ProviderID = "", "", ""
+	t.recordFailure(ctx, failure)
+}
+
+var _ RejectionRecorder = &XoloUsageTracker{}
+
+// newFailure describes the failed request req, nil when it belongs to no
+// organization.
+func (t *XoloUsageTracker) newFailure(ctx context.Context, req *genaiProxy.ProxyRequest) *model.RequestFailure {
 	PopulateMetaFromContext(ctx, req.Metadata)
 	orgID := OrgIDFromMeta(req.Metadata)
 	if orgID == "" {
-		return nil, nil
+		return nil
 	}
 
 	failure := model.NewRequestFailure()
@@ -302,12 +337,15 @@ func (t *XoloUsageTracker) OnError(ctx context.Context, req *genaiProxy.ProxyReq
 	}
 	failure.AuthTokenID = AuthTokenIDFromMeta(req.Metadata)
 	failure.ProviderKeyID = usedKey(req)
-	failure.HTTPStatus, failure.ErrorClass = classifyUpstreamError(err)
 	failure.Timing = usageTiming(req.Timing)
 	failure.Streamed = req.Stream
 	failure.SessionID = req.SessionID
 	failure.Trace = keptTrace(req)
+	return failure
+}
 
+// recordFailure writes failure, within the failure record timeout.
+func (t *XoloUsageTracker) recordFailure(ctx context.Context, failure *model.RequestFailure) {
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.failureRecordTimeout)
 	defer cancel()
 
@@ -322,7 +360,6 @@ func (t *XoloUsageTracker) OnError(ctx context.Context, req *genaiProxy.ProxyReq
 	if err := t.usageStore.RecordRequestFailure(writeCtx, failure); err != nil {
 		slog.ErrorContext(ctx, "usage tracker: could not record a request failure", slog.Any("error", errors.WithStack(err)))
 	}
-	return nil, nil
 }
 
 var _ genaiProxy.ErrorHook = &XoloUsageTracker{}

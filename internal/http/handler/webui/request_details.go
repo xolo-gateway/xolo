@@ -55,7 +55,9 @@ func (h *Handler) getRequestDetails(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	templ.Handler(common.RequestDetails(common.BuildRequestDetails(ctx, in))).ServeHTTP(w, r)
+	vm := common.BuildRequestDetails(ctx, in)
+	vm.Graphs = h.personalGraphLinks(ctx, user, in.Trace, "requests/"+string(record.ID()))
+	templ.Handler(common.RequestDetails(vm)).ServeHTTP(w, r)
 }
 
 // getFailureDetails serves the details panel of one of the member's own
@@ -88,5 +90,7 @@ func (h *Handler) getFailureDetails(w http.ResponseWriter, r *http.Request) {
 	in.Level = common.RequestDetailMember
 	in.OwnRequest = true
 
-	templ.Handler(common.RequestDetails(common.BuildRequestDetails(ctx, in))).ServeHTTP(w, r)
+	vm := common.BuildRequestDetails(ctx, in)
+	vm.Graphs = h.personalGraphLinks(ctx, user, failure.Trace, "failures/"+string(failure.ID))
+	templ.Handler(common.RequestDetails(vm)).ServeHTTP(w, r)
 }

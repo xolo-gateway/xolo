@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	genaiProxy "github.com/bornholm/genai/proxy"
 	"github.com/stretchr/testify/require"
@@ -798,4 +799,50 @@ func TestPersonalVirtualModelWithoutTeam(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, result)
 	require.Equal(t, string(legal.ID()), string(TeamIDFromMeta(req.Metadata)), "the single team is charged")
+}
+
+type recordedRejections struct{ requests []*genaiProxy.ProxyRequest }
+
+func (r *recordedRejections) RecordRejection(_ context.Context, req *genaiProxy.ProxyRequest) {
+	r.requests = append(r.requests, req)
+}
+
+// TestPipelineRejectionIsRecordedWithItsGraph asserts that a request a block
+// node refuses is handed to the rejection recorder, its trace naming the
+// personal virtual model the block belongs to.
+func TestPipelineRejectionIsRecordedWithItsGraph(t *testing.T) {
+	w := newTeamsWorld(t)
+	legal := w.addTeam("legal", "gpt")
+	pvm := model.NewPersonalVirtualModel(w.user.ID(), "guarded", "")
+	pvm.SetTeamID(legal.ID())
+	pvm.SetGraph(pipelinetest.NewGraph().Generator("in").
+		Value("flag", "boolean", "true").
+		Block("policy", "no").
+		ModelWithProxy("m", "gpt").Sink("out").
+		Edge("flag", "value", "policy", "condition").
+		Edge("in", "request", "m", "request").Edge("m", "response", "out", "response").Build())
+	w.pvms["guarded"] = pvm
+	ctx := w.ctx([]string{string(rbac.PermPersonalVMCreate)}, []model.Team{legal}, nil)
+
+	req := w.request("~/guarded")
+	_, err := w.hook().PreRequest(ctx, req)
+	require.NoError(t, err)
+	recorder := &recordedRejections{}
+	result, err := w.adapter().WithRejectionRecorder(recorder).PreRequest(ctx, req)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Equal(t, http.StatusForbidden, result.Response.StatusCode)
+
+	require.Len(t, recorder.requests, 1)
+	trace := existingRequestTrace(req.Metadata).usageTrace(time.Now())
+	var block *model.TraceSpan
+	for i, span := range trace.Spans {
+		if span.Attributes["node_id"] == "policy" {
+			block = &trace.Spans[i]
+		}
+	}
+	require.NotNil(t, block, "the block's span is in the trace")
+	require.Equal(t, model.TraceSpanRejected, block.Status)
+	want := model.PipelineGraphRef{Kind: model.PipelineGraphPersonalVM, ID: string(pvm.ID())}
+	require.Equal(t, want.String(), block.Attributes[model.TraceAttributeGraph])
 }

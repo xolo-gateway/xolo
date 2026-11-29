@@ -59,6 +59,8 @@ type ExecutedNode struct {
 	// NoResponseRewrite records that this node declared, during its forward
 	// pass, that it will not rewrite the response for this execution.
 	NoResponseRewrite bool
+	// Graph designates the graph the node belongs to.
+	Graph model.PipelineGraphRef
 }
 
 // RunForward executes the graph in topological order (forward pass).
@@ -106,13 +108,14 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 		nodeEC.MessagesJSON = currentMessagesJSON
 		// The node's span encloses whatever it runs, a nested pipeline
 		// included: its nodes open under it.
-		nodeCtx, span := StartSpan(ctx, model.TraceSpanPipelineNode, nodeSpanName(*node), nodeSpanAttributes(*node, "forward"))
+		nodeCtx, span := StartSpan(ctx, model.TraceSpanPipelineNode, nodeSpanName(*node), nodeSpanAttributes(*node, "forward", ec.Graph))
 		result, err := exec.Forward(nodeCtx, *node, inputs, nodeEC)
 		if err != nil {
 			span.End(err)
 			return nil, errors.Wrapf(err, "node %s (%s) forward failed", node.ID, node.Type)
 		}
 
+		span.Annotate(result.SpanAttributes)
 		if result.Rejected {
 			span.EndWith(model.TraceSpanRejected, "rejected")
 			return nil, &RejectionError{Reason: result.RejectionReason}
@@ -122,7 +125,7 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 		// Splice the executed nodes of any nested pipeline before this node's own
 		// entry, so the backward pass covers them (in reverse) too.
 		executed = append(executed, result.NestedExecutedNodes...)
-		executed = append(executed, ExecutedNode{PluginContext: result.PluginContext, Node: *node, NodeState: result.NodeState, NoResponseRewrite: result.NoResponseRewrite})
+		executed = append(executed, ExecutedNode{PluginContext: result.PluginContext, Node: *node, NodeState: result.NodeState, NoResponseRewrite: result.NoResponseRewrite, Graph: ec.Graph})
 
 		// Store output values in the value context.
 		for port, val := range result.OutputValues {
@@ -246,7 +249,7 @@ func (e *Engine) RunBackwardWithToolCalls(
 			// the pass's deadline, or its cancellation.
 			_, class := ClassifyError(err)
 			for j := i; j >= 0; j-- {
-				_, skipped := StartSpan(ctx, model.TraceSpanPipelineNode, nodeSpanName(exec.ExecutedNodes[j].Node), nodeSpanAttributes(exec.ExecutedNodes[j].Node, "backward"))
+				_, skipped := StartSpan(ctx, model.TraceSpanPipelineNode, nodeSpanName(exec.ExecutedNodes[j].Node), nodeSpanAttributes(exec.ExecutedNodes[j].Node, "backward", exec.ExecutedNodes[j].Graph))
 				skipped.EndWith(model.TraceSpanSkipped, class)
 			}
 			break
@@ -255,7 +258,7 @@ func (e *Engine) RunBackwardWithToolCalls(
 		if !ok {
 			continue
 		}
-		nodeCtx, span := StartSpan(ctx, model.TraceSpanPipelineNode, nodeSpanName(en.Node), nodeSpanAttributes(en.Node, "backward"))
+		nodeCtx, span := StartSpan(ctx, model.TraceSpanPipelineNode, nodeSpanName(en.Node), nodeSpanAttributes(en.Node, "backward", en.Graph))
 		result, err := ex.Backward(nodeCtx, BackwardInput{
 			Node:            en.Node,
 			NodeState:       en.NodeState,

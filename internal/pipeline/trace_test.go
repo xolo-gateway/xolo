@@ -373,3 +373,69 @@ func TestTrace_NestedPipelineDesignatesTheInnerModelNode(t *testing.T) {
 		t.Errorf("the inner fallback node sits under %+v, want the outer model node", parent)
 	}
 }
+
+// TestTrace_NodesNameTheirGraphAndRoutingDecisions asserts that the span of
+// every node names the graph it belongs to, in both passes, and that the
+// nodes that route say which way they went.
+func TestTrace_NodesNameTheirGraphAndRoutingDecisions(t *testing.T) {
+	tracer := pipelinetest.NewTracer()
+	ctx := pipeline.WithTracer(context.Background(), tracer)
+	h := pipelinetest.New(pipelinetest.WithModelResolver(pipelinetest.NewModelResolver().WithResponse("org/gpt4", "réponse")))
+
+	graph := pipelinetest.NewGraph().
+		Generator("gen").
+		Node("rollout", model.NodeTypeSample, model.SampleNodeData{Percent: 100, Key: "user"}).
+		Value("yes", "boolean", "false").
+		Value("no", "boolean", "true").
+		Node("route", model.NodeTypeSelect, map[string]string{}).
+		Block("policy", "Hors périmètre (test).").
+		ModelWithProxy("mdl", "org/gpt4").
+		Sink("sink").
+		Edge("rollout", "selected", "route", "condition").
+		Edge("yes", "value", "route", "when_true").
+		Edge("no", "value", "route", "when_false").
+		Edge("route", "value", "policy", "condition").
+		Edge("gen", "request", "mdl", "request").
+		Edge("mdl", "response", "sink", "response").
+		Build()
+	ref := model.PipelineGraphRef{Kind: model.PipelineGraphVirtualModel, ID: "vm-1"}
+	ec := pipelinetest.NewExecutionContext()
+	ec.UserID = "user-1"
+	ec.Graph = ref
+
+	if _, err := h.Run(ctx, graph, ec); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	byNode := map[string]model.TraceSpan{}
+	for _, span := range spansOf(tracer, model.TraceSpanPipelineNode) {
+		if got := span.Attributes[model.TraceAttributeGraph]; got != ref.String() {
+			t.Errorf("node %s %s names graph %q, want %q", span.Attributes["node_id"], span.Attributes["phase"], got, ref)
+		}
+		if span.Attributes["phase"] == "forward" {
+			byNode[span.Attributes["node_id"]] = span
+		}
+	}
+	if got := byNode["rollout"].Attributes["selected"]; got != "true" {
+		t.Errorf("sample selected = %q, want true", got)
+	}
+	if got := byNode["route"].Attributes["branch"]; got != "when_true" {
+		t.Errorf("select branch = %q, want when_true", got)
+	}
+	if byNode["policy"].Status != model.TraceSpanOK {
+		t.Errorf("the block that did not trigger ended %q", byNode["policy"].Status)
+	}
+}
+
+func TestPipelineGraphRef_RoundTrip(t *testing.T) {
+	ref := model.PipelineGraphRef{Kind: model.PipelineGraphMiddleware, ID: "mw:1"}
+	got, ok := model.ParsePipelineGraphRef(ref.String())
+	if !ok || got != ref {
+		t.Errorf("ParsePipelineGraphRef(%q) = %+v, %v", ref, got, ok)
+	}
+	for _, bad := range []string{"", "virtual_model", "virtual_model:", "unknown:1"} {
+		if _, ok := model.ParsePipelineGraphRef(bad); ok {
+			t.Errorf("ParsePipelineGraphRef(%q) accepted", bad)
+		}
+	}
+}

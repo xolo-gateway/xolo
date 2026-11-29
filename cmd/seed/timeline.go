@@ -105,7 +105,10 @@ func (s *seeder) seedTrace(record *gormadapter.UsageRecord, routing, upstream ti
 		return model.TraceSpan{
 			Kind: model.TraceSpanPipelineNode, Name: nodeType, Parent: -1,
 			Start: start, Duration: duration, Status: model.TraceSpanOK,
-			Attributes: map[string]string{"node_id": id, "node_type": nodeType, "phase": phase},
+			Attributes: map[string]string{
+				"node_id": id, "node_type": nodeType, "phase": phase,
+				model.TraceAttributeGraph: model.PipelineGraphRef{Kind: model.PipelineGraphMiddleware, ID: middlewareAcme}.String(),
+			},
 		}
 	}
 	spans := []model.TraceSpan{

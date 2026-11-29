@@ -455,3 +455,35 @@ func TestKeptTraceKeepsAPipeline(t *testing.T) {
 	trace.EndSpan(node, model.TraceSpanOK, 0, "")
 	require.NotNil(t, keptTrace(req), "a pipeline is kept")
 }
+
+// TestUsageTrackerRecordsAPipelineRejection asserts that a request a pipeline
+// refused is recorded with its trace, the block that refused it included, and
+// neither provider nor HTTP status: it reached none.
+func TestUsageTrackerRecordsAPipelineRejection(t *testing.T) {
+	tracker, usageStore, req, _ := failureFixture(t)
+	req.Timing.UpstreamStartAt = time.Time{}
+	req.Timing.CompletedAt = time.Time{}
+	// A plugin refusing late finds a model resolved: the refusal still
+	// reached no provider.
+	req.Metadata[MetaProviderKeyUsed] = model.ProviderKeyID("k2")
+
+	ctx := pipeline.WithTracer(context.Background(), requestTraceOf(req.Metadata))
+	_, span := pipeline.StartSpan(ctx, model.TraceSpanPipelineNode, "block", map[string]string{
+		"node_id": "policy", "node_type": "block", "phase": "forward", model.TraceAttributeGraph: "virtual_model:vm-1",
+	})
+	span.EndWith(model.TraceSpanRejected, "rejected")
+
+	tracker.RecordRejection(context.Background(), req)
+
+	require.Nil(t, usageStore.recorded, "a refusal is not usage")
+	require.Len(t, usageStore.failures, 1)
+	failure := usageStore.failures[0]
+	require.Equal(t, "rejected", failure.ErrorClass)
+	require.Zero(t, failure.HTTPStatus)
+	require.Empty(t, failure.ProviderID)
+	require.Empty(t, failure.ModelID)
+	require.Empty(t, failure.ProviderKeyID)
+	require.NotNil(t, failure.Trace, "the trace shows the node that refused")
+	require.Equal(t, model.TraceSpanRejected, failure.Trace.Spans[0].Status)
+	require.Equal(t, "virtual_model:vm-1", failure.Trace.Spans[0].Attributes[model.TraceAttributeGraph])
+}

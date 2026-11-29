@@ -63,6 +63,10 @@ func New(opts ...Option) *Harness {
 	registry.Register(model.NodeTypeModel, pipeline.NewModelExecutor(cfg.resolver, cfg.vmStore, engine))
 	registry.Register(model.NodeTypeModelFallback, pipeline.NewModelFallbackExecutor(cfg.resolver))
 	registry.Register(model.NodeTypeModelRef, pipeline.NewModelRefExecutor())
+	registry.Register(model.NodeTypeCompare, pipeline.NewCompareExecutor())
+	registry.Register(model.NodeTypeSelect, pipeline.NewSelectExecutor())
+	registry.Register(model.NodeTypeMath, pipeline.NewMathExecutor())
+	registry.Register(model.NodeTypeSample, pipeline.NewSampleExecutor())
 
 	return &Harness{engine: engine}
 }

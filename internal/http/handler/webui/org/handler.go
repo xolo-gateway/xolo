@@ -239,6 +239,8 @@ func NewHandler(
 	h.mux.Handle("GET /{orgSlug}/usage", http.HandlerFunc(h.getUsagePage))
 	h.mux.Handle("GET /{orgSlug}/usage/requests/{id}", http.HandlerFunc(h.getUsageRequestDetails))
 	h.mux.Handle("GET /{orgSlug}/usage/failures/{id}", http.HandlerFunc(h.getUsageFailureDetails))
+	h.mux.Handle("GET /{orgSlug}/usage/requests/{id}/graph", http.HandlerFunc(h.getUsageRequestGraph))
+	h.mux.Handle("GET /{orgSlug}/usage/failures/{id}/graph", http.HandlerFunc(h.getUsageFailureGraph))
 
 	h.mux.Handle("GET /{orgSlug}/admin/settings", assertPerm(rbac.PermSettingsRead)(http.HandlerFunc(h.getSettingsPage)))
 	h.mux.Handle("POST /{orgSlug}/admin/settings", assertPerm(rbac.PermSettingsWrite)(http.HandlerFunc(h.saveSettings)))

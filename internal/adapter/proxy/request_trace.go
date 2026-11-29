@@ -63,7 +63,29 @@ func (t *requestTrace) EndSpan(index int, status model.TraceSpanStatus, httpStat
 	recorded.span.ErrorClass = errorClass
 }
 
+// AnnotateSpan implements pipeline.SpanAnnotator.
+func (t *requestTrace) AnnotateSpan(index int, attributes map[string]string) {
+	if t == nil || index < 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if index >= len(t.spans) || !t.spans[index].open {
+		return
+	}
+	recorded := &t.spans[index]
+	merged := make(map[string]string, len(recorded.span.Attributes)+len(attributes))
+	for k, v := range recorded.span.Attributes {
+		merged[k] = v
+	}
+	for k, v := range attributes {
+		merged[k] = v
+	}
+	recorded.span.Attributes = merged
+}
+
 var _ pipeline.Tracer = &requestTrace{}
+var _ pipeline.SpanAnnotator = &requestTrace{}
 
 // requestTraceOf returns the trace of the request metadata belongs to,
 // creating it on first use. A nil metadata has none.

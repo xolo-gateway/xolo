@@ -1,6 +1,7 @@
 package component
 
 import (
+	pipelineassets "github.com/xolo-gateway/xolo/internal/http/handler/webui/pipeline"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
@@ -13,9 +14,14 @@ templ PersonalModelEditorPage(vmodel PersonalModelEditorVModel) {
 			data-vm-id={ string(vmodel.VM.ID()) }
 			data-api-base-url={ vmodel.APIBase }
 			data-context-type="personal"
+			if vmodel.Overlay != "" {
+				data-readonly="true"
+				data-overlay={ vmodel.Overlay }
+				data-overlay-back={ vmodel.OverlayBack }
+			}
 			style="flex: 1; min-height: 0; width: 100%; position: relative;"
 		></div>
-		<link rel="stylesheet" href={ common.BaseURLString(ctx, common.WithPath("/assets/pipeline/pipeline-editor.css")) }/>
-		<script src={ common.BaseURLString(ctx, common.WithPath("/assets/pipeline/pipeline-editor.js")) } defer></script>
+		<link rel="stylesheet" href={ pipelineassets.AssetsURL(common.BaseURLString(ctx, common.WithPath("/assets/pipeline/pipeline-editor.css"))) }/>
+		<script src={ pipelineassets.AssetsURL(common.BaseURLString(ctx, common.WithPath("/assets/pipeline/pipeline-editor.js"))) } defer></script>
 	}
 }
