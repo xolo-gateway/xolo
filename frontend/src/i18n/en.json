@@ -134,5 +134,9 @@
   "overlay.status.unfinished": "unfinished",
   "overlay.slowest": "slowest",
   "overlay.truncated": "The trace of this request reached its size limit: a node shown without timings may have run.",
-  "overlay.notTraced": "not traced"
+  "overlay.notTraced": "not traced",
+  "overlay.class.timeout": "timed out",
+  "overlay.class.canceled": "canceled",
+  "overlay.class.truncated": "truncated",
+  "overlay.class.access": "access denied"
 }

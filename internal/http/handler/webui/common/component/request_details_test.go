@@ -209,6 +209,9 @@ func TestSpanErrorLabelKeepsAnUnknownClass(t *testing.T) {
 	if got := spanErrorLabel(ctx, "rejected"); got == "rejected" {
 		t.Errorf("a known class is not labelled: %q", got)
 	}
+	if got := spanErrorLabel(ctx, "error"); got == "error" {
+		t.Errorf("the generic class is not labelled: %q", got)
+	}
 	if got := spanErrorLabel(ctx, "http_418"); got != "http_418" {
 		t.Errorf("an unknown class = %q, want it kept", got)
 	}

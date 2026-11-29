@@ -134,5 +134,9 @@
   "overlay.status.unfinished": "inachevée",
   "overlay.slowest": "le plus lent",
   "overlay.truncated": "La trace de cette requête a atteint sa taille maximale : un nœud affiché sans durée a pu s'exécuter.",
-  "overlay.notTraced": "non tracé"
+  "overlay.notTraced": "non tracé",
+  "overlay.class.timeout": "délai dépassé",
+  "overlay.class.canceled": "annulée",
+  "overlay.class.truncated": "tronquée",
+  "overlay.class.access": "accès refusé"
 }

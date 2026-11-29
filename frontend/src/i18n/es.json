@@ -134,5 +134,9 @@
   "overlay.status.unfinished": "inacabada",
   "overlay.slowest": "el más lento",
   "overlay.truncated": "La traza de esta solicitud alcanzó su tamaño máximo: un nodo mostrado sin duración pudo ejecutarse.",
-  "overlay.notTraced": "no trazado"
+  "overlay.notTraced": "no trazado",
+  "overlay.class.timeout": "tiempo agotado",
+  "overlay.class.canceled": "cancelada",
+  "overlay.class.truncated": "truncada",
+  "overlay.class.access": "acceso denegado"
 }

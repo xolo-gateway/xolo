@@ -106,7 +106,7 @@ function OverlayBadges({ kind, ran, truncated }: { kind: PipelineNodeType; ran?:
     chips.push({ label: t(selected === 'true' ? 'overlay.sample.selected' : 'overlay.sample.skipped'), tone: 'info' })
   }
   if (ran.status === 'rejected') chips.push({ label: t(kind === 'block' ? 'overlay.status.blocked' : 'overlay.status.rejected'), tone: 'negative' })
-  else if (ran.status === 'error') chips.push({ label: ran.http_status ? `HTTP ${ran.http_status}` : (ran.error_class ?? t('overlay.status.error')), tone: 'negative' })
+  else if (ran.status === 'error') chips.push({ label: ran.http_status ? `HTTP ${ran.http_status}` : errorClassLabel(ran.error_class), tone: 'negative' })
   else if (ran.status === 'skipped' || ran.status === 'unfinished') chips.push({ label: t(ran.status === 'skipped' ? 'overlay.status.skipped' : 'overlay.status.unfinished'), tone: 'warning' })
   if (ran.slowest) chips.push({ label: t('overlay.slowest'), tone: 'warning' })
   return (
@@ -118,4 +118,24 @@ function OverlayBadges({ kind, ran, truncated }: { kind: PipelineNodeType; ran?:
       ))}
     </div>
   )
+}
+
+/** errorClassLabel names an error class, the class itself when it has no label. */
+function errorClassLabel(errorClass?: string): string {
+  switch (errorClass) {
+    case 'timeout':
+      return t('overlay.class.timeout')
+    case 'canceled':
+      return t('overlay.class.canceled')
+    case 'truncated':
+      return t('overlay.class.truncated')
+    case 'access':
+      return t('overlay.class.access')
+    case undefined:
+    case '':
+    case 'error':
+      return t('overlay.status.error')
+    default:
+      return errorClass
+  }
 }

@@ -65,7 +65,13 @@ export function overlayEdges(edges: Edge[], overlay: PipelineOverlay, sinks: Set
     const source = overlay.nodes[e.source]
     const target = overlay.nodes[e.target]
     // The sink is where the response leaves: the engine never runs it.
-    let taken = !!source && (!!target || sinks.has(e.target))
+    const targetSeen = !!target || sinks.has(e.target)
+    // A truncated trace dropped spans: an edge with an untraced end says
+    // nothing either way.
+    if (overlay.truncated && (!source || !targetSeen)) {
+      return { ...e, className: undefined, animated: false }
+    }
+    let taken = !!source && targetSeen
     const branches = target?.branches ?? []
     if (taken && branches.length > 0 && (e.targetHandle === 'when_true' || e.targetHandle === 'when_false')) {
       taken = branches.includes(e.targetHandle)

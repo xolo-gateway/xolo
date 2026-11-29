@@ -204,7 +204,7 @@ func buildFailureDetails(ctx context.Context, in RequestDetailsInput) RequestDet
 // one, the class itself otherwise, more precise than a generic error.
 func spanErrorLabel(ctx context.Context, class string) string {
 	switch class {
-	case "timeout", "canceled", "truncated", "rejected", "access":
+	case "timeout", "canceled", "truncated", "rejected", "access", "error":
 		return FailureLabel(ctx, 0, class)
 	default:
 		return class

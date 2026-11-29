@@ -52,7 +52,8 @@ type RequestFailure struct {
 	Streamed   bool
 	SessionID  string
 	// Trace holds the spans of the call when they say more than the failure
-	// does: several upstream attempts. Nil otherwise.
+	// does: several upstream attempts, or the nodes of a pipeline, the one
+	// that refused the request included. Nil otherwise.
 	Trace *UsageTrace
 }
 
