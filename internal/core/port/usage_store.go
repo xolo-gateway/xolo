@@ -290,7 +290,8 @@ const (
 	PerformanceTotal PerformanceDimension = ""
 	// PerformanceByDay keys the rows by server-local day, "YYYY-MM-DD".
 	PerformanceByDay PerformanceDimension = "day"
-	// PerformanceByProvider keys the rows by provider ID.
+	// PerformanceByProvider keys the rows by provider ID; the refusals, which
+	// reached no provider, under an empty key.
 	PerformanceByProvider PerformanceDimension = "provider"
 	// PerformanceByModel keys the rows by LLM model ID: the model a request
 	// resolved to, empty for a refusal that resolved none.
@@ -303,7 +304,10 @@ type Performance struct {
 	// Requests counts the requests a provider answered.
 	Requests int64
 	// ProviderFailures counts the calls a provider failed before answering
-	// anything; Refusals the requests a pipeline refused before any provider.
+	// anything, whatever the cause — an HTTP error, a timeout, a stream cut
+	// short, a network error; a client hanging up is never recorded as a
+	// failure. Refusals counts the requests a pipeline refused before any
+	// provider.
 	ProviderFailures int64
 	Refusals         int64
 	// Latency is the histogram of the provider latency of the answered

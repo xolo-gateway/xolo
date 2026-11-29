@@ -394,12 +394,10 @@ func backfillUsageLatency(tx *gorm.DB) error {
 	return nil
 }
 
-// backfillFailureDaily rebuilds failure_daily from request_failures, after
-// emptying it so a re-run does not double the counts.
+// backfillFailureDaily recounts failure_daily from request_failures, for the
+// days they still cover (see replaceRecountedDays): the failures are purged
+// on the traces retention, the counts of older days are kept.
 func backfillFailureDaily(tx *gorm.DB) error {
-	if err := tx.Exec("DELETE FROM " + failureDailyTable).Error; err != nil {
-		return errors.WithStack(err)
-	}
 	quarterExpr := utcQuarterExpr(tx)
 	keys := "org_id, user_id, application_id, team_id, provider_id, model_id, proxy_model_name, " + failureKindExpr
 	rows, err := tx.Raw(`
@@ -438,23 +436,70 @@ func backfillFailureDaily(tx *gorm.DB) error {
 	if err := rows.Err(); err != nil {
 		return errors.WithStack(err)
 	}
-	if len(days) == 0 {
-		return nil
+	rows.Close()
+	recounted := make([]string, 0, len(days))
+	for key := range days {
+		recounted = append(recounted, key.Day)
+	}
+	replaced, err := replaceRecountedDays(tx, failureDailyTable, recounted)
+	if err != nil {
+		return err
 	}
 	daily := make([]*FailureDaily, 0, len(days))
 	for _, row := range days {
-		daily = append(daily, row)
+		if replaced[row.Day] {
+			daily = append(daily, row)
+		}
+	}
+	if len(daily) == 0 {
+		return nil
 	}
 	return errors.WithStack(tx.CreateInBatches(daily, 500).Error)
 }
 
-// backfillPipelineDaily rebuilds pipeline_daily from the traces of the usage
-// records and of the failures, after emptying it. The traces are decoded in
-// Go, read as they come rather than loaded at once.
-func backfillPipelineDaily(tx *gorm.DB) error {
-	if err := tx.Exec("DELETE FROM " + pipelineDailyTable).Error; err != nil {
-		return errors.WithStack(err)
+// replaceRecountedDays deletes the rows of table for the days recounted from
+// sources the traces retention purges, and returns the days whose recount
+// replaces them. The days the sources no longer cover keep their rows: the
+// daily counts exist to outlive the sources. The first day the sources cover
+// may have lost the part of it the purge removed: when it already has rows,
+// they are kept rather than replaced by a partial recount.
+func replaceRecountedDays(tx *gorm.DB, table string, days []string) (map[string]bool, error) {
+	replace := make(map[string]bool, len(days))
+	first := ""
+	for _, day := range days {
+		replace[day] = true
+		if first == "" || day < first {
+			first = day
+		}
 	}
+	if first == "" {
+		return replace, nil
+	}
+	var existing int64
+	if err := tx.Table(table).Where("day = ?", first).Count(&existing).Error; err != nil {
+		return nil, errors.WithStack(err)
+	}
+	if existing > 0 {
+		delete(replace, first)
+	}
+	if len(replace) == 0 {
+		return replace, nil
+	}
+	list := make([]string, 0, len(replace))
+	for day := range replace {
+		list = append(list, day)
+	}
+	if err := tx.Exec("DELETE FROM "+table+" WHERE day IN ?", list).Error; err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return replace, nil
+}
+
+// backfillPipelineDaily recounts pipeline_daily from the traces of the usage
+// records and of the failures, for the days they still cover (see
+// replaceRecountedDays). The traces are decoded in Go, read as they come
+// rather than loaded at once; the retention bounds them.
+func backfillPipelineDaily(tx *gorm.DB) error {
 	type pipelineKey struct{ OrgID, Day, UserID, TeamID, GraphKind, GraphID string }
 	days := map[pipelineKey]*PipelineDaily{}
 	add := func(orgID, userID, teamID string, at time.Time, data string) error {
@@ -505,12 +550,36 @@ func backfillPipelineDaily(tx *gorm.DB) error {
 	if err := scan(`SELECT org_id, user_id, team_id, created_at, spans FROM request_failures WHERE spans IS NOT NULL`); err != nil {
 		return err
 	}
-	if len(days) == 0 {
-		return nil
+	recounted := make([]string, 0, len(days))
+	for key := range days {
+		recounted = append(recounted, key.Day)
+	}
+	replaced, err := replaceRecountedDays(tx, pipelineDailyTable, recounted)
+	if err != nil {
+		return err
 	}
 	daily := make([]*PipelineDaily, 0, len(days))
 	for _, row := range days {
-		daily = append(daily, row)
+		if replaced[row.Day] {
+			daily = append(daily, row)
+		}
+	}
+	if len(daily) == 0 {
+		return nil
 	}
 	return errors.WithStack(tx.CreateInBatches(daily, 500).Error)
+}
+
+// rollbackPerformanceRollups drops what migratePerformanceRollups added.
+func rollbackPerformanceRollups(tx *gorm.DB) error {
+	if err := tx.Migrator().DropTable(&FailureDaily{}, &PipelineDaily{}); err != nil {
+		return errors.WithStack(err)
+	}
+	columns := append(latencyColumnNames("latency_"), "streamed_output_tokens", "streamed_generation_us")
+	for _, column := range columns {
+		if err := tx.Migrator().DropColumn(&UsageDaily{}, column); err != nil {
+			return errors.WithStack(err)
+		}
+	}
+	return nil
 }

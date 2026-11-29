@@ -896,20 +896,9 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 			// Add the latency histogram and throughput sums to usage_daily, and
 			// the daily counts of the failures and of the pipelines, filled
 			// from the history (#265).
-			ID:      performanceRollupsMigrationID,
-			Migrate: migratePerformanceRollups,
-			Rollback: func(tx *gorm.DB) error {
-				if err := tx.Migrator().DropTable(&FailureDaily{}, &PipelineDaily{}); err != nil {
-					return errors.WithStack(err)
-				}
-				columns := append(latencyColumnNames("latency_"), "streamed_output_tokens", "streamed_generation_us")
-				for _, column := range columns {
-					if err := tx.Migrator().DropColumn(&UsageDaily{}, column); err != nil {
-						return errors.WithStack(err)
-					}
-				}
-				return nil
-			},
+			ID:       performanceRollupsMigrationID,
+			Migrate:  migratePerformanceRollups,
+			Rollback: rollbackPerformanceRollups,
 		},
 	}
 }

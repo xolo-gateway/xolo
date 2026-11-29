@@ -13,13 +13,19 @@ import (
 )
 
 // performanceKeyExpr returns the SQL expression of the key of a performance
-// row read from the source, "''" for the total.
+// row read from the source, "”" for the total.
 func (src usageSource) performanceKeyExpr(db *gorm.DB, by port.PerformanceDimension) (string, error) {
 	switch by {
 	case port.PerformanceTotal:
 		return "''", nil
 	case port.PerformanceByDay:
-		return src.dimensionExpr(db, port.UsageDimensionDay)
+		// The records are bucketed by UTC quarter of an hour and turned into
+		// the server's day (performanceKey), as the daily sums are: the
+		// database's timezone may differ from the server's.
+		if !src.daily {
+			return utcQuarterExpr(db), nil
+		}
+		return "day", nil
 	case port.PerformanceByProvider:
 		return "provider_id", nil
 	case port.PerformanceByModel:
@@ -48,7 +54,7 @@ func (src usageSource) failureQuery(db *gorm.DB) *gorm.DB {
 // performanceKey turns the key a source read into the key of its row: a UTC
 // quarter of an hour into the server's day.
 func (src usageSource) performanceKey(by port.PerformanceDimension, key string) (string, error) {
-	if by == port.PerformanceByDay && src.quarterDays {
+	if by == port.PerformanceByDay && !src.daily {
 		return localDayOfQuarter(key)
 	}
 	return key, nil

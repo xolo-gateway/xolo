@@ -12,6 +12,13 @@ func SetInventoryBatchSize(n int) func() {
 	return func() { inventoryBatchSize = previous }
 }
 
+// MigratePerformanceRollups and RollbackPerformanceRollups expose the
+// migration of the performance rollups to the tests.
+var (
+	MigratePerformanceRollups  = migratePerformanceRollups
+	RollbackPerformanceRollups = rollbackPerformanceRollups
+)
+
 // MigrateBusinessProjections exposes the business backfill to the tests.
 var MigrateBusinessProjections = migrateBusinessProjections
 
