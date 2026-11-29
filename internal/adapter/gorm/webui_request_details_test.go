@@ -1,6 +1,8 @@
 package gorm_test
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/adapter/events"
 	xologorm "github.com/xolo-gateway/xolo/internal/adapter/gorm"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui"
@@ -246,6 +249,24 @@ func TestWebUIRequestDetails(t *testing.T) {
 			}
 		})
 
+		t.Run("a store failure on the graph is a server error", func(t *testing.T) {
+			failing := memberships.Middleware(store, store)(webui.NewHandler(
+				nil, store, store, store, events.NewProviderStore(store, observer),
+				failingVirtualModels{VirtualModelStore: store}, events.NewMiddlewareStore(store, observer), store,
+				store, events.NewInviteStore(store, observer), service.NewInvitationService(events.NewInvitationTransaction(store, observer)), store, observer, nil, nil, store, scopeTestSecretKey,
+				nil, nil, nil, store, store, store, store, 100, 100,
+			))
+			request := httptest.NewRequest(http.MethodGet, "/orgs/own/usage/requests/"+string(mine.ID())+"/graph?ref="+routerRef.String(), nil)
+			reqCtx := httpCtx.SetTenant(request.Context(), tenant)
+			reqCtx = httpCtx.SetUser(reqCtx, owner)
+			reqCtx = httpCtx.SetBaseURL(reqCtx, "http://gateway.example.test")
+			rr := httptest.NewRecorder()
+			failing.ServeHTTP(rr, request.WithContext(reqCtx))
+			if rr.Code != http.StatusInternalServerError {
+				t.Errorf("status = %d, want 500", rr.Code)
+			}
+		})
+
 		t.Run("personal graph of a request", func(t *testing.T) {
 			pvm := model.NewPersonalVirtualModel(member.ID(), "notes", "")
 			must(store.CreatePersonalVirtualModel(ctx, pvm))
@@ -294,4 +315,12 @@ func TestWebUIRequestDetails(t *testing.T) {
 			})
 		}
 	})
+}
+
+// failingVirtualModels fails every lookup of a virtual model by ID, as a
+// database outage would.
+type failingVirtualModels struct{ port.VirtualModelStore }
+
+func (failingVirtualModels) GetVirtualModelByID(context.Context, model.VirtualModelID) (model.VirtualModel, error) {
+	return nil, errors.New("database is down")
 }

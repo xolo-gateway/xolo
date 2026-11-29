@@ -203,3 +203,13 @@ func TestBuildRequestDetails_PipelineRejection(t *testing.T) {
 		t.Errorf("block row tone %v, total %v", vm.Timeline[1].Tone, vm.Total)
 	}
 }
+
+func TestSpanErrorLabelKeepsAnUnknownClass(t *testing.T) {
+	ctx := context.Background()
+	if got := spanErrorLabel(ctx, "rejected"); got == "rejected" {
+		t.Errorf("a known class is not labelled: %q", got)
+	}
+	if got := spanErrorLabel(ctx, "http_418"); got != "http_418" {
+		t.Errorf("an unknown class = %q, want it kept", got)
+	}
+}

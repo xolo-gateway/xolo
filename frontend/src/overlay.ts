@@ -10,6 +10,8 @@ export interface PipelineOverlay {
   request_id: string
   created_at: string
   rejected: boolean
+  /** The trace reached its span limit: an absent node may have run. */
+  truncated: boolean
   /** The graph was modified after the request: it may have changed since. */
   changed: boolean
   nodes: Record<string, OverlayNode>

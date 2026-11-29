@@ -41,10 +41,13 @@ export function NodeCard({ kind, title, subtitle, inputs = [], outputs = [], chi
   const overlay = kind === 'sink' ? null : requestOverlay
   const nodeId = useNodeId()
   const ran = overlay && nodeId ? overlay.nodes[nodeId] : undefined
+  // A truncated trace dropped spans: an absent node may have run.
   const overlayClass = overlay
     ? ran
       ? ` pipeline-node--ran pipeline-node--status-${ran.status || 'ok'}${ran.slowest ? ' pipeline-node--slowest' : ''}`
-      : ' pipeline-node--not-run'
+      : overlay.truncated
+        ? ''
+        : ' pipeline-node--not-run'
     : ''
   return (
     <div className={`pipeline-node pipeline-node--${kind}${overlayClass}`}>
@@ -60,7 +63,7 @@ export function NodeCard({ kind, title, subtitle, inputs = [], outputs = [], chi
 
       {children}
 
-      {overlay && <OverlayBadges kind={kind} ran={ran} />}
+      {overlay && <OverlayBadges kind={kind} ran={ran} truncated={overlay.truncated} />}
 
       {(inputs.length > 0 || outputs.length > 0) && (
         <div className="pipeline-node__ports">
@@ -81,11 +84,13 @@ export function NodeCard({ kind, title, subtitle, inputs = [], outputs = [], chi
 }
 
 /** OverlayBadges says what the node did for the request laid over the graph. */
-function OverlayBadges({ kind, ran }: { kind: PipelineNodeType; ran?: OverlayNode }) {
+function OverlayBadges({ kind, ran, truncated }: { kind: PipelineNodeType; ran?: OverlayNode; truncated: boolean }) {
   if (!ran) {
     return (
       <div className="pipeline-node__overlay">
-        <span className="pipeline-node__overlay-chip pipeline-node__overlay-chip--muted">{t('overlay.notRun')}</span>
+        <span className="pipeline-node__overlay-chip pipeline-node__overlay-chip--muted">
+          {t(truncated ? 'overlay.notTraced' : 'overlay.notRun')}
+        </span>
       </div>
     )
   }

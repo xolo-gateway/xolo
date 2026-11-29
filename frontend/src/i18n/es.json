@@ -132,5 +132,7 @@
   "overlay.status.error": "error",
   "overlay.status.skipped": "omitida",
   "overlay.status.unfinished": "inacabada",
-  "overlay.slowest": "el más lento"
+  "overlay.slowest": "el más lento",
+  "overlay.truncated": "La traza de esta solicitud alcanzó su tamaño máximo: un nodo mostrado sin duración pudo ejecutarse.",
+  "overlay.notTraced": "no trazado"
 }

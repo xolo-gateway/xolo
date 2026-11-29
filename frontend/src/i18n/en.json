@@ -132,5 +132,7 @@
   "overlay.status.error": "error",
   "overlay.status.skipped": "skipped",
   "overlay.status.unfinished": "unfinished",
-  "overlay.slowest": "slowest"
+  "overlay.slowest": "slowest",
+  "overlay.truncated": "The trace of this request reached its size limit: a node shown without timings may have run.",
+  "overlay.notTraced": "not traced"
 }

@@ -26,8 +26,11 @@ import (
 func (h *Handler) personalGraphLinks(ctx context.Context, user model.User, trace *model.UsageTrace, path string) []common.RequestGraphLink {
 	var links []common.RequestGraphLink
 	for _, ref := range common.TraceGraphs(trace) {
-		pvm, ok := h.ownPersonalModel(ctx, user, ref)
-		if !ok {
+		pvm, err := h.ownPersonalModel(ctx, user, ref)
+		if err != nil {
+			if !errors.Is(err, port.ErrNotFound) {
+				slog.WarnContext(ctx, "could not load the personal virtual model of a request", slogx.Error(err))
+			}
 			continue
 		}
 		links = append(links, common.RequestGraphLink{
@@ -40,22 +43,19 @@ func (h *Handler) personalGraphLinks(ctx context.Context, user model.User, trace
 }
 
 // ownPersonalModel returns the personal virtual model ref designates when it
-// is user's.
-func (h *Handler) ownPersonalModel(ctx context.Context, user model.User, ref model.PipelineGraphRef) (model.PersonalVirtualModel, bool) {
+// is user's, port.ErrNotFound otherwise; a store failure is returned as is.
+func (h *Handler) ownPersonalModel(ctx context.Context, user model.User, ref model.PipelineGraphRef) (model.PersonalVirtualModel, error) {
 	if ref.Kind != model.PipelineGraphPersonalVM || h.personalVMStore == nil {
-		return nil, false
+		return nil, errors.WithStack(port.ErrNotFound)
 	}
 	pvm, err := h.personalVMStore.GetPersonalVirtualModelByID(ctx, model.PersonalVirtualModelID(ref.ID))
 	if err != nil {
-		if !errors.Is(err, port.ErrNotFound) {
-			slog.WarnContext(ctx, "could not load the personal virtual model of a request", slogx.Error(err))
-		}
-		return nil, false
+		return nil, errors.WithStack(err)
 	}
 	if pvm.UserID() != user.ID() {
-		return nil, false
+		return nil, errors.WithStack(port.ErrNotFound)
 	}
-	return pvm, true
+	return pvm, nil
 }
 
 // getRequestGraph opens, read-only, a personal virtual model one of the
@@ -128,9 +128,13 @@ func (h *Handler) servePersonalGraph(w http.ResponseWriter, r *http.Request, use
 	for _, graph := range common.TraceGraphs(trace) {
 		ran = ran || graph == ref
 	}
-	pvm, owned := h.ownPersonalModel(ctx, user, ref)
-	if !ran || !owned {
+	if !ran {
 		http.NotFound(w, r)
+		return
+	}
+	pvm, err := h.ownPersonalModel(ctx, user, ref)
+	if err != nil {
+		writeGraphLookupError(ctx, w, r, err)
 		return
 	}
 
@@ -138,6 +142,7 @@ func (h *Handler) servePersonalGraph(w http.ResponseWriter, r *http.Request, use
 		RequestID: id,
 		CreatedAt: createdAt,
 		Rejected:  rejected,
+		Truncated: trace != nil && trace.Truncated,
 		Changed:   pvm.UpdatedAt().After(createdAt),
 		Nodes:     common.BuildPipelineOverlay(trace, ref),
 	})

@@ -54,8 +54,11 @@ func (h *Handler) requestGraphLinks(ctx context.Context, org model.Organization,
 // requestGraphName names the graph ref designates when the viewer may open
 // it in the organization.
 func (h *Handler) requestGraphName(ctx context.Context, org model.Organization, ref model.PipelineGraphRef) (string, bool) {
-	entity, ok := h.requestGraphEntity(ctx, org, ref)
-	if !ok {
+	entity, err := h.requestGraphEntity(ctx, org, ref)
+	if err != nil {
+		if !errors.Is(err, port.ErrNotFound) {
+			slog.WarnContext(ctx, "could not load a pipeline of a request", slogx.Error(err))
+		}
 		return "", false
 	}
 	return entity.name, true
@@ -69,34 +72,37 @@ type graphEntity struct {
 	updatedAt   time.Time
 }
 
-func (h *Handler) requestGraphEntity(ctx context.Context, org model.Organization, ref model.PipelineGraphRef) (graphEntity, bool) {
+// requestGraphEntity loads the entity holding the graph ref designates.
+// One the viewer may not read, of another organization or missing is
+// port.ErrNotFound; a store failure is returned as is.
+func (h *Handler) requestGraphEntity(ctx context.Context, org model.Organization, ref model.PipelineGraphRef) (graphEntity, error) {
 	switch ref.Kind {
 	case model.PipelineGraphVirtualModel:
 		if !common.HasPermission(ctx, org.ID(), rbac.PermVirtualModelsRead) {
-			return graphEntity{}, false
+			return graphEntity{}, errors.WithStack(port.ErrNotFound)
 		}
 		vm, err := h.virtualModelStore.GetVirtualModelByID(ctx, model.VirtualModelID(ref.ID))
-		if err != nil || vm.OrgID() != org.ID() {
-			if err != nil && !errors.Is(err, port.ErrNotFound) {
-				slog.WarnContext(ctx, "could not load the virtual model of a request", slogx.Error(err))
-			}
-			return graphEntity{}, false
+		if err != nil {
+			return graphEntity{}, errors.WithStack(err)
 		}
-		return graphEntity{id: string(vm.ID()), name: vm.Name(), updatedAt: vm.UpdatedAt()}, true
+		if vm.OrgID() != org.ID() {
+			return graphEntity{}, errors.WithStack(port.ErrNotFound)
+		}
+		return graphEntity{id: string(vm.ID()), name: vm.Name(), updatedAt: vm.UpdatedAt()}, nil
 	case model.PipelineGraphMiddleware:
 		if !common.HasPermission(ctx, org.ID(), rbac.PermMiddlewaresRead) {
-			return graphEntity{}, false
+			return graphEntity{}, errors.WithStack(port.ErrNotFound)
 		}
 		mw, err := h.middlewareStore.GetMiddlewareByID(ctx, model.MiddlewareID(ref.ID))
-		if err != nil || mw.OrgID() != org.ID() {
-			if err != nil && !errors.Is(err, port.ErrNotFound) {
-				slog.WarnContext(ctx, "could not load the middleware of a request", slogx.Error(err))
-			}
-			return graphEntity{}, false
+		if err != nil {
+			return graphEntity{}, errors.WithStack(err)
 		}
-		return graphEntity{id: string(mw.ID()), name: mw.Name(), contextType: "middleware", updatedAt: mw.UpdatedAt()}, true
+		if mw.OrgID() != org.ID() {
+			return graphEntity{}, errors.WithStack(port.ErrNotFound)
+		}
+		return graphEntity{id: string(mw.ID()), name: mw.Name(), contextType: "middleware", updatedAt: mw.UpdatedAt()}, nil
 	default:
-		return graphEntity{}, false
+		return graphEntity{}, errors.WithStack(port.ErrNotFound)
 	}
 }
 
@@ -207,9 +213,9 @@ func (h *Handler) serveRequestGraph(w http.ResponseWriter, r *http.Request, org 
 		http.NotFound(w, r)
 		return
 	}
-	entity, ok := h.requestGraphEntity(ctx, org, ref)
-	if !ok {
-		http.NotFound(w, r)
+	entity, err := h.requestGraphEntity(ctx, org, ref)
+	if err != nil {
+		writeOverlayLookupError(ctx, w, r, err)
 		return
 	}
 
@@ -217,6 +223,7 @@ func (h *Handler) serveRequestGraph(w http.ResponseWriter, r *http.Request, org 
 		RequestID: req.id,
 		CreatedAt: req.createdAt,
 		Rejected:  req.rejected,
+		Truncated: req.trace != nil && req.trace.Truncated,
 		Changed:   entity.updatedAt.After(req.createdAt),
 		Nodes:     common.BuildPipelineOverlay(req.trace, ref),
 	})

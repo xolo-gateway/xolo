@@ -200,6 +200,17 @@ func buildFailureDetails(ctx context.Context, in RequestDetailsInput) RequestDet
 	return vm
 }
 
+// spanErrorLabel names the error class of a span: its label when it has
+// one, the class itself otherwise, more precise than a generic error.
+func spanErrorLabel(ctx context.Context, class string) string {
+	switch class {
+	case "timeout", "canceled", "truncated", "rejected", "access":
+		return FailureLabel(ctx, 0, class)
+	default:
+		return class
+	}
+}
+
 // FailureLabel says how the provider failed a request: the HTTP status it
 // answered, or the class of the error when it did not answer.
 func FailureLabel(ctx context.Context, httpStatus int, class string) string {
@@ -450,7 +461,7 @@ func traceRow(ctx context.Context, s model.TraceSpan, depth int) TimelineRow {
 	if s.HTTPStatus != 0 {
 		row.Badge = strconv.Itoa(s.HTTPStatus)
 	} else if s.ErrorClass != "" && s.Status != model.TraceSpanOK {
-		row.Badge = FailureLabel(ctx, 0, s.ErrorClass)
+		row.Badge = spanErrorLabel(ctx, s.ErrorClass)
 	}
 	return row
 }

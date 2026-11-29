@@ -399,6 +399,7 @@ export function VirtualModelEditor() {
             </span>
             {overlay.rejected && <span>{t('overlay.rejected')}</span>}
             {overlay.changed && <span className="pipeline-overlay-banner__warn">{t('overlay.changed')}</span>}
+            {overlay.truncated && <span className="pipeline-overlay-banner__warn">{t('overlay.truncated')}</span>}
             {missing > 0 && <span className="pipeline-overlay-banner__warn">{plural('overlay.missing', missing)}</span>}
           </div>
         )}

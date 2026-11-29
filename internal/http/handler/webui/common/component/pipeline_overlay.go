@@ -15,6 +15,9 @@ type PipelineOverlay struct {
 	CreatedAt time.Time `json:"created_at"`
 	// Rejected reports a request the pipeline refused.
 	Rejected bool `json:"rejected"`
+	// Truncated reports a trace that reached its span limit: a node absent
+	// from Nodes may have run without being recorded.
+	Truncated bool `json:"truncated"`
 	// Changed reports a graph modified after the request: the overlay may
 	// name nodes it no longer has, and miss those added since.
 	Changed bool                   `json:"changed"`
