@@ -94,7 +94,7 @@ the bound to each plugin through `XOLO_PLUGIN_MAX_MESSAGE_SIZE`; `Serve` and
 When Xolo exports OpenTelemetry traces (`XOLO_OTEL_TRACES_ENABLED`), it sets
 `XOLO_OTEL_TRACES_ENABLED=true` in the environment of every plugin, along with
 its own `OTEL_*` variables. `Serve` and `ServeWithUI` then install the W3C trace
-context propagator, and the gRPC options of the SDK (`GRPCServerOptions`,
+context propagator — unless the plugin installed one of its own before serving, which it keeps — and the gRPC options of the SDK (`GRPCServerOptions`,
 `GRPCDialOptions`) carry the context across the plugin boundary with `otelgrpc`.
 
 The context a plugin method receives therefore belongs to the trace of the

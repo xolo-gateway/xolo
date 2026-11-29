@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/pipeline"
+	"github.com/xolo-gateway/xolo/internal/telemetry"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
@@ -500,4 +501,24 @@ func TestUsageTrackerKeepsTheTraceOfAFailure(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, usageStore.failures, 1)
 	require.Equal(t, span.SpanContext().TraceID().String(), usageStore.failures[0].TraceID)
+}
+
+// TestUsageTrackerHandsTheProviderStatusToTheTrace asserts that the outcome a
+// usage record hands to the trace of its request carries the status of the
+// provider's answer, a streamed one included.
+func TestUsageTrackerHandsTheProviderStatusToTheTrace(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		tracker, _, req, llmModel := failureFixture(t)
+		req.Stream = stream
+		_, res := newTestRequestResponse(llmModel.ID(), "org-1", &genaiProxy.TokenUsage{PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15})
+		res.StatusCode = http.StatusOK
+		ctx, exchange := telemetry.WithExchange(context.Background())
+
+		_, err := tracker.PostResponse(ctx, req, res)
+		require.NoError(t, err)
+		outcome := exchange.Recorded()
+		require.NotNil(t, outcome, "stream=%v: no outcome handed to the trace", stream)
+		require.Equal(t, http.StatusOK, outcome.HTTPStatus, "stream=%v", stream)
+		require.Equal(t, 10, outcome.InputTokens)
+	}
 }

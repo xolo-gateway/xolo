@@ -49,9 +49,12 @@ func TracesEnabled() bool {
 }
 
 // configureTracingFromEnv installs the W3C trace context propagator when Xolo
-// exports traces, so that the context of each call is extracted.
+// exports traces, so that the context of each call is extracted. A plugin
+// that installed a propagator of its own before serving keeps it: one that
+// carries no traceparent field is not one Xolo's context reaches through,
+// so the default no-op is the only one replaced.
 func configureTracingFromEnv() {
-	if TracesEnabled() {
+	if TracesEnabled() && len(otel.GetTextMapPropagator().Fields()) == 0 {
 		otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
 	}
 }

@@ -71,6 +71,24 @@ func ExchangeFrom(ctx context.Context) *Exchange {
 	return exchange
 }
 
+// WithExchange returns a context carrying a new exchange without a span, for
+// a caller that records an outcome outside Middleware: a test of what a hook
+// hands to the trace, through Recorded.
+func WithExchange(ctx context.Context) (context.Context, *Exchange) {
+	exchange := &Exchange{ctx: ctx}
+	return context.WithValue(ctx, exchangeKey{}, exchange), exchange
+}
+
+// Recorded returns the outcome recorded so far, nil before any.
+func (e *Exchange) Recorded() *Outcome {
+	if e == nil {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.outcome
+}
+
 // Record keeps what the request came to, for its spans. The last record
 // wins: a request is recorded once.
 func (e *Exchange) Record(outcome Outcome) {
