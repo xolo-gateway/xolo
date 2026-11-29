@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/pipeline"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 func TestRequestTraceTakesOffsetsFromTheRequest(t *testing.T) {
@@ -486,4 +487,17 @@ func TestUsageTrackerRecordsAPipelineRejection(t *testing.T) {
 	require.NotNil(t, failure.Trace, "the trace shows the node that refused")
 	require.Equal(t, model.TraceSpanRejected, failure.Trace.Spans[0].Status)
 	require.Equal(t, "virtual_model:vm-1", failure.Trace.Spans[0].Attributes[model.TraceAttributeGraph])
+}
+
+// TestUsageTrackerKeepsTheTraceOfAFailure asserts that a failure keeps the
+// OpenTelemetry trace of its request, for the details panel to link it.
+func TestUsageTrackerKeepsTheTraceOfAFailure(t *testing.T) {
+	tracker, usageStore, req, _ := failureFixture(t)
+	ctx, span := sdktrace.NewTracerProvider().Tracer("test").Start(context.Background(), "request")
+	defer span.End()
+
+	_, err := tracker.OnError(ctx, req, &llm.HTTPError{StatusCode: http.StatusBadGateway})
+	require.NoError(t, err)
+	require.Len(t, usageStore.failures, 1)
+	require.Equal(t, span.SpanContext().TraceID().String(), usageStore.failures[0].TraceID)
 }

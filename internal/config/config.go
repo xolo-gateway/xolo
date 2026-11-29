@@ -27,6 +27,7 @@ type Config struct {
 	Webhooks         Webhooks           `envPrefix:"WEBHOOKS_"`
 	Lifecycle        Lifecycle          `envPrefix:"LIFECYCLE_"`
 	Usage            Usage              `envPrefix:"USAGE_"`
+	OTel             OTel               `envPrefix:"OTEL_"`
 	// Ownership assigns a write authority to each family of identity
 	// resources, as family=owner pairs. Omitted families are shared.
 	Ownership model.OwnershipPolicy `env:"OWNERSHIP" envSeparator:"," envKeyValSeparator:"="`

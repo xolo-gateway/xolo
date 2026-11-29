@@ -83,6 +83,9 @@ type UsageRecord struct {
 	// SessionID names the conversation of the request, empty for a
 	// standalone call.
 	SessionID string `gorm:"not null;default:''"`
+	// TraceID is the OpenTelemetry trace of the request, empty when none
+	// was exported.
+	TraceID string `gorm:"not null;default:''"`
 }
 
 // durationToMicros stores an optional duration, nil staying NULL.
@@ -156,6 +159,7 @@ func (w *wrappedUsageRecord) Timing() model.UsageTiming {
 func (w *wrappedUsageRecord) FinishReason() string { return w.r.FinishReason }
 func (w *wrappedUsageRecord) Streamed() bool       { return w.r.Streamed }
 func (w *wrappedUsageRecord) SessionID() string    { return w.r.SessionID }
+func (w *wrappedUsageRecord) TraceID() string      { return w.r.TraceID }
 
 var _ model.UsageRecord = &wrappedUsageRecord{}
 
@@ -168,6 +172,7 @@ func fromUsageRecord(r model.UsageRecord) *UsageRecord {
 		FinishReason:      r.FinishReason(),
 		Streamed:          r.Streamed(),
 		SessionID:         r.SessionID(),
+		TraceID:           r.TraceID(),
 		ID:                string(r.ID()),
 		UserID:            string(r.UserID()),
 		ApplicationID:     string(r.ApplicationID()),

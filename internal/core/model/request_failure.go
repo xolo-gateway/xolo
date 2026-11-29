@@ -51,6 +51,9 @@ type RequestFailure struct {
 	Timing     UsageTiming
 	Streamed   bool
 	SessionID  string
+	// TraceID is the OpenTelemetry trace of the request, empty when the
+	// traces were not exported or the request was not sampled.
+	TraceID string
 	// Trace holds the spans of the call when they say more than the failure
 	// does: several upstream attempts, or the nodes of a pipeline, the one
 	// that refused the request included. Nil otherwise.

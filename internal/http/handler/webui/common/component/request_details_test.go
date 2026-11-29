@@ -216,3 +216,24 @@ func TestSpanErrorLabelKeepsAnUnknownClass(t *testing.T) {
 		t.Errorf("an unknown class = %q, want it kept", got)
 	}
 }
+
+func TestBuildRequestDetails_TraceInTheFullViewOnly(t *testing.T) {
+	SetTraceURLTemplate("https://tempo.example.test/trace/{trace_id}")
+	t.Cleanup(func() { SetTraceURLTemplate("") })
+	r := detailsRecord("m")
+	r.SetTraceID("0af7651916cd43dd8448eb211c80319c")
+
+	full := BuildRequestDetails(context.Background(), RequestDetailsInput{Record: r, Level: RequestDetailFull})
+	if full.TraceID != "0af7651916cd43dd8448eb211c80319c" || full.TraceURL != "https://tempo.example.test/trace/0af7651916cd43dd8448eb211c80319c" {
+		t.Errorf("full view trace = %q, %q", full.TraceID, full.TraceURL)
+	}
+	member := BuildRequestDetails(context.Background(), RequestDetailsInput{Record: r, Level: RequestDetailMember, OwnRequest: true})
+	if member.TraceID != "" || member.TraceURL != "" {
+		t.Error("the member view shows the operator's trace")
+	}
+
+	SetTraceURLTemplate("")
+	if got := BuildRequestDetails(context.Background(), RequestDetailsInput{Record: r, Level: RequestDetailFull}); got.TraceURL != "" || got.TraceID == "" {
+		t.Errorf("without a template = %q, %q; want the ID alone", got.TraceID, got.TraceURL)
+	}
+}

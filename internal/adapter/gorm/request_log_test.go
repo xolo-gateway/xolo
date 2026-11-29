@@ -117,6 +117,26 @@ func scenarioUsageStoreRequestLog(t *testing.T, store *xologorm.Store) {
 		t.Errorf("entries = %v, want the 2 records", ids(billed))
 	}
 
+	// The OpenTelemetry trace of a request survives the round trip.
+	traced := model.NewUsageRecord(user, "", orgID, "", model.NewProviderID(), model.NewLLMModelID(),
+		"m", "", 1, 0, 1, 10, "EUR", model.CostSourceComputed, "")
+	traced.SetTraceID("4bf92f3577b34da6a3ce929d0e0e4736")
+	if err := store.RecordUsage(ctx, traced); err != nil {
+		t.Fatalf("RecordUsage: %+v", err)
+	}
+	if got, err := store.GetUsageRecord(ctx, traced.ID()); err != nil || got.TraceID() != traced.TraceID() {
+		t.Errorf("record trace = %v, %v", got, err)
+	}
+	tracedFailure := model.NewRequestFailure()
+	tracedFailure.UserID, tracedFailure.OrgID, tracedFailure.ErrorClass = user, orgID, "rejected"
+	tracedFailure.TraceID = "4bf92f3577b34da6a3ce929d0e0e4736"
+	if err := store.RecordRequestFailure(ctx, tracedFailure); err != nil {
+		t.Fatalf("RecordRequestFailure: %+v", err)
+	}
+	if got, err := store.GetRequestFailure(ctx, tracedFailure.ID); err != nil || got.TraceID != tracedFailure.TraceID {
+		t.Errorf("failure trace = %+v, %v", got, err)
+	}
+
 	if _, err := store.GetUsageRecord(ctx, "unknown"); !errors.Is(err, port.ErrNotFound) {
 		t.Errorf("GetUsageRecord(unknown) = %v, want ErrNotFound", err)
 	}

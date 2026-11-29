@@ -7,6 +7,9 @@ import (
 	"os"
 	"strconv"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
 )
 
@@ -32,23 +35,48 @@ func MaxMessageSizeFromEnv() int {
 	return size
 }
 
+// TracesEnabledEnv is the environment variable through which Xolo tells its
+// plugins that it exports OpenTelemetry traces. Serve and ServeWithUI then
+// extract the trace context of every call: a span a plugin starts from the
+// context it receives belongs to the trace of the request.
+const TracesEnabledEnv = "XOLO_OTEL_TRACES_ENABLED"
+
+// TracesEnabled reports whether Xolo exports OpenTelemetry traces. A plugin
+// that exports its own spans installs its tracer provider when it does; the
+// standard OTEL_* variables of Xolo are in its environment.
+func TracesEnabled() bool {
+	return os.Getenv(TracesEnabledEnv) == "true"
+}
+
+// configureTracingFromEnv installs the W3C trace context propagator when Xolo
+// exports traces, so that the context of each call is extracted.
+func configureTracingFromEnv() {
+	if TracesEnabled() {
+		otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
+	}
+}
+
 // GRPCServerOptions bounds the messages of a gRPC server exchanging with the
-// other side of the plugin boundary to size bytes.
+// other side of the plugin boundary to size bytes, and extracts the trace
+// context of the calls it receives (a no-op until a propagator is installed).
 func GRPCServerOptions(size int) []grpc.ServerOption {
 	return []grpc.ServerOption{
 		grpc.MaxRecvMsgSize(size),
 		grpc.MaxSendMsgSize(size),
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 	}
 }
 
 // GRPCDialOptions bounds the messages of a gRPC client connection to the
-// other side of the plugin boundary to size bytes.
+// other side of the plugin boundary to size bytes, and carries the trace
+// context of the calls it makes (a no-op until a propagator is installed).
 func GRPCDialOptions(size int) []grpc.DialOption {
 	return []grpc.DialOption{
 		grpc.WithDefaultCallOptions(
 			grpc.MaxCallRecvMsgSize(size),
 			grpc.MaxCallSendMsgSize(size),
 		),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 	}
 }
 

@@ -6,11 +6,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/bornholm/go-x/slogx"
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/config"
 	"github.com/xolo-gateway/xolo/internal/setup"
+	"github.com/xolo-gateway/xolo/internal/telemetry"
 
 	// Adapters
 	_ "github.com/xolo-gateway/xolo/internal/adapter/memory"
@@ -56,8 +58,26 @@ func main() {
 	// os.Exit skips deferred calls: every exit from here on goes through this
 	// helper so the plugin subprocesses, started while setting up the HTTP
 	// server, do not outlive the server.
+	// Installed before the HTTP server, which starts the plugins: they
+	// inherit from the environment whether the traces are exported.
+	shutdownTelemetry, err := telemetry.Setup(ctx, conf.OTel.TracesEnabled)
+	if err != nil {
+		slog.ErrorContext(ctx, "could not setup the export of the traces", slog.Any("error", errors.WithStack(err)))
+		os.Exit(1)
+	}
+	flushTelemetry := func() {
+		// The root context is already canceled on the way out: the last
+		// spans get a few seconds of their own.
+		flushCtx, cancelFlush := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelFlush()
+		if err := shutdownTelemetry(flushCtx); err != nil {
+			slog.WarnContext(flushCtx, "could not flush the traces", slog.Any("error", err))
+		}
+	}
+
 	exit := func(code int) {
 		setup.ShutdownPluginManager()
+		flushTelemetry()
 		os.Exit(code)
 	}
 
@@ -96,6 +116,7 @@ func main() {
 	}
 
 	setup.ShutdownPluginManager()
+	flushTelemetry()
 }
 
 type namedServer struct {
