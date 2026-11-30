@@ -387,10 +387,9 @@ func TestEnrollmentActivatesAnAccountAConcurrentRequestEnrolled(t *testing.T) {
 
 		creating := fromIssuer(enrollmentIssuer)
 		creating.NewAccount = true
-		enrollments, activated, err := service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, creating)
+		enrollments, _, err = service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, creating)
 		require.NoError(t, err)
 		require.Empty(t, enrollments)
-		require.True(t, activated)
 		account, err := store.GetUserByID(ctx, user.ID())
 		require.NoError(t, err)
 		require.True(t, account.Active())
@@ -410,10 +409,9 @@ func TestEnrollmentActivatesANewMemberItDoesNotEnroll(t *testing.T) {
 			f.rule(t, model.EnrollmentKindClaim, "iss", enrollmentIssuer, model.RoleOrgAdmin)
 			user := f.user(t, false)
 			require.NoError(t, store.AddMember(ctx, model.NewMembership(user.ID(), f.org.ID())))
-			enrollments, activated, err := service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, creating)
+			enrollments, _, err := service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, creating)
 			require.NoError(t, err)
 			require.Empty(t, enrollments)
-			require.True(t, activated)
 			require.Empty(t, f.membership(t, user).Roles())
 			account, err := store.GetUserByID(ctx, user.ID())
 			require.NoError(t, err)
@@ -424,17 +422,16 @@ func TestEnrollmentActivatesANewMemberItDoesNotEnroll(t *testing.T) {
 			f := newEnrollmentFixture(t, store)
 			first := f.rule(t, model.EnrollmentKindClaim, "iss", enrollmentIssuer, model.RoleMember)
 			user := f.user(t, false)
-			enrollments, activated, err := service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
+			enrollments, _, err := service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
 			require.NoError(t, err)
 			require.Len(t, enrollments, 1)
-			require.False(t, activated)
+			require.False(t, enrollments[0].Activated)
 			require.NoError(t, f.service.DeleteRule(ctx, f.tenant.ID(), f.org.ID(), first.ID()))
 			f.rule(t, model.EnrollmentKindClaim, "groups", "ops", model.RoleMember)
 
-			enrollments, activated, err = service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, creating)
+			enrollments, _, err = service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, creating)
 			require.NoError(t, err)
 			require.Empty(t, enrollments)
-			require.True(t, activated)
 			account, err := store.GetUserByID(ctx, user.ID())
 			require.NoError(t, err)
 			require.True(t, account.Active())
@@ -450,9 +447,8 @@ func TestEnrollmentActivatesANewMemberItDoesNotEnroll(t *testing.T) {
 			require.NoError(t, f.service.DeleteRule(ctx, f.tenant.ID(), f.org.ID(), first.ID()))
 			f.rule(t, model.EnrollmentKindClaim, "groups", "ops", model.RoleMember)
 
-			_, activated, err := service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, creating)
+			_, _, err = service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, creating)
 			require.NoError(t, err)
-			require.False(t, activated)
 			account, err := store.GetUserByID(ctx, user.ID())
 			require.NoError(t, err)
 			require.False(t, account.Active())
@@ -655,5 +651,49 @@ func TestEnrollmentCascades(t *testing.T) {
 		rules, err := store.ListEnrollmentRules(ctx, f.org.ID())
 		require.NoError(t, err)
 		require.Empty(t, rules)
+	})
+}
+
+// A request that read the account before a concurrent request activated it
+// learns that its account is stale, even when no rule is left for it to apply.
+func TestEnrollmentReportsAStaleAccount(t *testing.T) {
+	eachBackend(t, func(t *testing.T, store *xologorm.Store) {
+		ctx := t.Context()
+
+		t.Run("activated by a concurrent request", func(t *testing.T) {
+			f := newEnrollmentFixture(t, store)
+			f.rule(t, model.EnrollmentKindClaim, "iss", enrollmentIssuer, model.RoleMember)
+			user := f.user(t, false)
+			creating := fromIssuer(enrollmentIssuer)
+			creating.NewAccount = true
+			_, stale, err := service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, creating)
+			require.NoError(t, err)
+			require.True(t, stale)
+
+			enrollments, stale, err := service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
+			require.NoError(t, err)
+			require.Empty(t, enrollments)
+			require.True(t, stale)
+		})
+
+		t.Run("settled, an active account or no rule", func(t *testing.T) {
+			f := newEnrollmentFixture(t, store)
+			f.rule(t, model.EnrollmentKindClaim, "iss", enrollmentIssuer, model.RoleMember)
+			inactive := f.user(t, false)
+			_, stale, err := f.service.Enroll(ctx, f.tenant.ID(), inactive, fromIssuer(enrollmentIssuer))
+			require.NoError(t, err)
+			require.True(t, stale)
+			_, stale, err = f.service.Enroll(ctx, f.tenant.ID(), inactive, fromIssuer(enrollmentIssuer))
+			require.NoError(t, err)
+			require.False(t, stale)
+
+			_, stale, err = f.service.Enroll(ctx, f.tenant.ID(), f.user(t, true), fromIssuer(enrollmentIssuer))
+			require.NoError(t, err)
+			require.False(t, stale)
+
+			_, stale, err = f.service.Enroll(ctx, f.tenant.ID(), f.user(t, false), fromIssuer("https://other.example.test/"))
+			require.NoError(t, err)
+			require.False(t, stale)
+		})
 	})
 }

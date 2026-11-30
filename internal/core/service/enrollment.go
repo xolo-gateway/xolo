@@ -207,9 +207,10 @@ func (s *EnrollmentService) DeleteRule(ctx context.Context, tenantID model.Tenan
 
 // Enroll applies to the account the rules its identity matches that did not
 // act on it yet. A rule that fails does not stop the others: the error comes
-// with the enrollments that succeeded. activated tells that a rule activated
-// the account, enrolling it or not.
-func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID, user model.User, identity model.EnrollmentIdentity) (enrollments []Enrollment, activated bool, err error) {
+// with the enrollments that succeeded. stale tells that the account may have
+// changed since user was read: a rule it matches ran while it was inactive,
+// and this request or a concurrent one may have activated it.
+func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID, user model.User, identity model.EnrollmentIdentity) (enrollments []Enrollment, stale bool, err error) {
 	active, err := s.activeRules(ctx, tenantID)
 	if err != nil {
 		return nil, false, err
@@ -223,6 +224,7 @@ func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID,
 	if len(pending) == 0 {
 		return nil, false, nil
 	}
+	stale = !user.Active()
 	applied, err := s.store.ListAppliedEnrollmentRules(ctx, user.ID())
 	if err != nil {
 		return nil, false, errors.WithStack(err)
@@ -267,7 +269,6 @@ func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID,
 			continue
 		}
 		s.settle(user, rule, enrollmentSettledTTL)
-		activated = activated || result.activated
 		if result.enrollment != nil {
 			enrollments = append(enrollments, *result.enrollment)
 		}
@@ -278,7 +279,7 @@ func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID,
 			failures = append(failures, errors.WithStack(err))
 		}
 	}
-	return enrollments, activated, stderrors.Join(failures...)
+	return enrollments, stale, stderrors.Join(failures...)
 }
 
 // ComparedClaims returns, per claim name, the values the active rules of a

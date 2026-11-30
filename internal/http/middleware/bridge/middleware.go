@@ -190,7 +190,7 @@ func enroll(ctx context.Context, enrollment *service.EnrollmentService, userStor
 			}
 		}
 	}
-	enrollments, activated, err := enrollment.Enroll(ctx, tenantID, user, identity)
+	enrollments, stale, err := enrollment.Enroll(ctx, tenantID, user, identity)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not apply enrollment rules", slogx.Error(err), slog.String("user", string(user.ID())))
 	}
@@ -209,9 +209,9 @@ func enroll(ctx context.Context, enrollment *service.EnrollmentService, userStor
 			model.WithEventAttribute("activated", strconv.FormatBool(e.Activated)),
 		))
 	}
-	// Only an activation writes the account: an enrollment writes its
-	// membership.
-	if !activated {
+	// Only an activation writes the account, this request's or a concurrent
+	// one's: an enrollment writes its membership.
+	if !stale {
 		return user
 	}
 	account, err := userStore.GetUserByID(ctx, user.ID())
