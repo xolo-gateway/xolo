@@ -2,6 +2,9 @@
 package responsecount
 
 import (
+	"bufio"
+	"errors"
+	"net"
 	"net/http"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -21,7 +24,17 @@ func Middleware(recorder Recorder) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			sw := &statusWriter{ResponseWriter: w}
 			defer func() {
-				recorder.Record(httpCtx.TenantID(r.Context()), sw.statusOr200())
+				status := sw.statusOr200()
+				if v := recover(); v != nil {
+					// The recovery above answers 500 once this unwinds, unless
+					// the handler had answered already.
+					if sw.status == 0 {
+						status = http.StatusInternalServerError
+					}
+					recorder.Record(httpCtx.TenantID(r.Context()), status)
+					panic(v)
+				}
+				recorder.Record(httpCtx.TenantID(r.Context()), status)
 			}()
 			next.ServeHTTP(sw, r)
 		})
@@ -60,6 +73,19 @@ func (w *statusWriter) Flush() {
 }
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// Hijack forwards to the writer underneath: the writers wrapping this one
+// assert http.Hijacker directly.
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hijacker, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("the response does not support hijacking")
+	}
+	if w.status == 0 {
+		w.status = http.StatusSwitchingProtocols
+	}
+	return hijacker.Hijack()
+}
 
 // statusOr200 is the status answered: a handler that wrote nothing answered
 // 200.

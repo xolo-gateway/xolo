@@ -49,10 +49,17 @@ func TestResponseCounts(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, map[int]int64{200: 9}, counts)
 
+		// A frozen tenant's old hours are left to its deletion.
+		add(model.ResponseCount{TenantID: "t3", Hour: now.Add(-48 * time.Hour), Status: 200, Count: 4})
+		require.NoError(t, db.Create(&xologorm.ResourceDeletion{Family: model.FamilyTenant, ResourceID: "t3", TenantID: "t3", DeletedAt: now, PurgeAfter: now}).Error)
+
 		require.NoError(t, store.PurgeResponseCounts(ctx, now.Add(-24*time.Hour)))
 		counts, err = store.QueryResponseCounts(ctx, "t1", now.Add(-72*time.Hour))
 		require.NoError(t, err)
 		require.Equal(t, map[int]int64{200: 8, 401: 2}, counts)
+		counts, err = store.QueryResponseCounts(ctx, "t3", now.Add(-72*time.Hour))
+		require.NoError(t, err)
+		require.Equal(t, map[int]int64{200: 4}, counts)
 	})
 }
 

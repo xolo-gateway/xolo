@@ -35,7 +35,6 @@ func (s *Store) GetProviderByID(ctx context.Context, id model.ProviderID) (model
 	return &wrappedProvider{&p}, nil
 }
 
-// ListProviders implements port.ProviderStore.
 // ListProvidersOfOrgs returns the providers of several organizations in one
 // query: the platform console reads those of its tenant (#274).
 func (s *Store) ListProvidersOfOrgs(ctx context.Context, orgIDs []model.OrgID) ([]model.Provider, error) {
@@ -57,6 +56,7 @@ func (s *Store) ListProvidersOfOrgs(ctx context.Context, orgIDs []model.OrgID) (
 	return result, nil
 }
 
+// ListProviders implements port.ProviderStore.
 func (s *Store) ListProviders(ctx context.Context, orgID model.OrgID) ([]model.Provider, error) {
 	var providers []*Provider
 	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {

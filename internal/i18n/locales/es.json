@@ -1395,6 +1395,7 @@
   "admin.health.incidents.none_description": "Ninguna alerta de las organizaciones de la plataforma está activa.",
   "admin.health.incidents.summary": "%d incidentes abiertos en %d organizaciones; cada una los gestiona en Alertas e incidentes.",
   "admin.health.incidents.oldest": "El más antiguo está abierto desde el %s",
+  "admin.health.status.other": "Otro estado",
   "admin.health.status.200": "Éxito",
   "admin.health.status.400": "Solicitud no válida",
   "admin.health.status.401": "No autenticada",

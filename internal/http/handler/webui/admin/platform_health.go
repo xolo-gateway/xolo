@@ -39,7 +39,7 @@ func (h *Handler) SetHealth(sources HealthSources) {
 // tenant's organizations at once, whatever their number. A part that cannot
 // be read is left out.
 func (h *Handler) platformHealth(ctx context.Context, orgIDs []model.OrgID, tenantID model.TenantID) component.PlatformHealth {
-	health := component.PlatformHealth{Window: healthWindow}
+	health := component.PlatformHealth{Window: healthWindow, HealthWindow: model.DefaultProviderHealthThresholds().Window}
 	if h.health == nil {
 		return health
 	}

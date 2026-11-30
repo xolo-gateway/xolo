@@ -1395,6 +1395,7 @@
   "admin.health.incidents.none_description": "No alert of the platform's organizations is firing.",
   "admin.health.incidents.summary": "%d open incidents across %d organizations; each organization handles its own in Alerts & incidents.",
   "admin.health.incidents.oldest": "Oldest open since %s",
+  "admin.health.status.other": "Other status",
   "admin.health.status.200": "Success",
   "admin.health.status.400": "Invalid request",
   "admin.health.status.401": "Not authenticated",

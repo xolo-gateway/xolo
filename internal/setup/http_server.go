@@ -237,6 +237,9 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 	}
 	responseCounter := service.NewResponseCounter(gormStore)
 	go responseCounter.Run(ctx, 10*time.Second)
+	// Every route of the proxy API is counted: the routes registered beside
+	// the /api/v1/ mount win over it in the mux.
+	countResponses := responsecount.Middleware(responseCounter)
 
 	// The health of an organization's providers, judged from the calls made
 	// to them: the providers page and the topbar badge show it (#266).
@@ -451,12 +454,12 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		// The statuses of the proxy API are counted outside its
 		// authentication: the console's proxy health page shows the refusals
 		// before the proxy too (#274).
-		http.WithMount("/api/v1/", responsecount.Middleware(responseCounter)(telemetry.Middleware(apiAuthChain(proxyServer)))),
-		http.WithRoute("GET /api/v1/models", apiAuthChain(apiHandler)),
+		http.WithMount("/api/v1/", countResponses(telemetry.Middleware(apiAuthChain(proxyServer)))),
+		http.WithRoute("GET /api/v1/models", countResponses(apiAuthChain(apiHandler))),
 		// Read by the applications on behalf of their users, often from a
 		// single server address: like the catalogue, it is left out of the
 		// per-IP limiter.
-		http.WithRoute("GET /api/v1/quota", apiAuthChain(apiHandler)),
+		http.WithRoute("GET /api/v1/quota", countResponses(apiAuthChain(apiHandler))),
 		http.WithRoute("GET /api/catalog/lookup", rateLimiter(apiAuthChain(apiHandler))),
 		http.WithRoute("GET /api/exchange-rate", rateLimiter(apiAuthChain(apiHandler))),
 		// Plugin UI config sync

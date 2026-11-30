@@ -2,8 +2,6 @@ package component
 
 import (
 	"context"
-	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -96,10 +94,7 @@ func statusLabel(ctx context.Context, status int) string {
 	if key, ok := statusLabels[status]; ok {
 		return i18n.T(ctx, key)
 	}
-	if text := http.StatusText(status); text != "" {
-		return text
-	}
-	return strconv.Itoa(status)
+	return i18n.T(ctx, "admin.health.status.other")
 }
 
 // statusTone colors a status by its class.

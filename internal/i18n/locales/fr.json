@@ -1395,6 +1395,7 @@
   "admin.health.incidents.none_description": "Aucune alerte des organisations de la plateforme n'est déclenchée.",
   "admin.health.incidents.summary": "%d incidents ouverts dans %d organisations ; chacune les traite dans Alertes & incidents.",
   "admin.health.incidents.oldest": "Le plus ancien est ouvert depuis le %s",
+  "admin.health.status.other": "Autre statut",
   "admin.health.status.200": "Succès",
   "admin.health.status.400": "Requête invalide",
   "admin.health.status.401": "Non authentifiée",

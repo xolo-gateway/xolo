@@ -97,7 +97,11 @@ func (s *Store) QueryResponseCounts(ctx context.Context, tenantID model.TenantID
 // PurgeResponseCounts implements port.ResponseCountStore.
 func (s *Store) PurgeResponseCounts(ctx context.Context, before time.Time) error {
 	return s.withRetry(ctx, true, func(ctx context.Context, db *gorm.DB) error {
-		return errors.WithStack(db.Where("hour < ?", before.UTC().Format(responseHourLayout)).Delete(&ResponseHourly{}).Error)
+		// A frozen tenant's rows are its deletion's to purge: the guards
+		// would refuse the whole statement.
+		return errors.WithStack(db.Where("hour < ?", before.UTC().Format(responseHourLayout)).
+			Where(notFrozen(responseHourlyTable, responseHourlyTable)).
+			Delete(&ResponseHourly{}).Error)
 	})
 }
 
