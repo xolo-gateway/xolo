@@ -493,9 +493,14 @@ type CatalogImportVModel struct {
 // figures over the period, their trend, and their breakdown by model and by
 // provider (#267).
 type UsagePerformance struct {
-	// Total is read when TotalRead: a figure of a failed read is not shown.
-	Total      port.Performance
-	TotalRead  bool
+	// Each figure is shown when its read succeeded (TotalRead, SeriesRead,
+	// ByModelRead, ByProviderRead): a failed read says so, never that there
+	// was no traffic.
+	Total          port.Performance
+	TotalRead      bool
+	SeriesRead     bool
+	ByModelRead    bool
+	ByProviderRead bool
 	Series     common.PerformanceSeries
 	ByModel    []PerformanceRow
 	ByProvider []PerformanceRow

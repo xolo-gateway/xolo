@@ -15,34 +15,36 @@ import (
 templ UsagePerformanceSection(perf UsagePerformance) {
 	<h2 class="text-sm font-semibold">{ i18n.T(ctx, "org.usage.performance.title") }</h2>
 	@common.KPIBand(common.KPIBandProps{Class: "grid-cols-2 md:grid-cols-3 2xl:grid-cols-5"}) {
-		@latencyKPI(i18n.T(ctx, "org.usage.performance.p50"), perf.Total, 0.5)
-		@latencyKPI(i18n.T(ctx, "org.usage.performance.p95"), perf.Total, 0.95)
-		if rate, ok := perf.Total.ErrorRate(); ok {
-			@common.KPI(common.KPIProps{
-				Label: i18n.T(ctx, "org.usage.performance.error_rate"),
-				Value: percentValue(ctx, rate),
-				Note:  i18n.T(ctx, "org.usage.performance.error_rate_note", common.FormatCount(ctx, perf.Total.ProviderFailures), common.FormatCount(ctx, perf.Total.Requests+perf.Total.ProviderFailures)),
-			})
+		if !perf.TotalRead {
+			for _, key := range []string{"org.usage.performance.p50", "org.usage.performance.p95", "org.usage.performance.error_rate", "org.usage.performance.refusals", "org.usage.performance.throughput"} {
+				@common.KPIPending(i18n.T(ctx, key), i18n.T(ctx, "org.usage.performance.unreadable"))
+			}
 		} else {
-			@common.KPIPending(i18n.T(ctx, "org.usage.performance.error_rate"), i18n.T(ctx, "org.usage.performance.no_calls"))
-		}
-		if perf.TotalRead {
+			@latencyKPI(i18n.T(ctx, "org.usage.performance.p50"), perf.Total, 0.5)
+			@latencyKPI(i18n.T(ctx, "org.usage.performance.p95"), perf.Total, 0.95)
+			if rate, ok := perf.Total.ErrorRate(); ok {
+				@common.KPI(common.KPIProps{
+					Label: i18n.T(ctx, "org.usage.performance.error_rate"),
+					Value: percentValue(ctx, rate),
+					Note:  i18n.T(ctx, "org.usage.performance.error_rate_note", common.FormatCount(ctx, perf.Total.ProviderFailures), common.FormatCount(ctx, perf.Total.Requests+perf.Total.ProviderFailures)),
+				})
+			} else {
+				@common.KPIPending(i18n.T(ctx, "org.usage.performance.error_rate"), i18n.T(ctx, "org.usage.performance.no_calls"))
+			}
 			@common.KPI(common.KPIProps{
 				Label: i18n.T(ctx, "org.usage.performance.refusals"),
 				Value: common.FormatCount(ctx, perf.Total.Refusals),
 				Note:  i18n.T(ctx, "org.usage.performance.refusals_note"),
 			})
-		} else {
-			@common.KPIPending(i18n.T(ctx, "org.usage.performance.refusals"), i18n.T(ctx, "org.usage.performance.unreadable"))
-		}
-		if tps, ok := perf.Total.Throughput(); ok {
-			@common.KPI(common.KPIProps{
-				Label: i18n.T(ctx, "org.usage.performance.throughput"),
-				Value: i18n.T(ctx, "org.usage.performance.throughput_value", common.FormatDecimal(ctx, tps, 1)),
-				Note:  i18n.T(ctx, "org.usage.performance.throughput_note"),
-			})
-		} else {
-			@common.KPIPending(i18n.T(ctx, "org.usage.performance.throughput"), i18n.T(ctx, "org.usage.performance.no_stream"))
+			if tps, ok := perf.Total.Throughput(); ok {
+				@common.KPI(common.KPIProps{
+					Label: i18n.T(ctx, "org.usage.performance.throughput"),
+					Value: i18n.T(ctx, "org.usage.performance.throughput_value", common.FormatDecimal(ctx, tps, 1)),
+					Note:  i18n.T(ctx, "org.usage.performance.throughput_note"),
+				})
+			} else {
+				@common.KPIPending(i18n.T(ctx, "org.usage.performance.throughput"), i18n.T(ctx, "org.usage.performance.no_stream"))
+			}
 		}
 	}
 	{{ trueVal := true }}
@@ -54,7 +56,7 @@ templ UsagePerformanceSection(perf UsagePerformance) {
 				}
 				<span class="ml-auto text-xs text-muted-foreground">{ i18n.T(ctx, "org.usage.performance.latency_chart_note") }</span>
 			}
-			if perf.Series.HasLatency() {
+			if perf.SeriesRead && perf.Series.HasLatency() {
 				@common.SectionBody() {
 					@chart.Chart(chart.Props{
 						Variant:     chart.VariantBar,
@@ -74,11 +76,7 @@ templ UsagePerformanceSection(perf UsagePerformance) {
 					})
 				}
 			} else {
-				@common.SectionEmpty(common.EmptyStateProps{
-					Icon:        icon.Timer,
-					Title:       i18n.T(ctx, "org.usage.performance.empty_title"),
-					Description: i18n.T(ctx, "org.usage.performance.empty_description"),
-				})
+				@performanceEmpty(icon.Timer, perf.SeriesRead, perf.Series.HasCalls())
 			}
 		}
 		@common.Section() {
@@ -87,7 +85,7 @@ templ UsagePerformanceSection(perf UsagePerformance) {
 					{ i18n.T(ctx, "org.usage.performance.error_chart") }
 				}
 			}
-			if perf.Series.HasCalls() {
+			if perf.SeriesRead && perf.Series.HasCalls() {
 				@common.SectionBody() {
 					@chart.Chart(chart.Props{
 						Variant:     chart.VariantBar,
@@ -106,17 +104,13 @@ templ UsagePerformanceSection(perf UsagePerformance) {
 					})
 				}
 			} else {
-				@common.SectionEmpty(common.EmptyStateProps{
-					Icon:        icon.ChartColumn,
-					Title:       i18n.T(ctx, "org.usage.performance.empty_title"),
-					Description: i18n.T(ctx, "org.usage.performance.empty_description"),
-				})
+				@performanceEmpty(icon.ChartColumn, perf.SeriesRead, false)
 			}
 		}
 	</div>
 	<div class="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-		@performanceTable(i18n.T(ctx, "org.usage.performance.by_model"), i18n.T(ctx, "org.usage.performance.col_model"), perf.ByModel)
-		@performanceTable(i18n.T(ctx, "org.usage.performance.by_provider"), i18n.T(ctx, "org.usage.performance.col_provider"), perf.ByProvider)
+		@performanceTable(i18n.T(ctx, "org.usage.performance.by_model"), i18n.T(ctx, "org.usage.performance.col_model"), perf.ByModel, perf.ByModelRead)
+		@performanceTable(i18n.T(ctx, "org.usage.performance.by_provider"), i18n.T(ctx, "org.usage.performance.col_provider"), perf.ByProvider, perf.ByProviderRead)
 	</div>
 }
 
@@ -128,7 +122,7 @@ templ latencyKPI(label string, perf port.Performance, q float64) {
 	}
 }
 
-templ performanceTable(title, nameColumn string, rows []PerformanceRow) {
+templ performanceTable(title, nameColumn string, rows []PerformanceRow, read bool) {
 	@common.Section() {
 		@common.SectionHeader() {
 			@common.SectionTitle() {
@@ -136,11 +130,7 @@ templ performanceTable(title, nameColumn string, rows []PerformanceRow) {
 			}
 		}
 		if len(rows) == 0 {
-			@common.SectionEmpty(common.EmptyStateProps{
-				Icon:        icon.Gauge,
-				Title:       i18n.T(ctx, "org.usage.performance.empty_title"),
-				Description: i18n.T(ctx, "org.usage.performance.empty_description"),
-			})
+			@performanceEmpty(icon.Gauge, read, false)
 		} else {
 			<div class="overflow-x-auto">
 				@table.Table() {
@@ -187,5 +177,30 @@ templ performanceTable(title, nameColumn string, rows []PerformanceRow) {
 				}
 			</div>
 		}
+	}
+}
+
+// performanceEmpty says why a part of the section has nothing to show: its
+// read failed, the calls of the period were not timed (untimed), or no
+// request reached a provider.
+templ performanceEmpty(ic func(...icon.Props) templ.Component, read, untimed bool) {
+	if !read {
+		@common.SectionEmpty(common.EmptyStateProps{
+			Icon:        ic,
+			Title:       i18n.T(ctx, "org.usage.performance.unreadable_title"),
+			Description: i18n.T(ctx, "org.usage.performance.unreadable_description"),
+		})
+	} else if untimed {
+		@common.SectionEmpty(common.EmptyStateProps{
+			Icon:        ic,
+			Title:       i18n.T(ctx, "org.usage.performance.untimed_title"),
+			Description: i18n.T(ctx, "org.usage.performance.untimed_description"),
+		})
+	} else {
+		@common.SectionEmpty(common.EmptyStateProps{
+			Icon:        ic,
+			Title:       i18n.T(ctx, "org.usage.performance.empty_title"),
+			Description: i18n.T(ctx, "org.usage.performance.empty_description"),
+		})
 	}
 }

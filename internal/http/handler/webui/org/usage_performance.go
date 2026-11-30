@@ -33,9 +33,10 @@ func (h *Handler) usagePerformance(ctx context.Context, org model.Organization, 
 	for _, row := range totals {
 		perf.Total.Add(row)
 	}
-	perDay, _ := read(port.PerformanceByDay)
-	byModel, _ := read(port.PerformanceByModel)
-	byProvider, _ := read(port.PerformanceByProvider)
+	perDay, seriesRead := read(port.PerformanceByDay)
+	byModel, byModelRead := read(port.PerformanceByModel)
+	byProvider, byProviderRead := read(port.PerformanceByProvider)
+	perf.SeriesRead, perf.ByModelRead, perf.ByProviderRead = seriesRead, byModelRead, byProviderRead
 	perf.Series = common.BuildPerformanceSeries(ctx, perDay, since, time.Now(), rangeParam)
 
 	modelNames := map[string]string{}

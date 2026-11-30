@@ -70,42 +70,49 @@ func UsagePerformanceSection(perf UsagePerformance) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = latencyKPI(i18n.T(ctx, "org.usage.performance.p50"), perf.Total, 0.5).Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, " ")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = latencyKPI(i18n.T(ctx, "org.usage.performance.p95"), perf.Total, 0.95).Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, " ")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			if rate, ok := perf.Total.ErrorRate(); ok {
-				templ_7745c5c3_Err = common.KPI(common.KPIProps{
-					Label: i18n.T(ctx, "org.usage.performance.error_rate"),
-					Value: percentValue(ctx, rate),
-					Note:  i18n.T(ctx, "org.usage.performance.error_rate_note", common.FormatCount(ctx, perf.Total.ProviderFailures), common.FormatCount(ctx, perf.Total.Requests+perf.Total.ProviderFailures)),
-				}).Render(ctx, templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
+			if !perf.TotalRead {
+				for _, key := range []string{"org.usage.performance.p50", "org.usage.performance.p95", "org.usage.performance.error_rate", "org.usage.performance.refusals", "org.usage.performance.throughput"} {
+					templ_7745c5c3_Err = common.KPIPending(i18n.T(ctx, key), i18n.T(ctx, "org.usage.performance.unreadable")).Render(ctx, templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
 				}
 			} else {
-				templ_7745c5c3_Err = common.KPIPending(i18n.T(ctx, "org.usage.performance.error_rate"), i18n.T(ctx, "org.usage.performance.no_calls")).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = latencyKPI(i18n.T(ctx, "org.usage.performance.p50"), perf.Total, 0.5).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, " ")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			if perf.TotalRead {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, " ")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = latencyKPI(i18n.T(ctx, "org.usage.performance.p95"), perf.Total, 0.95).Render(ctx, templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, " ")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				if rate, ok := perf.Total.ErrorRate(); ok {
+					templ_7745c5c3_Err = common.KPI(common.KPIProps{
+						Label: i18n.T(ctx, "org.usage.performance.error_rate"),
+						Value: percentValue(ctx, rate),
+						Note:  i18n.T(ctx, "org.usage.performance.error_rate_note", common.FormatCount(ctx, perf.Total.ProviderFailures), common.FormatCount(ctx, perf.Total.Requests+perf.Total.ProviderFailures)),
+					}).Render(ctx, templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+				} else {
+					templ_7745c5c3_Err = common.KPIPending(i18n.T(ctx, "org.usage.performance.error_rate"), i18n.T(ctx, "org.usage.performance.no_calls")).Render(ctx, templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, " ")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
 				templ_7745c5c3_Err = common.KPI(common.KPIProps{
 					Label: i18n.T(ctx, "org.usage.performance.refusals"),
 					Value: common.FormatCount(ctx, perf.Total.Refusals),
@@ -114,29 +121,24 @@ func UsagePerformanceSection(perf UsagePerformance) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-			} else {
-				templ_7745c5c3_Err = common.KPIPending(i18n.T(ctx, "org.usage.performance.refusals"), i18n.T(ctx, "org.usage.performance.unreadable")).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, " ")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, " ")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			if tps, ok := perf.Total.Throughput(); ok {
-				templ_7745c5c3_Err = common.KPI(common.KPIProps{
-					Label: i18n.T(ctx, "org.usage.performance.throughput"),
-					Value: i18n.T(ctx, "org.usage.performance.throughput_value", common.FormatDecimal(ctx, tps, 1)),
-					Note:  i18n.T(ctx, "org.usage.performance.throughput_note"),
-				}).Render(ctx, templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-			} else {
-				templ_7745c5c3_Err = common.KPIPending(i18n.T(ctx, "org.usage.performance.throughput"), i18n.T(ctx, "org.usage.performance.no_stream")).Render(ctx, templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
+				if tps, ok := perf.Total.Throughput(); ok {
+					templ_7745c5c3_Err = common.KPI(common.KPIProps{
+						Label: i18n.T(ctx, "org.usage.performance.throughput"),
+						Value: i18n.T(ctx, "org.usage.performance.throughput_value", common.FormatDecimal(ctx, tps, 1)),
+						Note:  i18n.T(ctx, "org.usage.performance.throughput_note"),
+					}).Render(ctx, templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+				} else {
+					templ_7745c5c3_Err = common.KPIPending(i18n.T(ctx, "org.usage.performance.throughput"), i18n.T(ctx, "org.usage.performance.no_stream")).Render(ctx, templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
 				}
 			}
 			return nil
@@ -189,7 +191,7 @@ func UsagePerformanceSection(perf UsagePerformance) templ.Component {
 					var templ_7745c5c3_Var7 string
 					templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(ctx, "org.usage.performance.latency_chart"))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 53, Col: 57}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 55, Col: 57}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 					if templ_7745c5c3_Err != nil {
@@ -208,7 +210,7 @@ func UsagePerformanceSection(perf UsagePerformance) templ.Component {
 				var templ_7745c5c3_Var8 string
 				templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(ctx, "org.usage.performance.latency_chart_note"))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 55, Col: 113}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 57, Col: 113}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 				if templ_7745c5c3_Err != nil {
@@ -228,7 +230,7 @@ func UsagePerformanceSection(perf UsagePerformance) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if perf.Series.HasLatency() {
+			if perf.SeriesRead && perf.Series.HasLatency() {
 				templ_7745c5c3_Var9 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 					templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 					templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
@@ -267,11 +269,7 @@ func UsagePerformanceSection(perf UsagePerformance) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = common.SectionEmpty(common.EmptyStateProps{
-					Icon:        icon.Timer,
-					Title:       i18n.T(ctx, "org.usage.performance.empty_title"),
-					Description: i18n.T(ctx, "org.usage.performance.empty_description"),
-				}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = performanceEmpty(icon.Timer, perf.SeriesRead, perf.Series.HasCalls()).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -321,7 +319,7 @@ func UsagePerformanceSection(perf UsagePerformance) templ.Component {
 					var templ_7745c5c3_Var13 string
 					templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(ctx, "org.usage.performance.error_chart"))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 87, Col: 55}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 85, Col: 55}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 					if templ_7745c5c3_Err != nil {
@@ -343,7 +341,7 @@ func UsagePerformanceSection(perf UsagePerformance) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if perf.Series.HasCalls() {
+			if perf.SeriesRead && perf.Series.HasCalls() {
 				templ_7745c5c3_Var14 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 					templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 					templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
@@ -381,11 +379,7 @@ func UsagePerformanceSection(perf UsagePerformance) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = common.SectionEmpty(common.EmptyStateProps{
-					Icon:        icon.ChartColumn,
-					Title:       i18n.T(ctx, "org.usage.performance.empty_title"),
-					Description: i18n.T(ctx, "org.usage.performance.empty_description"),
-				}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = performanceEmpty(icon.ChartColumn, perf.SeriesRead, false).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -400,11 +394,11 @@ func UsagePerformanceSection(perf UsagePerformance) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = performanceTable(i18n.T(ctx, "org.usage.performance.by_model"), i18n.T(ctx, "org.usage.performance.col_model"), perf.ByModel).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = performanceTable(i18n.T(ctx, "org.usage.performance.by_model"), i18n.T(ctx, "org.usage.performance.col_model"), perf.ByModel, perf.ByModelRead).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = performanceTable(i18n.T(ctx, "org.usage.performance.by_provider"), i18n.T(ctx, "org.usage.performance.col_provider"), perf.ByProvider).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = performanceTable(i18n.T(ctx, "org.usage.performance.by_provider"), i18n.T(ctx, "org.usage.performance.col_provider"), perf.ByProvider, perf.ByProviderRead).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -452,7 +446,7 @@ func latencyKPI(label string, perf port.Performance, q float64) templ.Component 
 	})
 }
 
-func performanceTable(title, nameColumn string, rows []PerformanceRow) templ.Component {
+func performanceTable(title, nameColumn string, rows []PerformanceRow, read bool) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -512,7 +506,7 @@ func performanceTable(title, nameColumn string, rows []PerformanceRow) templ.Com
 					var templ_7745c5c3_Var20 string
 					templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(title)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 135, Col: 11}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 129, Col: 11}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var20))
 					if templ_7745c5c3_Err != nil {
@@ -535,11 +529,7 @@ func performanceTable(title, nameColumn string, rows []PerformanceRow) templ.Com
 				return templ_7745c5c3_Err
 			}
 			if len(rows) == 0 {
-				templ_7745c5c3_Err = common.SectionEmpty(common.EmptyStateProps{
-					Icon:        icon.Gauge,
-					Title:       i18n.T(ctx, "org.usage.performance.empty_title"),
-					Description: i18n.T(ctx, "org.usage.performance.empty_description"),
-				}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = performanceEmpty(icon.Gauge, read, false).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -587,7 +577,7 @@ func performanceTable(title, nameColumn string, rows []PerformanceRow) templ.Com
 							var templ_7745c5c3_Var24 string
 							templ_7745c5c3_Var24, templ_7745c5c3_Err = templ.JoinStringErrs(nameColumn)
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 149, Col: 19}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 139, Col: 19}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var24))
 							if templ_7745c5c3_Err != nil {
@@ -618,7 +608,7 @@ func performanceTable(title, nameColumn string, rows []PerformanceRow) templ.Com
 							var templ_7745c5c3_Var26 string
 							templ_7745c5c3_Var26, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(ctx, "org.usage.performance.col_calls"))
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 152, Col: 55}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 142, Col: 55}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var26))
 							if templ_7745c5c3_Err != nil {
@@ -649,7 +639,7 @@ func performanceTable(title, nameColumn string, rows []PerformanceRow) templ.Com
 							var templ_7745c5c3_Var28 string
 							templ_7745c5c3_Var28, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(ctx, "org.usage.performance.p95"))
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 155, Col: 49}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 145, Col: 49}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var28))
 							if templ_7745c5c3_Err != nil {
@@ -680,7 +670,7 @@ func performanceTable(title, nameColumn string, rows []PerformanceRow) templ.Com
 							var templ_7745c5c3_Var30 string
 							templ_7745c5c3_Var30, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(ctx, "org.usage.performance.error_rate"))
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 158, Col: 56}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 148, Col: 56}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var30))
 							if templ_7745c5c3_Err != nil {
@@ -742,7 +732,7 @@ func performanceTable(title, nameColumn string, rows []PerformanceRow) templ.Com
 									var templ_7745c5c3_Var34 string
 									templ_7745c5c3_Var34, templ_7745c5c3_Err = templ.JoinStringErrs(row.Name)
 									if templ_7745c5c3_Err != nil {
-										return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 165, Col: 19}
+										return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 155, Col: 19}
 									}
 									_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var34))
 									if templ_7745c5c3_Err != nil {
@@ -773,7 +763,7 @@ func performanceTable(title, nameColumn string, rows []PerformanceRow) templ.Com
 									var templ_7745c5c3_Var36 string
 									templ_7745c5c3_Var36, templ_7745c5c3_Err = templ.JoinStringErrs(common.FormatCount(ctx, row.Requests+row.ProviderFailures))
 									if templ_7745c5c3_Err != nil {
-										return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 168, Col: 69}
+										return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 158, Col: 69}
 									}
 									_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var36))
 									if templ_7745c5c3_Err != nil {
@@ -805,7 +795,7 @@ func performanceTable(title, nameColumn string, rows []PerformanceRow) templ.Com
 										var templ_7745c5c3_Var38 string
 										templ_7745c5c3_Var38, templ_7745c5c3_Err = templ.JoinStringErrs(common.FormatLatency(ctx, d))
 										if templ_7745c5c3_Err != nil {
-											return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 172, Col: 40}
+											return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 162, Col: 40}
 										}
 										_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var38))
 										if templ_7745c5c3_Err != nil {
@@ -843,7 +833,7 @@ func performanceTable(title, nameColumn string, rows []PerformanceRow) templ.Com
 										var templ_7745c5c3_Var40 string
 										templ_7745c5c3_Var40, templ_7745c5c3_Err = templ.JoinStringErrs(percentValue(ctx, rate))
 										if templ_7745c5c3_Err != nil {
-											return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 179, Col: 35}
+											return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_performance.templ`, Line: 169, Col: 35}
 										}
 										_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var40))
 										if templ_7745c5c3_Err != nil {
@@ -890,6 +880,62 @@ func performanceTable(title, nameColumn string, rows []PerformanceRow) templ.Com
 		templ_7745c5c3_Err = common.Section().Render(templ.WithChildren(ctx, templ_7745c5c3_Var17), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+
+// performanceEmpty says why a part of the section has nothing to show: its
+// read failed, the calls of the period were not timed (untimed), or no
+// request reached a provider.
+func performanceEmpty(ic func(...icon.Props) templ.Component, read, untimed bool) templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		templ_7745c5c3_Var41 := templ.GetChildren(ctx)
+		if templ_7745c5c3_Var41 == nil {
+			templ_7745c5c3_Var41 = templ.NopComponent
+		}
+		ctx = templ.ClearChildren(ctx)
+		if !read {
+			templ_7745c5c3_Err = common.SectionEmpty(common.EmptyStateProps{
+				Icon:        ic,
+				Title:       i18n.T(ctx, "org.usage.performance.unreadable_title"),
+				Description: i18n.T(ctx, "org.usage.performance.unreadable_description"),
+			}).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		} else if untimed {
+			templ_7745c5c3_Err = common.SectionEmpty(common.EmptyStateProps{
+				Icon:        ic,
+				Title:       i18n.T(ctx, "org.usage.performance.untimed_title"),
+				Description: i18n.T(ctx, "org.usage.performance.untimed_description"),
+			}).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		} else {
+			templ_7745c5c3_Err = common.SectionEmpty(common.EmptyStateProps{
+				Icon:        ic,
+				Title:       i18n.T(ctx, "org.usage.performance.empty_title"),
+				Description: i18n.T(ctx, "org.usage.performance.empty_description"),
+			}).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 		}
 		return nil
 	})
