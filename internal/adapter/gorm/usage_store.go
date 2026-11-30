@@ -51,6 +51,11 @@ func (s *Store) RecordUsage(ctx context.Context, record model.UsageRecord) error
 			if err := incrementPlanUsage(tx, row); err != nil {
 				return err
 			}
+			for _, pipeline := range recordPipelineRows(record, row) {
+				if err := upsertPipelineDaily(tx, pipeline).Error; err != nil {
+					return errors.WithStack(err)
+				}
+			}
 			return incrementUsageDaily(tx, row, record.Energy())
 		})
 	})

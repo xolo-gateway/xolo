@@ -116,8 +116,13 @@ func (s *Store) RecordRequestFailure(ctx context.Context, failure *model.Request
 	if err != nil {
 		return err
 	}
-	return s.withRetry(ctx, false, func(ctx context.Context, db *gorm.DB) error {
-		return errors.WithStack(db.Create(row).Error)
+	// The failure and its share of the daily counts are written together:
+	// the error rates read the counts.
+	return s.withRetry(ctx, true, func(ctx context.Context, db *gorm.DB) error {
+		if err := db.Create(row).Error; err != nil {
+			return errors.WithStack(err)
+		}
+		return recordFailureRollups(db, row, failure.Trace)
 	})
 }
 

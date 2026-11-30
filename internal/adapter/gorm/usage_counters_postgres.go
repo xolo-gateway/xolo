@@ -61,6 +61,9 @@ func recordUsagePostgres(ctx context.Context, db *gorm.DB, record model.UsageRec
 	if row.PlanCovered != 0 {
 		statements = append(statements, upsertPlanUsageHourly(dry, row).Statement, upsertPlanUsageMinutely(dry, row).Statement)
 	}
+	for _, pipeline := range recordPipelineRows(record, row) {
+		statements = append(statements, upsertPipelineDaily(dry, pipeline).Statement)
+	}
 	statements = append(statements, upsertUsageDaily(dry, row, record.Energy()).Statement)
 
 	query, vars, err := combineStatements(statements)

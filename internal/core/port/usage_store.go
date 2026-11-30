@@ -32,6 +32,18 @@ type UsageStore interface {
 	// QueryRequestFailures returns the failures matching filter, the most
 	// recent first.
 	QueryRequestFailures(ctx context.Context, filter RequestFailureFilter) ([]*model.RequestFailure, error)
+	// QueryPerformance returns the performance of the requests matching
+	// filter, grouped by dimension: their volume, the failures of their
+	// providers and the refusals of their pipelines, the histogram of their
+	// provider latency and their streaming throughput. It reads the daily
+	// sums for the whole days of the period, as AggregateCostByDimension. A
+	// filter on the currency or the subscription coverage counts no failure,
+	// a failure having neither.
+	QueryPerformance(ctx context.Context, filter UsageFilter, by PerformanceDimension) ([]Performance, error)
+	// QueryPipelineUsage returns, per pipeline, the requests that ran it, the
+	// refusals its nodes raised and the histogram of the time its own nodes
+	// added, over the whole days from the day of filter.Since.
+	QueryPipelineUsage(ctx context.Context, filter PipelineUsageFilter) ([]PipelineUsage, error)
 	// QueryRequestLog returns the requests matching filter, the most recent
 	// first: the usage records and, with them, the requests the provider
 	// failed, paginated together. A filter on the currency or on the
@@ -268,4 +280,94 @@ type UsageAggregate struct {
 	CachedTokens     int64
 	CompletionTokens int64
 	TotalTokens      int64
+}
+
+// PerformanceDimension groups the figures QueryPerformance returns.
+type PerformanceDimension string
+
+const (
+	// PerformanceTotal returns one row, with an empty key.
+	PerformanceTotal PerformanceDimension = ""
+	// PerformanceByDay keys the rows by server-local day, "YYYY-MM-DD".
+	PerformanceByDay PerformanceDimension = "day"
+	// PerformanceByProvider keys the rows by provider ID; the refusals, which
+	// reached no provider, under an empty key.
+	PerformanceByProvider PerformanceDimension = "provider"
+	// PerformanceByModel keys the rows by LLM model ID: the model a request
+	// resolved to, empty for a refusal that resolved none.
+	PerformanceByModel PerformanceDimension = "model"
+)
+
+// Performance is the performance of a set of requests.
+type Performance struct {
+	Key string
+	// Requests counts the requests a provider answered.
+	Requests int64
+	// ProviderFailures counts the calls a provider failed before answering
+	// anything, whatever the cause — an HTTP error, a timeout, a stream cut
+	// short, a network error; a client hanging up is never recorded as a
+	// failure. Refusals counts the requests a pipeline refused before any
+	// provider.
+	ProviderFailures int64
+	Refusals         int64
+	// Latency is the histogram of the provider latency of the answered
+	// requests whose timing was measured (see model.ProviderLatency).
+	Latency model.LatencyHistogram
+	// StreamedOutputTokens and StreamedGeneration sum the output and the
+	// generation time of the streamed answers (see model.Throughput).
+	StreamedOutputTokens int64
+	StreamedGeneration   time.Duration
+}
+
+// ErrorRate returns the share of the calls to a provider it failed; false
+// without any call.
+func (p Performance) ErrorRate() (float64, bool) {
+	calls := p.Requests + p.ProviderFailures
+	if calls == 0 {
+		return 0, false
+	}
+	return float64(p.ProviderFailures) / float64(calls), true
+}
+
+// Throughput returns the output tokens per second of the streamed answers;
+// false without any.
+func (p Performance) Throughput() (float64, bool) {
+	if p.StreamedGeneration <= 0 || p.StreamedOutputTokens <= 0 {
+		return 0, false
+	}
+	return float64(p.StreamedOutputTokens) / p.StreamedGeneration.Seconds(), true
+}
+
+// Add adds the figures of other.
+func (p *Performance) Add(other Performance) {
+	p.Requests += other.Requests
+	p.ProviderFailures += other.ProviderFailures
+	p.Refusals += other.Refusals
+	p.Latency.Add(other.Latency)
+	p.StreamedOutputTokens += other.StreamedOutputTokens
+	p.StreamedGeneration += other.StreamedGeneration
+}
+
+// PipelineUsageFilter selects the pipelines whose usage QueryPipelineUsage
+// returns. Unset fields do not filter.
+type PipelineUsageFilter struct {
+	OrgID model.OrgID
+	// UserID keeps the requests of one member, TeamID those charged to one
+	// team.
+	UserID *model.UserID
+	TeamID *model.TeamID
+	// Kind keeps one kind of pipeline.
+	Kind model.PipelineGraphKind
+	// Since is the start of the period: its whole day is counted.
+	Since time.Time
+}
+
+// PipelineUsage is what a pipeline did over a period.
+type PipelineUsage struct {
+	Graph    model.PipelineGraphRef
+	Runs     int64
+	Refusals int64
+	// AddedLatency is the histogram of the time its own nodes added to each
+	// request.
+	AddedLatency model.LatencyHistogram
 }

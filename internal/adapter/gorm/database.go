@@ -150,6 +150,8 @@ func MigrateDatabase(ctx context.Context, db *gorm.DB, artifact *RecoveryArtifac
 					&PersonalVirtualModel{},
 					// Quota store
 					&Quota{}, &QuotaUsage{}, &UsageDaily{}, &PlanUsageHourly{}, &PlanUsageMinutely{},
+					// Performance rollups
+					&FailureDaily{}, &PipelineDaily{},
 					// Usage store
 					&UsageRecord{}, &UsageTrace{}, &RequestFailure{},
 					// Invite store
@@ -890,6 +892,14 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 				return nil
 			},
 		},
+		{
+			// Add the latency histogram and throughput sums to usage_daily, and
+			// the daily counts of the failures and of the pipelines, filled
+			// from the history (#265).
+			ID:       performanceRollupsMigrationID,
+			Migrate:  migratePerformanceRollups,
+			Rollback: rollbackPerformanceRollups,
+		},
 	}
 }
 
@@ -910,4 +920,5 @@ const (
 	planUsageMinutelyMigrationID      = "202611110001"
 	requestTimelineMigrationID        = "202611280001"
 	requestTraceIDMigrationID         = "202611290001"
+	performanceRollupsMigrationID     = "202611290002"
 )

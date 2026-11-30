@@ -59,6 +59,16 @@ type UsageDaily struct {
 	// adds up afterwards.
 	EnergyWh float64 `gorm:"not null;default:0"`
 	CO2Grams float64 `gorm:"not null;default:0"`
+
+	// Latency is the histogram of the provider latency of the requests (see
+	// model.ProviderLatency); a request recorded before the timings were
+	// measured counts in none of its buckets.
+	Latency LatencyColumns `gorm:"embedded;embeddedPrefix:latency_"`
+	// StreamedOutputTokens and StreamedGenerationUs sum the output and the
+	// generation time of the requests that count towards the throughput
+	// (model.Throughput): their ratio is the throughput of the day.
+	StreamedOutputTokens int64 `gorm:"not null;default:0"`
+	StreamedGenerationUs int64 `gorm:"not null;default:0"`
 }
 
 func (UsageDaily) TableName() string { return usageDailyTable }
@@ -75,25 +85,29 @@ func usageDailyRow(r *UsageRecord, energy model.UsageEnergy) *UsageDaily {
 	if modelName == "" {
 		modelName = r.ProxyModelName
 	}
+	latency, streamedTokens, streamedGenerationUs := requestPerformance(r)
 	return &UsageDaily{
-		OrgID:            r.OrgID,
-		Day:              usageDay(r.CreatedAt),
-		UserID:           r.UserID,
-		ApplicationID:    r.ApplicationID,
-		TeamID:           r.TeamID,
-		ProviderID:       r.ProviderID,
-		ModelID:          r.ModelID,
-		ModelName:        modelName,
-		Currency:         r.Currency,
-		PlanCovered:      r.PlanCovered,
-		Requests:         1,
-		Cost:             r.Cost,
-		PromptTokens:     int64(r.PromptTokens),
-		CachedTokens:     int64(r.CachedTokens),
-		CompletionTokens: int64(r.CompletionTokens),
-		TotalTokens:      int64(r.TotalTokens),
-		EnergyWh:         energy.Wh,
-		CO2Grams:         energy.CO2Grams,
+		Latency:              latency,
+		StreamedOutputTokens: streamedTokens,
+		StreamedGenerationUs: streamedGenerationUs,
+		OrgID:                r.OrgID,
+		Day:                  usageDay(r.CreatedAt),
+		UserID:               r.UserID,
+		ApplicationID:        r.ApplicationID,
+		TeamID:               r.TeamID,
+		ProviderID:           r.ProviderID,
+		ModelID:              r.ModelID,
+		ModelName:            modelName,
+		Currency:             r.Currency,
+		PlanCovered:          r.PlanCovered,
+		Requests:             1,
+		Cost:                 r.Cost,
+		PromptTokens:         int64(r.PromptTokens),
+		CachedTokens:         int64(r.CachedTokens),
+		CompletionTokens:     int64(r.CompletionTokens),
+		TotalTokens:          int64(r.TotalTokens),
+		EnergyWh:             energy.Wh,
+		CO2Grams:             energy.CO2Grams,
 	}
 }
 
@@ -112,21 +126,28 @@ func upsertUsageDaily(db *gorm.DB, record *UsageRecord, energy model.UsageEnergy
 	add := func(column string, value any) clause.Expr {
 		return gorm.Expr("COALESCE("+usageDailyTable+"."+column+", 0) + ?", value)
 	}
+	updates := map[string]any{
+		"requests":               add("requests", row.Requests),
+		"cost":                   add("cost", row.Cost),
+		"prompt_tokens":          add("prompt_tokens", row.PromptTokens),
+		"cached_tokens":          add("cached_tokens", row.CachedTokens),
+		"completion_tokens":      add("completion_tokens", row.CompletionTokens),
+		"total_tokens":           add("total_tokens", row.TotalTokens),
+		"energy_wh":              add("energy_wh", row.EnergyWh),
+		"co2_grams":              add("co2_grams", row.CO2Grams),
+		"streamed_output_tokens": add("streamed_output_tokens", row.StreamedOutputTokens),
+		"streamed_generation_us": add("streamed_generation_us", row.StreamedGenerationUs),
+	}
+	latency := row.Latency.histogram()
+	for i, name := range latencyColumnNames("latency_") {
+		updates[name] = add(name, latency[i])
+	}
 	return db.Clauses(clause.OnConflict{
 		Columns: []clause.Column{
 			{Name: "org_id"}, {Name: "day"}, {Name: "user_id"}, {Name: "application_id"}, {Name: "team_id"},
 			{Name: "provider_id"}, {Name: "model_id"}, {Name: "model_name"}, {Name: "currency"}, {Name: "plan_covered"},
 		},
-		DoUpdates: clause.Assignments(map[string]any{
-			"requests":          add("requests", row.Requests),
-			"cost":              add("cost", row.Cost),
-			"prompt_tokens":     add("prompt_tokens", row.PromptTokens),
-			"cached_tokens":     add("cached_tokens", row.CachedTokens),
-			"completion_tokens": add("completion_tokens", row.CompletionTokens),
-			"total_tokens":      add("total_tokens", row.TotalTokens),
-			"energy_wh":         add("energy_wh", row.EnergyWh),
-			"co2_grams":         add("co2_grams", row.CO2Grams),
-		}),
+		DoUpdates: clause.Assignments(updates),
 	}).Create(row)
 }
 
@@ -148,18 +169,30 @@ func migrateUsageDaily(tx *gorm.DB) error {
 	return errors.WithStack(tx.Transaction(backfillUsageDaily))
 }
 
-// RebuildUsageDaily rebuilds the daily usage sums from the usage records. It
-// is what the migration runs, exported for the tooling that writes usage
-// records in bulk rather than through the store — the seeder.
+// RebuildUsageDaily rebuilds the daily usage sums from the usage records, and
+// the daily counts of the failures and of the pipelines from the failures and
+// the traces (see backfillPerformanceRollups). It is what the migrations run,
+// exported for the tooling that writes usage records in bulk rather than
+// through the store — the seeder.
 //
 // The energy of every day is estimated again, with the models as they are at
-// the rebuild: the energy kept as the requests were recorded is lost.
+// the rebuild: the energy kept as the requests were recorded is lost. The
+// failure and pipeline counts are recounted only for the days their sources —
+// purged on the traces retention — still cover: older days keep theirs. The
+// oldest day they cover, which the purge may have cut through, keeps the
+// larger of each stored and recounted figure: a rebuild can raise its counts,
+// not lower them, since it cannot tell which part of that day was purged.
 //
 // Nothing else may record usage while it runs: it empties the table before
 // summing the records, so the daily increment of a request recorded in
 // between can be lost, and its day under-reported for good.
 func RebuildUsageDaily(db *gorm.DB) error {
-	return db.Transaction(backfillUsageDaily)
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := backfillUsageDaily(tx); err != nil {
+			return err
+		}
+		return backfillPerformanceRollups(tx)
+	})
 }
 
 // backfillUsageDaily rebuilds every row from usage_records, after emptying the
