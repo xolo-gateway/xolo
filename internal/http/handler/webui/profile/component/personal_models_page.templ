@@ -158,7 +158,7 @@ templ personalModelDetail(vmodel PersonalModelsPageVModel) {
 				@common.InlineStat(i18n.T(ctx, "profile.personal_models.stat.edges"), common.ToneNeutral) {
 					{ strconv.Itoa(orgcomponent.GraphEdgeCount(vm.Graph())) }
 				}
-				@orgcomponent.PipelineStatsRow(vmodel.SelectedStats)
+				@common.PipelineStatsRow(vmodel.SelectedStats)
 			</div>
 		}
 	}

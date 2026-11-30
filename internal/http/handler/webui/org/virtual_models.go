@@ -55,7 +55,7 @@ func (h *Handler) getVirtualModelsPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var selectedStats component.PipelineStats
+	var selectedStats common.PipelineStats
 	if selected != nil {
 		selectedStats = h.pipelineStats(ctx, port.PipelineUsageFilter{OrgID: org.ID(), Kind: model.PipelineGraphVirtualModel},
 			model.PipelineGraphRef{Kind: model.PipelineGraphVirtualModel, ID: string(selected.ID())})
@@ -467,12 +467,12 @@ func (h *Handler) orgVirtualModelNames(ctx context.Context, orgID model.OrgID) (
 
 // pipelineStats reads what a graph did over the stats period of the model
 // pages. A failed read leaves the stats unread.
-func (h *Handler) pipelineStats(ctx context.Context, filter port.PipelineUsageFilter, ref model.PipelineGraphRef) component.PipelineStats {
-	filter.Since = time.Now().Add(-component.PipelineStatsPeriod)
+func (h *Handler) pipelineStats(ctx context.Context, filter port.PipelineUsageFilter, ref model.PipelineGraphRef) common.PipelineStats {
+	filter.Since = time.Now().Add(-common.PipelineStatsPeriod)
 	rows, err := h.usageStore.QueryPipelineUsage(ctx, filter)
 	if err != nil {
 		slog.WarnContext(ctx, "could not read the usage of a pipeline", slog.String("graph", ref.String()), slog.Any("error", err))
-		return component.PipelineStats{}
+		return common.PipelineStats{}
 	}
-	return component.PipelineStatsOf(rows, ref)
+	return common.PipelineStatsOf(rows, ref)
 }

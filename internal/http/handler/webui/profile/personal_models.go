@@ -14,7 +14,6 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/secretcleanup"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
-	orgcomponent "github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/profile/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
@@ -453,19 +452,19 @@ func (h *Handler) formTeam(w http.ResponseWriter, r *http.Request, userID model.
 // personalModelStats reads what the pipeline of a personal model did over the
 // stats period, in every organization of its author: they alone run it, and
 // they alone see these figures.
-func (h *Handler) personalModelStats(ctx context.Context, author model.UserID, vm model.PersonalVirtualModel) orgcomponent.PipelineStats {
+func (h *Handler) personalModelStats(ctx context.Context, author model.UserID, vm model.PersonalVirtualModel) common.PipelineStats {
 	if vm == nil || h.usageStore == nil {
-		return orgcomponent.PipelineStats{}
+		return common.PipelineStats{}
 	}
 	ref := model.PipelineGraphRef{Kind: model.PipelineGraphPersonalVM, ID: string(vm.ID())}
 	rows, err := h.usageStore.QueryPipelineUsage(ctx, port.PipelineUsageFilter{
 		UserID: &author,
 		Kind:   model.PipelineGraphPersonalVM,
-		Since:  time.Now().Add(-orgcomponent.PipelineStatsPeriod),
+		Since:  time.Now().Add(-common.PipelineStatsPeriod),
 	})
 	if err != nil {
 		slog.WarnContext(ctx, "could not read the usage of a personal model", slog.String("graph", ref.String()), slogx.Error(err))
-		return orgcomponent.PipelineStats{}
+		return common.PipelineStats{}
 	}
-	return orgcomponent.PipelineStatsOf(rows, ref)
+	return common.PipelineStatsOf(rows, ref)
 }

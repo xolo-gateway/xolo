@@ -3,8 +3,6 @@ package component
 import (
 	"time"
 
-	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
-
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 )
@@ -42,9 +40,9 @@ func PipelineStatsOf(rows []port.PipelineUsage, ref model.PipelineGraphRef) Pipe
 
 // refusalsTone draws the refusals of a pipeline that refused requests in the
 // warning tone: a block node or a plugin is doing its work, worth a look.
-func refusalsTone(stats PipelineStats) common.Tone {
+func refusalsTone(stats PipelineStats) Tone {
 	if stats.Read && stats.Refusals > 0 {
-		return common.ToneWarning
+		return ToneWarning
 	}
-	return common.ToneNeutral
+	return ToneNeutral
 }

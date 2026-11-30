@@ -159,3 +159,41 @@ func migrateSchema(t *testing.T, store *xologorm.Store) {
 		t.Fatalf("RecordUsage: %v", err)
 	}
 }
+
+// The personal models page reads its author's pipelines across organizations
+// (#268): idx_pipeline_daily_user bounds that read, on a fresh schema and once
+// added to an existing one.
+func TestPipelineDaily_UserIndex(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		migrateSchema(t, newStoreOn(t, db))
+		const name = "idx_pipeline_daily_user"
+		if !db.Migrator().HasIndex("pipeline_daily", name) {
+			t.Fatalf("%s is missing from a fresh schema", name)
+		}
+		if err := db.Exec("DROP INDEX " + db.Statement.Quote(name)).Error; err != nil {
+			t.Fatalf("drop index: %v", err)
+		}
+		// What the migration runs on a schema predating the index.
+		if err := db.AutoMigrate(&xologorm.PipelineDaily{}); err != nil {
+			t.Fatalf("AutoMigrate: %v", err)
+		}
+		if !db.Migrator().HasIndex("pipeline_daily", name) {
+			t.Errorf("AutoMigrate did not add %s to an existing table", name)
+		}
+	})
+
+	db := openSQLite(t, newSQLiteDSN(t))
+	migrateSchema(t, newStoreOn(t, db))
+	var rows []struct{ Detail string }
+	if err := db.Raw("EXPLAIN QUERY PLAN SELECT graph_kind, graph_id, SUM(runs) FROM pipeline_daily WHERE day >= ? AND user_id = ? AND graph_kind = ? GROUP BY graph_kind, graph_id",
+		"2026-11-01", "u1", "personal_vm").Scan(&rows).Error; err != nil {
+		t.Fatalf("explain: %v", err)
+	}
+	var plan []string
+	for _, r := range rows {
+		plan = append(plan, r.Detail)
+	}
+	if got := strings.Join(plan, " | "); !strings.Contains(got, "idx_pipeline_daily_user (user_id=? AND graph_kind=? AND day>?)") {
+		t.Errorf("the read of a member's pipelines does not use idx_pipeline_daily_user: %s", got)
+	}
+}

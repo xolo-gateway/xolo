@@ -3,7 +3,6 @@ package component
 import (
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
-	orgcomponent "github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 )
 
 type PersonalModelsPageVModel struct {
@@ -15,7 +14,7 @@ type PersonalModelsPageVModel struct {
 	Selected model.PersonalVirtualModel
 	// SelectedStats is what the selected model's pipeline did over 30 days,
 	// across the organizations of its author.
-	SelectedStats orgcomponent.PipelineStats
+	SelectedStats common.PipelineStats
 	BaseURL       string
 	Success       string
 	Error         string

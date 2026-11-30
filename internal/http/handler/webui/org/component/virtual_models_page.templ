@@ -177,7 +177,7 @@ templ virtualModelDetail(vmodel VirtualModelsPageVModel) {
 				@common.InlineStat(i18n.T(ctx, "org.virtual_models.stat_edges"), common.ToneNeutral) {
 					{ strconv.Itoa(GraphEdgeCount(vm.Graph())) }
 				}
-				@PipelineStatsRow(vmodel.SelectedStats)
+				@common.PipelineStatsRow(vmodel.SelectedStats)
 			</div>
 		}
 	}
