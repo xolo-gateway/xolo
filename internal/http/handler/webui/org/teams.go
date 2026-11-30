@@ -580,6 +580,12 @@ func (h *Handler) setTeamMemberStatus(w http.ResponseWriter, r *http.Request) {
 		forbidden(w)
 		return
 	}
+	// The members of the team are the control plane's: say so before any
+	// store call, which may not see a change to refuse.
+	if !h.writesLocally(model.FamilyTeamMembership) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
+		return
+	}
 	member, ok := h.teamMember(w, r, scope)
 	if !ok {
 		return
@@ -727,6 +733,12 @@ func (h *Handler) addTeamMember(w http.ResponseWriter, r *http.Request) {
 		forbidden(w)
 		return
 	}
+	// The members of the team are the control plane's: say so before any
+	// store call, which may not see a change to refuse.
+	if !h.writesLocally(model.FamilyTeamMembership) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
 		return
@@ -790,6 +802,12 @@ func (h *Handler) removeTeamMember(w http.ResponseWriter, r *http.Request) {
 	}
 	if !scope.can(rbac.PermMembersWrite) {
 		forbidden(w)
+		return
+	}
+	// The members of the team are the control plane's: say so before any
+	// store call, which may not see a change to refuse.
+	if !h.writesLocally(model.FamilyTeamMembership) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
 		return
 	}
 	member, ok := h.teamMember(w, r, scope)

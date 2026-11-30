@@ -58,10 +58,10 @@ func authorizeProjections(ctx context.Context, ownership model.OwnershipPolicy, 
 			family = model.FamilyTeam
 		}
 		// A member added to, suspended in or removed from a team carries
-		// their roles on it: when nothing of the settings but those roles
-		// changes along with a member of the team, the change is the
-		// members' authority's.
-		if family == model.FamilyTeamSettings && differsOnlyIn(change, "member_roles") && teamMembershipChanged(changes, change.id) {
+		// their roles on it: when nothing of the settings changes but the
+		// roles of members whose membership of the team changes too, the
+		// change is the members' authority's.
+		if family == model.FamilyTeamSettings && differsOnlyIn(change, "member_roles") && rolesFollowMemberships(change, changes) {
 			family = model.FamilyTeamMembership
 		}
 		if ownership.Allows(family, authority) {
@@ -101,15 +101,70 @@ func differsOnlyIn(change projectionChange, field string) bool {
 	return maps.EqualFunc(stored, want, func(x, y json.RawMessage) bool { return bytes.Equal(x, y) })
 }
 
-// teamMembershipChanged reports whether changes hold a membership of the team
-// whose settings settings designates.
-func teamMembershipChanged(changes []projectionChange, settings projectionID) bool {
+// rolesFollowMemberships reports whether every member whose team roles a
+// change of team settings changes has their membership of that team changed
+// in the same transaction.
+func rolesFollowMemberships(settings projectionChange, changes []projectionChange) bool {
+	stored, ok := memberRoles(settings.stored)
+	if !ok {
+		return false
+	}
+	want, ok := memberRoles(settings.want)
+	if !ok {
+		return false
+	}
+	moved := map[string]bool{}
 	for _, change := range changes {
-		if change.id.family == model.FamilyTeamMembership && change.id.tenantID == settings.tenantID && strings.HasPrefix(change.id.key, settings.key+":") {
-			return true
+		if change.id.family == model.FamilyTeamMembership && change.id.tenantID == settings.id.tenantID {
+			if user, found := strings.CutPrefix(change.id.key, settings.id.key+":"); found {
+				moved[user] = true
+			}
 		}
 	}
-	return false
+	changed := 0
+	for user := range unionKeys(stored, want) {
+		if bytes.Equal(stored[user], want[user]) {
+			continue
+		}
+		if !moved[user] {
+			return false
+		}
+		changed++
+	}
+	return changed > 0
+}
+
+// memberRoles returns the team roles of each member of a team settings
+// representation, by user.
+func memberRoles(p *ProvisioningProjection) (map[string]json.RawMessage, bool) {
+	if p == nil {
+		return nil, false
+	}
+	var rep struct {
+		MemberRoles []struct {
+			UserID  string          `json:"user_id"`
+			RoleIDs json.RawMessage `json:"role_ids"`
+		} `json:"member_roles"`
+	}
+	if json.Unmarshal([]byte(p.Representation), &rep) != nil {
+		return nil, false
+	}
+	roles := make(map[string]json.RawMessage, len(rep.MemberRoles))
+	for _, m := range rep.MemberRoles {
+		roles[m.UserID] = m.RoleIDs
+	}
+	return roles, true
+}
+
+func unionKeys(a, b map[string]json.RawMessage) map[string]bool {
+	keys := make(map[string]bool, len(a)+len(b))
+	for k := range a {
+		keys[k] = true
+	}
+	for k := range b {
+		keys[k] = true
+	}
+	return keys
 }
 
 // differsOnlyByLocale reports whether a change keeps a member and every

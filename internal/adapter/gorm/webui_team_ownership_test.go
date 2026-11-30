@@ -88,6 +88,21 @@ func TestWebUITeamOwnership(t *testing.T) {
 		require.Equal(t, "Support desk", got.Description())
 		require.Equal(t, []model.ModelGrant{{ModelID: string(llm.ID()), Kind: "llm"}}, got.ModelGrants())
 
+		// The members are the control plane's: a forged "add" of a member
+		// already on the team is refused, their team roles kept.
+		lead := model.NewRole(fixture.org, "Lead", "")
+		lead.SetPermissions([]string{string(rbac.PermMembersWrite)})
+		require.NoError(t, base.CreateRole(ctx, lead))
+		orgMembers, _, err := base.ListOrgMembers(ctx, fixture.org, port.ListOrgMembersOptions{})
+		require.NoError(t, err)
+		require.NoError(t, store.SetTeamMember(model.WithWriteAuthority(ctx, model.OwnerControlPlane), team.ID(), orgMembers[0].ID(), []model.RoleID{lead.ID()}))
+		readded := serve(store, managed, http.MethodPost, teamPath+"/members", url.Values{"membership_id": {string(orgMembers[0].ID())}})
+		require.Equal(t, http.StatusForbidden, readded.Code)
+		teamMembers, err := base.ListTeamMembers(ctx, team.ID())
+		require.NoError(t, err)
+		require.Len(t, teamMembers, 1)
+		require.Equal(t, []model.RoleID{lead.ID()}, teamMembers[0].RoleIDs())
+
 		// The settings locked, the team local: the name changes, a forged
 		// description and grant are ignored.
 		settingsOnly := model.OwnershipPolicy{model.FamilyTeamSettings: model.OwnerControlPlane}
@@ -162,5 +177,36 @@ func TestTeamSettingsFollowTheirTeamAndMembers(t *testing.T) {
 		require.NoError(t, store.RemoveTeamMember(plane, team.ID(), membership.ID()))
 		require.ErrorIs(t, store.DeleteTeam(local, team.ID()), port.ErrOwnershipDenied)
 		require.NoError(t, store.DeleteTeam(plane, team.ID()))
+	})
+}
+
+// The mirror split: the settings are the control plane's, the members
+// shared. The web UI adds a member with a team role, their roles coming with
+// them, but may not change the roles of a member staying on the team.
+func TestTeamMemberRolesFollowOnlyTheirMember(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		base := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, base)
+		other := model.NewUser(testTenantID, "oidc", "other", "other@example.test", "Other", true, model.PlatformRoleUser)
+		require.NoError(t, base.SaveUser(ctx, other))
+		require.NoError(t, base.AddMember(ctx, model.NewMembership(other.ID(), fixture.org)))
+		lead := model.NewRole(fixture.org, "Lead", "")
+		lead.SetPermissions([]string{string(rbac.PermMembersWrite)})
+		require.NoError(t, base.CreateRole(ctx, lead))
+		memberships, _, err := base.ListOrgMembers(ctx, fixture.org, port.ListOrgMembersOptions{})
+		require.NoError(t, err)
+		require.Len(t, memberships, 2)
+
+		mirror := model.OwnershipPolicy{model.FamilyTeamSettings: model.OwnerControlPlane}
+		store := ownedStore(t, db, mirror)
+		local := model.WithWriteAuthority(ctx, model.OwnerLocal)
+		team := model.NewTeam(fixture.org, "ops", "Ops", "")
+		require.NoError(t, store.CreateTeam(local, team))
+
+		require.NoError(t, store.SetTeamMember(local, team.ID(), memberships[0].ID(), []model.RoleID{lead.ID()}))
+		require.ErrorIs(t, store.SetTeamMember(local, team.ID(), memberships[0].ID(), nil), port.ErrOwnershipDenied)
+		require.NoError(t, store.SetTeamMember(local, team.ID(), memberships[1].ID(), nil))
+		require.NoError(t, store.RemoveTeamMember(local, team.ID(), memberships[0].ID()))
 	})
 }
