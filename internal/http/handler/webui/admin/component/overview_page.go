@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/port"
 	commonComp "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/chart"
 	"github.com/xolo-gateway/xolo/internal/i18n"
@@ -27,6 +28,11 @@ type OverviewPageVModel struct {
 	TotalCost     int64
 	TotalTokens   int64
 	TotalRequests int64
+
+	// Performance is the provider calls of the window, read when
+	// PerformanceRead.
+	Performance     port.Performance
+	PerformanceRead bool
 
 	Orgs []OverviewOrg
 	// CostSeries is the stacked cost histogram: one bar per day, one series per

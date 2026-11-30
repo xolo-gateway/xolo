@@ -238,6 +238,10 @@ type UsageFilter struct {
 	ApplicationID  *model.ApplicationID
 	ApplicationIDs []model.ApplicationID
 	OrgID          *model.OrgID
+	// OrgIDs, when not nil, keeps the records of these organizations: the
+	// platform console reads those of its tenant in one query. Empty, it
+	// keeps none.
+	OrgIDs []model.OrgID
 	// TeamID keeps the records attributed to the team.
 	TeamID         *model.TeamID
 	ModelID        *model.LLMModelID

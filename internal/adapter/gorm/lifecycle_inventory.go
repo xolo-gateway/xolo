@@ -86,6 +86,7 @@ var lifecycleTables = []lifecycleTable{
 	{table: "usage_daily", org: "r.org_id", member: "r.user_id", key: []string{"org_id", "day", "user_id", "application_id", "team_id", "provider_id", "model_id", "model_name", "currency", "plan_covered"}},
 	{table: "failure_daily", org: "r.org_id", member: "r.user_id", key: []string{"org_id", "day", "user_id", "application_id", "team_id", "provider_id", "model_id", "model_name", "kind"}},
 	{table: "pipeline_daily", org: "r.org_id", member: "r.user_id", key: []string{"org_id", "day", "user_id", "team_id", "graph_kind", "graph_id"}},
+	{table: "response_hourly", tenant: "r.tenant_id", key: []string{"tenant_id", "hour", "status"}},
 	{table: "plan_usage_hourly", org: "r.org_id", member: "r.user_id", key: []string{"org_id", "provider_id", "hour", "provider_key_id", "model_id", "user_id"}},
 	{table: "plan_usage_minutely", org: "r.org_id", member: "r.user_id", key: []string{"org_id", "provider_id", "minute", "provider_key_id", "model_id", "user_id"}},
 	{table: "events", org: "r.org_id", member: "r.user_id"},
@@ -185,7 +186,7 @@ func (t lifecycleTable) scopePredicate(d ResourceDeletion) (string, []any) {
 // their application, go before the applications.
 var purgeOrder = []string{
 	"webhook_deliveries", "webhook_subscriptions", "oidc_sessions",
-	"events", "usage_traces", "request_failures", "usage_records", "usage_daily", "failure_daily", "pipeline_daily", "plan_usage_hourly", "plan_usage_minutely", "quota_usages", "alert_incidents", "alerts", "quota",
+	"events", "usage_traces", "request_failures", "usage_records", "usage_daily", "failure_daily", "pipeline_daily", "response_hourly", "plan_usage_hourly", "plan_usage_minutely", "quota_usages", "alert_incidents", "alerts", "quota",
 	"plugin_node_secrets", "plugin_ui_configs", "event_settings",
 	"team_member_roles", "team_members", "team_middlewares", "team_model_grants", "teams",
 	"middlewares", "virtual_models", "role_permissions", "llm_models", "providers",

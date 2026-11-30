@@ -241,6 +241,13 @@ func (s *Store) ListIncidents(ctx context.Context, filter port.IncidentFilter) (
 		if filter.OrgID != nil {
 			query = query.Where("org_id = ?", string(*filter.OrgID))
 		}
+		if filter.OrgIDs != nil {
+			if len(filter.OrgIDs) == 0 {
+				query = query.Where("1 = 0")
+			} else {
+				query = query.Where("org_id IN ?", orgIDStrings(filter.OrgIDs))
+			}
+		}
 		if filter.AlertID != nil {
 			query = query.Where("alert_id = ?", string(*filter.AlertID))
 		}
