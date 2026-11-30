@@ -501,9 +501,9 @@ type UsagePerformance struct {
 	SeriesRead     bool
 	ByModelRead    bool
 	ByProviderRead bool
-	Series     common.PerformanceSeries
-	ByModel    []PerformanceRow
-	ByProvider []PerformanceRow
+	Series         common.PerformanceSeries
+	ByModel        []PerformanceRow
+	ByProvider     []PerformanceRow
 }
 
 // PerformanceRow is the performance of one model or provider.

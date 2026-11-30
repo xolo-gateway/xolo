@@ -39,12 +39,19 @@ func TestUsagePerformanceEmptyStates(t *testing.T) {
 	}
 
 	untimedDay := []port.Performance{{Key: time.Now().Format("2006-01-02"), Requests: 3}}
+	rows := []PerformanceRow{{Name: "gpt", Performance: port.Performance{Key: "m", Requests: 3}}}
 	page := renderPerformance(t, UsagePerformance{
 		Total: port.Performance{Requests: 3}, TotalRead: true, SeriesRead: true, ByModelRead: true, ByProviderRead: true,
-		Series: common.BuildPerformanceSeries(context.Background(), untimedDay, since, time.Now(), "7d"),
+		Series:  common.BuildPerformanceSeries(context.Background(), untimedDay, since, time.Now(), "7d"),
+		ByModel: rows, ByProvider: rows,
 	})
 	if !strings.Contains(page, untimed) {
 		t.Error("an untimed period does not say its latency was not measured")
+	}
+	// Its calls are listed, their p95 unknown: nothing says no request
+	// reached a provider.
+	if strings.Contains(page, noTraffic) {
+		t.Error("an untimed period says no request reached a provider")
 	}
 
 	idle := renderPerformance(t, UsagePerformance{
