@@ -650,6 +650,8 @@ func dimensionGroupExpr(db *gorm.DB, d port.UsageDimension) (string, error) {
 		return "user_id", nil
 	case port.UsageDimensionProvider:
 		return "provider_id", nil
+	case port.UsageDimensionApplication:
+		return "application_id", nil
 	default:
 		return "", errors.Errorf("unsupported usage dimension %q", d)
 	}
@@ -690,6 +692,7 @@ func (s *Store) AggregateCostByDimensions(ctx context.Context, filter port.Usage
 		Currency               string
 		PlanCovered            int
 		Cost                   int64
+		Requests               int64
 	}
 	// The rows of every source of the period, summed below like the rows of
 	// one query.
@@ -711,7 +714,11 @@ func (s *Store) AggregateCostByDimensions(ctx context.Context, filter port.Usage
 					selects = append(selects, fmt.Sprintf("%s as key%d", groupExpr, i))
 					groups = append(groups, groupExpr)
 				}
-				selects = append(selects, "org_id as org_id", "currency as currency", "plan_covered as plan_covered", "COALESCE(SUM(cost), 0) as cost")
+				requests := "COUNT(*) as requests"
+				if src.daily {
+					requests = "COALESCE(SUM(requests), 0) as requests"
+				}
+				selects = append(selects, "org_id as org_id", "currency as currency", "plan_covered as plan_covered", "COALESCE(SUM(cost), 0) as cost", requests)
 
 				query := src.query(db).Select(strings.Join(selects, ", "))
 				for _, group := range groups {
@@ -744,7 +751,7 @@ func (s *Store) AggregateCostByDimensions(ctx context.Context, filter port.Usage
 
 	result := make(map[port.UsageDimension][]port.DimensionCost, len(dimensions))
 	for i, dimension := range dimensions {
-		// Sub-totals are indexed on everything but their cost.
+		// Sub-totals are indexed on everything but their cost and requests.
 		index := make(map[port.DimensionCost]int)
 		costs := make([]port.DimensionCost, 0)
 		for _, row := range rows {
@@ -761,6 +768,7 @@ func (s *Store) AggregateCostByDimensions(ctx context.Context, filter port.Usage
 				costs = append(costs, subTotal)
 			}
 			costs[k].Cost += row.Cost
+			costs[k].Requests += row.Requests
 		}
 		result[dimension] = costs
 	}

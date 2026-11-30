@@ -68,6 +68,7 @@ La page principale affiche tous les middlewares avec :
 | **Statut**      | Activé ou Désactivé                            |
 | **Portée**      | « Tous les modèles » ou nombre de modèles ciblés |
 | **Priorité**    | Ordre d'exécution                              |
+| **Exécutions · 30 j** | Requêtes qui ont traversé le middleware ces 30 derniers jours, avec le nombre de celles que ses propres nœuds ou plugins ont refusées |
 
 ### Actions disponibles
 

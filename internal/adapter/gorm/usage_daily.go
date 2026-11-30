@@ -393,6 +393,8 @@ func (src usageSource) dimensionExpr(db *gorm.DB, d port.UsageDimension) (string
 		return "user_id", nil
 	case port.UsageDimensionProvider:
 		return "provider_id", nil
+	case port.UsageDimensionApplication:
+		return "application_id", nil
 	default:
 		return "", errors.Errorf("unsupported usage dimension %q", d)
 	}

@@ -27,7 +27,10 @@ type ApplicationsPageVModel struct {
 	// TokenCounts is how many API keys each application holds. Zero means the
 	// application cannot call anything, which the list flags.
 	TokenCounts map[model.ApplicationID]int
-	Success     string
+	// Stats are the 30-day requests and cost of the applications, nil to a
+	// viewer who does not read the organization's usage.
+	Stats   *ApplicationStats
+	Success string
 }
 
 type ApplicationFormVModel struct {
@@ -172,15 +175,11 @@ templ ApplicationsPage(vmodel ApplicationsPageVModel) {
 											{ strconv.Itoa(vmodel.TokenCounts[app.ID()]) }
 										}
 									}
-									// TODO(rework-ux): la maquette chiffre les requêtes, le coût
-									// et le dernier appel par application. port.UsageStore
-									// enregistre bien l'ApplicationID, mais aucun agrégat n'est
-									// exposé par application (cf. lot 7 du plan).
-									@table.Cell(table.CellProps{Class: "text-right"}) {
-										@common.PendingValue(i18n.T(ctx, "org.applications.usage_pending"))
+									@table.Cell(table.CellProps{Class: "text-right tnum"}) {
+										@applicationRequests(vmodel.Stats, app.ID())
 									}
-									@table.Cell(table.CellProps{Class: "text-right"}) {
-										@common.PendingValue(i18n.T(ctx, "org.applications.cost_pending"))
+									@table.Cell(table.CellProps{Class: "text-right tnum"}) {
+										@applicationCost(vmodel.Stats, app.ID())
 									}
 									@table.Cell() {
 										if app.Active() {
@@ -539,4 +538,27 @@ func applicationTeamID(vmodel ApplicationFormVModel) model.TeamID {
 		return ""
 	}
 	return vmodel.App.TeamID()
+}
+
+// applicationRequests renders the 30-day requests of an application: a dash
+// to a viewer who does not read the usage, or when the usage could not be read.
+templ applicationRequests(stats *ApplicationStats, id model.ApplicationID) {
+	if stats == nil {
+		<span class="text-muted-foreground" title={ i18n.T(ctx, "org.applications.usage_hidden") }>—</span>
+	} else if !stats.Read {
+		@common.PendingValue(i18n.T(ctx, "org.applications.usage_unreadable"))
+	} else {
+		{ common.FormatCount(ctx, stats.ByApp[id].Requests) }
+	}
+}
+
+// applicationCost renders the 30-day cost of an application.
+templ applicationCost(stats *ApplicationStats, id model.ApplicationID) {
+	if stats == nil {
+		<span class="text-muted-foreground" title={ i18n.T(ctx, "org.applications.usage_hidden") }>—</span>
+	} else if !stats.Read {
+		@common.PendingValue(i18n.T(ctx, "org.applications.usage_unreadable"))
+	} else {
+		{ common.FormatCost(ctx, stats.ByApp[id].Cost, stats.Currency) }
+	}
 }
