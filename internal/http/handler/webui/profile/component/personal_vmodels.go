@@ -12,7 +12,10 @@ type PersonalModelsPageVModel struct {
 	// first of the list unless `?vm=` names another, exactly as on the
 	// organisation screen.
 	Selected model.PersonalVirtualModel
-	BaseURL  string
+	// SelectedStats is what the selected model's pipeline did over 30 days,
+	// across the organizations of its author.
+	SelectedStats common.PipelineStats
+	BaseURL       string
 	Success       string
 	Error         string
 }

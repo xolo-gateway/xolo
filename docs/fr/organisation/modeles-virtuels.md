@@ -20,6 +20,24 @@ Pour créer un modèle virtuel :
 4. Votre modèle est créé et prêt à être configuré
    ![modele](./screenshots/modeles-virtuels/image4.png)
 
+## Indicateurs d'un modèle virtuel
+
+Sous l'aperçu du pipeline, chaque modèle virtuel affiche ce que son pipeline a
+fait ces 30 derniers jours :
+
+- **Appels 30 j** : les requêtes qui l'ont exécuté, qu'elles l'aient appelé
+  directement ou l'aient atteint par un autre graphe (un modèle virtuel qui y
+  délègue, un middleware qui l'enveloppe) ;
+- **Latence ajoutée p50** : la médiane du temps que les nœuds du pipeline ont
+  ajouté à chaque requête, hors appels aux modèles et hors pipelines vers
+  lesquels il délègue ;
+- **Refus 30 j** : les requêtes que ses propres nœuds `block` ou plugins ont
+  refusées.
+
+Les modèles personnels affichent les mêmes indicateurs sur la page **Mes
+modèles**, visibles de leur seul auteur : ils comptent ses requêtes dans toutes
+ses organisations.
+
 ## Présentation de l'éditeur de pipeline
 
 ![pipeline_editor](./screenshots/modeles-virtuels/image5.png)

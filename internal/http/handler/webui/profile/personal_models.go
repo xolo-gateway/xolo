@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -33,10 +34,12 @@ func (h *Handler) getPersonalModelsPage(w http.ResponseWriter, r *http.Request) 
 	}
 
 	baseURL := httpCtx.BaseURL(ctx)
+	selected := selectedPersonalModel(vms, r.URL.Query().Get("vm"))
 
 	vmodel := component.PersonalModelsPageVModel{
 		VirtualModels: vms,
-		Selected:      selectedPersonalModel(vms, r.URL.Query().Get("vm")),
+		Selected:      selected,
+		SelectedStats: h.personalModelStats(ctx, user.ID(), selected),
 		BaseURL:       baseURL.String(),
 		Success:       r.URL.Query().Get("success"),
 		Error:         r.URL.Query().Get("error"),
@@ -444,4 +447,24 @@ func (h *Handler) formTeam(w http.ResponseWriter, r *http.Request, userID model.
 		return component.TeamOption{}, false
 	}
 	return team, true
+}
+
+// personalModelStats reads what the pipeline of a personal model did over the
+// stats period, in every organization of its author: they alone run it, and
+// they alone see these figures.
+func (h *Handler) personalModelStats(ctx context.Context, author model.UserID, vm model.PersonalVirtualModel) common.PipelineStats {
+	if vm == nil || h.usageStore == nil {
+		return common.PipelineStats{}
+	}
+	ref := model.PipelineGraphRef{Kind: model.PipelineGraphPersonalVM, ID: string(vm.ID())}
+	rows, err := h.usageStore.QueryPipelineUsage(ctx, port.PipelineUsageFilter{
+		UserID: &author,
+		Kind:   model.PipelineGraphPersonalVM,
+		Since:  time.Now().Add(-common.PipelineStatsPeriod),
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "could not read the usage of a personal model", slog.String("graph", ref.String()), slogx.Error(err))
+		return common.PipelineStats{}
+	}
+	return common.PipelineStatsOf(rows, ref)
 }

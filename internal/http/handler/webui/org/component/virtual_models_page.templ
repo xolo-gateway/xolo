@@ -177,16 +177,7 @@ templ virtualModelDetail(vmodel VirtualModelsPageVModel) {
 				@common.InlineStat(i18n.T(ctx, "org.virtual_models.stat_edges"), common.ToneNeutral) {
 					{ strconv.Itoa(GraphEdgeCount(vm.Graph())) }
 				}
-				// TODO(rework-ux): la maquette affiche appels 30 j, latence ajoutée
-				// p50 et rejets par modèle virtuel. port.UsageStore agrège par nom
-				// de modèle proxy, sans distinguer ce qu'un pipeline ajoute — il
-				// manque une mesure par nœud (cf. lot 7 du plan).
-				@common.InlineStat(i18n.T(ctx, "org.virtual_models.stat_calls_30d"), common.ToneNeutral) {
-					@common.PendingValue(i18n.T(ctx, "org.virtual_models.stat_calls_pending"))
-				}
-				@common.InlineStat(i18n.T(ctx, "org.virtual_models.stat_latency_p50"), common.ToneNeutral) {
-					@common.PendingValue(i18n.T(ctx, "org.virtual_models.stat_latency_pending"))
-				}
+				@common.PipelineStatsRow(vmodel.SelectedStats)
 			</div>
 		}
 	}

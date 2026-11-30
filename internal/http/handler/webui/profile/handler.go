@@ -38,6 +38,14 @@ type Handler struct {
 	// teamStore enables the team pickers of tokens and personal virtual
 	// models, see SetTeams.
 	teamStore port.TeamStore
+	// usageStore reads the figures of the personal models' pipelines, see
+	// SetUsage.
+	usageStore port.UsageStore
+}
+
+// SetUsage gives the personal models page the figures of their pipelines.
+func (h *Handler) SetUsage(usage port.UsageStore) {
+	h.usageStore = usage
 }
 
 // SetTeams enables the team pickers of tokens and personal virtual models.

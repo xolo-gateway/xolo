@@ -191,12 +191,15 @@ const pipelineDailyTable = "pipeline_daily"
 //
 // Rows are written with the usage record or the failure, in the same
 // transaction, from the graph references of its trace.
+//
+// idx_pipeline_daily_user serves the reads of one member across their
+// organizations, which the primary key, led by org_id, cannot (#268).
 type PipelineDaily struct {
 	OrgID     string `gorm:"primaryKey"`
-	Day       string `gorm:"primaryKey"`
-	UserID    string `gorm:"primaryKey"`
+	Day       string `gorm:"primaryKey;index:idx_pipeline_daily_user,priority:3"`
+	UserID    string `gorm:"primaryKey;index:idx_pipeline_daily_user,priority:1"`
 	TeamID    string `gorm:"primaryKey"`
-	GraphKind string `gorm:"primaryKey"`
+	GraphKind string `gorm:"primaryKey;index:idx_pipeline_daily_user,priority:2"`
 	GraphID   string `gorm:"primaryKey"`
 	Runs      int64  `gorm:"not null;default:0"`
 	Refusals  int64  `gorm:"not null;default:0"`

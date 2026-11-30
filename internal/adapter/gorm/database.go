@@ -900,8 +900,26 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 			Migrate:  migratePerformanceRollups,
 			Rollback: rollbackPerformanceRollups,
 		},
+		{
+			// Index pipeline_daily by member: the personal models page reads
+			// its author's pipelines across organizations (#268).
+			ID: pipelineDailyUserIndexMigrationID,
+			Migrate: func(tx *gorm.DB) error {
+				return errors.WithStack(tx.AutoMigrate(&PipelineDaily{}))
+			},
+			Rollback: func(tx *gorm.DB) error {
+				if !tx.Migrator().HasIndex(&PipelineDaily{}, pipelineDailyUserIndex) {
+					return nil
+				}
+				// Raw SQL: Migrator().DropIndex qualifies the index in a form
+				// PostgreSQL rejects under a search_path DSN.
+				return errors.WithStack(tx.Exec("DROP INDEX " + tx.Statement.Quote(pipelineDailyUserIndex)).Error)
+			},
+		},
 	}
 }
+
+const pipelineDailyUserIndex = "idx_pipeline_daily_user"
 
 const (
 	planModelUsageIndexMigrationID    = "202610190001"
@@ -921,4 +939,5 @@ const (
 	requestTimelineMigrationID        = "202611280001"
 	requestTraceIDMigrationID         = "202611290001"
 	performanceRollupsMigrationID     = "202611290002"
+	pipelineDailyUserIndexMigrationID = "202611300001"
 )

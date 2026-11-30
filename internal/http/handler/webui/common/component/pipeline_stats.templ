@@ -1,0 +1,35 @@
+package component
+
+import (
+	"github.com/xolo-gateway/xolo/internal/i18n"
+)
+
+// PipelineStatsRow renders the 30-day stats of a virtual or personal model,
+// next to the size of its graph.
+templ PipelineStatsRow(stats PipelineStats) {
+	@InlineStat(i18n.T(ctx, "pipeline_stats.calls_30d"), ToneNeutral) {
+		if stats.Read {
+			{ FormatCount(ctx, stats.Runs) }
+		} else {
+			@PendingValue(i18n.T(ctx, "pipeline_stats.unreadable"))
+		}
+	}
+	@InlineStat(i18n.T(ctx, "pipeline_stats.latency_p50"), ToneNeutral) {
+		if !stats.Read {
+			@PendingValue(i18n.T(ctx, "pipeline_stats.unreadable"))
+		} else if d, ok := stats.AddedLatency.Quantile(0.5); ok {
+			<span title={ i18n.T(ctx, "pipeline_stats.latency_note") }>{ FormatLatency(ctx, d) }</span>
+		} else if stats.Runs > 0 {
+			@PendingValue(i18n.T(ctx, "pipeline_stats.latency_not_measured"))
+		} else {
+			<span class="text-muted-foreground">—</span>
+		}
+	}
+	@InlineStat(i18n.T(ctx, "pipeline_stats.refusals_30d"), refusalsTone(stats)) {
+		if stats.Read {
+			<span title={ i18n.T(ctx, "pipeline_stats.refusals_note") }>{ FormatCount(ctx, stats.Refusals) }</span>
+		} else {
+			@PendingValue(i18n.T(ctx, "pipeline_stats.unreadable"))
+		}
+	}
+}
