@@ -138,3 +138,23 @@ En tant qu'administrateur, vous accédez aussi au tableau de bord de l'organisat
 URL : `/orgs/{slug}/usage`
 
 Il affiche les mêmes informations pour l'ensemble de l'organisation.
+
+### Performance
+
+Sous les graphiques de coût, la section **Performance** décrit les requêtes de
+la période et du filtre choisis (équipe, utilisateurs, applications) :
+
+- la **latence médiane** et la **latence p95** : le délai jusqu'à la première
+  réponse du fournisseur (sa réponse complète, hors streaming) ; 95 % des
+  requêtes ont eu leur réponse en moins que la latence p95 ;
+- le **taux d'erreur** : la part des appels que les fournisseurs ont fait
+  échouer (erreur HTTP, délai dépassé, flux interrompu, erreur réseau) ;
+- les **refus des pipelines** : les requêtes arrêtées par un modèle virtuel ou
+  un middleware avant d'atteindre un fournisseur, comptées à part ;
+- le **débit en streaming** : les tokens de sortie générés par seconde, sur les
+  réponses en streaming.
+
+Deux graphiques en montrent l'évolution jour par jour (mois par mois au-delà
+d'un trimestre), et deux tableaux les détaillent par modèle et par fournisseur,
+les plus sollicités en tête, pour repérer celui qui ralentit ou échoue.
+Un lecteur de l'usage d'une équipe n'y voit que les requêtes de son équipe.

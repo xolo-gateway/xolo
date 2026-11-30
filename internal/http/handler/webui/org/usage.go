@@ -445,7 +445,10 @@ func (h *Handler) getUsagePage(w http.ResponseWriter, r *http.Request) {
 
 	costPerDay := common.StackedCostSeries(r.Context(), []map[string]int64{perDay, coveredPerDay}, since, time.Now(), rangeParam)
 
+	performance := h.usagePerformance(ctx, org, chartFilter, since, rangeParam)
+
 	vmodel := component.OrgUsagePageVModel{
+		Performance:           performance,
 		Org:                   org,
 		Aggregate:             agg,
 		Records:               records,

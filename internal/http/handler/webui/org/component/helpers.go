@@ -663,3 +663,8 @@ func modelKind(m model.LLMModel, p model.Provider) model.ModelKind {
 	}
 	return model.DefaultProviderTypeKind(p.Type())
 }
+
+// percentValue renders a share as a percentage with one decimal.
+func percentValue(ctx context.Context, share float64) string {
+	return i18n.T(ctx, "org.usage.performance.percent", common.FormatDecimal(ctx, share*100, 1))
+}

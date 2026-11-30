@@ -310,6 +310,8 @@ type SubscriptionKeyUsage struct {
 
 type OrgUsagePageVModel struct {
 	common.AppLayoutVModel
+	// Performance is the performance of the requests of the page's filter.
+	Performance UsagePerformance
 	Org         model.Organization
 	Aggregate   *port.UsageAggregate
 	Records     []OrgDisplayUsageRecord
@@ -485,4 +487,27 @@ type CatalogImportVModel struct {
 	// card that shows it; empty when every card does.
 	PrefixFor string
 	Error     string
+}
+
+// UsagePerformance is the performance of the requests of a usage page: its
+// figures over the period, their trend, and their breakdown by model and by
+// provider (#267).
+type UsagePerformance struct {
+	// Each figure is shown when its read succeeded (TotalRead, SeriesRead,
+	// ByModelRead, ByProviderRead): a failed read says so, never that there
+	// was no traffic.
+	Total          port.Performance
+	TotalRead      bool
+	SeriesRead     bool
+	ByModelRead    bool
+	ByProviderRead bool
+	Series         common.PerformanceSeries
+	ByModel        []PerformanceRow
+	ByProvider     []PerformanceRow
+}
+
+// PerformanceRow is the performance of one model or provider.
+type PerformanceRow struct {
+	Name string
+	port.Performance
 }
