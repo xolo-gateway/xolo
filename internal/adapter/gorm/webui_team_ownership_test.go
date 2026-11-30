@@ -14,6 +14,7 @@ import (
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui"
@@ -120,5 +121,46 @@ func TestWebUITeamOwnership(t *testing.T) {
 		require.NoError(t, store.DeleteTeam(model.WithWriteAuthority(ctx, model.OwnerControlPlane), team.ID()))
 		_, err = base.GetTeamByID(ctx, team.ID())
 		require.ErrorIs(t, err, port.ErrNotFound)
+	})
+}
+
+// Under a policy splitting a team's families, the team's settings still come
+// and go with it, and a member's roles with the member: the control plane
+// owning the teams and their members creates a team, adds, removes a member
+// holding team roles and deletes the team while the settings are the web
+// UI's; the web UI changes the roles alone.
+func TestTeamSettingsFollowTheirTeamAndMembers(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		base := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, base)
+		lead := model.NewRole(fixture.org, "Lead", "")
+		lead.SetPermissions([]string{string(rbac.PermMembersWrite)})
+		require.NoError(t, base.CreateRole(ctx, lead))
+		memberships, _, err := base.ListOrgMembers(ctx, fixture.org, port.ListOrgMembersOptions{})
+		require.NoError(t, err)
+		require.NotEmpty(t, memberships)
+		membership := memberships[0]
+
+		split := model.OwnershipPolicy{
+			model.FamilyTeam:           model.OwnerControlPlane,
+			model.FamilyTeamMembership: model.OwnerControlPlane,
+			model.FamilyTeamSettings:   model.OwnerLocal,
+		}
+		store := ownedStore(t, db, split)
+		plane := model.WithWriteAuthority(ctx, model.OwnerControlPlane)
+		local := model.WithWriteAuthority(ctx, model.OwnerLocal)
+
+		team := model.NewTeam(fixture.org, "ops", "Ops", "")
+		require.NoError(t, store.CreateTeam(plane, team))
+		// The member arrives with a team role: the roles follow the member.
+		require.NoError(t, store.SetTeamMember(plane, team.ID(), membership.ID(), []model.RoleID{lead.ID()}))
+		// The roles alone are the web UI's, not the control plane's.
+		require.ErrorIs(t, store.SetTeamMember(plane, team.ID(), membership.ID(), nil), port.ErrOwnershipDenied)
+		require.NoError(t, store.SetTeamMember(local, team.ID(), membership.ID(), []model.RoleID{lead.ID()}))
+		// The member leaves with their roles.
+		require.NoError(t, store.RemoveTeamMember(plane, team.ID(), membership.ID()))
+		require.ErrorIs(t, store.DeleteTeam(local, team.ID()), port.ErrOwnershipDenied)
+		require.NoError(t, store.DeleteTeam(plane, team.ID()))
 	})
 }

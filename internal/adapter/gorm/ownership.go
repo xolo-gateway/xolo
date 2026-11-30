@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
+	"strings"
 
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -56,6 +57,13 @@ func authorizeProjections(ctx context.Context, ownership model.OwnershipPolicy, 
 		if family == model.FamilyTeamSettings && (change.stored == nil || change.want == nil) {
 			family = model.FamilyTeam
 		}
+		// A member added to, suspended in or removed from a team carries
+		// their roles on it: when nothing of the settings but those roles
+		// changes along with a member of the team, the change is the
+		// members' authority's.
+		if family == model.FamilyTeamSettings && differsOnlyIn(change, "member_roles") && teamMembershipChanged(changes, change.id) {
+			family = model.FamilyTeamMembership
+		}
 		if ownership.Allows(family, authority) {
 			continue
 		}
@@ -76,6 +84,32 @@ func authorizeProjections(ctx context.Context, ownership model.OwnershipPolicy, 
 		return errors.Wrapf(port.ErrOwnershipDenied, "%s", family)
 	}
 	return nil
+}
+
+// differsOnlyIn reports whether a change keeps every field of a
+// representation but field.
+func differsOnlyIn(change projectionChange, field string) bool {
+	if change.stored == nil || change.want == nil {
+		return false
+	}
+	var stored, want map[string]json.RawMessage
+	if json.Unmarshal([]byte(change.stored.Representation), &stored) != nil || json.Unmarshal([]byte(change.want.Representation), &want) != nil {
+		return false
+	}
+	delete(stored, field)
+	delete(want, field)
+	return maps.EqualFunc(stored, want, func(x, y json.RawMessage) bool { return bytes.Equal(x, y) })
+}
+
+// teamMembershipChanged reports whether changes hold a membership of the team
+// whose settings settings designates.
+func teamMembershipChanged(changes []projectionChange, settings projectionID) bool {
+	for _, change := range changes {
+		if change.id.family == model.FamilyTeamMembership && change.id.tenantID == settings.tenantID && strings.HasPrefix(change.id.key, settings.key+":") {
+			return true
+		}
+	}
+	return false
 }
 
 // differsOnlyByLocale reports whether a change keeps a member and every

@@ -909,6 +909,11 @@ func (h *Handler) updateTeamMemberRoles(w http.ResponseWriter, r *http.Request) 
 		forbidden(w)
 		return
 	}
+	// A member's roles on the team are a setting of the team.
+	if !h.writesLocally(model.FamilyTeamSettings) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
+		return
+	}
 	member, ok := h.teamMember(w, r, scope)
 	if !ok {
 		return
@@ -957,6 +962,11 @@ func (h *Handler) saveTeamMemberBudget(w http.ResponseWriter, r *http.Request) {
 	}
 	if !scope.can(rbac.PermQuotaWrite) {
 		forbidden(w)
+		return
+	}
+	// A member's envelope is a budget.
+	if !h.writesLocally(model.FamilyQuota) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
 		return
 	}
 	member, ok := h.teamMember(w, r, scope)
