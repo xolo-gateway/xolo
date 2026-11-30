@@ -13,9 +13,10 @@ import (
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 )
 
-// statsPeriod is the period of the figures of the applications and
-// middlewares pages (#269).
-const statsPeriod = 30 * 24 * time.Hour
+// applicationStatsPeriod is the period of the figures of the applications
+// page (#269). The middlewares page reads its pipelines over
+// common.PipelineStatsPeriod, as the model pages do.
+const applicationStatsPeriod = 30 * 24 * time.Hour
 
 // applicationStats returns the requests and the cost of each application of
 // the organization over the last 30 days, the cost in the organization's
@@ -27,7 +28,7 @@ func (h *Handler) applicationStats(ctx context.Context, org model.Organization) 
 		return nil
 	}
 	orgID := org.ID()
-	since := time.Now().Add(-statsPeriod)
+	since := time.Now().Add(-applicationStatsPeriod)
 	rows, err := h.usageStore.AggregateCostByDimension(ctx, port.UsageFilter{OrgID: &orgID, Since: &since}, port.UsageDimensionApplication)
 	stats := &component.ApplicationStats{
 		Currency: org.Currency(),
@@ -67,12 +68,17 @@ func (h *Handler) applicationStats(ctx context.Context, org model.Organization) 
 
 // middlewareStats returns what each middleware of the organization did over
 // the last 30 days: the requests that ran it and the refusals it raised.
+//
+// Unlike the applications' figures, they are not reserved to the readers of
+// the organization's usage: they count the work of a pipeline, as the virtual
+// models page does (#268), with no cost and no caller behind them — whoever
+// manages the middleware needs them to tell whether it runs at all.
 func (h *Handler) middlewareStats(ctx context.Context, org model.Organization, mws []model.Middleware) map[model.MiddlewareID]common.PipelineStats {
 	stats := make(map[model.MiddlewareID]common.PipelineStats, len(mws))
 	rows, err := h.usageStore.QueryPipelineUsage(ctx, port.PipelineUsageFilter{
 		OrgID: org.ID(),
 		Kind:  model.PipelineGraphMiddleware,
-		Since: time.Now().Add(-statsPeriod),
+		Since: time.Now().Add(-common.PipelineStatsPeriod),
 	})
 	if err != nil {
 		slog.WarnContext(ctx, "could not read the usage of the middlewares", slogx.Error(err))

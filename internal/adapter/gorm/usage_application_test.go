@@ -39,11 +39,14 @@ func TestAggregateCostByApplication(t *testing.T) {
 		require.NoError(t, store.RecordUsage(ctx, today))
 
 		orgID := model.OrgID("org-apps")
-		for name, since := range map[string]time.Time{
-			"daily sums and today's records": localNoon(6).Truncate(24 * time.Hour),
-			"records alone":                  localNoon(6),
+		since, until := localMidnight(6), time.Now().Add(time.Hour)
+		for name, filter := range map[string]port.UsageFilter{
+			// Whole days from the daily sums, today from the records.
+			"daily sums and today's records": {OrgID: &orgID, Since: &since},
+			// An end of period: the daily sums cannot answer it.
+			"records alone": {OrgID: &orgID, Since: &since, Until: &until},
 		} {
-			rows, err := store.AggregateCostByDimension(ctx, port.UsageFilter{OrgID: &orgID, Since: &since}, port.UsageDimensionApplication)
+			rows, err := store.AggregateCostByDimension(ctx, filter, port.UsageDimensionApplication)
 			require.NoError(t, err, name)
 			got := map[string][2]int64{}
 			for _, row := range rows {
