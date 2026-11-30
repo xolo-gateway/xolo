@@ -24,6 +24,7 @@ type Handler struct {
 	roleStore           port.RoleStore
 	providerStore       port.ProviderStore
 	virtualModelStore   port.VirtualModelStore
+	providerHealth      *service.ProviderHealthService
 	middlewareStore     port.MiddlewareStore
 	usageStore          port.UsageStore
 	inviteStore         port.InviteStore

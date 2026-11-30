@@ -39,6 +39,27 @@ type ProvidersPageVModel struct {
 	Providers      []model.Provider
 	ModelCounts    map[model.ProviderID]int
 	Success        string
+	// Stats are the health and the 30-day figures of each provider, in
+	// Currency, the organization's; HealthWindow is how far back the health
+	// is judged.
+	Stats        map[model.ProviderID]ProviderStats
+	Currency     string
+	HealthWindow time.Duration
+}
+
+// ProviderStats is how a provider has been doing: its health over the health
+// window, and its figures over the last 30 days. A figure without data is
+// absent.
+type ProviderStats struct {
+	HasHealth bool
+	Health    model.ProviderHealthState
+	Calls     int64
+	Failures  int64
+
+	HasCost   bool
+	Cost      int64
+	P95       *time.Duration
+	ErrorRate *float64
 }
 
 type ProviderFormVModel struct {

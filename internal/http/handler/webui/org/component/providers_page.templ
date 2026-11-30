@@ -107,6 +107,11 @@ templ providerRow(vmodel ProvidersPageVModel, p model.Provider) {
 					if p.BillingMode() == model.BillingModeSubscription {
 						@common.Badge(common.ToneInfo, i18n.T(ctx, "org.models.providers.badge_subscription"))
 					}
+					if stats := vmodel.Stats[p.ID()]; stats.HasHealth {
+						<span title={ providerHealthDetail(ctx, stats, vmodel.HealthWindow) }>
+							@common.Badge(providerHealthTone(stats.Health), providerHealthLabel(ctx, stats.Health))
+						</span>
+					}
 				</div>
 				@common.Mono(p.BaseURL())
 			</div>
@@ -114,18 +119,27 @@ templ providerRow(vmodel ProvidersPageVModel, p model.Provider) {
 				@common.InlineStat(i18n.T(ctx, "org.models.providers.models"), common.ToneNeutral) {
 					{ strconv.Itoa(vmodel.ModelCounts[p.ID()]) }
 				}
-				// TODO(rework-ux): la maquette affiche coût 30 j, p95 et taux
-				// d'erreur par fournisseur. Aucun agrégat d'usage n'est indexé par
-				// ProviderID côté domaine (port.UsageStore agrège par modèle), donc
-				// les colonnes gardent leur place sans inventer de chiffre.
+				{{ stats := vmodel.Stats[p.ID()] }}
 				@common.InlineStat(i18n.T(ctx, "org.models.providers.stat_cost_30d"), common.ToneNeutral) {
-					@common.PendingValue(i18n.T(ctx, "org.models.providers.pending_cost"))
+					if stats.HasCost {
+						{ common.FormatCostCompact(ctx, stats.Cost, vmodel.Currency) }
+					} else {
+						<span class="text-muted-foreground">—</span>
+					}
 				}
 				@common.InlineStat(i18n.T(ctx, "org.models.providers.stat_p95"), common.ToneNeutral) {
-					@common.PendingValue(i18n.T(ctx, "org.models.providers.pending_latency"))
+					if stats.P95 != nil {
+						{ common.FormatLatency(ctx, *stats.P95) }
+					} else {
+						<span class="text-muted-foreground" title={ i18n.T(ctx, "org.models.providers.not_measured") }>—</span>
+					}
 				}
-				@common.InlineStat(i18n.T(ctx, "org.models.providers.stat_errors"), common.ToneNeutral) {
-					@common.PendingValue(i18n.T(ctx, "org.models.providers.pending_errors"))
+				@common.InlineStat(i18n.T(ctx, "org.models.providers.stat_errors"), errorRateTone(stats.ErrorRate)) {
+					if stats.ErrorRate != nil {
+						{ i18n.T(ctx, "org.models.providers.error_rate_value", common.FormatDecimal(ctx, *stats.ErrorRate*100, 1)) }
+					} else {
+						<span class="text-muted-foreground">—</span>
+					}
 				}
 			</div>
 			<div class="flex shrink-0 items-center gap-1">

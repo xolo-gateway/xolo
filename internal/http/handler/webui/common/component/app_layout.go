@@ -182,11 +182,9 @@ func Initials(name string) string {
 	}
 }
 
-// ProxyStatus is the upstream health indicator shown in the header.
-//
-// TODO(rework-ux): no health probe exists yet on the domain side; every page
-// currently reports ProxyStatusUnknown, which the header renders as a disabled
-// "Bientôt disponible" badge. See lot 7.
+// ProxyStatus is the upstream health indicator shown in the header: in an
+// organization, the worst health of its active providers, judged from the
+// calls the gateway made to them (see SetProxyStatusResolver).
 type ProxyStatus string
 
 const (
@@ -268,6 +266,9 @@ type AppLayoutVModel struct {
 	// the current context.
 	NavGroups []NavGroup
 
+	// ProxyStatus is the health the header shows. Left unknown, the header
+	// shows the one of the organization of the page (see
+	// SetProxyStatusResolver): a page can replace it, not hide it.
 	ProxyStatus ProxyStatus
 
 	HomeLink string

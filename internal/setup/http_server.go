@@ -11,6 +11,7 @@ import (
 	proxyAdapter "github.com/xolo-gateway/xolo/internal/adapter/proxy"
 	"github.com/xolo-gateway/xolo/internal/config"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	"github.com/xolo-gateway/xolo/internal/http"
 	"github.com/xolo-gateway/xolo/internal/http/handler/api"
@@ -226,6 +227,21 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 
 	webcomponent.SetTraceURLTemplate(conf.OTel.TraceURL)
 
+	// The health of an organization's providers, judged from the calls made
+	// to them: the providers page and the topbar badge show it (#266).
+	providerHealth := service.NewProviderHealthService(usageStore, providerStore, conf.ProviderHealth.Thresholds())
+	webcomponent.SetProxyStatusResolver(func(ctx context.Context, orgID model.OrgID) (webcomponent.ProxyStatus, bool) {
+		if !webcomponent.HasPermission(ctx, orgID, rbac.PermProvidersRead) {
+			return webcomponent.ProxyStatusUnknown, false
+		}
+		state, err := providerHealth.OrgState(ctx, orgID)
+		if err != nil {
+			slog.WarnContext(ctx, "could not judge the health of the providers", slog.Any("error", err))
+			return webcomponent.ProxyStatusUnknown, false
+		}
+		return webcomponent.ProxyStatusOf(state), true
+	})
+
 	pipelineHookAdapter := proxyAdapter.NewPipelineHookAdapter(
 		pluginManager,
 		virtualModelStore,
@@ -322,7 +338,7 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		return nil, errors.Wrap(err, "could not create model catalog origin store")
 	}
 
-	webuiHandler := webui.NewHandler(taskRunner, userStore, orgStore, roleStore, providerStore, virtualModelStore, middlewareStore, personalVMStore, usageStore, inviteStore, invitationService, applicationStore, quotaStore, quotaService, exchangeRateService, secretStore, conf.SecretKey, pluginManager, subscriptionState, fairShareService, eventStore, alertStore, alertIncidentStore, eventSettingsStore, conf.Events.MaxPerOrg, conf.Events.DefaultPerOrg).WithTeams(teamStore).WithCatalog(catalogSource, catalogOrigins)
+	webuiHandler := webui.NewHandler(taskRunner, userStore, orgStore, roleStore, providerStore, virtualModelStore, middlewareStore, personalVMStore, usageStore, inviteStore, invitationService, applicationStore, quotaStore, quotaService, exchangeRateService, secretStore, conf.SecretKey, pluginManager, subscriptionState, fairShareService, eventStore, alertStore, alertIncidentStore, eventSettingsStore, conf.Events.MaxPerOrg, conf.Events.DefaultPerOrg).WithTeams(teamStore).WithCatalog(catalogSource, catalogOrigins).WithProviderHealth(providerHealth)
 
 	apiHandler := api.NewHandler(providerStore, orgStore, virtualModelStore, personalVMStore, middlewareStore, secretStore, exchangeRateService, pluginManager).WithTeams(teamStore).WithUserQuota(quotaService, usageStore, time.Now).WithCatalog(catalogSource)
 

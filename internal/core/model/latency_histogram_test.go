@@ -82,3 +82,28 @@ func TestPipelineRuns(t *testing.T) {
 		t.Error("no trace, runs")
 	}
 }
+
+func TestProviderHealthThresholds(t *testing.T) {
+	th := DefaultProviderHealthThresholds()
+	for name, c := range map[string]struct {
+		calls, failures int64
+		want            ProviderHealthState
+	}{
+		"no traffic":       {0, 0, ProviderHealthUnknown},
+		"too few calls":    {4, 4, ProviderHealthUnknown},
+		"healthy":          {100, 4, ProviderHealthOperational},
+		"degraded":         {100, 5, ProviderHealthDegraded},
+		"down":             {10, 5, ProviderHealthDown},
+		"everything fails": {6, 6, ProviderHealthDown},
+	} {
+		if got := th.StateOf(c.calls, c.failures); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+	if got := WorstProviderHealth(ProviderHealthUnknown, ProviderHealthOperational, ProviderHealthDegraded); got != ProviderHealthDegraded {
+		t.Errorf("worst = %q", got)
+	}
+	if got := WorstProviderHealth(); got != ProviderHealthUnknown {
+		t.Errorf("worst of none = %q", got)
+	}
+}
