@@ -25,8 +25,10 @@ type PlatformHealth struct {
 
 	EndpointsRead bool
 	Endpoints     []Endpoint
-	// Total is the performance of every provider call over Window.
-	Total port.Performance
+	// Total is the performance of every provider call over Window, read
+	// when TotalRead.
+	Total     port.Performance
+	TotalRead bool
 
 	StatusesRead bool
 	Statuses     []StatusCount

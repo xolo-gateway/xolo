@@ -37,7 +37,7 @@ templ ProxyHealthPage(vmodel ProxyHealthPageVModel) {
 				@commonComp.KPIPending(i18n.T(ctx, "admin.health.kpi.responses"), i18n.T(ctx, "admin.health.unreadable"))
 				@commonComp.KPIPending(i18n.T(ctx, "admin.health.kpi.errors"), i18n.T(ctx, "admin.health.unreadable"))
 			}
-			if d, ok := h.Total.Latency.Quantile(0.95); ok && h.EndpointsRead {
+			if d, ok := h.Total.Latency.Quantile(0.95); ok && h.TotalRead {
 				@commonComp.KPI(commonComp.KPIProps{
 					Label: i18n.T(ctx, "admin.health.kpi.p95"),
 					Value: commonComp.FormatLatency(ctx, d),

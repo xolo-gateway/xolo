@@ -158,6 +158,19 @@ func TestProxyHealthPage(t *testing.T) {
 			require.NotContains(t, page, hidden)
 		}
 
+		// Every provider deactivated: no endpoint left, the tenant's latency
+		// still read.
+		for _, p := range []model.Provider{pa, pb} {
+			p.(interface{ SetActive(bool) }).SetActive(false)
+			require.NoError(t, store.SaveProvider(ctx, p))
+		}
+		rr = httptest.NewRecorder()
+		handler.ServeHTTP(rr, request.WithContext(reqCtx))
+		require.Equal(t, http.StatusOK, rr.Code)
+		page = strings.Join(strings.Fields(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(rr.Body.String(), " ")), " ")
+		require.Contains(t, page, "Aucun fournisseur actif")
+		require.Regexp(t, `Latence p95 [0-9,]+ (ms|s) première réponse`, page)
+
 		// An empty list of organizations reads nothing.
 		rows, err := store.QueryPerformance(ctx, port.UsageFilter{OrgIDs: []model.OrgID{}}, port.PerformanceTotal)
 		require.NoError(t, err)

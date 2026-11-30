@@ -73,27 +73,34 @@ func (h *Handler) platformHealth(ctx context.Context, orgIDs []model.OrgID, tena
 		e.Providers++
 		orgsOf[key][p.OrgID()] = true
 	}
-	read := func(from time.Time) []port.Performance {
+	read := func(from time.Time) ([]port.Performance, bool) {
 		rows, err := h.usageStore.QueryPerformance(ctx, port.UsageFilter{OrgIDs: orgIDs, Since: &from}, port.PerformanceByProvider)
 		if err != nil {
 			slog.WarnContext(ctx, "could not read the performance of the tenant", slogx.Error(err))
-			health.EndpointsRead = false
+			return nil, false
 		}
-		return rows
+		return rows, true
 	}
-	if len(endpoints) > 0 {
-		for _, row := range read(since) {
-			if row.Key == "" {
-				// The pipeline refusals reached no provider.
-				continue
-			}
-			if e, ok := endpoints[endpointOf[row.Key]]; ok {
-				e.Period.Add(row)
-			}
-			health.Total.Add(row)
+	// The period's calls: the endpoints' figures and the tenant's latency,
+	// whether or not a provider is still active.
+	period, ok := read(since)
+	health.EndpointsRead = health.EndpointsRead && ok
+	health.TotalRead = ok
+	for _, row := range period {
+		if row.Key == "" {
+			// The pipeline refusals reached no provider.
+			continue
 		}
-		recentFrom := now.Add(-thresholds.Window)
-		for _, row := range read(recentFrom) {
+		if e, ok := endpoints[endpointOf[row.Key]]; ok {
+			e.Period.Add(row)
+		}
+		health.Total.Add(row)
+	}
+	// The health window's calls judge each endpoint; unread, every endpoint
+	// stays unknown.
+	if len(endpoints) > 0 {
+		recent, _ := read(now.Add(-thresholds.Window))
+		for _, row := range recent {
 			if e, ok := endpoints[endpointOf[row.Key]]; ok {
 				e.RecentCalls += row.Requests + row.ProviderFailures
 				e.RecentFailures += row.ProviderFailures

@@ -121,7 +121,7 @@ func ProxyHealthPage(vmodel ProxyHealthPageVModel) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				if d, ok := h.Total.Latency.Quantile(0.95); ok && h.EndpointsRead {
+				if d, ok := h.Total.Latency.Quantile(0.95); ok && h.TotalRead {
 					templ_7745c5c3_Err = commonComp.KPI(commonComp.KPIProps{
 						Label: i18n.T(ctx, "admin.health.kpi.p95"),
 						Value: commonComp.FormatLatency(ctx, d),
