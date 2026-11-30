@@ -247,7 +247,7 @@
   "org.usage.performance.latency_note": "première réponse du fournisseur",
   "org.usage.performance.not_measured": "aucune requête mesurée",
   "org.usage.performance.error_rate": "Taux d'erreur",
-  "org.usage.performance.error_rate_note": "%s appels en échec sur %s",
+  "org.usage.performance.error_rate_note": {"one": "%d appel en échec sur %d", "other": "%d appels en échec sur %d"},
   "org.usage.performance.no_calls": "aucun appel à un fournisseur",
   "org.usage.performance.refusals": "Refus des pipelines",
   "org.usage.performance.refusals_note": "requêtes arrêtées avant tout fournisseur",

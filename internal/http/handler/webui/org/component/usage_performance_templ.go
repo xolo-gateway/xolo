@@ -98,7 +98,7 @@ func UsagePerformanceSection(perf UsagePerformance) templ.Component {
 					templ_7745c5c3_Err = common.KPI(common.KPIProps{
 						Label: i18n.T(ctx, "org.usage.performance.error_rate"),
 						Value: percentValue(ctx, rate),
-						Note:  i18n.T(ctx, "org.usage.performance.error_rate_note", common.FormatCount(ctx, perf.Total.ProviderFailures), common.FormatCount(ctx, perf.Total.Requests+perf.Total.ProviderFailures)),
+						Note:  i18n.T(ctx, "org.usage.performance.error_rate_note", perf.Total.ProviderFailures, perf.Total.Requests+perf.Total.ProviderFailures),
 					}).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err

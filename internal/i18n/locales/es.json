@@ -247,7 +247,7 @@
   "org.usage.performance.latency_note": "primera respuesta del proveedor",
   "org.usage.performance.not_measured": "ninguna solicitud medida",
   "org.usage.performance.error_rate": "Tasa de error",
-  "org.usage.performance.error_rate_note": "%s llamadas fallidas de %s",
+  "org.usage.performance.error_rate_note": {"one": "%d llamada fallida de %d", "other": "%d llamadas fallidas de %d"},
   "org.usage.performance.no_calls": "ninguna llamada a un proveedor",
   "org.usage.performance.refusals": "Rechazos de pipelines",
   "org.usage.performance.refusals_note": "solicitudes detenidas antes de cualquier proveedor",

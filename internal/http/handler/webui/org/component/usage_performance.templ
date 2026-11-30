@@ -26,7 +26,7 @@ templ UsagePerformanceSection(perf UsagePerformance) {
 				@common.KPI(common.KPIProps{
 					Label: i18n.T(ctx, "org.usage.performance.error_rate"),
 					Value: percentValue(ctx, rate),
-					Note:  i18n.T(ctx, "org.usage.performance.error_rate_note", common.FormatCount(ctx, perf.Total.ProviderFailures), common.FormatCount(ctx, perf.Total.Requests+perf.Total.ProviderFailures)),
+					Note:  i18n.T(ctx, "org.usage.performance.error_rate_note", perf.Total.ProviderFailures, perf.Total.Requests+perf.Total.ProviderFailures),
 				})
 			} else {
 				@common.KPIPending(i18n.T(ctx, "org.usage.performance.error_rate"), i18n.T(ctx, "org.usage.performance.no_calls"))

@@ -247,7 +247,7 @@
   "org.usage.performance.latency_note": "first response from the provider",
   "org.usage.performance.not_measured": "no measured request",
   "org.usage.performance.error_rate": "Error rate",
-  "org.usage.performance.error_rate_note": "%s failed calls out of %s",
+  "org.usage.performance.error_rate_note": {"one": "%d failed call out of %d", "other": "%d failed calls out of %d"},
   "org.usage.performance.no_calls": "no call to a provider",
   "org.usage.performance.refusals": "Pipeline refusals",
   "org.usage.performance.refusals_note": "requests stopped before any provider",

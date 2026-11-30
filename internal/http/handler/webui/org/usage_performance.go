@@ -39,14 +39,19 @@ func (h *Handler) usagePerformance(ctx context.Context, org model.Organization, 
 	perf.SeriesRead, perf.ByModelRead, perf.ByProviderRead = seriesRead, byModelRead, byProviderRead
 	perf.Series = common.BuildPerformanceSeries(ctx, perDay, since, time.Now(), rangeParam)
 
+	// A name that cannot be read leaves its row under its id.
 	modelNames := map[string]string{}
-	if models, err := h.providerStore.ListLLMModels(ctx, org.ID()); err == nil {
+	if models, err := h.providerStore.ListLLMModels(ctx, org.ID()); err != nil {
+		slog.WarnContext(ctx, "could not name the models of the performance breakdown", slogx.Error(err))
+	} else {
 		for _, m := range models {
 			modelNames[string(m.ID())] = m.ProxyName()
 		}
 	}
 	providerNames := map[string]string{}
-	if providers, err := h.providerStore.ListProviders(ctx, org.ID()); err == nil {
+	if providers, err := h.providerStore.ListProviders(ctx, org.ID()); err != nil {
+		slog.WarnContext(ctx, "could not name the providers of the performance breakdown", slogx.Error(err))
+	} else {
 		for _, p := range providers {
 			providerNames[string(p.ID())] = p.Name()
 		}

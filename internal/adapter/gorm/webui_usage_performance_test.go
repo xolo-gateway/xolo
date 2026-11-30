@@ -53,13 +53,13 @@ func TestUsagePagePerformance(t *testing.T) {
 		// The whole organization: 11 calls, one failed.
 		page := body(f.owner, "/orgs/acme/usage?range=7d")
 		section := performanceSection(page)
-		for _, want := range []string{"Latence p95", "1 appels en échec sur 11", "9,1 %", "team-model", "org-model"} {
+		for _, want := range []string{"Latence p95", "1 appel en échec sur 11", "9,1 %", "team-model", "org-model"} {
 			require.Contains(t, section, want)
 		}
 
 		// The team: its 4 calls, none failed, and its model only.
 		teamPage := body(f.owner, "/orgs/acme/usage?range=7d&team="+string(f.team.ID()))
-		require.Contains(t, teamPage, "0 appels en échec sur 4")
+		require.Contains(t, teamPage, "0 appel en échec sur 4")
 		require.Contains(t, performanceSection(teamPage), "team-model")
 		require.NotContains(t, performanceSection(teamPage), "org-model")
 
@@ -75,7 +75,7 @@ func TestUsagePagePerformance(t *testing.T) {
 		require.NoError(t, store.CreateRole(ctx, teamReader))
 		require.NoError(t, store.SetTeamMember(ctx, f.team.ID(), readerMembership.ID(), []model.RoleID{teamReader.ID()}))
 		readerPage := body(reader, "/orgs/acme/usage?range=7d")
-		require.Contains(t, readerPage, "0 appels en échec sur 4")
+		require.Contains(t, readerPage, "0 appel en échec sur 4")
 		require.Contains(t, performanceSection(readerPage), "team-model")
 		require.NotContains(t, performanceSection(readerPage), "org-model")
 	})
