@@ -62,7 +62,11 @@ templ ProxyHealthPage(vmodel ProxyHealthPageVModel) {
 					@commonComp.SectionTitle() {
 						{ i18n.T(ctx, "admin.health.upstream.title") }
 					}
-					<span class="ml-auto text-xs text-muted-foreground">{ i18n.T(ctx, "admin.health.upstream.note", int(h.HealthWindow.Minutes())) }</span>
+					if h.EndpointsRead && !h.HealthRead {
+						<span class="ml-auto text-xs text-warning">{ i18n.T(ctx, "admin.health.upstream.health_unreadable") }</span>
+					} else {
+						<span class="ml-auto text-xs text-muted-foreground">{ i18n.T(ctx, "admin.health.upstream.note", int(h.HealthWindow.Minutes())) }</span>
+					}
 				}
 				if !h.EndpointsRead {
 					@commonComp.SectionEmpty(commonComp.EmptyStateProps{Icon: icon.Server, Title: i18n.T(ctx, "admin.health.unreadable_title"), Description: i18n.T(ctx, "admin.health.unreadable_description")})

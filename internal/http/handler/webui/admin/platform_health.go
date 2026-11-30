@@ -98,8 +98,10 @@ func (h *Handler) platformHealth(ctx context.Context, orgIDs []model.OrgID, tena
 	}
 	// The health window's calls judge each endpoint; unread, every endpoint
 	// stays unknown.
+	health.HealthRead = true
 	if len(endpoints) > 0 {
-		recent, _ := read(now.Add(-thresholds.Window))
+		recent, ok := read(now.Add(-thresholds.Window))
+		health.HealthRead = ok
 		for _, row := range recent {
 			if e, ok := endpoints[endpointOf[row.Key]]; ok {
 				e.RecentCalls += row.Requests + row.ProviderFailures

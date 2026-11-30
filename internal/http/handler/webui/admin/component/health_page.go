@@ -20,8 +20,11 @@ type ProxyHealthPageVModel struct {
 // it could be read.
 type PlatformHealth struct {
 	Window time.Duration
-	// HealthWindow is the period the health of an endpoint is judged on.
+	// HealthWindow is the period the health of an endpoint is judged on;
+	// HealthRead reports whether its calls could be read; unread, every
+	// endpoint is unknown.
 	HealthWindow time.Duration
+	HealthRead   bool
 
 	EndpointsRead bool
 	Endpoints     []Endpoint

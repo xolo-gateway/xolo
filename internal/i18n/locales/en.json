@@ -1379,6 +1379,7 @@
   "admin.health.kpi.p95_note": "first response from the providers",
   "admin.health.kpi.incidents": "Open incidents",
   "admin.health.kpi.incidents_note": {"one": "in %d organization", "other": "in %d organizations"},
+  "admin.health.upstream.health_unreadable": "recent health could not be read",
   "admin.health.upstream.note": "health over the last %d min",
   "admin.health.upstream.col_endpoint": "Endpoint",
   "admin.health.upstream.col_state": "Health",
