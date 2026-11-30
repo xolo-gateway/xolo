@@ -1,0 +1,187 @@
+package component
+
+import (
+	"github.com/xolo-gateway/xolo/internal/core/port"
+	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/chart"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/icon"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/table"
+	"github.com/xolo-gateway/xolo/internal/i18n"
+)
+
+// UsagePerformanceSection renders the performance of the requests of the
+// usage page: the KPI band, the latency and error rate over the period, and
+// their breakdown by model and by provider (#267).
+templ UsagePerformanceSection(perf UsagePerformance, rangeParam string) {
+	<h2 class="text-sm font-semibold">{ i18n.T(ctx, "org.usage.performance.title") }</h2>
+	@common.KPIBand(common.KPIBandProps{Class: "grid-cols-2 md:grid-cols-3 2xl:grid-cols-5"}) {
+		@latencyKPI(i18n.T(ctx, "org.usage.performance.p50"), perf.Total, 0.5)
+		@latencyKPI(i18n.T(ctx, "org.usage.performance.p95"), perf.Total, 0.95)
+		if rate, ok := perf.Total.ErrorRate(); ok {
+			@common.KPI(common.KPIProps{
+				Label: i18n.T(ctx, "org.usage.performance.error_rate"),
+				Value: percentValue(ctx, rate),
+				Note:  i18n.T(ctx, "org.usage.performance.error_rate_note", common.FormatCount(ctx, perf.Total.ProviderFailures), common.FormatCount(ctx, perf.Total.Requests+perf.Total.ProviderFailures)),
+			})
+		} else {
+			@common.KPIPending(i18n.T(ctx, "org.usage.performance.error_rate"), i18n.T(ctx, "org.usage.performance.no_calls"))
+		}
+		@common.KPI(common.KPIProps{
+			Label: i18n.T(ctx, "org.usage.performance.refusals"),
+			Value: common.FormatCount(ctx, perf.Total.Refusals),
+			Note:  i18n.T(ctx, "org.usage.performance.refusals_note"),
+		})
+		if tps, ok := perf.Total.Throughput(); ok {
+			@common.KPI(common.KPIProps{
+				Label: i18n.T(ctx, "org.usage.performance.throughput"),
+				Value: i18n.T(ctx, "org.usage.performance.throughput_value", common.FormatDecimal(ctx, tps, 1)),
+				Note:  i18n.T(ctx, "org.usage.performance.throughput_note"),
+			})
+		} else {
+			@common.KPIPending(i18n.T(ctx, "org.usage.performance.throughput"), i18n.T(ctx, "org.usage.performance.no_stream"))
+		}
+	}
+	{{ trueVal := true }}
+	<div class="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+		@common.Section() {
+			@common.SectionHeader() {
+				@common.SectionTitle() {
+					{ i18n.T(ctx, "org.usage.performance.latency_chart") }
+				}
+				<span class="ml-auto text-xs text-muted-foreground">{ i18n.T(ctx, "org.usage.performance.latency_chart_note") }</span>
+			}
+			if perf.Total.Latency.Count() > 0 {
+				@common.SectionBody() {
+					@chart.Chart(chart.Props{
+						Variant:     chart.VariantBar,
+						ShowXLabels: true,
+						ShowYLabels: true,
+						ShowYGrid:   true,
+						ShowLegend:  true,
+						BeginAtZero: &trueVal,
+						Class:       "h-64",
+						Data: chart.Data{
+							Labels: perf.Series.Labels,
+							Datasets: []chart.Dataset{
+								{Label: i18n.T(ctx, "org.usage.performance.p50"), Data: perf.Series.P50, BackgroundColor: common.ChartColor(2)},
+								{Label: i18n.T(ctx, "org.usage.performance.p95"), Data: perf.Series.P95, BackgroundColor: common.ChartColor(1)},
+							},
+						},
+					})
+				}
+			} else {
+				@common.SectionEmpty(common.EmptyStateProps{
+					Icon:        icon.Timer,
+					Title:       i18n.T(ctx, "org.usage.performance.empty_title"),
+					Description: i18n.T(ctx, "org.usage.performance.empty_description"),
+				})
+			}
+		}
+		@common.Section() {
+			@common.SectionHeader() {
+				@common.SectionTitle() {
+					{ i18n.T(ctx, "org.usage.performance.error_chart") }
+				}
+			}
+			if perf.Total.Requests+perf.Total.ProviderFailures > 0 {
+				@common.SectionBody() {
+					@chart.Chart(chart.Props{
+						Variant:     chart.VariantBar,
+						ShowXLabels: true,
+						ShowYLabels: true,
+						ShowYGrid:   true,
+						ShowLegend:  false,
+						BeginAtZero: &trueVal,
+						Class:       "h-64",
+						Data: chart.Data{
+							Labels: perf.Series.Labels,
+							Datasets: []chart.Dataset{
+								{Label: i18n.T(ctx, "org.usage.performance.error_rate"), Data: perf.Series.ErrorRate, BackgroundColor: common.ChartColor(4)},
+							},
+						},
+					})
+				}
+			} else {
+				@common.SectionEmpty(common.EmptyStateProps{
+					Icon:        icon.ChartColumn,
+					Title:       i18n.T(ctx, "org.usage.performance.empty_title"),
+					Description: i18n.T(ctx, "org.usage.performance.empty_description"),
+				})
+			}
+		}
+	</div>
+	<div class="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+		@performanceTable(i18n.T(ctx, "org.usage.performance.by_model"), i18n.T(ctx, "org.usage.performance.col_model"), perf.ByModel)
+		@performanceTable(i18n.T(ctx, "org.usage.performance.by_provider"), i18n.T(ctx, "org.usage.performance.col_provider"), perf.ByProvider)
+	</div>
+}
+
+templ latencyKPI(label string, perf port.Performance, q float64) {
+	if d, ok := perf.Latency.Quantile(q); ok {
+		@common.KPI(common.KPIProps{Label: label, Value: common.FormatLatency(ctx, d), Note: i18n.T(ctx, "org.usage.performance.latency_note")})
+	} else {
+		@common.KPIPending(label, i18n.T(ctx, "org.usage.performance.not_measured"))
+	}
+}
+
+templ performanceTable(title, nameColumn string, rows []PerformanceRow) {
+	@common.Section() {
+		@common.SectionHeader() {
+			@common.SectionTitle() {
+				{ title }
+			}
+		}
+		if len(rows) == 0 {
+			@common.SectionEmpty(common.EmptyStateProps{
+				Icon:        icon.Gauge,
+				Title:       i18n.T(ctx, "org.usage.performance.empty_title"),
+				Description: i18n.T(ctx, "org.usage.performance.empty_description"),
+			})
+		} else {
+			<div class="overflow-x-auto">
+				@table.Table() {
+					@table.Header() {
+						@table.Head() {
+							{ nameColumn }
+						}
+						@table.Head(table.HeadProps{Class: "text-right"}) {
+							{ i18n.T(ctx, "org.usage.performance.col_calls") }
+						}
+						@table.Head(table.HeadProps{Class: "text-right"}) {
+							{ i18n.T(ctx, "org.usage.performance.p95") }
+						}
+						@table.Head(table.HeadProps{Class: "text-right"}) {
+							{ i18n.T(ctx, "org.usage.performance.error_rate") }
+						}
+					}
+					@table.Body() {
+						for _, row := range rows {
+							@table.Row() {
+								@table.Cell(table.CellProps{Class: "font-mono text-xs"}) {
+									{ row.Name }
+								}
+								@table.Cell(table.CellProps{Class: "text-right tnum"}) {
+									{ common.FormatCount(ctx, row.Requests+row.ProviderFailures) }
+								}
+								@table.Cell(table.CellProps{Class: "text-right tnum"}) {
+									if d, ok := row.Latency.Quantile(0.95); ok {
+										{ common.FormatLatency(ctx, d) }
+									} else {
+										<span class="text-muted-foreground">—</span>
+									}
+								}
+								@table.Cell(table.CellProps{Class: "text-right tnum"}) {
+									if rate, ok := row.ErrorRate(); ok {
+										{ percentValue(ctx, rate) }
+									} else {
+										<span class="text-muted-foreground">—</span>
+									}
+								}
+							}
+						}
+					}
+				}
+			</div>
+		}
+	}
+}

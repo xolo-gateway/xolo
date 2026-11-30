@@ -292,6 +292,7 @@ templ OrgUsagePage(vmodel OrgUsagePageVModel) {
 					}
 				}
 			}
+			@UsagePerformanceSection(vmodel.Performance, vmodel.Range)
 			<!-- Usage records table -->
 			@common.Section() {
 				@common.SectionHeader() {
