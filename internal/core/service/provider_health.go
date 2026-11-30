@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 
@@ -53,13 +54,13 @@ func (s *ProviderHealthService) Thresholds() model.ProviderHealthThresholds { re
 
 // OrgHealth returns the health of every active provider of the organization.
 // A provider without enough recent calls is unknown. The result is kept a
-// few seconds.
+// few seconds; the map returned is a copy, the caller's to change.
 func (s *ProviderHealthService) OrgHealth(ctx context.Context, orgID model.OrgID) (map[model.ProviderID]ProviderHealth, error) {
 	now := s.now()
 	s.mu.Lock()
 	if entry, ok := s.cache[orgID]; ok && now.Sub(entry.at) < providerHealthTTL {
 		s.mu.Unlock()
-		return entry.health, nil
+		return maps.Clone(entry.health), nil
 	}
 	s.mu.Unlock()
 
@@ -92,9 +93,16 @@ func (s *ProviderHealthService) OrgHealth(ctx context.Context, orgID model.OrgID
 	}
 
 	s.mu.Lock()
+	// The entries of the organizations nobody looked at since they expired
+	// go: the cache holds the organizations seen over the last TTL only.
+	for id, entry := range s.cache {
+		if now.Sub(entry.at) >= providerHealthTTL {
+			delete(s.cache, id)
+		}
+	}
 	s.cache[orgID] = providerHealthEntry{at: now, health: health}
 	s.mu.Unlock()
-	return health, nil
+	return maps.Clone(health), nil
 }
 
 // OrgState returns the worst health of the organization's active providers,

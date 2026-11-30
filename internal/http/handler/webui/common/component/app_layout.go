@@ -266,6 +266,9 @@ type AppLayoutVModel struct {
 	// the current context.
 	NavGroups []NavGroup
 
+	// ProxyStatus is the health the header shows. Left unknown, the header
+	// shows the one of the organization of the page (see
+	// SetProxyStatusResolver): a page can replace it, not hide it.
 	ProxyStatus ProxyStatus
 
 	HomeLink string

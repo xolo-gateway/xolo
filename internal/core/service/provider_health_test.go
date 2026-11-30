@@ -72,8 +72,18 @@ func TestProviderHealthService(t *testing.T) {
 	if usage.reads != 1 {
 		t.Errorf("reads = %d, want the health kept between two calls", usage.reads)
 	}
+	health[up.ID()] = ProviderHealth{State: model.ProviderHealthDown}
+	if again, _ := svc.OrgHealth(context.Background(), org); again[up.ID()].State != model.ProviderHealthOperational {
+		t.Error("a caller changing the map it got changed the cache")
+	}
 	now = now.Add(time.Minute)
-	if _, err := svc.OrgHealth(context.Background(), org); err != nil || usage.reads != 2 {
+	if _, err := svc.OrgHealth(context.Background(), "org-2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := svc.cache[org]; kept {
+		t.Error("an expired entry is kept once another organization is read")
+	}
+	if _, err := svc.OrgHealth(context.Background(), org); err != nil || usage.reads != 3 {
 		t.Errorf("reads = %d, want the health read again once it expired", usage.reads)
 	}
 }

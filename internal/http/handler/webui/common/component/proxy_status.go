@@ -14,7 +14,9 @@ type ProxyStatusResolver func(ctx context.Context, orgID model.OrgID) (ProxyStat
 var proxyStatusResolver atomic.Pointer[ProxyStatusResolver]
 
 // SetProxyStatusResolver installs the resolver of the header's health badge.
-// Set once, at startup: without one, the badge is not shown.
+// Set once, at startup: without one, the badge is not shown. It is a process
+// global: a test installing one must not run in parallel with another that
+// renders the layout, and must remove it once done.
 func SetProxyStatusResolver(resolver ProxyStatusResolver) {
 	if resolver == nil {
 		proxyStatusResolver.Store(nil)

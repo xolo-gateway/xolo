@@ -51,8 +51,6 @@ func (h *Handler) WithTeams(teams port.TeamStore) *Handler {
 	return h
 }
 
-// WithCatalog lets the provider pages import from the open model catalog,
-// the models imported remembering their entry in origins.
 // WithProviderHealth gives the organization pages the service judging the
 // health of the providers.
 func (h *Handler) WithProviderHealth(health *service.ProviderHealthService) *Handler {
@@ -60,6 +58,8 @@ func (h *Handler) WithProviderHealth(health *service.ProviderHealthService) *Han
 	return h
 }
 
+// WithCatalog lets the provider pages import from the open model catalog,
+// the models imported remembering their entry in origins.
 func (h *Handler) WithCatalog(source *catalog.Source, origins port.CatalogOriginStore) *Handler {
 	h.orgHandler.SetCatalog(source)
 	h.orgHandler.SetCatalogOrigins(origins)
