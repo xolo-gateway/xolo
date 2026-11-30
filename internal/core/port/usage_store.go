@@ -351,6 +351,9 @@ func (p *Performance) Add(other Performance) {
 // PipelineUsageFilter selects the pipelines whose usage QueryPipelineUsage
 // returns. Unset fields do not filter.
 type PipelineUsageFilter struct {
+	// OrgID keeps one organization. Empty, the reads span every
+	// organization, which only a filter on one member may do (UserID): the
+	// pipelines of a member's personal models run in all of theirs.
 	OrgID model.OrgID
 	// UserID keeps the requests of one member, TeamID those charged to one
 	// team.

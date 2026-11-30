@@ -371,6 +371,8 @@ type VirtualModelsPageVModel struct {
 	Selected model.VirtualModel
 	// SelectedTeams are the teams granted the selected model.
 	SelectedTeams []model.Team
+	// SelectedStats is what the selected model's pipeline did over 30 days.
+	SelectedStats PipelineStats
 	BaseURL       string
 	Success       string
 	Error         string

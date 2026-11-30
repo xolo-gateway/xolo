@@ -191,9 +191,14 @@ func (s *Store) QueryPipelineUsage(ctx context.Context, filter port.PipelineUsag
 		Runs, Refusals     int64
 		AddedLatency       LatencyColumns `gorm:"embedded;embeddedPrefix:added_latency_"`
 	}
+	if filter.OrgID == "" && filter.UserID == nil {
+		return nil, errors.New("reading the pipelines of every organization needs a member")
+	}
 	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {
-		query := db.Model(&PipelineDaily{}).Select(strings.Join(selects, ", ")).
-			Where("org_id = ?", string(filter.OrgID))
+		query := db.Model(&PipelineDaily{}).Select(strings.Join(selects, ", "))
+		if filter.OrgID != "" {
+			query = query.Where("org_id = ?", string(filter.OrgID))
+		}
 		if !filter.Since.IsZero() {
 			query = query.Where("day >= ?", usageDay(filter.Since))
 		}

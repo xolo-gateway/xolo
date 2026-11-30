@@ -158,14 +158,7 @@ templ personalModelDetail(vmodel PersonalModelsPageVModel) {
 				@common.InlineStat(i18n.T(ctx, "profile.personal_models.stat.edges"), common.ToneNeutral) {
 					{ strconv.Itoa(orgcomponent.GraphEdgeCount(vm.Graph())) }
 				}
-				<!-- Mêmes colonnes en attente que côté organisation : l'usage n'est
-				pas encore agrégé par modèle virtuel (lot 7 du plan). -->
-				@common.InlineStat(i18n.T(ctx, "profile.personal_models.stat.calls_30d"), common.ToneNeutral) {
-					@common.PendingValue(i18n.T(ctx, "profile.personal_models.stat.calls_pending"))
-				}
-				@common.InlineStat(i18n.T(ctx, "profile.personal_models.stat.latency_p50"), common.ToneNeutral) {
-					@common.PendingValue(i18n.T(ctx, "profile.personal_models.stat.latency_pending"))
-				}
+				@orgcomponent.PipelineStatsRow(vmodel.SelectedStats)
 			</div>
 		}
 	}
