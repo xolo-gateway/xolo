@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
+	"strings"
 
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -51,6 +52,18 @@ func authorizeProjections(ctx context.Context, ownership model.OwnershipPolicy, 
 	localeOf, choosingLocale := model.LocaleChange(ctx)
 	for _, change := range changes {
 		family := change.id.family
+		// The settings of a team come and go with it: their creation and
+		// their removal are the team's.
+		if family == model.FamilyTeamSettings && (change.stored == nil || change.want == nil) {
+			family = model.FamilyTeam
+		}
+		// A member added to, suspended in or removed from a team carries
+		// their roles on it: when nothing of the settings changes but the
+		// roles of members whose membership of the team changes too, the
+		// change is the members' authority's.
+		if family == model.FamilyTeamSettings && differsOnlyIn(change, "member_roles") && rolesFollowMemberships(change, changes) {
+			family = model.FamilyTeamMembership
+		}
 		if ownership.Allows(family, authority) {
 			continue
 		}
@@ -71,6 +84,87 @@ func authorizeProjections(ctx context.Context, ownership model.OwnershipPolicy, 
 		return errors.Wrapf(port.ErrOwnershipDenied, "%s", family)
 	}
 	return nil
+}
+
+// differsOnlyIn reports whether a change keeps every field of a
+// representation but field.
+func differsOnlyIn(change projectionChange, field string) bool {
+	if change.stored == nil || change.want == nil {
+		return false
+	}
+	var stored, want map[string]json.RawMessage
+	if json.Unmarshal([]byte(change.stored.Representation), &stored) != nil || json.Unmarshal([]byte(change.want.Representation), &want) != nil {
+		return false
+	}
+	delete(stored, field)
+	delete(want, field)
+	return maps.EqualFunc(stored, want, func(x, y json.RawMessage) bool { return bytes.Equal(x, y) })
+}
+
+// rolesFollowMemberships reports whether every member whose team roles a
+// change of team settings changes has their membership of that team changed
+// in the same transaction.
+func rolesFollowMemberships(settings projectionChange, changes []projectionChange) bool {
+	stored, ok := memberRoles(settings.stored)
+	if !ok {
+		return false
+	}
+	want, ok := memberRoles(settings.want)
+	if !ok {
+		return false
+	}
+	moved := map[string]bool{}
+	for _, change := range changes {
+		if change.id.family == model.FamilyTeamMembership && change.id.tenantID == settings.id.tenantID {
+			if user, found := strings.CutPrefix(change.id.key, settings.id.key+":"); found {
+				moved[user] = true
+			}
+		}
+	}
+	changed := 0
+	for user := range unionKeys(stored, want) {
+		if bytes.Equal(stored[user], want[user]) {
+			continue
+		}
+		if !moved[user] {
+			return false
+		}
+		changed++
+	}
+	return changed > 0
+}
+
+// memberRoles returns the team roles of each member of a team settings
+// representation, by user.
+func memberRoles(p *ProvisioningProjection) (map[string]json.RawMessage, bool) {
+	if p == nil {
+		return nil, false
+	}
+	var rep struct {
+		MemberRoles []struct {
+			UserID  string          `json:"user_id"`
+			RoleIDs json.RawMessage `json:"role_ids"`
+		} `json:"member_roles"`
+	}
+	if json.Unmarshal([]byte(p.Representation), &rep) != nil {
+		return nil, false
+	}
+	roles := make(map[string]json.RawMessage, len(rep.MemberRoles))
+	for _, m := range rep.MemberRoles {
+		roles[m.UserID] = m.RoleIDs
+	}
+	return roles, true
+}
+
+func unionKeys(a, b map[string]json.RawMessage) map[string]bool {
+	keys := make(map[string]bool, len(a)+len(b))
+	for k := range a {
+		keys[k] = true
+	}
+	for k := range b {
+		keys[k] = true
+	}
+	return keys
 }
 
 // differsOnlyByLocale reports whether a change keeps a member and every

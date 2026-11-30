@@ -1,6 +1,7 @@
 package org
 
 import (
+	"github.com/xolo-gateway/xolo/internal/core/model"
 	"net/http"
 
 	"github.com/xolo-gateway/xolo/internal/catalog"
@@ -19,12 +20,14 @@ type pluginManagerIface interface {
 
 // Handler serves the org-admin section: /orgs/{orgSlug}/admin/
 type Handler struct {
-	mux                 *http.ServeMux
-	orgStore            port.OrgStore
-	roleStore           port.RoleStore
-	providerStore       port.ProviderStore
-	virtualModelStore   port.VirtualModelStore
-	providerHealth      *service.ProviderHealthService
+	mux               *http.ServeMux
+	orgStore          port.OrgStore
+	roleStore         port.RoleStore
+	providerStore     port.ProviderStore
+	virtualModelStore port.VirtualModelStore
+	providerHealth    *service.ProviderHealthService
+	// ownership is the write authority of each family, see SetOwnership.
+	ownership           model.OwnershipPolicy
 	middlewareStore     port.MiddlewareStore
 	usageStore          port.UsageStore
 	inviteStore         port.InviteStore

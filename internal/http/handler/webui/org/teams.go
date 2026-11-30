@@ -179,7 +179,7 @@ func (h *Handler) getTeamsPage(w http.ResponseWriter, r *http.Request) {
 		AppLayoutVModel: h.teamLayout(ctx, scope.org),
 		Org:             scope.org,
 		Teams:           rows,
-		CanEdit:         scope.perms.Has(rbac.PermTeamsWrite),
+		CanEdit:         scope.perms.Has(rbac.PermTeamsWrite) && h.writesLocally(model.FamilyTeam),
 		Success:         r.URL.Query().Get("success"),
 	})).ServeHTTP(w, r)
 }
@@ -191,6 +191,11 @@ func (h *Handler) getNewTeamPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if !scope.perms.Has(rbac.PermTeamsWrite) {
 		forbidden(w)
+		return
+	}
+	// The team itself is the control plane's: say so before any form.
+	if !h.writesLocally(model.FamilyTeam) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
 		return
 	}
 	h.renderTeamForm(w, r, scope.org, component.TeamFormVModel{})
@@ -210,6 +215,11 @@ func (h *Handler) createTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	if !scope.perms.Has(rbac.PermTeamsWrite) {
 		forbidden(w)
+		return
+	}
+	// The team itself is the control plane's: say so before any form.
+	if !h.writesLocally(model.FamilyTeam) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -378,15 +388,21 @@ func (h *Handler) renderTeamPage(w http.ResponseWriter, r *http.Request, scope t
 	}
 
 	vmodel := component.TeamPageVModel{
-		AppLayoutVModel:     h.teamLayout(ctx, org, common.BreadcrumbItem{Label: team.Name()}),
-		Org:                 org,
-		Team:                team,
-		Success:             success,
-		Error:               formErr,
-		CanEditTeam:         scope.perms.Has(rbac.PermTeamsWrite),
-		CanManageMembers:    scope.can(rbac.PermMembersWrite),
-		CanEditTeamBudget:   scope.perms.Has(rbac.PermQuotaWrite),
-		CanSplitBudget:      scope.can(rbac.PermQuotaWrite),
+		AppLayoutVModel:   h.teamLayout(ctx, org, common.BreadcrumbItem{Label: team.Name()}),
+		Org:               org,
+		Team:              team,
+		Success:           success,
+		Error:             formErr,
+		CanEditTeam:       scope.perms.Has(rbac.PermTeamsWrite),
+		IdentityManaged:   !h.writesLocally(model.FamilyTeam),
+		SettingsManaged:   !h.writesLocally(model.FamilyTeamSettings),
+		MembersManaged:    !h.writesLocally(model.FamilyTeamMembership),
+		CanManageMembers:  scope.can(rbac.PermMembersWrite) && h.writesLocally(model.FamilyTeamMembership),
+		CanEditTeamBudget: scope.perms.Has(rbac.PermQuotaWrite) && h.writesLocally(model.FamilyQuota),
+		CanSplitBudget:    scope.can(rbac.PermQuotaWrite) && h.writesLocally(model.FamilyQuota),
+		// Sharing the envelope equally is a setting of the team, not of its
+		// budget.
+		CanShareBudget:      scope.can(rbac.PermQuotaWrite) && h.writesLocally(model.FamilyTeamSettings),
 		CanReadBudget:       scope.can(rbac.PermQuotaRead),
 		ModelOptions:        options,
 		SelectedModels:      selectedModels,
@@ -417,14 +433,24 @@ func (h *Handler) updateTeam(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
 		return
 	}
-	name := strings.TrimSpace(r.FormValue("name"))
-	if name == "" {
-		h.renderTeamPage(w, r, scope, "", i18n.T(r.Context(), "org.errors.teams.name_required"))
+	// The parts the control plane owns are left as they are: their fields
+	// are read-only, and a browser does not send a disabled field.
+	identityLocal, settingsLocal := h.writesLocally(model.FamilyTeam), h.writesLocally(model.FamilyTeamSettings)
+	if !identityLocal && !settingsLocal {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
 		return
 	}
-	slug := strings.TrimSpace(r.FormValue("slug"))
-	if slug == "" {
-		slug = scope.team.Slug()
+	name, slug := scope.team.Name(), scope.team.Slug()
+	if identityLocal {
+		name = strings.TrimSpace(r.FormValue("name"))
+		if name == "" {
+			h.renderTeamPage(w, r, scope, "", i18n.T(r.Context(), "org.errors.teams.name_required"))
+			return
+		}
+		slug = strings.TrimSpace(r.FormValue("slug"))
+		if slug == "" {
+			slug = scope.team.Slug()
+		}
 	}
 	if slug != scope.team.Slug() {
 		if msg, err := h.teamSlugError(ctx, scope.org.ID(), slug); err != nil {
@@ -470,9 +496,11 @@ func (h *Handler) updateTeam(w http.ResponseWriter, r *http.Request) {
 	team := model.CopyTeam(scope.team)
 	team.SetSlug(slug)
 	team.SetName(name)
-	team.SetDescription(strings.TrimSpace(r.FormValue("description")))
-	team.SetModelGrants(grants)
-	team.SetMiddlewareIDs(mwIDs)
+	if settingsLocal {
+		team.SetDescription(strings.TrimSpace(r.FormValue("description")))
+		team.SetModelGrants(grants)
+		team.SetMiddlewareIDs(mwIDs)
+	}
 	if err := h.teamStore.SaveTeam(ctx, team); err != nil {
 		if webcommon.RejectLocked(w, r, err) {
 			return
@@ -518,6 +546,11 @@ func (h *Handler) setTeamStatus(w http.ResponseWriter, r *http.Request) {
 		forbidden(w)
 		return
 	}
+	// The team itself is the control plane's: say so before any form.
+	if !h.writesLocally(model.FamilyTeam) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
+		return
+	}
 	status, ok := formStatus(w, r)
 	if !ok {
 		return
@@ -547,6 +580,12 @@ func (h *Handler) setTeamMemberStatus(w http.ResponseWriter, r *http.Request) {
 		forbidden(w)
 		return
 	}
+	// The members of the team are the control plane's: say so before any
+	// store call, which may not see a change to refuse.
+	if !h.writesLocally(model.FamilyTeamMembership) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
+		return
+	}
 	member, ok := h.teamMember(w, r, scope)
 	if !ok {
 		return
@@ -574,6 +613,11 @@ func (h *Handler) deleteTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	if !scope.perms.Has(rbac.PermTeamsWrite) {
 		forbidden(w)
+		return
+	}
+	// The team itself is the control plane's: say so before any form.
+	if !h.writesLocally(model.FamilyTeam) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
 		return
 	}
 	if err := h.teamStore.DeleteTeam(ctx, scope.team.ID()); err != nil {
@@ -607,6 +651,15 @@ func (h *Handler) saveTeamBudget(w http.ResponseWriter, r *http.Request) {
 	canEnvelope, canSplit := scope.perms.Has(rbac.PermQuotaWrite), scope.can(rbac.PermQuotaWrite)
 	if !canEnvelope && !canSplit {
 		forbidden(w)
+		return
+	}
+	// The envelope and its cascade are the budget's (quota), the equal
+	// share a setting of the team (team_settings): each is written only when
+	// the web UI owns it, as its field is read-only otherwise.
+	quotaLocal, shareLocal := h.writesLocally(model.FamilyQuota), canSplit && h.writesLocally(model.FamilyTeamSettings)
+	canEnvelope, canSplit = canEnvelope && quotaLocal, canSplit && quotaLocal
+	if !canEnvelope && !canSplit && !shareLocal {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -644,13 +697,15 @@ func (h *Handler) saveTeamBudget(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	quota := model.NewQuota(model.QuotaScopeTeam, string(scope.team.ID()), orgCurrency(scope.org), daily, monthly, yearly)
-	quota.SetCascade(cascade)
-	if !h.saveQuotaChecked(w, r, quota, func(msg string) { h.renderTeamPage(w, r, scope, "", msg) }) {
-		return
+	if canEnvelope || canSplit {
+		quota := model.NewQuota(model.QuotaScopeTeam, string(scope.team.ID()), orgCurrency(scope.org), daily, monthly, yearly)
+		quota.SetCascade(cascade)
+		if !h.saveQuotaChecked(w, r, quota, func(msg string) { h.renderTeamPage(w, r, scope, "", msg) }) {
+			return
+		}
 	}
 
-	if canSplit {
+	if shareLocal {
 		share := r.FormValue("share_quota_equally") != ""
 		if share != scope.team.ShareQuotaEqually() {
 			team := model.CopyTeam(scope.team)
@@ -676,6 +731,12 @@ func (h *Handler) addTeamMember(w http.ResponseWriter, r *http.Request) {
 	}
 	if !scope.can(rbac.PermMembersWrite) {
 		forbidden(w)
+		return
+	}
+	// The members of the team are the control plane's: say so before any
+	// store call, which may not see a change to refuse.
+	if !h.writesLocally(model.FamilyTeamMembership) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -741,6 +802,12 @@ func (h *Handler) removeTeamMember(w http.ResponseWriter, r *http.Request) {
 	}
 	if !scope.can(rbac.PermMembersWrite) {
 		forbidden(w)
+		return
+	}
+	// The members of the team are the control plane's: say so before any
+	// store call, which may not see a change to refuse.
+	if !h.writesLocally(model.FamilyTeamMembership) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
 		return
 	}
 	member, ok := h.teamMember(w, r, scope)
@@ -818,13 +885,14 @@ func (h *Handler) renderTeamMemberPage(w http.ResponseWriter, r *http.Request, s
 		AppLayoutVModel: h.teamLayout(ctx, scope.org,
 			common.BreadcrumbItem{Label: scope.team.Name(), Href: teamURL(scope.org, scope.team)},
 			common.BreadcrumbItem{Label: name}),
-		Org:              scope.org,
-		Team:             scope.team,
-		Member:           member,
-		Success:          success,
-		Error:            formErr,
-		CanManageMembers: scope.can(rbac.PermMembersWrite),
-		CanSplitBudget:   scope.can(rbac.PermQuotaWrite),
+		Org:     scope.org,
+		Team:    scope.team,
+		Member:  member,
+		Success: success,
+		Error:   formErr,
+		// The roles of a member on the team are the team's settings.
+		CanManageMembers: scope.can(rbac.PermMembersWrite) && h.writesLocally(model.FamilyTeamSettings),
+		CanSplitBudget:   scope.can(rbac.PermQuotaWrite) && h.writesLocally(model.FamilyQuota),
 		Roles:            teamRoles,
 		AssignableRoles:  assignable,
 		SelectedRoles:    selected,
@@ -857,6 +925,11 @@ func (h *Handler) updateTeamMemberRoles(w http.ResponseWriter, r *http.Request) 
 	}
 	if !scope.can(rbac.PermMembersWrite) {
 		forbidden(w)
+		return
+	}
+	// A member's roles on the team are a setting of the team.
+	if !h.writesLocally(model.FamilyTeamSettings) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
 		return
 	}
 	member, ok := h.teamMember(w, r, scope)
@@ -907,6 +980,11 @@ func (h *Handler) saveTeamMemberBudget(w http.ResponseWriter, r *http.Request) {
 	}
 	if !scope.can(rbac.PermQuotaWrite) {
 		forbidden(w)
+		return
+	}
+	// A member's envelope is a budget.
+	if !h.writesLocally(model.FamilyQuota) {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
 		return
 	}
 	member, ok := h.teamMember(w, r, scope)

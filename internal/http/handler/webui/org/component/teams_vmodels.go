@@ -1,8 +1,11 @@
 package component
 
 import (
+	"context"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
+	"github.com/xolo-gateway/xolo/internal/i18n"
+	"strings"
 )
 
 // TeamsPageVModel lists the teams a member can see: every team with
@@ -42,6 +45,15 @@ type TeamPageVModel struct {
 
 	// CanEditTeam allows changing the team and what it can use (teams:write).
 	CanEditTeam bool
+	// IdentityManaged and SettingsManaged report the parts of the team the
+	// control plane owns (XOLO_OWNERSHIP): its name, slug and status (team),
+	// its description, models and middlewares (team_settings). The form
+	// leaves them read-only.
+	IdentityManaged bool
+	SettingsManaged bool
+	// MembersManaged reports the team's members owned by the control plane
+	// (team_membership): they are neither added nor suspended here.
+	MembersManaged bool
 	// CanManageMembers allows adding and removing members, on the
 	// organization or on this team (members:write).
 	CanManageMembers bool
@@ -51,6 +63,9 @@ type TeamPageVModel struct {
 	// CanSplitBudget allows splitting the envelope among the members, on the
 	// organization or on this team (quota:write).
 	CanSplitBudget bool
+	// CanShareBudget allows sharing the envelope equally among the members,
+	// a setting of the team.
+	CanShareBudget bool
 	CanReadBudget  bool
 
 	ModelOptions        []ModelGrantOption
@@ -109,4 +124,20 @@ type TeamMemberPageVModel struct {
 
 	Budget model.Quota
 	Spend  [3]int64
+}
+
+// teamManagedMessage says which parts of the team the control plane owns,
+// all of them.
+func teamManagedMessage(ctx context.Context, vmodel TeamPageVModel) string {
+	var parts []string
+	if vmodel.IdentityManaged {
+		parts = append(parts, i18n.T(ctx, "org.team.managed.identity"))
+	}
+	if vmodel.SettingsManaged {
+		parts = append(parts, i18n.T(ctx, "org.team.managed.settings"))
+	}
+	if vmodel.MembersManaged {
+		parts = append(parts, i18n.T(ctx, "org.team.managed.members"))
+	}
+	return i18n.T(ctx, "org.team.managed.summary", strings.Join(parts, i18n.T(ctx, "org.team.managed.separator")))
 }
