@@ -29,8 +29,12 @@ func TestBuildPerformanceSeries(t *testing.T) {
 	if series.P95[0] < 3 || series.P95[0] > 5 {
 		t.Errorf("p95 of the first day = %v s, want about 4 s", series.P95[0])
 	}
-	if series.P50[1] != 0 || series.ErrorRate[1] != 0 {
-		t.Error("a day without requests is not charted at zero")
+	if !series.NoLatency[1] || !series.NoCalls[1] || series.NoLatency[0] || series.NoCalls[2] {
+		t.Errorf("a day without requests is not flagged unknown: %v %v", series.NoLatency, series.NoCalls)
+	}
+	untimed := BuildPerformanceSeries(context.Background(), []port.Performance{{Key: "2026-11-01", Requests: 5}}, since, until, "7d")
+	if !untimed.NoLatency[0] || untimed.NoCalls[0] || untimed.HasLatency() || !untimed.HasCalls() {
+		t.Error("a day whose requests were not timed is charted as a latency")
 	}
 	if series.ErrorRate[2] != 25 {
 		t.Errorf("error rate of the third day = %v %%, want 25 %%", series.ErrorRate[2])

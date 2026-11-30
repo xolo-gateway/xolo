@@ -13,10 +13,29 @@ import (
 type PerformanceSeries struct {
 	Labels []string
 	// P50 and P95 are provider latencies in seconds; ErrorRate is a
-	// percentage. A bucket without a measured request is zero.
+	// percentage. NoLatency flags the buckets without a measured latency, no
+	// request or none timed, and NoCalls those without a call to a provider:
+	// their values are unknown, not zero.
 	P50       []float64
 	P95       []float64
 	ErrorRate []float64
+	NoLatency []bool
+	NoCalls   []bool
+}
+
+// HasLatency reports whether a bucket has a measured latency.
+func (s PerformanceSeries) HasLatency() bool { return hasFalse(s.NoLatency) }
+
+// HasCalls reports whether a bucket has a call to a provider.
+func (s PerformanceSeries) HasCalls() bool { return hasFalse(s.NoCalls) }
+
+func hasFalse(flags []bool) bool {
+	for _, f := range flags {
+		if !f {
+			return true
+		}
+	}
+	return false
 }
 
 // BuildPerformanceSeries buckets the per-day performance of a period, keyed
@@ -43,20 +62,23 @@ func BuildPerformanceSeries(ctx context.Context, perDay []port.Performance, sinc
 	for cursor := truncate(since, bucket); !cursor.After(until); cursor = next(cursor, bucket) {
 		series.Labels = append(series.Labels, seriesLabel(ctx, cursor, bucket))
 		var p50, p95, rate float64
+		noLatency, noCalls := true, true
 		if p, ok := byKey[cursor.Format(keyLayout(bucket))]; ok {
 			if d, ok := p.Latency.Quantile(0.5); ok {
-				p50 = d.Seconds()
+				p50, noLatency = d.Seconds(), false
 			}
 			if d, ok := p.Latency.Quantile(0.95); ok {
 				p95 = d.Seconds()
 			}
 			if r, ok := p.ErrorRate(); ok {
-				rate = r * 100
+				rate, noCalls = r*100, false
 			}
 		}
 		series.P50 = append(series.P50, p50)
 		series.P95 = append(series.P95, p95)
 		series.ErrorRate = append(series.ErrorRate, rate)
+		series.NoLatency = append(series.NoLatency, noLatency)
+		series.NoCalls = append(series.NoCalls, noCalls)
 	}
 	return series
 }

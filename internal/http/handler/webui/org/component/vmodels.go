@@ -493,7 +493,9 @@ type CatalogImportVModel struct {
 // figures over the period, their trend, and their breakdown by model and by
 // provider (#267).
 type UsagePerformance struct {
+	// Total is read when TotalRead: a figure of a failed read is not shown.
 	Total      port.Performance
+	TotalRead  bool
 	Series     common.PerformanceSeries
 	ByModel    []PerformanceRow
 	ByProvider []PerformanceRow

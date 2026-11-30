@@ -23,6 +23,9 @@ type Dataset struct {
 	Tension         float64     `json:"tension,omitempty"`
 	Fill            bool        `json:"fill,omitempty"`
 	Stepped         bool        `json:"stepped,omitempty"`
+	// Missing flags the values of Data that are unknown: they are written as
+	// null, a gap in the chart rather than a zero.
+	Missing []bool `json:"-"`
 }
 
 type Options struct {

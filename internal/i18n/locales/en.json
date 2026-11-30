@@ -251,6 +251,7 @@
   "org.usage.performance.no_calls": "no call to a provider",
   "org.usage.performance.refusals": "Pipeline refusals",
   "org.usage.performance.refusals_note": "requests stopped before any provider",
+  "org.usage.performance.unreadable": "could not be read",
   "org.usage.performance.throughput": "Streaming throughput",
   "org.usage.performance.throughput_value": "%s tokens/s",
   "org.usage.performance.throughput_note": "output tokens per second of generation",

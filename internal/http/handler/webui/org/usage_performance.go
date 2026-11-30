@@ -19,18 +19,24 @@ import (
 // than failing the page.
 func (h *Handler) usagePerformance(ctx context.Context, org model.Organization, filter port.UsageFilter, since time.Time, rangeParam string) component.UsagePerformance {
 	var perf component.UsagePerformance
-	read := func(by port.PerformanceDimension) []port.Performance {
+	read := func(by port.PerformanceDimension) ([]port.Performance, bool) {
 		rows, err := h.usageStore.QueryPerformance(ctx, filter, by)
 		if err != nil {
 			slog.WarnContext(ctx, "could not read the performance of the usage", slog.String("by", string(by)), slogx.Error(err))
+			return nil, false
 		}
-		return rows
+		return rows, true
 	}
 
-	for _, row := range read(port.PerformanceTotal) {
+	totals, ok := read(port.PerformanceTotal)
+	perf.TotalRead = ok
+	for _, row := range totals {
 		perf.Total.Add(row)
 	}
-	perf.Series = common.BuildPerformanceSeries(ctx, read(port.PerformanceByDay), since, time.Now(), rangeParam)
+	perDay, _ := read(port.PerformanceByDay)
+	byModel, _ := read(port.PerformanceByModel)
+	byProvider, _ := read(port.PerformanceByProvider)
+	perf.Series = common.BuildPerformanceSeries(ctx, perDay, since, time.Now(), rangeParam)
 
 	modelNames := map[string]string{}
 	if models, err := h.providerStore.ListLLMModels(ctx, org.ID()); err == nil {
@@ -44,8 +50,8 @@ func (h *Handler) usagePerformance(ctx context.Context, org model.Organization, 
 			providerNames[string(p.ID())] = p.Name()
 		}
 	}
-	perf.ByModel = performanceRows(read(port.PerformanceByModel), modelNames)
-	perf.ByProvider = performanceRows(read(port.PerformanceByProvider), providerNames)
+	perf.ByModel = performanceRows(byModel, modelNames)
+	perf.ByProvider = performanceRows(byProvider, providerNames)
 	return perf
 }
 

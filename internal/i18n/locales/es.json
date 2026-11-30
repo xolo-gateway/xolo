@@ -251,6 +251,7 @@
   "org.usage.performance.no_calls": "ninguna llamada a un proveedor",
   "org.usage.performance.refusals": "Rechazos de pipelines",
   "org.usage.performance.refusals_note": "solicitudes detenidas antes de cualquier proveedor",
+  "org.usage.performance.unreadable": "no se pudo leer",
   "org.usage.performance.throughput": "Rendimiento en streaming",
   "org.usage.performance.throughput_value": "%s tokens/s",
   "org.usage.performance.throughput_note": "tokens de salida por segundo de generación",

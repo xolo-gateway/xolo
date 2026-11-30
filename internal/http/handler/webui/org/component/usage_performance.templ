@@ -12,7 +12,7 @@ import (
 // UsagePerformanceSection renders the performance of the requests of the
 // usage page: the KPI band, the latency and error rate over the period, and
 // their breakdown by model and by provider (#267).
-templ UsagePerformanceSection(perf UsagePerformance, rangeParam string) {
+templ UsagePerformanceSection(perf UsagePerformance) {
 	<h2 class="text-sm font-semibold">{ i18n.T(ctx, "org.usage.performance.title") }</h2>
 	@common.KPIBand(common.KPIBandProps{Class: "grid-cols-2 md:grid-cols-3 2xl:grid-cols-5"}) {
 		@latencyKPI(i18n.T(ctx, "org.usage.performance.p50"), perf.Total, 0.5)
@@ -26,11 +26,15 @@ templ UsagePerformanceSection(perf UsagePerformance, rangeParam string) {
 		} else {
 			@common.KPIPending(i18n.T(ctx, "org.usage.performance.error_rate"), i18n.T(ctx, "org.usage.performance.no_calls"))
 		}
-		@common.KPI(common.KPIProps{
-			Label: i18n.T(ctx, "org.usage.performance.refusals"),
-			Value: common.FormatCount(ctx, perf.Total.Refusals),
-			Note:  i18n.T(ctx, "org.usage.performance.refusals_note"),
-		})
+		if perf.TotalRead {
+			@common.KPI(common.KPIProps{
+				Label: i18n.T(ctx, "org.usage.performance.refusals"),
+				Value: common.FormatCount(ctx, perf.Total.Refusals),
+				Note:  i18n.T(ctx, "org.usage.performance.refusals_note"),
+			})
+		} else {
+			@common.KPIPending(i18n.T(ctx, "org.usage.performance.refusals"), i18n.T(ctx, "org.usage.performance.unreadable"))
+		}
 		if tps, ok := perf.Total.Throughput(); ok {
 			@common.KPI(common.KPIProps{
 				Label: i18n.T(ctx, "org.usage.performance.throughput"),
@@ -50,7 +54,7 @@ templ UsagePerformanceSection(perf UsagePerformance, rangeParam string) {
 				}
 				<span class="ml-auto text-xs text-muted-foreground">{ i18n.T(ctx, "org.usage.performance.latency_chart_note") }</span>
 			}
-			if perf.Total.Latency.Count() > 0 {
+			if perf.Series.HasLatency() {
 				@common.SectionBody() {
 					@chart.Chart(chart.Props{
 						Variant:     chart.VariantBar,
@@ -63,8 +67,8 @@ templ UsagePerformanceSection(perf UsagePerformance, rangeParam string) {
 						Data: chart.Data{
 							Labels: perf.Series.Labels,
 							Datasets: []chart.Dataset{
-								{Label: i18n.T(ctx, "org.usage.performance.p50"), Data: perf.Series.P50, BackgroundColor: common.ChartColor(2)},
-								{Label: i18n.T(ctx, "org.usage.performance.p95"), Data: perf.Series.P95, BackgroundColor: common.ChartColor(1)},
+								{Label: i18n.T(ctx, "org.usage.performance.p50"), Data: perf.Series.P50, Missing: perf.Series.NoLatency, BackgroundColor: common.ChartColor(2)},
+								{Label: i18n.T(ctx, "org.usage.performance.p95"), Data: perf.Series.P95, Missing: perf.Series.NoLatency, BackgroundColor: common.ChartColor(1)},
 							},
 						},
 					})
@@ -83,7 +87,7 @@ templ UsagePerformanceSection(perf UsagePerformance, rangeParam string) {
 					{ i18n.T(ctx, "org.usage.performance.error_chart") }
 				}
 			}
-			if perf.Total.Requests+perf.Total.ProviderFailures > 0 {
+			if perf.Series.HasCalls() {
 				@common.SectionBody() {
 					@chart.Chart(chart.Props{
 						Variant:     chart.VariantBar,
@@ -96,7 +100,7 @@ templ UsagePerformanceSection(perf UsagePerformance, rangeParam string) {
 						Data: chart.Data{
 							Labels: perf.Series.Labels,
 							Datasets: []chart.Dataset{
-								{Label: i18n.T(ctx, "org.usage.performance.error_rate"), Data: perf.Series.ErrorRate, BackgroundColor: common.ChartColor(4)},
+								{Label: i18n.T(ctx, "org.usage.performance.error_rate"), Data: perf.Series.ErrorRate, Missing: perf.Series.NoCalls, BackgroundColor: common.ChartColor(4)},
 							},
 						},
 					})
