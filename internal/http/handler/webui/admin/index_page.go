@@ -48,6 +48,18 @@ func (h *Handler) getIndexPage(w http.ResponseWriter, r *http.Request) {
 	// converted into a single reference before anything is summed or stacked.
 	currency := model.DefaultCurrency
 
+	// The provider calls are read alongside the organizations' figures: the
+	// page waits for the slower of the two, not their sum (#274).
+	type performance struct {
+		total port.Performance
+		read  bool
+	}
+	performed := make(chan performance, 1)
+	go func() {
+		total, read := h.overviewPerformance(ctx, orgs, since)
+		performed <- performance{total, read}
+	}()
+
 	rows := h.overviewOrgs(ctx, orgs, since, currency)
 
 	vmodel := component.OverviewPageVModel{
@@ -67,6 +79,8 @@ func (h *Handler) getIndexPage(w http.ResponseWriter, r *http.Request) {
 		CostSeries: h.overviewCostSeries(ctx, rows, since, currency),
 		TotalOrgs:  len(orgs),
 	}
+	perf := <-performed
+	vmodel.Performance, vmodel.PerformanceRead = perf.total, perf.read
 
 	for _, row := range rows {
 		vmodel.TotalCost += row.Cost
@@ -247,4 +261,23 @@ func (h *Handler) convert(ctx context.Context, amount int64, from, to string) in
 		return amount
 	}
 	return converted
+}
+
+// overviewPerformance reads the provider calls of the tenant's organizations
+// over the window in one grouped read (#274): their error rate and latency.
+func (h *Handler) overviewPerformance(ctx context.Context, orgs []model.Organization, since time.Time) (port.Performance, bool) {
+	orgIDs := make([]model.OrgID, 0, len(orgs))
+	for _, org := range orgs {
+		orgIDs = append(orgIDs, org.ID())
+	}
+	rows, err := h.usageStore.QueryPerformance(ctx, port.UsageFilter{OrgIDs: orgIDs, Since: &since}, port.PerformanceTotal)
+	if err != nil {
+		slog.WarnContext(ctx, "could not read the performance of the platform", slogx.Error(err))
+		return port.Performance{}, false
+	}
+	var total port.Performance
+	for _, row := range rows {
+		total.Add(row)
+	}
+	return total, true
 }

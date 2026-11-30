@@ -42,12 +42,19 @@ type Handler struct {
 	fairShare           *service.FairShareService
 	orgHandler          *org.Handler
 	profileHandler      *profile.Handler
+	adminHandler        *admin.Handler
 }
 
 // WithTeams enables the team pages and the team pickers of the profile.
 func (h *Handler) WithTeams(teams port.TeamStore) *Handler {
 	h.orgHandler.SetTeams(teams)
 	h.profileHandler.SetTeams(teams)
+	return h
+}
+
+// WithPlatformHealth gives the console's proxy health page what it reads.
+func (h *Handler) WithPlatformHealth(sources admin.HealthSources) *Handler {
+	h.adminHandler.SetHealth(sources)
 	return h
 }
 
@@ -137,7 +144,8 @@ func NewHandler(
 	h.profileHandler = profile.NewHandler(userStore, orgStore, inviteStore, invitationService, personalVMStore, secretStore, pluginManager)
 	h.profileHandler.SetUsage(usageStore)
 	mount(h.mux, "/profile/", isActive(h.profileHandler))
-	mount(h.mux, "/admin/", isActive(admin.NewHandler(userStore, orgStore, roleStore, usageStore, taskRunner, exchangeRateService, pluginManager)))
+	h.adminHandler = admin.NewHandler(userStore, orgStore, roleStore, usageStore, taskRunner, exchangeRateService, pluginManager)
+	mount(h.mux, "/admin/", isActive(h.adminHandler))
 	h.orgHandler = org.NewHandler(orgStore, roleStore, providerStore, virtualModelStore, middlewareStore, usageStore, inviteStore, invitationService, userStore, applicationStore, exchangeRateService, quotaStore, secretStore, secretKey, pluginManager, subscriptionMonitor, eventStore, alertStore, alertIncidentStore, eventSettingsStore, eventsMaxPerOrg, eventsDefaultPerOrg)
 	mount(h.mux, "/orgs/", isActive(h.orgHandler))
 

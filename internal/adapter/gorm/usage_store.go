@@ -268,6 +268,13 @@ func applyUsageFilter(query *gorm.DB, filter port.UsageFilter) *gorm.DB {
 	if filter.OrgID != nil {
 		query = query.Where("org_id = ?", string(*filter.OrgID))
 	}
+	if filter.OrgIDs != nil {
+		if len(filter.OrgIDs) == 0 {
+			query = query.Where("1 = 0")
+		} else {
+			query = query.Where("org_id IN ?", orgIDStrings(filter.OrgIDs))
+		}
+	}
 	if filter.TeamID != nil {
 		query = query.Where("team_id = ?", string(*filter.TeamID))
 	}
@@ -932,3 +939,11 @@ func (s *Store) EarliestPlanUsageSince(ctx context.Context, scope model.PlanUsag
 }
 
 var _ port.UsageStore = &Store{}
+
+func orgIDStrings(ids []model.OrgID) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = string(id)
+	}
+	return out
+}

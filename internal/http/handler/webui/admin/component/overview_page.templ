@@ -51,13 +51,26 @@ templ overviewKPIs(vmodel OverviewPageVModel) {
 			Label: i18n.T(ctx, "admin.overview.kpi.requests"),
 			Value: commonComp.FormatCount(ctx, vmodel.TotalRequests),
 		})
-		<!-- TODO(rework-ux): le taux d'erreur, la latence p95 et l'empreinte
-		carbone au niveau plateforme demandent respectivement un compteur de
-		statuts de réponse, un histogramme de latences et une agrégation
-		énergétique cross-organisation. Aucun n'existe côté domaine ; les
-		cellules gardent leur place dans la bande (cf. lot 7 du plan). -->
-		@commonComp.KPIPending(i18n.T(ctx, "admin.overview.kpi.error_rate"), "")
-		@commonComp.KPIPending(i18n.T(ctx, "admin.overview.kpi.latency_p95"), "")
+		<!-- Le taux d'erreur et la latence viennent des cumuls de performance
+		(#274) ; l'empreinte carbone de la plateforme reste à agréger. -->
+		if rate, ok := vmodel.Performance.ErrorRate(); ok && vmodel.PerformanceRead {
+			@commonComp.KPI(commonComp.KPIProps{
+				Label: i18n.T(ctx, "admin.overview.kpi.error_rate"),
+				Value: percent(ctx, rate),
+				Note:  i18n.T(ctx, "admin.overview.kpi.error_rate_note"),
+			})
+		} else {
+			@commonComp.KPIPending(i18n.T(ctx, "admin.overview.kpi.error_rate"), "")
+		}
+		if d, ok := vmodel.Performance.Latency.Quantile(0.95); ok && vmodel.PerformanceRead {
+			@commonComp.KPI(commonComp.KPIProps{
+				Label: i18n.T(ctx, "admin.overview.kpi.latency_p95"),
+				Value: commonComp.FormatLatency(ctx, d),
+				Note:  i18n.T(ctx, "admin.health.kpi.p95_note"),
+			})
+		} else {
+			@commonComp.KPIPending(i18n.T(ctx, "admin.overview.kpi.latency_p95"), "")
+		}
 		@commonComp.KPIPending(i18n.T(ctx, "admin.overview.kpi.carbon"), "")
 	}
 }

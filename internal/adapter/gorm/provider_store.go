@@ -36,6 +36,27 @@ func (s *Store) GetProviderByID(ctx context.Context, id model.ProviderID) (model
 }
 
 // ListProviders implements port.ProviderStore.
+// ListProvidersOfOrgs returns the providers of several organizations in one
+// query: the platform console reads those of its tenant (#274).
+func (s *Store) ListProvidersOfOrgs(ctx context.Context, orgIDs []model.OrgID) ([]model.Provider, error) {
+	if len(orgIDs) == 0 {
+		return nil, nil
+	}
+	var providers []*Provider
+	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {
+		providers = nil
+		return errors.WithStack(db.Where("org_id IN ?", orgIDStrings(orgIDs)).Find(&providers).Error)
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]model.Provider, 0, len(providers))
+	for _, p := range providers {
+		result = append(result, &wrappedProvider{p})
+	}
+	return result, nil
+}
+
 func (s *Store) ListProviders(ctx context.Context, orgID model.OrgID) ([]model.Provider, error) {
 	var providers []*Provider
 	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {

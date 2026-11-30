@@ -21,6 +21,8 @@ type Handler struct {
 	orgStore            port.OrgStore
 	roleStore           port.RoleStore
 	usageStore          port.UsageStore
+	// health is what the proxy health page reads, see SetHealth.
+	health *HealthSources
 	taskRunner          port.TaskRunner
 	exchangeRateService *service.ExchangeRateService
 	pluginManager       pluginManagerIface

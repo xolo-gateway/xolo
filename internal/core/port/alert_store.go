@@ -49,7 +49,10 @@ type AlertIncidentStore interface {
 }
 
 type IncidentFilter struct {
-	OrgID   *model.OrgID
+	OrgID *model.OrgID
+	// OrgIDs, when not nil, keeps the incidents of these organizations.
+	// Empty, it keeps none.
+	OrgIDs  []model.OrgID
 	AlertID *model.AlertID
 	Status  *string
 	Limit   *int

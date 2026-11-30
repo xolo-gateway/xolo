@@ -4,66 +4,180 @@ import (
 	"github.com/xolo-gateway/xolo/internal/i18n"
 	commonComp "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/icon"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/table"
 )
 
-type ProxyHealthPageVModel struct {
-	AppLayoutVModel commonComp.AppLayoutVModel
-}
-
-// ProxyHealthPage is the upstream health screen of the platform console.
-//
-// Every panel is a placeholder: see the TODO on getProxyHealthPage for what the
-// domain would have to expose. The sections are rendered anyway so the screen
-// keeps the shape of the mockup and the sidebar entry leads somewhere.
+// ProxyHealthPage is the upstream health screen of the platform console
+// (#274): the tenant's endpoints, the statuses its proxy answered and its open
+// incidents, as aggregates — no organization nor provider is named.
 templ ProxyHealthPage(vmodel ProxyHealthPageVModel) {
+	{{ h := vmodel.Health }}
 	@commonComp.AppLayout(vmodel.AppLayoutVModel, commonComp.WithTitle(i18n.T(ctx, "admin.health.title"))) {
 		@commonComp.PageHeader(commonComp.PageHeaderProps{
 			Title:    i18n.T(ctx, "admin.health.title"),
 			Subtitle: i18n.T(ctx, "admin.health.subtitle"),
-		}) {
-			@commonComp.ComingSoon()
+		})
+		@commonComp.KPIBand(commonComp.KPIBandProps{Class: "grid-cols-2 xl:grid-cols-4"}) {
+			if h.StatusesRead {
+				@commonComp.KPI(commonComp.KPIProps{
+					Label: i18n.T(ctx, "admin.health.kpi.responses"),
+					Value: commonComp.FormatCount(ctx, h.Responses),
+					Note:  i18n.T(ctx, "admin.health.kpi.responses_note"),
+				})
+				if h.Responses > 0 {
+					@commonComp.KPI(commonComp.KPIProps{
+						Label: i18n.T(ctx, "admin.health.kpi.errors"),
+						Value: percent(ctx, shareOf(h.ErrorResponses(), h.Responses)),
+						Note:  i18n.T(ctx, "admin.health.kpi.errors_note"),
+					})
+				} else {
+					@commonComp.KPIPending(i18n.T(ctx, "admin.health.kpi.errors"), i18n.T(ctx, "admin.health.no_traffic"))
+				}
+			} else {
+				@commonComp.KPIPending(i18n.T(ctx, "admin.health.kpi.responses"), i18n.T(ctx, "admin.health.unreadable"))
+				@commonComp.KPIPending(i18n.T(ctx, "admin.health.kpi.errors"), i18n.T(ctx, "admin.health.unreadable"))
+			}
+			if d, ok := h.Total.Latency.Quantile(0.95); ok && h.EndpointsRead {
+				@commonComp.KPI(commonComp.KPIProps{
+					Label: i18n.T(ctx, "admin.health.kpi.p95"),
+					Value: commonComp.FormatLatency(ctx, d),
+					Note:  i18n.T(ctx, "admin.health.kpi.p95_note"),
+				})
+			} else {
+				@commonComp.KPIPending(i18n.T(ctx, "admin.health.kpi.p95"), i18n.T(ctx, "admin.health.not_measured"))
+			}
+			if h.IncidentsRead {
+				@commonComp.KPI(commonComp.KPIProps{
+					Label: i18n.T(ctx, "admin.health.kpi.incidents"),
+					Value: commonComp.FormatCount(ctx, int64(h.OpenIncidents)),
+					Note:  i18n.T(ctx, "admin.health.kpi.incidents_note", h.IncidentOrgs),
+				})
+			} else {
+				@commonComp.KPIPending(i18n.T(ctx, "admin.health.kpi.incidents"), i18n.T(ctx, "admin.health.unreadable"))
+			}
 		}
-		<div class="grid gap-3.5 xl:grid-cols-2">
-			@healthPlaceholder(
-				i18n.T(ctx, "admin.health.upstream.title"),
-				icon.Server,
-				i18n.T(ctx, "admin.health.upstream.heading"),
-				i18n.T(ctx, "admin.health.upstream.reason"),
-			)
-			@healthPlaceholder(
-				i18n.T(ctx, "admin.health.status_codes.title"),
-				icon.ChartPie,
-				i18n.T(ctx, "admin.health.status_codes.heading"),
-				i18n.T(ctx, "admin.health.status_codes.reason"),
-			)
+		<div class="mt-3.5 grid gap-3.5 xl:grid-cols-[minmax(0,1fr)_380px]">
+			@commonComp.Section() {
+				@commonComp.SectionHeader() {
+					@commonComp.SectionTitle() {
+						{ i18n.T(ctx, "admin.health.upstream.title") }
+					}
+					<span class="ml-auto text-xs text-muted-foreground">{ i18n.T(ctx, "admin.health.upstream.note", int(h.HealthWindow.Minutes())) }</span>
+				}
+				if !h.EndpointsRead {
+					@commonComp.SectionEmpty(commonComp.EmptyStateProps{Icon: icon.Server, Title: i18n.T(ctx, "admin.health.unreadable_title"), Description: i18n.T(ctx, "admin.health.unreadable_description")})
+				} else if len(h.Endpoints) == 0 {
+					@commonComp.SectionEmpty(commonComp.EmptyStateProps{Icon: icon.Server, Title: i18n.T(ctx, "admin.health.upstream.empty_title"), Description: i18n.T(ctx, "admin.health.upstream.empty_description")})
+				} else {
+					<div class="overflow-x-auto">
+						@table.Table() {
+							@table.Header() {
+								@table.Head() {
+									{ i18n.T(ctx, "admin.health.upstream.col_endpoint") }
+								}
+								@table.Head() {
+									{ i18n.T(ctx, "admin.health.upstream.col_state") }
+								}
+								@table.Head(table.HeadProps{Class: "text-right"}) {
+									{ i18n.T(ctx, "admin.health.upstream.col_calls") }
+								}
+								@table.Head(table.HeadProps{Class: "text-right"}) {
+									{ i18n.T(ctx, "admin.health.kpi.p95") }
+								}
+								@table.Head(table.HeadProps{Class: "text-right"}) {
+									{ i18n.T(ctx, "admin.health.upstream.col_errors") }
+								}
+							}
+							@table.Body() {
+								for _, e := range h.Endpoints {
+									@table.Row() {
+										@table.Cell() {
+											<div class="font-mono text-xs">
+												if e.Host != "" {
+													{ e.Host }
+												} else {
+													{ i18n.T(ctx, "admin.health.upstream.default_host") }
+												}
+											</div>
+											<div class="mt-0.5 text-2xs text-muted-foreground">
+												{ e.Type } · { i18n.T(ctx, "admin.health.upstream.providers", e.Providers) } · { i18n.T(ctx, "admin.health.upstream.orgs", e.Orgs) }
+											</div>
+										}
+										@table.Cell() {
+											<span title={ i18n.T(ctx, "org.models.providers.health.detail", e.RecentCalls, e.RecentFailures, int(h.HealthWindow.Minutes())) }>
+												@commonComp.Badge(healthTone(e.State), healthLabel(ctx, e.State))
+											</span>
+										}
+										@table.Cell(table.CellProps{Class: "text-right tnum"}) {
+											{ commonComp.FormatCount(ctx, e.Period.Requests+e.Period.ProviderFailures) }
+										}
+										@table.Cell(table.CellProps{Class: "text-right tnum"}) {
+											if d, ok := e.Period.Latency.Quantile(0.95); ok {
+												{ commonComp.FormatLatency(ctx, d) }
+											} else {
+												<span class="text-muted-foreground">—</span>
+											}
+										}
+										@table.Cell(table.CellProps{Class: "text-right tnum"}) {
+											if rate, ok := e.Period.ErrorRate(); ok {
+												{ percent(ctx, rate) }
+											} else {
+												<span class="text-muted-foreground">—</span>
+											}
+										}
+									}
+								}
+							}
+						}
+					</div>
+				}
+			}
+			@commonComp.Section() {
+				@commonComp.SectionHeader() {
+					@commonComp.SectionTitle() {
+						{ i18n.T(ctx, "admin.health.status_codes.title") }
+					}
+				}
+				if !h.StatusesRead {
+					@commonComp.SectionEmpty(commonComp.EmptyStateProps{Icon: icon.ChartPie, Title: i18n.T(ctx, "admin.health.unreadable_title"), Description: i18n.T(ctx, "admin.health.unreadable_description")})
+				} else if h.Responses == 0 {
+					@commonComp.SectionEmpty(commonComp.EmptyStateProps{Icon: icon.ChartPie, Title: i18n.T(ctx, "admin.health.status_codes.empty_title"), Description: i18n.T(ctx, "admin.health.status_codes.empty_description")})
+				} else {
+					@commonComp.SectionBody() {
+						for _, s := range h.Statuses {
+							<div class="flex items-center gap-2 text-sm">
+								@commonComp.Badge(statusTone(s.Status), commonComp.FormatCount(ctx, int64(s.Status)))
+								<span class="min-w-0 flex-1 truncate text-muted-foreground">{ statusLabel(ctx, s.Status) }</span>
+								<span class="tnum font-medium">{ commonComp.FormatCount(ctx, s.Count) }</span>
+								<span class="tnum w-14 text-right text-xs text-muted-foreground">{ percent(ctx, shareOf(s.Count, h.Responses)) }</span>
+							</div>
+						}
+					}
+				}
+			}
 		</div>
 		<div class="mt-3.5">
-			@healthPlaceholder(
-				i18n.T(ctx, "admin.health.incidents.title"),
-				icon.TriangleAlert,
-				i18n.T(ctx, "admin.health.incidents.heading"),
-				i18n.T(ctx, "admin.health.incidents.reason"),
-			)
-		</div>
-	}
-}
-
-// healthPlaceholder renders one panel of the screen: its real title, and the
-// reason its body is empty.
-templ healthPlaceholder(title string, glyph func(...icon.Props) templ.Component, heading string, reason string) {
-	@commonComp.Section() {
-		@commonComp.SectionHeader() {
-			@commonComp.SectionTitle() {
-				{ title }
+			@commonComp.Section() {
+				@commonComp.SectionHeader() {
+					@commonComp.SectionTitle() {
+						{ i18n.T(ctx, "admin.health.incidents.title") }
+					}
+				}
+				if !h.IncidentsRead {
+					@commonComp.SectionEmpty(commonComp.EmptyStateProps{Icon: icon.TriangleAlert, Title: i18n.T(ctx, "admin.health.unreadable_title"), Description: i18n.T(ctx, "admin.health.unreadable_description")})
+				} else if h.OpenIncidents == 0 {
+					@commonComp.SectionEmpty(commonComp.EmptyStateProps{Icon: icon.TriangleAlert, Title: i18n.T(ctx, "admin.health.incidents.none_title"), Description: i18n.T(ctx, "admin.health.incidents.none_description")})
+				} else {
+					@commonComp.SectionBody() {
+						<p class="text-sm">
+							{ i18n.T(ctx, "admin.health.incidents.summary", h.OpenIncidents, h.IncidentOrgs) }
+						</p>
+						<p class="mt-1 text-xs text-muted-foreground">
+							{ i18n.T(ctx, "admin.health.incidents.oldest", h.OldestIncident.Local().Format("02/01/2006 15:04")) }
+						</p>
+					}
+				}
 			}
-			<span class="ml-auto">
-				@commonComp.ComingSoon()
-			</span>
-		}
-		@commonComp.SectionEmpty(commonComp.EmptyStateProps{
-			Icon:        glyph,
-			Title:       heading,
-			Description: reason,
-		})
+		</div>
 	}
 }

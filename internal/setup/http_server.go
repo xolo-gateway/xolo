@@ -17,6 +17,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/http/handler/api"
 	"github.com/xolo-gateway/xolo/internal/http/handler/metrics"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/admin"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	webcomponent "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	pipelineAssets "github.com/xolo-gateway/xolo/internal/http/handler/webui/pipeline"
@@ -26,6 +27,7 @@ import (
 	localeMiddleware "github.com/xolo-gateway/xolo/internal/http/middleware/locale"
 	membershipsMiddleware "github.com/xolo-gateway/xolo/internal/http/middleware/memberships"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/ratelimit"
+	"github.com/xolo-gateway/xolo/internal/http/middleware/responsecount"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/tenant"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 	"github.com/xolo-gateway/xolo/internal/telemetry"
@@ -227,6 +229,15 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 
 	webcomponent.SetTraceURLTemplate(conf.OTel.TraceURL)
 
+	// The statuses the proxy API answers, counted in memory and saved every
+	// few seconds: the request path never waits on the database (#274).
+	gormStore, err := getGormStoreFromConfig(ctx, conf)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	responseCounter := service.NewResponseCounter(gormStore)
+	go responseCounter.Run(ctx, 10*time.Second)
+
 	// The health of an organization's providers, judged from the calls made
 	// to them: the providers page and the topbar badge show it (#266).
 	providerHealth := service.NewProviderHealthService(usageStore, providerStore, conf.ProviderHealth.Thresholds())
@@ -338,7 +349,13 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		return nil, errors.Wrap(err, "could not create model catalog origin store")
 	}
 
-	webuiHandler := webui.NewHandler(taskRunner, userStore, orgStore, roleStore, providerStore, virtualModelStore, middlewareStore, personalVMStore, usageStore, inviteStore, invitationService, applicationStore, quotaStore, quotaService, exchangeRateService, secretStore, conf.SecretKey, pluginManager, subscriptionState, fairShareService, eventStore, alertStore, alertIncidentStore, eventSettingsStore, conf.Events.MaxPerOrg, conf.Events.DefaultPerOrg).WithTeams(teamStore).WithCatalog(catalogSource, catalogOrigins).WithProviderHealth(providerHealth)
+	webuiHandler := webui.NewHandler(taskRunner, userStore, orgStore, roleStore, providerStore, virtualModelStore, middlewareStore, personalVMStore, usageStore, inviteStore, invitationService, applicationStore, quotaStore, quotaService, exchangeRateService, secretStore, conf.SecretKey, pluginManager, subscriptionState, fairShareService, eventStore, alertStore, alertIncidentStore, eventSettingsStore, conf.Events.MaxPerOrg, conf.Events.DefaultPerOrg).WithTeams(teamStore).WithCatalog(catalogSource, catalogOrigins).WithProviderHealth(providerHealth).
+		WithPlatformHealth(admin.HealthSources{
+			Providers:  gormStore,
+			Incidents:  alertIncidentStore,
+			Responses:  gormStore,
+			Thresholds: conf.ProviderHealth.Thresholds(),
+		})
 
 	apiHandler := api.NewHandler(providerStore, orgStore, virtualModelStore, personalVMStore, middlewareStore, secretStore, exchangeRateService, pluginManager).WithTeams(teamStore).WithUserQuota(quotaService, usageStore, time.Now).WithCatalog(catalogSource)
 
@@ -431,7 +448,10 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		// otherwise reject concurrent embeddings/chat traffic with 429s.
 		// The trace of a proxied request starts before its authentication:
 		// a refused request is traced too.
-		http.WithMount("/api/v1/", telemetry.Middleware(apiAuthChain(proxyServer))),
+		// The statuses of the proxy API are counted outside its
+		// authentication: the console's proxy health page shows the refusals
+		// before the proxy too (#274).
+		http.WithMount("/api/v1/", responsecount.Middleware(responseCounter)(telemetry.Middleware(apiAuthChain(proxyServer)))),
 		http.WithRoute("GET /api/v1/models", apiAuthChain(apiHandler)),
 		// Read by the applications on behalf of their users, often from a
 		// single server address: like the catalogue, it is left out of the

@@ -152,6 +152,8 @@ func MigrateDatabase(ctx context.Context, db *gorm.DB, artifact *RecoveryArtifac
 					&Quota{}, &QuotaUsage{}, &UsageDaily{}, &PlanUsageHourly{}, &PlanUsageMinutely{},
 					// Performance rollups
 					&FailureDaily{}, &PipelineDaily{},
+					// The statuses of the proxy API (#274)
+					&ResponseHourly{},
 					// Usage store
 					&UsageRecord{}, &UsageTrace{}, &RequestFailure{},
 					// Invite store
@@ -916,6 +918,17 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 				return errors.WithStack(tx.Exec("DROP INDEX " + tx.Statement.Quote(pipelineDailyUserIndex)).Error)
 			},
 		},
+		{
+			// Count the statuses the proxy API answers, the refusals before
+			// the proxy included (#274).
+			ID: responseHourlyMigrationID,
+			Migrate: func(tx *gorm.DB) error {
+				return errors.WithStack(tx.AutoMigrate(&ResponseHourly{}))
+			},
+			Rollback: func(tx *gorm.DB) error {
+				return errors.WithStack(tx.Migrator().DropTable(&ResponseHourly{}))
+			},
+		},
 	}
 }
 
@@ -940,4 +953,5 @@ const (
 	requestTraceIDMigrationID         = "202611290001"
 	performanceRollupsMigrationID     = "202611290002"
 	pipelineDailyUserIndexMigrationID = "202611300001"
+	responseHourlyMigrationID         = "202611300002"
 )
