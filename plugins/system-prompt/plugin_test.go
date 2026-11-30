@@ -374,6 +374,52 @@ func TestPreRequest_AppendMode_KeepsTextOfUntypedAndUnknownParts(t *testing.T) {
 	})
 }
 
+// TestPreRequest_AppendMode_ReadsPartsLikeTheProxy pins the shapes where a
+// hand-written reading diverged from the proxy: an inlined text document
+// keeps its text, a part with neither type nor text is kept in its JSON form,
+// and an attachment recognised by its shape drops its "text" field.
+func TestPreRequest_AppendMode_ReadsPartsLikeTheProxy(t *testing.T) {
+	input := mustMarshal(t, []map[string]any{
+		{"role": "system", "content": []any{
+			map[string]any{"type": "document", "source": map[string]any{"type": "text", "data": "policy"}},
+		}},
+		{"role": "system", "content": []any{map[string]any{"foo": "bar"}}},
+		{"role": "system", "content": []any{
+			map[string]any{"text": "kept"},
+			map[string]any{"image_url": map[string]any{"url": "https://example.test/a.png"}, "text": "caption"},
+		}},
+		{"role": "user", "content": "hello"},
+	})
+	out := runPreRequest(t, `{"system_prompt":"configured prompt","append":true}`, input)
+	msgs := decodeMessages(t, out)
+
+	assertMessages(t, msgs, []map[string]any{
+		{"role": "system", "content": "policy\n\n{\"foo\":\"bar\"}\n\nkept\n\nconfigured prompt"},
+		{"role": "user", "content": "hello"},
+	})
+}
+
+// TestPreRequest_AppendMode_SkipsPartsTheProxyCannotConvert covers messages
+// rewritten by an upstream node with a malformed attachment, which the proxy
+// refuses: only that part is lost, not the text around it.
+func TestPreRequest_AppendMode_SkipsPartsTheProxyCannotConvert(t *testing.T) {
+	input := mustMarshal(t, []map[string]any{
+		{"role": "system", "content": []any{
+			map[string]any{"type": "text", "text": "before, "},
+			map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64"}},
+			map[string]any{"type": "text", "text": "after"},
+		}},
+		{"role": "user", "content": "hello"},
+	})
+	out := runPreRequest(t, `{"system_prompt":"configured prompt","append":true}`, input)
+	msgs := decodeMessages(t, out)
+
+	assertMessages(t, msgs, []map[string]any{
+		{"role": "system", "content": "before, after\n\nconfigured prompt"},
+		{"role": "user", "content": "hello"},
+	})
+}
+
 // TestPreRequest_AppendMode_SkipsEmptySystemMessages checks that an empty
 // client system message does not leave a leading separator in the result.
 func TestPreRequest_AppendMode_SkipsEmptySystemMessages(t *testing.T) {

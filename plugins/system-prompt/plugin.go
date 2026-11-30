@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/bornholm/genai/proxy"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
@@ -44,7 +45,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 		return &proto.PreRequestOutput{Allowed: true}, nil
 	}
 
-	modified, clientSystemCount := rewriteSystemPrompt(messages, cfg)
+	modified, clientSystemCount := rewriteSystemPrompt(ctx, messages, cfg)
 
 	b, _ := json.Marshal(modified)
 	slog.InfoContext(ctx, "system-prompt: pre-request handled",
@@ -79,8 +80,8 @@ const systemPromptSeparator = "\n\n"
 // A client system message sent in the middle of the conversation therefore
 // moves to its head. It also returns how many client system messages were
 // folded or dropped.
-func rewriteSystemPrompt(messages []map[string]interface{}, cfg Config) ([]map[string]interface{}, int) {
-	clientPrompts, rest, count := splitSystemMessages(messages)
+func rewriteSystemPrompt(ctx context.Context, messages []map[string]interface{}, cfg Config) ([]map[string]interface{}, int) {
+	clientPrompts, rest, count := splitSystemMessages(ctx, messages)
 
 	content := cfg.SystemPrompt
 	if cfg.Append {
@@ -98,7 +99,7 @@ func rewriteSystemPrompt(messages []map[string]interface{}, cfg Config) ([]map[s
 // conversation, keeping the order of both. It returns the non-empty text of
 // each system message, the other messages, and the number of system messages
 // found.
-func splitSystemMessages(messages []map[string]interface{}) (prompts []string, rest []map[string]interface{}, count int) {
+func splitSystemMessages(ctx context.Context, messages []map[string]interface{}) (prompts []string, rest []map[string]interface{}, count int) {
 	rest = make([]map[string]interface{}, 0, len(messages))
 	for _, msg := range messages {
 		if msg["role"] != "system" {
@@ -106,57 +107,63 @@ func splitSystemMessages(messages []map[string]interface{}) (prompts []string, r
 			continue
 		}
 		count++
-		if text := textContent(msg["content"]); text != "" {
+		if text := textContent(ctx, msg["content"]); text != "" {
 			prompts = append(prompts, text)
 		}
 	}
 	return prompts, rest, count
 }
 
-// textContent returns the text of a message content, which the OpenAI
-// format allows either as a plain string or as an array of content parts
-// ({"type":"text","text":"..."}). It keeps the text the proxy keeps (genai's
-// extractContentParts), concatenated without a separator so a folded prompt
-// reads as it would untouched:
+// textContent returns the text of a system message content, read by the
+// proxy's own conversion (genai's ConvertOpenAIMessagesJSON) so the folded
+// prompt carries exactly the text the provider would have received for that
+// message: a plain string, or the concatenated text of its content parts,
+// whatever their dialect (typed, untyped, inlined text documents...).
+// Attachments (images, audio, binary files) carry no text and are left out.
 //
-//   - bare strings;
-//   - the "text" of a text part ("text", "input_text", "output_text");
-//   - the "text" of a part that declares no type, or a type the proxy does not
-//     know: the proxy classifies the first by its shape, where a "text" field
-//     makes it a text part, and keeps the text of the second.
-//
-// A part of a known non-textual kind (an image, an audio clip, a file, a
-// structural block) contributes nothing, even if it carries a "text" field.
-func textContent(content interface{}) string {
-	switch c := content.(type) {
-	case string:
-		return c
-	case []interface{}:
-		var b strings.Builder
-		for _, part := range c {
-			switch p := part.(type) {
-			case string:
-				b.WriteString(p)
-			case map[string]interface{}:
-				if partType, _ := p["type"].(string); nonTextPartTypes[partType] {
-					continue
-				}
-				text, _ := p["text"].(string)
-				b.WriteString(text)
-			}
-		}
-		return b.String()
-	default:
+// The proxy has already parsed the client body before the pipeline runs, so
+// the conversion only fails on messages rewritten by an upstream node. The
+// parts are then read one by one and those that do not convert are skipped,
+// rather than losing the whole client prompt.
+func textContent(ctx context.Context, content interface{}) string {
+	if content == nil {
 		return ""
 	}
+	if text, err := systemText(content); err == nil {
+		return text
+	}
+	parts, ok := content.([]interface{})
+	if !ok {
+		return ""
+	}
+	var b strings.Builder
+	skipped := 0
+	for _, part := range parts {
+		text, err := systemText([]interface{}{part})
+		if err != nil {
+			skipped++
+			continue
+		}
+		b.WriteString(text)
+	}
+	slog.WarnContext(ctx, "system-prompt: skipped client system content parts the proxy cannot convert",
+		slog.Int("skipped_parts_count", skipped))
+	return b.String()
 }
 
-// nonTextPartTypes lists the declared content part types whose payload is
-// not text for the proxy: attachments and structural blocks. Any other part
-// is read for its "text" field.
-var nonTextPartTypes = map[string]bool{
-	"image_url": true, "input_image": true, "image": true,
-	"input_audio": true, "audio": true,
-	"file": true, "input_file": true, "document": true,
-	"refusal": true, "thinking": true, "redacted_thinking": true, "tool_use": true, "tool_result": true,
+// systemText converts a single system message holding content through the
+// proxy's conversion and returns its text.
+func systemText(content interface{}) (string, error) {
+	raw, err := json.Marshal([]map[string]interface{}{{"role": "system", "content": content}})
+	if err != nil {
+		return "", err
+	}
+	msgs, err := proxy.ConvertOpenAIMessagesJSON(raw)
+	if err != nil {
+		return "", err
+	}
+	if len(msgs) != 1 {
+		return "", nil
+	}
+	return msgs[0].Content(), nil
 }
