@@ -12,7 +12,9 @@ type MiddlewaresPageVModel struct {
 	common.AppLayoutVModel
 	Org         model.Organization
 	Middlewares []model.Middleware
-	Success     string
+	// Stats is what each middleware did over 30 days.
+	Stats   map[model.MiddlewareID]common.PipelineStats
+	Success string
 	Error       string
 }
 

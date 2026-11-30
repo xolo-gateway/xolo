@@ -192,6 +192,9 @@ const (
 	UsageDimensionUser UsageDimension = "user"
 	// UsageDimensionProvider groups by provider id.
 	UsageDimensionProvider UsageDimension = "provider"
+	// UsageDimensionApplication groups by application id, empty for the
+	// requests of a member.
+	UsageDimensionApplication UsageDimension = "application"
 )
 
 // DimensionCost is a cost sub-total for one value of a grouping dimension, scoped
@@ -202,6 +205,8 @@ type DimensionCost struct {
 	OrgID    model.OrgID
 	Currency string
 	Cost     int64
+	// Requests counts the requests of the sub-total.
+	Requests int64
 	// PlanCovered is true when the sub-total gathers requests served by a
 	// subscription provider: Cost is then their equivalent PAYG value, not an
 	// amount billed.

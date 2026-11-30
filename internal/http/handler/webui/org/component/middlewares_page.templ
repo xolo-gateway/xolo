@@ -96,11 +96,18 @@ templ middlewareRow(vmodel MiddlewaresPageVModel, mw model.Middleware) {
 			}
 		</span>
 		<div class="w-24 shrink-0 text-right">
-			// TODO(rework-ux): la maquette compte les déclenchements par middleware.
-			// L'exécution d'un pipeline n'émet pas encore d'événement compté par
-			// entité (cf. lot 7 du plan).
-			@common.PendingValue(i18n.T(ctx, "org.middlewares.triggers_pending"))
+			{{ stats := vmodel.Stats[mw.ID()] }}
+			if stats.Read {
+				<span class="tnum text-sm font-semibold">{ common.FormatCount(ctx, stats.Runs) }</span>
+			} else {
+				@common.PendingValue(i18n.T(ctx, "pipeline_stats.unreadable"))
+			}
 			<div class="text-2xs text-muted-foreground">{ i18n.T(ctx, "org.middlewares.triggers") }</div>
+			if stats.Read && stats.Refusals > 0 {
+				<div class="text-2xs text-warning" title={ i18n.T(ctx, "pipeline_stats.refusals_note") }>
+					{ i18n.T(ctx, "org.middlewares.refusals", stats.Refusals) }
+				</div>
+			}
 		</div>
 		<div class="flex shrink-0 items-center gap-2">
 			@middlewareToggle(vmodel, mw, writable)

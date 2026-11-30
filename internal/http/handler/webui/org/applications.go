@@ -114,6 +114,7 @@ func (h *Handler) getApplicationsPage(w http.ResponseWriter, r *http.Request) {
 		Apps:        apps,
 		AppRoles:    appRoles,
 		TokenCounts: tokenCounts,
+		Stats:       h.applicationStats(ctx, org),
 		Success:     r.URL.Query().Get("success"),
 		AppLayoutVModel: common.AppLayoutVModel{
 			User:         user,

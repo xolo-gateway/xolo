@@ -41,6 +41,7 @@ func (h *Handler) getMiddlewaresPage(w http.ResponseWriter, r *http.Request) {
 	vmodel := component.MiddlewaresPageVModel{
 		Org:         org,
 		Middlewares: mws,
+		Stats:       h.middlewareStats(ctx, org, mws),
 		Success:     r.URL.Query().Get("success"),
 		Error:       r.URL.Query().Get("error"),
 		AppLayoutVModel: common.AppLayoutVModel{

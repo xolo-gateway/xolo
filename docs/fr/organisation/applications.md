@@ -21,6 +21,12 @@ Une application est une configuration M2M (machine-to-machine) qui permet à des
 
 > **Note** : Vous devez disposer de la permission `applications:write` pour créer ou modifier des applications.
 
+La liste indique, pour chaque application, ses **requêtes** et son **coût**
+des 30 derniers jours, dans la devise de l'organisation (les requêtes couvertes
+par un abonnement comptent pour leur valeur équivalente). Ces deux colonnes ne
+sont remplies que pour qui peut consulter l'usage de l'organisation
+(`usage:read`).
+
 ## Créer une application
 
 1. Cliquez sur **Nouvelle application**
