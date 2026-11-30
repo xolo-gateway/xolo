@@ -821,7 +821,7 @@ control plane (this listener), or both.
 
 | Variable | Default | Description |
 |---|---|---|
-| `XOLO_OWNERSHIP` | — | Comma-separated `family=owner` pairs. Families: `tenant`, `tenant_domain`, `organization`, `member`, `organization_membership`, `team`, `team_membership`, `subscription`, and the business families `provider`, `custom_role`, `virtual_model`, `middleware`, `application`, `quota`, `alert`; `team` also governs the team settings. Owners: `shared`, `local`, `control_plane`. Omitted families are `shared`; an unknown family or owner prevents startup |
+| `XOLO_OWNERSHIP` | — | Comma-separated `family=owner` pairs. Families: `tenant`, `tenant_domain`, `organization`, `member`, `organization_membership`, `team`, `team_membership`, `subscription`, and the business families `provider`, `custom_role`, `virtual_model`, `middleware`, `application`, `quota`, `alert`, `team_settings`. `team_settings` (a team's description, budget sharing, granted models, middlewares and member roles) has its own authority, `shared` when omitted, so a control plane owning the teams leaves their settings to the web UI; the settings are still created and removed with their team, under the team's authority. The web forms leave the fields of a family reserved to the control plane read-only. Owners: `shared`, `local`, `control_plane`. Omitted families are `shared`; an unknown family or owner prevents startup |
 
 ```dotenv
 XOLO_OWNERSHIP=tenant=control_plane,tenant_domain=control_plane,organization=control_plane,member=control_plane,organization_membership=control_plane,team=control_plane,team_membership=control_plane,subscription=control_plane

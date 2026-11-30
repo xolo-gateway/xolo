@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"github.com/xolo-gateway/xolo/internal/core/model"
 	"net/http"
 	"strings"
 
@@ -49,6 +50,14 @@ type Handler struct {
 func (h *Handler) WithTeams(teams port.TeamStore) *Handler {
 	h.orgHandler.SetTeams(teams)
 	h.profileHandler.SetTeams(teams)
+	return h
+}
+
+// WithOwnership gives the organization pages the write authority of each
+// family (XOLO_OWNERSHIP): their forms leave the fields the control plane owns
+// read-only.
+func (h *Handler) WithOwnership(policy model.OwnershipPolicy) *Handler {
+	h.orgHandler.SetOwnership(policy)
 	return h
 }
 

@@ -179,7 +179,7 @@ func (h *Handler) getTeamsPage(w http.ResponseWriter, r *http.Request) {
 		AppLayoutVModel: h.teamLayout(ctx, scope.org),
 		Org:             scope.org,
 		Teams:           rows,
-		CanEdit:         scope.perms.Has(rbac.PermTeamsWrite),
+		CanEdit:         scope.perms.Has(rbac.PermTeamsWrite) && h.writesLocally(model.FamilyTeam),
 		Success:         r.URL.Query().Get("success"),
 	})).ServeHTTP(w, r)
 }
@@ -384,9 +384,12 @@ func (h *Handler) renderTeamPage(w http.ResponseWriter, r *http.Request, scope t
 		Success:             success,
 		Error:               formErr,
 		CanEditTeam:         scope.perms.Has(rbac.PermTeamsWrite),
-		CanManageMembers:    scope.can(rbac.PermMembersWrite),
-		CanEditTeamBudget:   scope.perms.Has(rbac.PermQuotaWrite),
-		CanSplitBudget:      scope.can(rbac.PermQuotaWrite),
+		IdentityManaged:     !h.writesLocally(model.FamilyTeam),
+		SettingsManaged:     !h.writesLocally(model.FamilyTeamSettings),
+		MembersManaged:      !h.writesLocally(model.FamilyTeamMembership),
+		CanManageMembers:    scope.can(rbac.PermMembersWrite) && h.writesLocally(model.FamilyTeamMembership),
+		CanEditTeamBudget:   scope.perms.Has(rbac.PermQuotaWrite) && h.writesLocally(model.FamilyQuota),
+		CanSplitBudget:      scope.can(rbac.PermQuotaWrite) && h.writesLocally(model.FamilyQuota),
 		CanReadBudget:       scope.can(rbac.PermQuotaRead),
 		ModelOptions:        options,
 		SelectedModels:      selectedModels,
@@ -417,14 +420,24 @@ func (h *Handler) updateTeam(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
 		return
 	}
-	name := strings.TrimSpace(r.FormValue("name"))
-	if name == "" {
-		h.renderTeamPage(w, r, scope, "", i18n.T(r.Context(), "org.errors.teams.name_required"))
+	// The parts the control plane owns are left as they are: their fields
+	// are read-only, and a browser does not send a disabled field.
+	identityLocal, settingsLocal := h.writesLocally(model.FamilyTeam), h.writesLocally(model.FamilyTeamSettings)
+	if !identityLocal && !settingsLocal {
+		webcommon.RejectLocked(w, r, port.ErrOwnershipDenied)
 		return
 	}
-	slug := strings.TrimSpace(r.FormValue("slug"))
-	if slug == "" {
-		slug = scope.team.Slug()
+	name, slug := scope.team.Name(), scope.team.Slug()
+	if identityLocal {
+		name = strings.TrimSpace(r.FormValue("name"))
+		if name == "" {
+			h.renderTeamPage(w, r, scope, "", i18n.T(r.Context(), "org.errors.teams.name_required"))
+			return
+		}
+		slug = strings.TrimSpace(r.FormValue("slug"))
+		if slug == "" {
+			slug = scope.team.Slug()
+		}
 	}
 	if slug != scope.team.Slug() {
 		if msg, err := h.teamSlugError(ctx, scope.org.ID(), slug); err != nil {
@@ -470,9 +483,11 @@ func (h *Handler) updateTeam(w http.ResponseWriter, r *http.Request) {
 	team := model.CopyTeam(scope.team)
 	team.SetSlug(slug)
 	team.SetName(name)
-	team.SetDescription(strings.TrimSpace(r.FormValue("description")))
-	team.SetModelGrants(grants)
-	team.SetMiddlewareIDs(mwIDs)
+	if settingsLocal {
+		team.SetDescription(strings.TrimSpace(r.FormValue("description")))
+		team.SetModelGrants(grants)
+		team.SetMiddlewareIDs(mwIDs)
+	}
 	if err := h.teamStore.SaveTeam(ctx, team); err != nil {
 		if webcommon.RejectLocked(w, r, err) {
 			return
@@ -650,7 +665,7 @@ func (h *Handler) saveTeamBudget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if canSplit {
+	if canSplit && h.writesLocally(model.FamilyTeamSettings) {
 		share := r.FormValue("share_quota_equally") != ""
 		if share != scope.team.ShareQuotaEqually() {
 			team := model.CopyTeam(scope.team)
@@ -823,7 +838,8 @@ func (h *Handler) renderTeamMemberPage(w http.ResponseWriter, r *http.Request, s
 		Member:           member,
 		Success:          success,
 		Error:            formErr,
-		CanManageMembers: scope.can(rbac.PermMembersWrite),
+		// The roles of a member on the team are the team's settings.
+		CanManageMembers: scope.can(rbac.PermMembersWrite) && h.writesLocally(model.FamilyTeamSettings),
 		CanSplitBudget:   scope.can(rbac.PermQuotaWrite),
 		Roles:            teamRoles,
 		AssignableRoles:  assignable,

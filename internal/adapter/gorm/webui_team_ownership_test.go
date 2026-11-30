@@ -1,0 +1,102 @@
+package gorm_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	gormpkg "gorm.io/gorm"
+
+	xologorm "github.com/xolo-gateway/xolo/internal/adapter/gorm"
+
+	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/service"
+	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui"
+	"github.com/xolo-gateway/xolo/internal/http/middleware/memberships"
+)
+
+// With the teams owned by the control plane, their settings stay shared: the
+// web form changes a team's models and middlewares, and leaves its name and
+// slug, read-only, as they are. Locking the settings too locks the whole
+// form.
+func TestWebUITeamOwnership(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		base := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, base)
+		tenant, err := base.GetTenantByID(ctx, testTenantID)
+		require.NoError(t, err)
+		operator := model.NewUser(testTenantID, "oidc", "operator", "operator@example.test", "Operator", true, model.PlatformRoleUser, model.PlatformRoleAdmin)
+		require.NoError(t, base.SaveUser(ctx, operator))
+		org, err := base.GetOrgByID(ctx, fixture.org)
+		require.NoError(t, err)
+		provider := model.NewProvider(fixture.org, "OpenAI", "openai", "https://llm.example.test/v1", "ciphertext", "EUR")
+		require.NoError(t, base.CreateProvider(ctx, provider))
+		llm := model.NewLLMModel(provider.ID(), fixture.org, "gpt", "gpt", "", 0, 0)
+		require.NoError(t, base.CreateLLMModel(ctx, llm))
+
+		managed := model.OwnershipPolicy{
+			model.FamilyTeam:           model.OwnerControlPlane,
+			model.FamilyTeamMembership: model.OwnerControlPlane,
+		}
+		store := ownedStore(t, db, managed)
+		// The control plane creates the team: its settings come with it,
+		// whoever owns them.
+		team := model.NewTeam(fixture.org, "support", "Support", "")
+		require.NoError(t, store.CreateTeam(model.WithWriteAuthority(ctx, model.OwnerControlPlane), team))
+
+		serve := func(store *xologorm.Store, policy model.OwnershipPolicy, method, path string, form url.Values) *httptest.ResponseRecorder {
+			t.Helper()
+			handler := memberships.Middleware(store, store)(webui.NewHandler(
+				nil, store, store, store, store, store, store, store, store, store, service.NewInvitationService(store), store, store, nil, nil, store, scopeTestSecretKey,
+				nil, nil, nil, store, store, store, store, 100, 100,
+			).WithTeams(store).WithOwnership(policy))
+			r := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			rctx := httpCtx.SetTenant(r.Context(), tenant)
+			rctx = httpCtx.SetUser(rctx, operator)
+			rctx = httpCtx.SetBaseURL(rctx, "https://gateway.test")
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r.WithContext(rctx))
+			return w
+		}
+		teamPath := "/orgs/" + org.Slug() + "/admin/teams/" + string(team.ID())
+
+		// The page leaves the name read-only and says why.
+		page := serve(store, managed, http.MethodGet, teamPath, nil)
+		require.Equal(t, http.StatusOK, page.Code)
+		require.Contains(t, page.Body.String(), "sont gérés par le système de pilotage ; sa description, ses modèles et ses middlewares se règlent ici")
+		require.Regexp(t, `id="name"[^>]*disabled`, page.Body.String())
+
+		// A browser does not send the disabled fields; a forged name is
+		// ignored all the same.
+		saved := serve(store, managed, http.MethodPost, teamPath+"/edit", url.Values{
+			"name": {"Hijacked"}, "slug": {"hijacked"}, "description": {"Support desk"},
+			"models": {"llm:" + string(llm.ID())},
+		})
+		require.Equal(t, http.StatusSeeOther, saved.Code, saved.Body.String())
+		got, err := base.GetTeamByID(ctx, team.ID())
+		require.NoError(t, err)
+		require.Equal(t, "Support", got.Name())
+		require.Equal(t, "support", got.Slug())
+		require.Equal(t, "Support desk", got.Description())
+		require.Equal(t, []model.ModelGrant{{ModelID: string(llm.ID()), Kind: "llm"}}, got.ModelGrants())
+
+		// The settings locked too: the whole form is the control plane's.
+		locked := model.OwnershipPolicy{
+			model.FamilyTeam:           model.OwnerControlPlane,
+			model.FamilyTeamSettings:   model.OwnerControlPlane,
+			model.FamilyTeamMembership: model.OwnerControlPlane,
+		}
+		lockedStore := ownedStore(t, db, locked)
+		refused := serve(lockedStore, locked, http.MethodPost, teamPath+"/edit", url.Values{"description": {"Changed"}})
+		require.Equal(t, http.StatusForbidden, refused.Code)
+		got, err = base.GetTeamByID(ctx, team.ID())
+		require.NoError(t, err)
+		require.Equal(t, "Support desk", got.Description())
+	})
+}

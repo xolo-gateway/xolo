@@ -35,6 +35,11 @@ var OwnershipFamilies = []string{
 	FamilyTeam,
 	FamilyTeamMembership,
 	FamilySubscription,
+	// The settings of a team have an authority of their own, shared when
+	// omitted: a control plane owning the teams may leave their models,
+	// middlewares and roles to the web UI. They are still created and
+	// removed with their team, under the team's authority.
+	FamilyTeamSettings,
 	FamilyCustomRole,
 	FamilyApplication,
 	FamilyQuota,
@@ -74,22 +79,13 @@ func (p OwnershipPolicy) Validate() error {
 	return nil
 }
 
-// OwnershipFamily returns the family whose authority governs writes to
-// family: the settings of a team follow its team.
-func OwnershipFamily(family string) string {
-	if family == FamilyTeamSettings {
-		return FamilyTeam
-	}
-	return family
-}
-
 // Allows tells whether authority may write the family. A nil policy allows
 // everything: offline operator tools and migrations hold database authority.
 func (p OwnershipPolicy) Allows(family string, authority Owner) bool {
 	if p == nil {
 		return true
 	}
-	owner, ok := p[OwnershipFamily(family)]
+	owner, ok := p[family]
 	if !ok || owner == OwnerShared {
 		return true
 	}

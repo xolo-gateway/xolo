@@ -1,8 +1,10 @@
 package component
 
 import (
+	"context"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
+	"github.com/xolo-gateway/xolo/internal/i18n"
 )
 
 // TeamsPageVModel lists the teams a member can see: every team with
@@ -42,6 +44,15 @@ type TeamPageVModel struct {
 
 	// CanEditTeam allows changing the team and what it can use (teams:write).
 	CanEditTeam bool
+	// IdentityManaged and SettingsManaged report the parts of the team the
+	// control plane owns (XOLO_OWNERSHIP): its name, slug and status (team),
+	// its description, models and middlewares (team_settings). The form
+	// leaves them read-only.
+	IdentityManaged bool
+	SettingsManaged bool
+	// MembersManaged reports the team's members owned by the control plane
+	// (team_membership): they are neither added nor suspended here.
+	MembersManaged bool
 	// CanManageMembers allows adding and removing members, on the
 	// organization or on this team (members:write).
 	CanManageMembers bool
@@ -109,4 +120,18 @@ type TeamMemberPageVModel struct {
 
 	Budget model.Quota
 	Spend  [3]int64
+}
+
+// teamManagedMessage says which parts of the team the control plane owns.
+func teamManagedMessage(ctx context.Context, vmodel TeamPageVModel) string {
+	switch {
+	case vmodel.IdentityManaged && vmodel.SettingsManaged:
+		return i18n.T(ctx, "org.team.managed.all")
+	case vmodel.IdentityManaged:
+		return i18n.T(ctx, "org.team.managed.identity")
+	case vmodel.SettingsManaged:
+		return i18n.T(ctx, "org.team.managed.settings")
+	default:
+		return i18n.T(ctx, "org.team.managed.members")
+	}
 }

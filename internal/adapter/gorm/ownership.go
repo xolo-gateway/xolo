@@ -51,6 +51,11 @@ func authorizeProjections(ctx context.Context, ownership model.OwnershipPolicy, 
 	localeOf, choosingLocale := model.LocaleChange(ctx)
 	for _, change := range changes {
 		family := change.id.family
+		// The settings of a team come and go with it: their creation and
+		// their removal are the team's.
+		if family == model.FamilyTeamSettings && (change.stored == nil || change.want == nil) {
+			family = model.FamilyTeam
+		}
 		if ownership.Allows(family, authority) {
 			continue
 		}

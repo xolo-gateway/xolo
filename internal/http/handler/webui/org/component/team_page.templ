@@ -29,7 +29,7 @@ templ TeamPage(vmodel TeamPageVModel) {
 				Title:    vmodel.Team.Name(),
 				Subtitle: i18n.T(ctx, "org.team.subtitle", vmodel.SampleModel),
 			}) {
-				if vmodel.CanEditTeam {
+				if vmodel.CanEditTeam && !vmodel.IdentityManaged {
 					<form method="POST" action={ templ.SafeURL(teamsURL(ctx, vmodel.Org, "/", string(vmodel.Team.ID()), "/status")) }>
 						if vmodel.Team.Status() == model.StatusSuspended {
 							<input type="hidden" name="status" value="active"/>
@@ -60,6 +60,9 @@ templ TeamPage(vmodel TeamPageVModel) {
 			if vmodel.Error != "" {
 				@common.InfoBanner(common.ToneNegative, vmodel.Error)
 			}
+			if vmodel.IdentityManaged || vmodel.SettingsManaged || vmodel.MembersManaged {
+				@common.InfoBanner(common.ToneInfo, teamManagedMessage(ctx, vmodel))
+			}
 			<form method="POST" action={ templ.SafeURL(teamsURL(ctx, vmodel.Org, "/", string(vmodel.Team.ID()), "/edit")) } class="space-y-3.5">
 				@common.Section() {
 					@common.SectionHeader() {
@@ -75,13 +78,13 @@ templ TeamPage(vmodel TeamPageVModel) {
 							@label.Label(label.Props{For: "name"}) {
 								{ i18n.T(ctx, "org.team.info.name") }
 							}
-							@input.Input(input.Props{ID: "name", Name: "name", Value: vmodel.Team.Name(), Disabled: !vmodel.CanEditTeam, Attributes: templ.Attributes{"required": "required"}})
+							@input.Input(input.Props{ID: "name", Name: "name", Value: vmodel.Team.Name(), Disabled: !vmodel.CanEditTeam || vmodel.IdentityManaged, Attributes: templ.Attributes{"required": "required"}})
 						}
 						@form.Item() {
 							@label.Label(label.Props{For: "slug"}) {
 								{ i18n.T(ctx, "org.team.info.slug") }
 							}
-							@input.Input(input.Props{ID: "slug", Name: "slug", Value: vmodel.Team.Slug(), Disabled: !vmodel.CanEditTeam, Attributes: templ.Attributes{"required": "required", "pattern": "[a-z0-9]([a-z0-9-]*[a-z0-9])?", "maxlength": "63"}})
+							@input.Input(input.Props{ID: "slug", Name: "slug", Value: vmodel.Team.Slug(), Disabled: !vmodel.CanEditTeam || vmodel.IdentityManaged, Attributes: templ.Attributes{"required": "required", "pattern": "[a-z0-9]([a-z0-9-]*[a-z0-9])?", "maxlength": "63"}})
 							@form.Description() {
 								{ i18n.T(ctx, "org.team.info.slug_help", vmodel.Org.Slug(), vmodel.Team.Slug()) }
 							}
@@ -90,7 +93,7 @@ templ TeamPage(vmodel TeamPageVModel) {
 							@label.Label(label.Props{For: "description"}) {
 								{ i18n.T(ctx, "org.team.info.description") }
 							}
-							@textarea.Textarea(textarea.Props{ID: "description", Name: "description", Value: vmodel.Team.Description(), Rows: 2, Disabled: !vmodel.CanEditTeam})
+							@textarea.Textarea(textarea.Props{ID: "description", Name: "description", Value: vmodel.Team.Description(), Rows: 2, Disabled: !vmodel.CanEditTeam || vmodel.SettingsManaged})
 						}
 					}
 				}
@@ -115,7 +118,7 @@ templ TeamPage(vmodel TeamPageVModel) {
 										Name:     "models",
 										Value:    opt.Kind + ":" + opt.ID,
 										Checked:  vmodel.SelectedModels[opt.Kind+":"+opt.ID],
-										Disabled: !vmodel.CanEditTeam,
+										Disabled: !vmodel.CanEditTeam || vmodel.SettingsManaged,
 									})
 									@label.Label(label.Props{For: "model-" + opt.Kind + "-" + opt.ID}) {
 										<span class="font-mono text-xs">{ opt.Label }</span>
@@ -149,7 +152,7 @@ templ TeamPage(vmodel TeamPageVModel) {
 										Name:     "middlewares",
 										Value:    opt.ID,
 										Checked:  vmodel.SelectedMiddlewares[opt.ID],
-										Disabled: !vmodel.CanEditTeam,
+										Disabled: !vmodel.CanEditTeam || vmodel.SettingsManaged,
 									})
 									@label.Label(label.Props{For: "mw-" + opt.ID}) {
 										{ opt.Name }
@@ -164,7 +167,7 @@ templ TeamPage(vmodel TeamPageVModel) {
 						}
 					}
 				</div>
-				if vmodel.CanEditTeam {
+				if vmodel.CanEditTeam && !(vmodel.IdentityManaged && vmodel.SettingsManaged) {
 					<div class="flex items-center gap-2">
 						@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Class: "gap-1.5"}) {
 							@icon.Save(icon.Props{Class: "size-3.5"})
