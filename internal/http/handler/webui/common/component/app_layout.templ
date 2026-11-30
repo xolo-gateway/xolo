@@ -427,7 +427,9 @@ templ headerActions(vmodel AppLayoutVModel) {
 			{ i18n.T(ctx, "layout.search") }
 			<kbd class="rounded border bg-muted px-1 font-mono text-xs">⌘K</kbd>
 		}
-		@proxyStatusDot(vmodel.ProxyStatus)
+		if status, shown := headerProxyStatus(ctx, vmodel); shown {
+			@proxyStatusDot(vmodel, status)
+		}
 		if vmodel.APIDocURL != "" {
 			@tooltip.Tooltip() {
 				@tooltip.Trigger(tooltip.TriggerProps{For: "header-docs"}) {
@@ -450,12 +452,14 @@ templ headerActions(vmodel AppLayoutVModel) {
 }
 
 // proxyStatusDot shows the upstream health of the topbar. It is a badge like any
-// other — only the tone changes.
-//
-// TODO(rework-ux): nothing probes the upstream providers yet, so ProxyStatus is
-// always unknown and it reads "Bientôt disponible" (cf. lot 7 du plan).
-templ proxyStatusDot(status ProxyStatus) {
-	<span class="hidden md:inline-block">
+// other — only the tone changes — leading to the providers of the
+// organization.
+templ proxyStatusDot(vmodel AppLayoutVModel, status ProxyStatus) {
+	<a
+		class="hidden md:inline-block"
+		href={ templ.SafeURL(BaseURLString(ctx, WithPath("/orgs/", vmodel.ContextSlug, "/admin/providers"))) }
+		title={ i18n.T(ctx, "layout.proxy.title") }
+	>
 		switch status {
 			case ProxyStatusOperational:
 				@Badge(TonePositive, i18n.T(ctx, "layout.proxy.operational"))
@@ -466,7 +470,7 @@ templ proxyStatusDot(status ProxyStatus) {
 			default:
 				@Badge(ToneNeutral, i18n.T(ctx, "layout.proxy.unknown"))
 		}
-	</span>
+	</a>
 }
 
 // userCard renders the identity block at the bottom of the sidebar: the

@@ -63,12 +63,21 @@ func (h *Handler) getProvidersPage(w http.ResponseWriter, r *http.Request) {
 		modelCounts[m.ProviderID()]++
 	}
 
+	stats, currency := h.providerStats(ctx, org)
+	var window time.Duration
+	if h.providerHealth != nil {
+		window = h.providerHealth.Thresholds().Window
+	}
+
 	vmodel := component.ProvidersPageVModel{
 		CatalogEnabled: h.catalog != nil,
 		Org:            org,
 		Providers:      providers,
 		ModelCounts:    modelCounts,
 		Success:        r.URL.Query().Get("success"),
+		Stats:          stats,
+		Currency:       currency,
+		HealthWindow:   window,
 		AppLayoutVModel: common.AppLayoutVModel{
 			User:         user,
 			SelectedItem: "org-" + orgSlug + "-providers",

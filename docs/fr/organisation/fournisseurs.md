@@ -13,6 +13,36 @@ Un fournisseur est une connexion vers un service LLM externe (OpenAI, Mistral, O
 
 > **Note** : Vous devez disposer de la permission `providers:write` pour créer ou modifier des fournisseurs.
 
+## État et indicateurs
+
+Chaque fournisseur actif affiche son **état**, jugé sur les appels que Xolo lui a
+faits ces 15 dernières minutes (aucune sonde n'est envoyée) :
+
+| État | Signification |
+|------|---------------|
+| **Opérationnel** | moins de 5 % d'appels en échec |
+| **Dégradé** | à partir de 5 % d'appels en échec |
+| **En panne** | à partir de 50 % d'appels en échec |
+| **Pas de trafic récent** | trop peu d'appels pour en juger (moins de 5) |
+
+Survolez l'état pour voir le nombre d'appels et d'échecs pris en compte. Un échec
+est un appel que le fournisseur a fait échouer avant de répondre : erreur HTTP,
+délai dépassé, flux interrompu, erreur réseau. Les requêtes refusées par un
+pipeline n'ont atteint aucun fournisseur et ne comptent pas.
+
+La ligne de chaque fournisseur indique aussi, sur les 30 derniers jours :
+
+- le **coût**, dans la devise de l'organisation, requêtes couvertes par un
+  abonnement comprises à leur valeur équivalente ;
+- la **latence p95** : 95 % des appels ont reçu leur première réponse (ou leur
+  réponse complète, hors streaming) en moins de ce délai ;
+- le **taux d'erreur** : la part des appels que le fournisseur a fait échouer.
+
+L'en-tête de l'interface résume l'état de tous les fournisseurs actifs de
+l'organisation (le plus dégradé l'emporte) pour qui peut consulter les
+fournisseurs ; il mène à cette page. Les seuils se règlent par les variables
+`XOLO_PROVIDER_HEALTH_*` (voir [Configuration](../exploitation/configuration.md#sante-des-fournisseurs)).
+
 ## Créer un fournisseur
 
 1. Cliquez sur **Ajouter un fournisseur** (bouton en haut à droite)
