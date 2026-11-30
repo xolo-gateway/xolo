@@ -1010,7 +1010,7 @@ func TeamPage(vmodel TeamPageVModel) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			if vmodel.CanEditTeam {
+			if vmodel.CanEditTeam && !vmodel.IdentityManaged {
 				templ_7745c5c3_Var48 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 					templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 					templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
@@ -2200,7 +2200,7 @@ func teamBudgetSection(vmodel TeamPageVModel) templ.Component {
 						}()
 					}
 					ctx = templ.InitializeContext(ctx)
-					templ_7745c5c3_Err = switchcomp.Switch(switchcomp.Props{ID: "share_quota_equally", Name: "share_quota_equally", Value: "1", Checked: vmodel.Team.ShareQuotaEqually(), Disabled: !vmodel.CanSplitBudget}).Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = switchcomp.Switch(switchcomp.Props{ID: "share_quota_equally", Name: "share_quota_equally", Value: "1", Checked: vmodel.Team.ShareQuotaEqually(), Disabled: !vmodel.CanShareBudget}).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -2251,7 +2251,7 @@ func teamBudgetSection(vmodel TeamPageVModel) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if vmodel.CanEditTeamBudget || vmodel.CanSplitBudget {
+			if vmodel.CanEditTeamBudget || vmodel.CanSplitBudget || vmodel.CanShareBudget {
 				templ_7745c5c3_Var107 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 					templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 					templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)

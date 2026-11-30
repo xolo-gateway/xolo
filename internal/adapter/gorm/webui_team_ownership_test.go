@@ -13,6 +13,7 @@ import (
 	xologorm "github.com/xolo-gateway/xolo/internal/adapter/gorm"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui"
@@ -69,7 +70,7 @@ func TestWebUITeamOwnership(t *testing.T) {
 		// The page leaves the name read-only and says why.
 		page := serve(store, managed, http.MethodGet, teamPath, nil)
 		require.Equal(t, http.StatusOK, page.Code)
-		require.Contains(t, page.Body.String(), "sont gérés par le système de pilotage ; sa description, ses modèles et ses middlewares se règlent ici")
+		require.Contains(t, page.Body.String(), "Géré par le système de pilotage, en lecture seule ici : le nom, l&#39;identifiant, le statut et la suppression de l&#39;équipe ; l&#39;ajout et la suspension de ses membres.")
 		require.Regexp(t, `id="name"[^>]*disabled`, page.Body.String())
 
 		// A browser does not send the disabled fields; a forged name is
@@ -86,6 +87,19 @@ func TestWebUITeamOwnership(t *testing.T) {
 		require.Equal(t, "Support desk", got.Description())
 		require.Equal(t, []model.ModelGrant{{ModelID: string(llm.ID()), Kind: "llm"}}, got.ModelGrants())
 
+		// The settings locked, the team local: the name changes, a forged
+		// description and grant are ignored.
+		settingsOnly := model.OwnershipPolicy{model.FamilyTeamSettings: model.OwnerControlPlane}
+		renamed := serve(ownedStore(t, db, settingsOnly), settingsOnly, http.MethodPost, teamPath+"/edit", url.Values{
+			"name": {"Helpdesk"}, "slug": {"support"}, "description": {"Forged"}, "models": {},
+		})
+		require.Equal(t, http.StatusSeeOther, renamed.Code, renamed.Body.String())
+		got, err = base.GetTeamByID(ctx, team.ID())
+		require.NoError(t, err)
+		require.Equal(t, "Helpdesk", got.Name())
+		require.Equal(t, "Support desk", got.Description())
+		require.Len(t, got.ModelGrants(), 1)
+
 		// The settings locked too: the whole form is the control plane's.
 		locked := model.OwnershipPolicy{
 			model.FamilyTeam:           model.OwnerControlPlane,
@@ -98,5 +112,13 @@ func TestWebUITeamOwnership(t *testing.T) {
 		got, err = base.GetTeamByID(ctx, team.ID())
 		require.NoError(t, err)
 		require.Equal(t, "Support desk", got.Description())
+
+		// The team is the control plane's to delete, its settings with it,
+		// even when the web UI owns them; the web UI may not.
+		deleted := serve(store, managed, http.MethodPost, teamPath+"/delete", nil)
+		require.Equal(t, http.StatusForbidden, deleted.Code)
+		require.NoError(t, store.DeleteTeam(model.WithWriteAuthority(ctx, model.OwnerControlPlane), team.ID()))
+		_, err = base.GetTeamByID(ctx, team.ID())
+		require.ErrorIs(t, err, port.ErrNotFound)
 	})
 }

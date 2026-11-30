@@ -180,7 +180,7 @@ templ TeamPage(vmodel TeamPageVModel) {
 			if vmodel.CanReadBudget {
 				@teamBudgetSection(vmodel)
 			}
-			if vmodel.CanEditTeam {
+			if vmodel.CanEditTeam && !vmodel.IdentityManaged {
 				@common.Section() {
 					@common.SectionHeader() {
 						@common.SectionTitle() {
@@ -384,13 +384,13 @@ templ teamBudgetSection(vmodel TeamPageVModel) {
 				}
 				@cascadeChoice("team-cascade", i18n.T(ctx, "org.team.budget.cascade_title"), quotaCascade(vmodel.TeamQuota), !vmodel.CanSplitBudget)
 				@form.ItemFlex() {
-					@switchcomp.Switch(switchcomp.Props{ID: "share_quota_equally", Name: "share_quota_equally", Value: "1", Checked: vmodel.Team.ShareQuotaEqually(), Disabled: !vmodel.CanSplitBudget})
+					@switchcomp.Switch(switchcomp.Props{ID: "share_quota_equally", Name: "share_quota_equally", Value: "1", Checked: vmodel.Team.ShareQuotaEqually(), Disabled: !vmodel.CanShareBudget})
 					@form.Label(form.LabelProps{For: "share_quota_equally"}) {
 						{ i18n.T(ctx, "org.team.budget.share_equally") }
 					}
 				}
 			}
-			if vmodel.CanEditTeamBudget || vmodel.CanSplitBudget {
+			if vmodel.CanEditTeamBudget || vmodel.CanSplitBudget || vmodel.CanShareBudget {
 				@common.SectionHeader(common.SectionHeaderProps{Class: "border-b-0 border-t"}) {
 					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) {
 						{ i18n.T(ctx, "org.team.save") }

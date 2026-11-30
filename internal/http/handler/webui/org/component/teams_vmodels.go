@@ -5,6 +5,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
+	"strings"
 )
 
 // TeamsPageVModel lists the teams a member can see: every team with
@@ -62,6 +63,9 @@ type TeamPageVModel struct {
 	// CanSplitBudget allows splitting the envelope among the members, on the
 	// organization or on this team (quota:write).
 	CanSplitBudget bool
+	// CanShareBudget allows sharing the envelope equally among the members,
+	// a setting of the team.
+	CanShareBudget bool
 	CanReadBudget  bool
 
 	ModelOptions        []ModelGrantOption
@@ -122,16 +126,18 @@ type TeamMemberPageVModel struct {
 	Spend  [3]int64
 }
 
-// teamManagedMessage says which parts of the team the control plane owns.
+// teamManagedMessage says which parts of the team the control plane owns,
+// all of them.
 func teamManagedMessage(ctx context.Context, vmodel TeamPageVModel) string {
-	switch {
-	case vmodel.IdentityManaged && vmodel.SettingsManaged:
-		return i18n.T(ctx, "org.team.managed.all")
-	case vmodel.IdentityManaged:
-		return i18n.T(ctx, "org.team.managed.identity")
-	case vmodel.SettingsManaged:
-		return i18n.T(ctx, "org.team.managed.settings")
-	default:
-		return i18n.T(ctx, "org.team.managed.members")
+	var parts []string
+	if vmodel.IdentityManaged {
+		parts = append(parts, i18n.T(ctx, "org.team.managed.identity"))
 	}
+	if vmodel.SettingsManaged {
+		parts = append(parts, i18n.T(ctx, "org.team.managed.settings"))
+	}
+	if vmodel.MembersManaged {
+		parts = append(parts, i18n.T(ctx, "org.team.managed.members"))
+	}
+	return i18n.T(ctx, "org.team.managed.summary", strings.Join(parts, i18n.T(ctx, "org.team.managed.separator")))
 }
