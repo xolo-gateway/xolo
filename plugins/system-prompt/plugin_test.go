@@ -411,6 +411,7 @@ func TestPreRequest_AppendMode_SkipsPartsTheProxyCannotConvert(t *testing.T) {
 		}},
 		{"role": "user", "content": "hello"},
 	})
+	buf := capturePluginLogs(t)
 	out := runPreRequest(t, `{"system_prompt":"configured prompt","append":true}`, input)
 	msgs := decodeMessages(t, out)
 
@@ -418,7 +419,66 @@ func TestPreRequest_AppendMode_SkipsPartsTheProxyCannotConvert(t *testing.T) {
 		{"role": "system", "content": "before, after\n\nconfigured prompt"},
 		{"role": "user", "content": "hello"},
 	})
+
+	var warnings []map[string]any
+	for _, rec := range logRecords(t, buf) {
+		if rec["msg"] == skippedPartsLog {
+			warnings = append(warnings, rec)
+		}
+	}
+	if len(warnings) != 1 {
+		t.Fatalf("expected one %q record, got %d in: %s", skippedPartsLog, len(warnings), buf.String())
+	}
+	if warnings[0]["level"] != "WARN" || warnings[0]["skipped_parts_count"] != float64(1) {
+		t.Errorf("expected a WARN record with skipped_parts_count=1, got %v", warnings[0])
+	}
 }
+
+// TestPreRequest_ReplaceMode_DoesNotReadClientSystemContent checks that
+// replace mode, which drops the client system prompts, does not convert
+// their content: a part the proxy cannot convert leaves no warning nor
+// error, since nothing the request keeps was lost.
+func TestPreRequest_ReplaceMode_DoesNotReadClientSystemContent(t *testing.T) {
+	input := mustMarshal(t, []map[string]any{
+		{"role": "system", "content": []any{
+			map[string]any{"type": "text", "text": "client policy"},
+			map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64"}},
+		}},
+		{"role": "user", "content": "hello"},
+	})
+	buf := capturePluginLogs(t)
+	out := runPreRequest(t, `{"system_prompt":"configured prompt","append":false}`, input)
+	msgs := decodeMessages(t, out)
+
+	assertMessages(t, msgs, []map[string]any{
+		{"role": "system", "content": "configured prompt"},
+		{"role": "user", "content": "hello"},
+	})
+	for _, rec := range logRecords(t, buf) {
+		if rec["level"] == "WARN" || rec["level"] == "ERROR" {
+			t.Errorf("expected no warning nor error in replace mode, got %v", rec)
+		}
+	}
+}
+
+// TestPreRequest_AppendMode_NoWarningWithoutSkippedParts checks that content
+// the proxy converts leaves no "skipped parts" warning.
+func TestPreRequest_AppendMode_NoWarningWithoutSkippedParts(t *testing.T) {
+	input := mustMarshal(t, []map[string]any{
+		{"role": "system", "content": []any{map[string]any{"type": "text", "text": "client policy"}}},
+		{"role": "user", "content": "hello"},
+	})
+	buf := capturePluginLogs(t)
+	runPreRequest(t, `{"system_prompt":"configured prompt","append":true}`, input)
+
+	for _, rec := range logRecords(t, buf) {
+		if rec["msg"] == skippedPartsLog {
+			t.Errorf("expected no %q record, got %v", skippedPartsLog, rec)
+		}
+	}
+}
+
+const skippedPartsLog = "system-prompt: skipped client system content parts the proxy cannot convert"
 
 // TestPreRequest_AppendMode_SkipsEmptySystemMessages checks that an empty
 // client system message does not leave a leading separator in the result.

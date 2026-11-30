@@ -81,45 +81,55 @@ const systemPromptSeparator = "\n\n"
 // moves to its head. It also returns how many client system messages were
 // folded or dropped.
 func rewriteSystemPrompt(ctx context.Context, messages []map[string]interface{}, cfg Config) ([]map[string]interface{}, int) {
-	clientPrompts, rest, count := splitSystemMessages(ctx, messages)
+	clientSystem, rest := splitSystemMessages(messages)
 
 	content := cfg.SystemPrompt
 	if cfg.Append {
-		content = strings.Join(append(clientPrompts, cfg.SystemPrompt), systemPromptSeparator)
+		// Only append mode reads the client system prompts: replace drops
+		// them, so converting their content there would be wasted work on
+		// the request path.
+		prompts := make([]string, 0, len(clientSystem)+1)
+		for _, msg := range clientSystem {
+			if text := textContent(ctx, msg["content"]); text != "" {
+				prompts = append(prompts, text)
+			}
+		}
+		content = strings.Join(append(prompts, cfg.SystemPrompt), systemPromptSeparator)
 	}
 
 	systemMsg := map[string]interface{}{
 		"role":    "system",
 		"content": content,
 	}
-	return append([]map[string]interface{}{systemMsg}, rest...), count
+	return append([]map[string]interface{}{systemMsg}, rest...), len(clientSystem)
 }
 
 // splitSystemMessages separates the system messages from the rest of the
-// conversation, keeping the order of both. It returns the non-empty text of
-// each system message, the other messages, and the number of system messages
-// found.
-func splitSystemMessages(ctx context.Context, messages []map[string]interface{}) (prompts []string, rest []map[string]interface{}, count int) {
+// conversation, keeping the order of both. It does not read their content.
+func splitSystemMessages(messages []map[string]interface{}) (system, rest []map[string]interface{}) {
 	rest = make([]map[string]interface{}, 0, len(messages))
 	for _, msg := range messages {
-		if msg["role"] != "system" {
+		if msg["role"] == "system" {
+			system = append(system, msg)
+		} else {
 			rest = append(rest, msg)
-			continue
-		}
-		count++
-		if text := textContent(ctx, msg["content"]); text != "" {
-			prompts = append(prompts, text)
 		}
 	}
-	return prompts, rest, count
+	return system, rest
 }
 
-// textContent returns the text of a system message content, read by the
-// proxy's own conversion (genai's ConvertOpenAIMessagesJSON) so the folded
-// prompt carries exactly the text the provider would have received for that
-// message: a plain string, or the concatenated text of its content parts,
+// textContent returns the text of a system message content: the same text the
+// proxy's OpenAI conversion (genai's ConvertOpenAIMessagesJSON) yields for
+// that message, a plain string or the concatenated text of its content parts,
 // whatever their dialect (typed, untyped, inlined text documents...).
 // Attachments (images, audio, binary files) carry no text and are left out.
+//
+// The plugin does not know the route of the request. This text matches the
+// proxy's Anthropic conversion, used on /v1/messages, except for a few
+// structural block types that only one of them skips: "refusal" on the OpenAI
+// side, "server_tool_use" and "web_search_tool_result" on the Anthropic side.
+// Such a block carrying a "text" field is folded on one route and not on the
+// other; none of them belongs in a system message.
 //
 // The proxy has already parsed the client body before the pipeline runs, so
 // the conversion only fails on messages rewritten by an upstream node. The
@@ -146,8 +156,10 @@ func textContent(ctx context.Context, content interface{}) string {
 		}
 		b.WriteString(text)
 	}
-	slog.WarnContext(ctx, "system-prompt: skipped client system content parts the proxy cannot convert",
-		slog.Int("skipped_parts_count", skipped))
+	if skipped > 0 {
+		slog.WarnContext(ctx, "system-prompt: skipped client system content parts the proxy cannot convert",
+			slog.Int("skipped_parts_count", skipped))
+	}
 	return b.String()
 }
 
