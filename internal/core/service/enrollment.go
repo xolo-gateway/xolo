@@ -208,8 +208,8 @@ func (s *EnrollmentService) DeleteRule(ctx context.Context, tenantID model.Tenan
 // Enroll applies to the account the rules its identity matches that did not
 // act on it yet. A rule that fails does not stop the others: the error comes
 // with the enrollments that succeeded. stale tells that the account may have
-// changed since user was read: a rule it matches ran while it was inactive,
-// and this request or a concurrent one may have activated it.
+// changed since user was read: it is inactive and matches a rule, which this
+// request or a concurrent one may have activated it through.
 func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID, user model.User, identity model.EnrollmentIdentity) (enrollments []Enrollment, stale bool, err error) {
 	active, err := s.activeRules(ctx, tenantID)
 	if err != nil {
@@ -217,17 +217,22 @@ func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID,
 	}
 	var pending []model.EnrollmentRule
 	for _, rule := range active.rules {
-		if model.MatchesEnrollmentRule(rule, identity) && !s.isSettled(user, rule) {
+		if !model.MatchesEnrollmentRule(rule, identity) {
+			continue
+		}
+		// A rule this replica settled may have activated the account after it
+		// was read: settling says nothing of the account's state.
+		stale = !user.Active()
+		if !s.isSettled(user, rule) {
 			pending = append(pending, rule)
 		}
 	}
 	if len(pending) == 0 {
-		return nil, false, nil
+		return nil, stale, nil
 	}
-	stale = !user.Active()
 	applied, err := s.store.ListAppliedEnrollmentRules(ctx, user.ID())
 	if err != nil {
-		return nil, false, errors.WithStack(err)
+		return nil, stale, errors.WithStack(err)
 	}
 
 	var failures []error
@@ -246,7 +251,7 @@ func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID,
 	default:
 		activate, err = s.store.IsEnrollmentActivationPending(ctx, user.ID(), time.Now().Add(-enrollmentActivationWindow))
 		if err != nil {
-			return nil, false, errors.WithStack(err)
+			return nil, stale, errors.WithStack(err)
 		}
 	}
 	for _, rule := range pending {
