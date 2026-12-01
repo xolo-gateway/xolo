@@ -72,6 +72,7 @@ const (
 	vmLogic        = "acme/e2e-logic"           // value, math, compare, select, sample, context, trace
 	vmFallback     = "acme/e2e-fallback"        // model_fallback: broken → fast
 	vmSystemPrompt = "acme/e2e-system-prompt"   // system-prompt plugin
+	vmSystemAppend = "acme/e2e-system-append"   // system-prompt plugin, append mode
 	vmDummy        = "acme/e2e-dummy"           // dummy-model plugin (no upstream call)
 	vmClosed       = "acme/e2e-closed"          // time-restriction, always outside the slots
 	vmOpen         = "acme/e2e-open"            // time-restriction, always inside the slots
@@ -486,6 +487,15 @@ func virtualModelGraphs() map[string]*graph {
 		vmSystemPrompt: newGraph().
 			generator("gen").
 			plugin("sys", "system-prompt", `{"system_prompt":"Tu es l'assistant e2e."}`).
+			modelNode("llm", modelFast).
+			sink("out").
+			edge("gen.request", "sys.request").
+			edge("sys.request", "llm.request").
+			edge("llm.response", "out.response"),
+
+		vmSystemAppend: newGraph().
+			generator("gen").
+			plugin("sys", "system-prompt", `{"system_prompt":"Tu es l'assistant e2e.","append":true}`).
 			modelNode("llm", modelFast).
 			sink("out").
 			edge("gen.request", "sys.request").

@@ -542,7 +542,7 @@ func (a *PipelineHookAdapter) buildMiddlewareEC(ctx context.Context, req *genaiP
 
 	orgID := org.ID()
 	teamID, teamSlug := TeamIDFromMeta(req.Metadata), TeamSlugFromMeta(req.Metadata)
-	bodyMessages := extractMessagesJSON(req.Body)
+	messages, bodyMessages := pipelineMessages(ctx, req)
 	return pipeline.ExecutionContext{
 		OrgID:             string(orgID),
 		OrgSlug:           org.Slug(),
@@ -554,7 +554,7 @@ func (a *PipelineHookAdapter) buildMiddlewareEC(ctx context.Context, req *genaiP
 		TeamSlug:          teamSlug,
 		RequestedModel:    RequestedModelFromMeta(req.Metadata),
 		Access:            newRequestModelAccess(org, string(teamID), teamSlug, a.orgStore, a.providerStore, a.virtualModelStore),
-		MessagesJSON:      bodyMessages,
+		MessagesJSON:      messages,
 		BodyMessagesJSON:  bodyMessages,
 		BodyJSON:          string(req.Body),
 		QuotaInfo:         a.quotaInfoFunc(model.UserID(userID), ApplicationIDFromMeta(req.Metadata), orgID, teamID),
@@ -809,7 +809,7 @@ func (a *PipelineHookAdapter) buildEC(ctx context.Context, req *genaiProxy.Proxy
 		scopeID = "~:" + string(personal.pvm.UserID())
 	}
 	teamID, teamSlug := TeamIDFromMeta(req.Metadata), TeamSlugFromMeta(req.Metadata)
-	bodyMessages := extractMessagesJSON(req.Body)
+	messages, bodyMessages := pipelineMessages(ctx, req)
 	ec := pipeline.ExecutionContext{
 		SecretScopeID:    scopeID,
 		OrgID:            string(orgID),
@@ -818,7 +818,7 @@ func (a *PipelineHookAdapter) buildEC(ctx context.Context, req *genaiProxy.Proxy
 		TokenID:          AuthTokenIDFromMeta(req.Metadata),
 		TeamID:           string(teamID),
 		TeamSlug:         teamSlug,
-		MessagesJSON:     bodyMessages,
+		MessagesJSON:     messages,
 		BodyMessagesJSON: bodyMessages,
 		BodyJSON:         string(req.Body),
 		VisitedVMs:       map[model.VirtualModelID]struct{}{vm.ID(): {}},
@@ -878,7 +878,10 @@ func applyModifiedMessages(ctx context.Context, req *genaiProxy.ProxyRequest, ec
 	var convertedMsgs []llm.Message
 	var convErr error
 	if req.Type == genaiProxy.RequestTypeMessage {
-		convertedMsgs, convErr = genaiProxy.ConvertAnthropicMessagesJSON(json.RawMessage(forwardExec.FinalMessagesJSON))
+		// The client's top-level system prompt went through the pipeline as
+		// the leading system messages (see pipelineMessages): they carry it
+		// back, the body's own field is not read again.
+		convertedMsgs, convErr = convertAnthropicPipelineMessages(forwardExec.FinalMessagesJSON)
 	} else {
 		convertedMsgs, convErr = genaiProxy.ConvertOpenAIMessagesJSON(json.RawMessage(forwardExec.FinalMessagesJSON))
 	}
@@ -889,62 +892,19 @@ func applyModifiedMessages(ctx context.Context, req *genaiProxy.ProxyRequest, ec
 		return nil
 	}
 
-	// On the Messages route the system prompt is a top-level field, outside the
-	// messages array the pipeline rewrites. ConvertAnthropicMessagesJSON does not
-	// handle it and llm.WithMessages replaces opts.Messages wholesale, so without
-	// this the client's system prompt is dropped as soon as a node rewrites the
-	// conversation.
-	if req.Type == genaiProxy.RequestTypeMessage {
-		systemMsgs, sysErr := requestSystemMessages(req.Body)
-		if sysErr != nil {
-			// Not reachable on this route: the Messages handler runs
-			// ParseMessagesRequest on the same body before any hook, and answers
-			// 400 on a malformed body or a system prompt that is neither a string
-			// nor an array. Kept so a future caller that skips that parsing loses
-			// the prompt loudly rather than silently.
-			slog.WarnContext(ctx, "pipeline: could not carry the top-level system prompt over the rewritten messages",
-				slog.String("model", req.Model),
-				slog.Any("error", sysErr))
-		} else if len(systemMsgs) > 0 {
-			convertedMsgs = append(systemMsgs, convertedMsgs...)
-		}
-	}
-
 	req.ChatOptions = append(req.ChatOptions, llm.WithMessages(convertedMsgs...))
 
 	// A request relayed to an Anthropic upstream is sent from the body, not
 	// rebuilt from ChatOptions (see genaiProxy.ProxyRequest.Body): the body has
-	// to carry the rewritten conversation too. Last, since the client's own
-	// system prompt was read from the body above.
+	// to carry the rewritten conversation too.
 	if req.Type == genaiProxy.RequestTypeMessage {
-		body, err := withPipelineMessages(req.Body, ec.MessagesJSON, forwardExec.FinalMessagesJSON)
+		body, err := withPipelineMessages(req.Body, forwardExec.FinalMessagesJSON)
 		if err != nil {
 			return err
 		}
 		req.Body = body
 	}
 	return nil
-}
-
-// requestSystemMessages converts the top-level "system" field of an Anthropic
-// Messages request body into system messages.
-//
-// The conversion itself belongs to genai, which owns the wire format: going
-// through ConvertAnthropicSystemJSON is what keeps a rewritten request and an
-// untouched one producing the same system prompt.
-func requestSystemMessages(body []byte) ([]llm.Message, error) {
-	if len(body) == 0 {
-		return nil, nil
-	}
-
-	var envelope struct {
-		System json.RawMessage `json:"system"`
-	}
-	if err := json.Unmarshal(body, &envelope); err != nil {
-		return nil, errors.Wrap(err, "could not parse request body")
-	}
-
-	return genaiProxy.ConvertAnthropicSystemJSON(envelope.System)
 }
 
 // extractMessagesJSON extracts the "messages" JSON array from a chat completions request body.

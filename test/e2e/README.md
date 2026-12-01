@@ -62,6 +62,7 @@ En cas d'échec de la mise en place, le journal du serveur est imprimé.
 |---|---|---|---|
 | `TestPlugins_ComplexityRouting` | `acme/e2e-router` | `complexity-scorer` + `compare` / `select` / `model_ref` / `trace` | une salutation part vers le modèle rapide, une demande d'analyse contrainte vers le modèle fort ; la trace enregistre le score et le nom retenu |
 | `TestPlugins_SystemPrompt` | `acme/e2e-system-prompt` | `system-prompt` | le fournisseur reçoit le message système en tête, le message utilisateur intact |
+| `TestMessagesRoute_SystemPromptPlugin` (`messages_route_test.go`) | `acme/e2e-system-prompt`, `acme/e2e-system-append` | `system-prompt` | sur `/v1/messages`, avec un champ `system` client : un seul prompt système en amont, le prompt configuré seul (remplacement) ou celui du client suivi du prompt configuré (ajout) |
 | `TestPlugins_DummyModel` | `acme/e2e-dummy` | `dummy-model` | réponse forgée depuis le gabarit, aucun appel au fournisseur |
 | `TestPlugins_TimeRestriction` | `acme/e2e-open`, `acme/e2e-closed` | `time-restriction` | 200 dans la plage, 403 hors plage avec événement `request.blocked` ; la plage fermée vise un jour qui n'est pas aujourd'hui (UTC) |
 | `TestPlugins_PromptGuard` | `acme/e2e-guard` | `prompt-guard` | injection flagrante refusée (403) sans appel amont, question honnête servie |
