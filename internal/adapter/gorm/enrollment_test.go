@@ -655,7 +655,7 @@ func TestEnrollmentCascades(t *testing.T) {
 }
 
 // A request that read the account before a concurrent request activated it
-// learns that its account is stale, even when no rule is left for it to apply.
+// learns that its account is stale, even when the rule is already settled.
 func TestEnrollmentReportsAStaleAccount(t *testing.T) {
 	eachBackend(t, func(t *testing.T, store *xologorm.Store) {
 		ctx := t.Context()
@@ -666,32 +666,34 @@ func TestEnrollmentReportsAStaleAccount(t *testing.T) {
 			user := f.user(t, false)
 			creating := fromIssuer(enrollmentIssuer)
 			creating.NewAccount = true
-			_, stale, err := service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, creating)
+			_, stale, err := f.service.Enroll(ctx, f.tenant.ID(), user, creating)
 			require.NoError(t, err)
 			require.True(t, stale)
 
-			enrollments, stale, err := service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
+			// Same replica: the rule is settled, the account read still inactive.
+			enrollments, stale, err := f.service.Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
+			require.NoError(t, err)
+			require.Empty(t, enrollments)
+			require.True(t, stale)
+
+			// Another replica: the rule is recorded, not settled.
+			enrollments, stale, err = service.NewEnrollmentService(store, store).Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
 			require.NoError(t, err)
 			require.Empty(t, enrollments)
 			require.True(t, stale)
 		})
 
-		t.Run("settled, an active account or no rule", func(t *testing.T) {
+		t.Run("an active account or no rule", func(t *testing.T) {
 			f := newEnrollmentFixture(t, store)
 			f.rule(t, model.EnrollmentKindClaim, "iss", enrollmentIssuer, model.RoleMember)
-			inactive := f.user(t, false)
-			_, stale, err := f.service.Enroll(ctx, f.tenant.ID(), inactive, fromIssuer(enrollmentIssuer))
-			require.NoError(t, err)
-			require.True(t, stale)
-			_, stale, err = f.service.Enroll(ctx, f.tenant.ID(), inactive, fromIssuer(enrollmentIssuer))
-			require.NoError(t, err)
-			require.False(t, stale)
+			active := f.user(t, true)
+			for range 2 {
+				_, stale, err := f.service.Enroll(ctx, f.tenant.ID(), active, fromIssuer(enrollmentIssuer))
+				require.NoError(t, err)
+				require.False(t, stale)
+			}
 
-			_, stale, err = f.service.Enroll(ctx, f.tenant.ID(), f.user(t, true), fromIssuer(enrollmentIssuer))
-			require.NoError(t, err)
-			require.False(t, stale)
-
-			_, stale, err = f.service.Enroll(ctx, f.tenant.ID(), f.user(t, false), fromIssuer("https://other.example.test/"))
+			_, stale, err := f.service.Enroll(ctx, f.tenant.ID(), f.user(t, false), fromIssuer("https://other.example.test/"))
 			require.NoError(t, err)
 			require.False(t, stale)
 		})
