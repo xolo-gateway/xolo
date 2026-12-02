@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -32,7 +33,7 @@ type PluginEntry struct {
 
 // Manager discovers and manages plugin subprocess lifecycles.
 type Manager struct {
-	dir               string
+	dirs              []string
 	memLimit          string        // GOMEMLIMIT value passed to plugin subprocesses, empty = no limit
 	maxMessageSize    int           // bound, in bytes, of every gRPC message exchanged with a plugin
 	restartCooldown   time.Duration // minimum delay between two consecutive restarts of the same plugin
@@ -43,7 +44,9 @@ type Manager struct {
 	plugins           []*PluginEntry
 }
 
-// NewManager creates a Manager that will scan dir for plugin binaries.
+// NewManager creates a Manager that will scan dir for plugin binaries. dir
+// may list several directories, separated as in PATH (":" on Unix); empty
+// entries are ignored.
 // memLimit is passed as GOMEMLIMIT to each plugin subprocess; empty string disables it.
 // maxMessageSize bounds every gRPC message exchanged with a plugin, in both
 // directions; zero or less selects pluginsdk.DefaultMaxMessageSize.
@@ -62,8 +65,14 @@ func NewManager(
 	if maxMessageSize <= 0 {
 		maxMessageSize = pluginsdk.DefaultMaxMessageSize
 	}
+	var dirs []string
+	for _, d := range filepath.SplitList(dir) {
+		if d != "" {
+			dirs = append(dirs, d)
+		}
+	}
 	return &Manager{
-		dir:               dir,
+		dirs:              dirs,
 		memLimit:          memLimit,
 		maxMessageSize:    maxMessageSize,
 		restartCooldown:   restartCooldown,
@@ -77,22 +86,43 @@ func NewManager(
 // Callers can use SeedConfig/ReadConfig to sync configs with plugin UIs.
 func (m *Manager) HostService() *XoloHostService { return m.hostService }
 
-// Start scans the plugin directory and launches each plugin subprocess.
-// Missing or empty directory is not an error. Individual plugin failures
-// are logged as warnings and skipped.
+// Start scans the plugin directories, in order, and launches each plugin
+// subprocess. A missing or empty directory is not an error. Individual plugin
+// failures are logged as warnings and skipped. When two binaries declare the
+// same plugin name, the one found first wins: the built-in plugins of a
+// directory listed first cannot be replaced by a later one. A later binary
+// with a taken name is stopped right after Describe, before Initialize: it
+// never reaches the host service.
 func (m *Manager) Start(ctx context.Context) error {
-	entries, err := m.scanDir()
+	if len(m.dirs) == 0 {
+		slog.WarnContext(ctx, "no plugin directory configured, no plugins loaded")
+	}
+	for _, dir := range m.dirs {
+		m.startDir(ctx, dir)
+	}
+	return nil
+}
+
+func (m *Manager) startDir(ctx context.Context, dir string) {
+	entries, err := scanDir(dir)
 	if err != nil {
 		// Directory missing or unreadable — treat as no plugins
-		slog.WarnContext(ctx, "plugin dir unavailable, no plugins loaded",
-			slog.String("dir", m.dir),
+		slog.WarnContext(ctx, "plugin dir unavailable, no plugins loaded from it",
+			slog.String("dir", dir),
 			slog.Any("error", err),
 		)
-		return nil
+		return
 	}
 
 	for _, path := range entries {
-		entry, err := m.loadPlugin(ctx, path)
+		entry, err := m.loadPlugin(ctx, path, m.rejectLoadedName)
+		if errors.Is(err, errNameLoaded) {
+			slog.WarnContext(ctx, "plugin name already loaded from an earlier binary, skipping",
+				slog.String("path", path),
+				slog.Any("error", err),
+			)
+			continue
+		}
 		if err != nil {
 			slog.WarnContext(ctx, "failed to load plugin, skipping",
 				slog.String("path", path),
@@ -109,7 +139,6 @@ func (m *Manager) Start(ctx context.Context) error {
 			slog.Uint64("http_ui_port", uint64(entry.HTTPPort)),
 		)
 	}
-	return nil
 }
 
 // List returns descriptors for all successfully loaded plugins.
@@ -183,7 +212,7 @@ func (m *Manager) GetOrRestart(ctx context.Context, name string) (proto.XoloPlug
 	entry.gopClient.Kill() // ensure cleanup of any zombie resources
 	binaryPath := entry.binaryPath
 
-	newEntry, err := m.loadPlugin(ctx, binaryPath)
+	newEntry, err := m.loadPlugin(ctx, binaryPath, nil)
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to restart plugin",
 			slog.String("plugin", name),
@@ -237,9 +266,9 @@ func (m *Manager) Shutdown() {
 	m.plugins = nil
 }
 
-// scanDir returns paths of executable files directly in m.dir (no recursion).
-func (m *Manager) scanDir() ([]string, error) {
-	entries, err := os.ReadDir(m.dir)
+// scanDir returns paths of executable files directly in dir (no recursion).
+func scanDir(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -248,13 +277,13 @@ func (m *Manager) scanDir() ([]string, error) {
 		if e.IsDir() {
 			continue
 		}
-		path := filepath.Join(m.dir, e.Name())
+		path := filepath.Join(dir, e.Name())
 		// Resolve symlinks and ensure they stay within the directory
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
 			continue
 		}
-		absDir, _ := filepath.Abs(m.dir)
+		absDir, _ := filepath.Abs(dir)
 		absResolved, _ := filepath.Abs(resolved)
 		if !isWithinDir(absResolved, absDir) {
 			slog.Warn("plugin symlink escapes plugin dir, skipping", slog.String("path", path))
@@ -325,7 +354,23 @@ func (m *Manager) pluginEnv(ctx context.Context) []string {
 	return env
 }
 
-func (m *Manager) loadPlugin(ctx context.Context, binaryPath string) (*PluginEntry, error) {
+// errNameLoaded reports a binary whose plugin name is already loaded.
+var errNameLoaded = errors.New("plugin name already loaded")
+
+// rejectLoadedName refuses a plugin whose name is already loaded.
+func (m *Manager) rejectLoadedName(desc *proto.PluginDescriptor) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if idx, _ := m.findEntry(desc.Name); idx >= 0 {
+		return fmt.Errorf("%w: %s", errNameLoaded, desc.Name)
+	}
+	return nil
+}
+
+// loadPlugin starts the binary and describes it. accept, when not nil, sees
+// the descriptor before the plugin is initialized: an error stops the plugin
+// before it reaches the host service or opens its HTTP UI.
+func (m *Manager) loadPlugin(ctx context.Context, binaryPath string, accept func(*proto.PluginDescriptor) error) (*PluginEntry, error) {
 	pluginCmd := exec.Command(binaryPath)
 	pluginCmd.Env = m.pluginEnv(ctx)
 	bindToServer(pluginCmd)
@@ -367,6 +412,12 @@ func (m *Manager) loadPlugin(ctx context.Context, binaryPath string) (*PluginEnt
 	if err != nil {
 		client.Kill()
 		return nil, err
+	}
+	if accept != nil {
+		if err := accept(desc); err != nil {
+			client.Kill()
+			return nil, err
+		}
 	}
 
 	httpPort := m.initialize(ctx, grpcClient, bundle.Broker, desc.Name)

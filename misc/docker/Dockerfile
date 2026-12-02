@@ -51,7 +51,10 @@ COPY --from=build /src/dist/xolo-plugin-script-processor_linux_amd64_v1/xolo-plu
 COPY --from=build /src/dist/xolo-plugin-pseudonymizer_linux_amd64_v1/xolo-plugin-pseudonymizer /plugins/pseudonymizer
 
 ENV XOLO_STORAGE_DATABASE_DSN=/data/data.sqlite
-ENV XOLO_PLUGINS_DIR=/plugins
+# /plugins.d receives external plugins (a volume or a derived image); the
+# built-in plugins of /plugins win on a name clash.
+RUN mkdir -p /plugins.d
+ENV XOLO_PLUGINS_DIR=/plugins:/plugins.d
 
 VOLUME /data
 VOLUME /root/.cache/go-anon
