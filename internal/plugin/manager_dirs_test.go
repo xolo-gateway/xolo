@@ -11,6 +11,17 @@ import (
 	"testing"
 )
 
+func TestManager_Start_NoDir(t *testing.T) {
+	m := NewManager(string(filepath.ListSeparator), "", 0, 0, nil, nil, nil, nil, "")
+	if err := m.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer m.Shutdown()
+	if len(m.List()) != 0 {
+		t.Error("expected no plugins")
+	}
+}
+
 func TestNewManager_SplitsDirList(t *testing.T) {
 	sep := string(filepath.ListSeparator)
 	m := NewManager("/plugins"+sep+sep+"/plugins.d"+sep, "", 0, 0, nil, nil, nil, nil, "")
@@ -88,6 +99,11 @@ func copyExecutable(t *testing.T, src, dst string) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(dst, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// WriteFile's mode goes through the umask: set the executable bit
+	// explicitly, or scanDir skips the copy.
+	if err := os.Chmod(dst, 0o755); err != nil {
 		t.Fatal(err)
 	}
 }

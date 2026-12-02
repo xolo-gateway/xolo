@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -89,8 +90,13 @@ func (m *Manager) HostService() *XoloHostService { return m.hostService }
 // subprocess. A missing or empty directory is not an error. Individual plugin
 // failures are logged as warnings and skipped. When two binaries declare the
 // same plugin name, the one found first wins: the built-in plugins of a
-// directory listed first cannot be replaced by a later one.
+// directory listed first cannot be replaced by a later one. A later binary
+// with a taken name is stopped right after Describe, before Initialize: it
+// never reaches the host service.
 func (m *Manager) Start(ctx context.Context) error {
+	if len(m.dirs) == 0 {
+		slog.WarnContext(ctx, "no plugin directory configured, no plugins loaded")
+	}
 	for _, dir := range m.dirs {
 		m.startDir(ctx, dir)
 	}
@@ -109,7 +115,14 @@ func (m *Manager) startDir(ctx context.Context, dir string) {
 	}
 
 	for _, path := range entries {
-		entry, err := m.loadPlugin(ctx, path)
+		entry, err := m.loadPlugin(ctx, path, m.rejectLoadedName)
+		if errors.Is(err, errNameLoaded) {
+			slog.WarnContext(ctx, "plugin name already loaded from an earlier binary, skipping",
+				slog.String("path", path),
+				slog.Any("error", err),
+			)
+			continue
+		}
 		if err != nil {
 			slog.WarnContext(ctx, "failed to load plugin, skipping",
 				slog.String("path", path),
@@ -118,20 +131,8 @@ func (m *Manager) startDir(ctx context.Context, dir string) {
 			continue
 		}
 		m.mu.Lock()
-		idx, _ := m.findEntry(entry.Descriptor.Name)
-		loaded := idx >= 0
-		if !loaded {
-			m.plugins = append(m.plugins, entry)
-		}
+		m.plugins = append(m.plugins, entry)
 		m.mu.Unlock()
-		if loaded {
-			entry.gopClient.Kill()
-			slog.WarnContext(ctx, "plugin name already loaded from an earlier binary, skipping",
-				slog.String("name", entry.Descriptor.Name),
-				slog.String("path", path),
-			)
-			continue
-		}
 		slog.InfoContext(ctx, "plugin loaded",
 			slog.String("name", entry.Descriptor.Name),
 			slog.String("version", entry.Descriptor.Version),
@@ -211,7 +212,7 @@ func (m *Manager) GetOrRestart(ctx context.Context, name string) (proto.XoloPlug
 	entry.gopClient.Kill() // ensure cleanup of any zombie resources
 	binaryPath := entry.binaryPath
 
-	newEntry, err := m.loadPlugin(ctx, binaryPath)
+	newEntry, err := m.loadPlugin(ctx, binaryPath, nil)
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to restart plugin",
 			slog.String("plugin", name),
@@ -353,7 +354,23 @@ func (m *Manager) pluginEnv(ctx context.Context) []string {
 	return env
 }
 
-func (m *Manager) loadPlugin(ctx context.Context, binaryPath string) (*PluginEntry, error) {
+// errNameLoaded reports a binary whose plugin name is already loaded.
+var errNameLoaded = errors.New("plugin name already loaded")
+
+// rejectLoadedName refuses a plugin whose name is already loaded.
+func (m *Manager) rejectLoadedName(desc *proto.PluginDescriptor) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if idx, _ := m.findEntry(desc.Name); idx >= 0 {
+		return fmt.Errorf("%w: %s", errNameLoaded, desc.Name)
+	}
+	return nil
+}
+
+// loadPlugin starts the binary and describes it. accept, when not nil, sees
+// the descriptor before the plugin is initialized: an error stops the plugin
+// before it reaches the host service or opens its HTTP UI.
+func (m *Manager) loadPlugin(ctx context.Context, binaryPath string, accept func(*proto.PluginDescriptor) error) (*PluginEntry, error) {
 	pluginCmd := exec.Command(binaryPath)
 	pluginCmd.Env = m.pluginEnv(ctx)
 	bindToServer(pluginCmd)
@@ -395,6 +412,12 @@ func (m *Manager) loadPlugin(ctx context.Context, binaryPath string) (*PluginEnt
 	if err != nil {
 		client.Kill()
 		return nil, err
+	}
+	if accept != nil {
+		if err := accept(desc); err != nil {
+			client.Kill()
+			return nil, err
+		}
 	}
 
 	httpPort := m.initialize(ctx, grpcClient, bundle.Broker, desc.Name)
