@@ -32,7 +32,7 @@ type PluginEntry struct {
 
 // Manager discovers and manages plugin subprocess lifecycles.
 type Manager struct {
-	dir               string
+	dirs              []string
 	memLimit          string        // GOMEMLIMIT value passed to plugin subprocesses, empty = no limit
 	maxMessageSize    int           // bound, in bytes, of every gRPC message exchanged with a plugin
 	restartCooldown   time.Duration // minimum delay between two consecutive restarts of the same plugin
@@ -43,7 +43,9 @@ type Manager struct {
 	plugins           []*PluginEntry
 }
 
-// NewManager creates a Manager that will scan dir for plugin binaries.
+// NewManager creates a Manager that will scan dir for plugin binaries. dir
+// may list several directories, separated as in PATH (":" on Unix); empty
+// entries are ignored.
 // memLimit is passed as GOMEMLIMIT to each plugin subprocess; empty string disables it.
 // maxMessageSize bounds every gRPC message exchanged with a plugin, in both
 // directions; zero or less selects pluginsdk.DefaultMaxMessageSize.
@@ -62,8 +64,14 @@ func NewManager(
 	if maxMessageSize <= 0 {
 		maxMessageSize = pluginsdk.DefaultMaxMessageSize
 	}
+	var dirs []string
+	for _, d := range filepath.SplitList(dir) {
+		if d != "" {
+			dirs = append(dirs, d)
+		}
+	}
 	return &Manager{
-		dir:               dir,
+		dirs:              dirs,
 		memLimit:          memLimit,
 		maxMessageSize:    maxMessageSize,
 		restartCooldown:   restartCooldown,
@@ -77,18 +85,27 @@ func NewManager(
 // Callers can use SeedConfig/ReadConfig to sync configs with plugin UIs.
 func (m *Manager) HostService() *XoloHostService { return m.hostService }
 
-// Start scans the plugin directory and launches each plugin subprocess.
-// Missing or empty directory is not an error. Individual plugin failures
-// are logged as warnings and skipped.
+// Start scans the plugin directories, in order, and launches each plugin
+// subprocess. A missing or empty directory is not an error. Individual plugin
+// failures are logged as warnings and skipped. When two binaries declare the
+// same plugin name, the one found first wins: the built-in plugins of a
+// directory listed first cannot be replaced by a later one.
 func (m *Manager) Start(ctx context.Context) error {
-	entries, err := m.scanDir()
+	for _, dir := range m.dirs {
+		m.startDir(ctx, dir)
+	}
+	return nil
+}
+
+func (m *Manager) startDir(ctx context.Context, dir string) {
+	entries, err := scanDir(dir)
 	if err != nil {
 		// Directory missing or unreadable — treat as no plugins
-		slog.WarnContext(ctx, "plugin dir unavailable, no plugins loaded",
-			slog.String("dir", m.dir),
+		slog.WarnContext(ctx, "plugin dir unavailable, no plugins loaded from it",
+			slog.String("dir", dir),
 			slog.Any("error", err),
 		)
-		return nil
+		return
 	}
 
 	for _, path := range entries {
@@ -101,15 +118,26 @@ func (m *Manager) Start(ctx context.Context) error {
 			continue
 		}
 		m.mu.Lock()
-		m.plugins = append(m.plugins, entry)
+		idx, _ := m.findEntry(entry.Descriptor.Name)
+		loaded := idx >= 0
+		if !loaded {
+			m.plugins = append(m.plugins, entry)
+		}
 		m.mu.Unlock()
+		if loaded {
+			entry.gopClient.Kill()
+			slog.WarnContext(ctx, "plugin name already loaded from an earlier binary, skipping",
+				slog.String("name", entry.Descriptor.Name),
+				slog.String("path", path),
+			)
+			continue
+		}
 		slog.InfoContext(ctx, "plugin loaded",
 			slog.String("name", entry.Descriptor.Name),
 			slog.String("version", entry.Descriptor.Version),
 			slog.Uint64("http_ui_port", uint64(entry.HTTPPort)),
 		)
 	}
-	return nil
 }
 
 // List returns descriptors for all successfully loaded plugins.
@@ -237,9 +265,9 @@ func (m *Manager) Shutdown() {
 	m.plugins = nil
 }
 
-// scanDir returns paths of executable files directly in m.dir (no recursion).
-func (m *Manager) scanDir() ([]string, error) {
-	entries, err := os.ReadDir(m.dir)
+// scanDir returns paths of executable files directly in dir (no recursion).
+func scanDir(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -248,13 +276,13 @@ func (m *Manager) scanDir() ([]string, error) {
 		if e.IsDir() {
 			continue
 		}
-		path := filepath.Join(m.dir, e.Name())
+		path := filepath.Join(dir, e.Name())
 		// Resolve symlinks and ensure they stay within the directory
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
 			continue
 		}
-		absDir, _ := filepath.Abs(m.dir)
+		absDir, _ := filepath.Abs(dir)
 		absResolved, _ := filepath.Abs(resolved)
 		if !isWithinDir(absResolved, absDir) {
 			slog.Warn("plugin symlink escapes plugin dir, skipping", slog.String("path", path))
