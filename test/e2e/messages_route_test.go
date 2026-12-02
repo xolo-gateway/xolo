@@ -222,19 +222,24 @@ func TestMessagesRelay_ClientSystemPromptIsPseudonymized(t *testing.T) {
 	var body struct {
 		System   json.RawMessage `json:"system"`
 		Messages []struct {
-			Role string `json:"role"`
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
 		} `json:"messages"`
 	}
 	if err := json.Unmarshal([]byte(sent.Raw), &body); err != nil {
 		t.Fatalf("could not parse the relayed request: %v\n%s", err, sent.Raw)
 	}
-	if !placeholderPattern.Match(body.System) {
-		t.Errorf("system = %s, want the pseudonymized client prompt", body.System)
+	placeholder := placeholderPattern.Find(body.System)
+	if placeholder == nil {
+		t.Fatalf("system = %s, want the pseudonymized client prompt", body.System)
 	}
 	for _, m := range body.Messages {
 		if m.Role == "system" {
 			t.Errorf("a system message was relayed inside messages: %s", sent.Raw)
 		}
+	}
+	if len(body.Messages) == 0 || !bytes.Contains(body.Messages[len(body.Messages)-1].Content, placeholder) {
+		t.Errorf("the user message does not share the system prompt's placeholder %s: %s", placeholder, sent.Raw)
 	}
 }
 

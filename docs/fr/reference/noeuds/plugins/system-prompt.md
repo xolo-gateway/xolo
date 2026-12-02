@@ -25,7 +25,7 @@ Ce plugin ouvre son propre écran de configuration dans le panneau de droite.
 Quel que soit le mode, la conversation réécrite par le plugin contient **un seul message système, en tête**, même si le client en envoie plusieurs.
 
 - **Remplacement** (`append: false`) : les messages système du client sont supprimés ; seul le prompt configuré est envoyé.
-- **Ajout** (`append: true`) : les messages système du client sont regroupés dans l'ordre, séparés par une ligne vide, et le prompt configuré est ajouté à la fin. Il a donc le dernier mot.
+- **Ajout** (`append: true`) : les messages système du client sont regroupés dans l'ordre, séparés par une ligne vide, et le prompt configuré est ajouté à la fin. Il a donc le dernier mot. Si un bloc du client porte un point de cache (`cache_control`), le prompt prend la forme d'une liste de blocs de texte : chaque bloc du client garde son point de cache, et le prompt configuré suit dans un bloc à part. Sans cela, le cache du fournisseur ne servirait plus le prompt du client.
 
 Un message système envoyé par le client au milieu de la conversation est remonté en tête. En mode ajout, seul le texte des messages système est conservé : le même texte que celui que donne la conversion OpenAI du proxy, quelle que soit la forme des parties de contenu (typées ou non, document texte inclus…). Les pièces jointes (image, audio, fichier binaire) sont ignorées. Ce texte est aussi celui que donne la conversion Anthropic, utilisée sur `/v1/messages`, à l'exception de quelques types de blocs structurels que seule l'une des deux ignore (`refusal`, `server_tool_use`, `web_search_tool_result`) ; aucun n'a sa place dans un message système.
 

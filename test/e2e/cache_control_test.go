@@ -197,6 +197,30 @@ func TestCacheControl_SurvivesARewritingNode(t *testing.T) {
 	}
 }
 
+// The system-prompt plugin in append mode keeps the client's cache
+// breakpoint: the client's block keeps it, the configured prompt follows as a
+// block of its own.
+func TestCacheControl_SurvivesSystemPromptAppend(t *testing.T) {
+	const system = "Tu es un assistant e2e discret."
+	_, sent := messagesWithCachedSystem(t, vmSystemClaude, system, "Bonjour.")
+
+	var body struct {
+		System []struct {
+			Text         string         `json:"text"`
+			CacheControl map[string]any `json:"cache_control"`
+		} `json:"system"`
+	}
+	if err := json.Unmarshal([]byte(sent.Raw), &body); err != nil {
+		t.Fatalf("could not parse the upstream request: %v\n%s", err, sent.Raw)
+	}
+	if len(body.System) != 2 || body.System[0].Text != system || body.System[1].Text != "Tu es l'assistant e2e." {
+		t.Fatalf("system = %+v, want the client's block then the configured prompt\nsent: %s", body.System, sent.Raw)
+	}
+	if cc := body.System[0].CacheControl; cc == nil || cc["type"] != "ephemeral" {
+		t.Errorf("the client's breakpoint was lost: %+v\nsent: %s", body.System, sent.Raw)
+	}
+}
+
 // A conversation that brings a new entity on each turn must keep the prefix it
 // sent upstream on the previous turn, or the prompt cache never reaches past
 // the client's system prompt and every turn is billed at full price (#85).

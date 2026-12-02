@@ -83,18 +83,12 @@ const systemPromptSeparator = "\n\n"
 func rewriteSystemPrompt(ctx context.Context, messages []map[string]interface{}, cfg Config) ([]map[string]interface{}, int) {
 	clientSystem, rest := splitSystemMessages(messages)
 
-	content := cfg.SystemPrompt
+	var content interface{} = cfg.SystemPrompt
 	if cfg.Append {
 		// Only append mode reads the client system prompts: replace drops
 		// them, so converting their content there would be wasted work on
 		// the request path.
-		prompts := make([]string, 0, len(clientSystem)+1)
-		for _, msg := range clientSystem {
-			if text := textContent(ctx, msg["content"]); text != "" {
-				prompts = append(prompts, text)
-			}
-		}
-		content = strings.Join(append(prompts, cfg.SystemPrompt), systemPromptSeparator)
+		content = appendedContent(ctx, clientSystem, cfg.SystemPrompt)
 	}
 
 	systemMsg := map[string]interface{}{
@@ -102,6 +96,83 @@ func rewriteSystemPrompt(ctx context.Context, messages []map[string]interface{},
 		"content": content,
 	}
 	return append([]map[string]interface{}{systemMsg}, rest...), len(clientSystem)
+}
+
+// appendedContent returns the content of the system message in append mode:
+// the client system prompts, in order, followed by the configured prompt.
+//
+// It is a single text, the prompts joined by a blank line, unless a client
+// prompt carries a cache breakpoint (cache_control). It is then an array of
+// text blocks, one per client part plus one for the configured prompt, each
+// client block keeping its breakpoint: flattened, the client's prompt would
+// silently lose its upstream cache. On the Messages route this is the shape
+// of the top-level system field a client such as an agent sends.
+func appendedContent(ctx context.Context, clientSystem []map[string]interface{}, configured string) interface{} {
+	if !hasCacheControl(clientSystem) {
+		prompts := make([]string, 0, len(clientSystem)+1)
+		for _, msg := range clientSystem {
+			if text := textContent(ctx, msg["content"]); text != "" {
+				prompts = append(prompts, text)
+			}
+		}
+		return strings.Join(append(prompts, configured), systemPromptSeparator)
+	}
+
+	var blocks []interface{}
+	skipped := 0
+	for _, msg := range clientSystem {
+		switch c := msg["content"].(type) {
+		case string:
+			if c != "" {
+				blocks = append(blocks, textBlock(c))
+			}
+		case []interface{}:
+			for _, part := range c {
+				// Read part by part, as textContent does, so that a part the
+				// proxy cannot convert costs that part only.
+				text, err := systemText([]interface{}{part})
+				if err != nil {
+					skipped++
+					continue
+				}
+				if text == "" {
+					continue
+				}
+				block := textBlock(text)
+				if p, ok := part.(map[string]interface{}); ok && p["cache_control"] != nil {
+					block["cache_control"] = p["cache_control"]
+				}
+				blocks = append(blocks, block)
+			}
+		}
+	}
+	if skipped > 0 {
+		slog.WarnContext(ctx, "system-prompt: skipped client system content parts the proxy cannot convert",
+			slog.Int("skipped_parts_count", skipped))
+	}
+	return append(blocks, textBlock(configured))
+}
+
+// hasCacheControl reports whether a part of the given system messages carries
+// a cache breakpoint.
+func hasCacheControl(messages []map[string]interface{}) bool {
+	for _, msg := range messages {
+		parts, ok := msg["content"].([]interface{})
+		if !ok {
+			continue
+		}
+		for _, part := range parts {
+			if p, ok := part.(map[string]interface{}); ok && p["cache_control"] != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// textBlock returns a text content block.
+func textBlock(text string) map[string]interface{} {
+	return map[string]interface{}{"type": "text", "text": text}
 }
 
 // splitSystemMessages separates the system messages from the rest of the
