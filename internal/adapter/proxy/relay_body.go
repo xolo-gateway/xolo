@@ -45,12 +45,15 @@ func splitLeadingSystem(messagesJSON string) (system, rest []json.RawMessage, er
 }
 
 // hoistSystemPrompt returns the top-level system prompt the given system
-// messages make, nil when they hold none. A single message keeps its content
-// as written, a string staying a string, so that a prompt no node touched
-// reaches the upstream in the shape the client sent; several are joined as an
-// array of blocks.
+// messages make, nil when they hold none. When a single message holds text,
+// the others being empty, its content is kept as written, a string staying a
+// string, so that a prompt no node touched reaches the upstream in the shape
+// the client sent; several are joined as an array of blocks.
 func hoistSystemPrompt(messages []json.RawMessage) (json.RawMessage, error) {
-	var blocks []json.RawMessage
+	var (
+		blocks   []json.RawMessage
+		contents []json.RawMessage
+	)
 	for _, raw := range messages {
 		content, err := messageContent(raw)
 		if err != nil {
@@ -60,13 +63,17 @@ func hoistSystemPrompt(messages []json.RawMessage) (json.RawMessage, error) {
 		if err != nil {
 			return nil, errors.WithStack(err)
 		}
-		if len(contentBlocks) > 0 && len(messages) == 1 {
-			return content, nil
+		if len(contentBlocks) == 0 {
+			continue
 		}
+		contents = append(contents, content)
 		blocks = append(blocks, contentBlocks...)
 	}
-	if len(blocks) == 0 {
+	switch len(contents) {
+	case 0:
 		return nil, nil
+	case 1:
+		return contents[0], nil
 	}
 	prompt, err := encodeJSON(blocks)
 	return prompt, errors.WithStack(err)

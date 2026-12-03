@@ -501,6 +501,11 @@ func TestPreRequest_AppendMode_SkipsEmptySystemMessages(t *testing.T) {
 // Messages route often does: flattened to a text, it would lose the breakpoint
 // and the upstream cache with it. The prompts are kept as text blocks, each
 // client block with its breakpoint, the configured prompt last.
+// TestPreRequest_AppendMode_KeepsCacheBreakpoints pins the block shape of
+// append mode when a client part carries a cache breakpoint: one text block
+// per client part, as written, then the configured prompt. The block boundary
+// is the only separation, no blank line is added to the client's text, unlike
+// the joined text of the branch without breakpoint.
 func TestPreRequest_AppendMode_KeepsCacheBreakpoints(t *testing.T) {
 	input := mustMarshal(t, []map[string]any{
 		{"role": "system", "content": "first"},

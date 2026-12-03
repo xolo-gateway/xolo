@@ -106,7 +106,9 @@ func rewriteSystemPrompt(ctx context.Context, messages []map[string]interface{},
 // text blocks, one per client part plus one for the configured prompt, each
 // client block keeping its breakpoint: flattened, the client's prompt would
 // silently lose its upstream cache. On the Messages route this is the shape
-// of the top-level system field a client such as an agent sends.
+// of the top-level system field a client such as an agent sends. The blocks
+// are separated by their boundary only: no blank line is added to their text,
+// so that the client's blocks reach the provider as written.
 func appendedContent(ctx context.Context, clientSystem []map[string]interface{}, configured string) interface{} {
 	if !hasCacheControl(clientSystem) {
 		prompts := make([]string, 0, len(clientSystem)+1)

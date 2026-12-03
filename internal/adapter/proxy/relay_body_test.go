@@ -58,6 +58,10 @@ func TestWithPipelineMessages_SystemReplacesTheClients(t *testing.T) {
 			`[{"role":"system","content":"client"},{"role":"system","content":[{"type":"text","text":"injected"}]},{"role":"user","content":"hi"}]`,
 			`[{"type":"text","text":"client"},{"type":"text","text":"injected"}]`,
 		},
+		"an empty message does not change the shape": {
+			`[{"role":"system","content":""},{"role":"system","content":"client"},{"role":"system","content":[]},{"role":"user","content":"hi"}]`,
+			`"client"`,
+		},
 		"dropped":          {`[{"role":"user","content":"hi"}]`, ``},
 		"left empty":       {`[{"role":"system","content":""},{"role":"user","content":"hi"}]`, ``},
 		"mid-conversation": {`[{"role":"user","content":"hi"},{"role":"system","content":"mid"}]`, ``},
