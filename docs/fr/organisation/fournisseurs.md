@@ -494,6 +494,8 @@ Jusqu'à cette version, les embeddings étaient une capacité cochée sur un mod
 | **Raisonnement** | Le modèle utilise du chain-of-thought       |
 | **Audio**        | Le modèle prend en charge l'audio           |
 
+Sans la capacité **Raisonnement**, Xolo retire des requêtes envoyées au modèle les instructions de raisonnement du client : `reasoning_effort`, `reasoning`, `thinking` et `enable_thinking`, au premier niveau de la requête, pour `/chat/completions` comme pour `/messages`, en streaming ou non. Un fournisseur peut en effet refuser une instruction que le modèle ne connaît pas, et un modèle virtuel peut router une même requête vers des modèles qui raisonnent et d'autres non. Les blocs de raisonnement de l'historique de la conversation, les autres paramètres et le **corps additionnel** du modèle sont transmis tels quels. Cochez donc cette capacité sur chaque modèle qui raisonne : sans elle, il répond sans raisonner, sans erreur. Les modèles importés depuis la liste du fournisseur sont créés sans aucune capacité.
+
 #### Champs de tarification
 
 | Champ                    | Description                                 |

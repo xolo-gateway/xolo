@@ -309,6 +309,11 @@ func (r *OrgModelRouter) clientForProvider(ctx context.Context, llmModel model.L
 	// are always present regardless of the resilience wrappers layered on top.
 	client = newExtraFieldsClient(client, llmModel.ExtraBody())
 
+	// A model without the Reasoning capability does not receive the client's
+	// reasoning instructions, which its provider may reject. Wrapped over the
+	// extra fields so that the operator's ExtraBody is kept.
+	client = newReasoningFilterClient(client, llmModel.ProxyName(), llmModel.Capabilities().Reasoning)
+
 	// Token limit (innermost — applied first, closest to the provider).
 	// Always pass WithChatCompletionLimit explicitly to avoid the 500k TPM
 	// silent default from tokenlimit.NewClient called bare.

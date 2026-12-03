@@ -1,3 +1,21 @@
+# Unreleased — reasoning instructions reach reasoning models only
+
+A model without the Reasoning capability no longer receives the client's
+reasoning instructions: `reasoning_effort`, `reasoning`, `thinking` and
+`enable_thinking` are removed from the top level of its requests, on
+`/chat/completions` and `/messages`, streamed, translated or relayed. A
+virtual model could route a request asking for reasoning to such a model, and
+its provider reject it: Mistral answered 400 "Reasoning prompt mode is not
+enabled for this model" (#281). The reasoning blocks of the conversation
+history, the other parameters and the model's extra body are kept, and a
+model with the capability receives the request unchanged.
+
+Before upgrading, check the Reasoning capability of every model that reasons,
+the ones imported from a provider's model list in particular: they are created
+without any capability. A reasoning model left without it now answers without
+reasoning, and without an error; a debug log names the model and the removed
+fields. No migration.
+
 # Unreleased — plan reads without parallel workers
 
 On PostgreSQL, each read of a subscription plan's usage now runs in a
