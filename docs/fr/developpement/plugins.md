@@ -149,7 +149,9 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 | `OutputsJson`          | `string` | JSON object `{portName: value}` of produced output port values      |
 | `NodeState`            | `[]byte` | Opaque blob passed back to `PostResponse` for the same execution    |
 
-> **Note:** on the Anthropic Messages route, the top-level `system` field is not part of `MessagesJson`, and the host prepends it to the messages a node returns. A node must therefore never add that prompt to its own `ModifiedMessagesJson`: the provider would receive it twice. Injecting a system message of the node's own making, as the pseudonymizer does with its placeholder instruction, is fine and is what the field is for.
+> **Note:** on the Anthropic Messages route, the host folds the top-level `system` field into `MessagesJson`, as a leading message of role `system` whose `content` is the field as the client sent it (a string, or an array of blocks with their `cache_control`). A node reads, rewrites or drops it like any system message, as on the chat completions route. Once the pipeline has run, the system messages the conversation starts with are the whole system prompt: they replace the client's `system` field, which is never added back. A node that drops them leaves the request without a system prompt. The request body a node receives (`Model`) is left as the client sent it, `system` field included.
+>
+> `MessagesJson` is therefore in the host's route-neutral format (OpenAI-like roles, `system` included), whatever the route of the request: it is not a valid Anthropic `messages` array. A node must never forward it as is to a provider API; to call a model, it goes through the host (`HostClient.ChatCompletion`, see below).
 
 **Example — access control (time-restriction):**
 

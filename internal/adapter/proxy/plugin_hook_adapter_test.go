@@ -91,45 +91,49 @@ func TestApplyModifiedMessages_ConversionError(t *testing.T) {
 	}
 }
 
-func TestApplyModifiedMessages_AnthropicCarriesTopLevelSystem(t *testing.T) {
+// On the Messages route the client's system prompt reaches the pipeline as the
+// leading system message (see TestBuildEC_FoldsTheMessagesSystemPrompt): the
+// leading system messages the pipeline returns are the whole system prompt,
+// the body's own field is not added back (#33, #114).
+func TestApplyModifiedMessages_AnthropicSystemComesFromThePipeline(t *testing.T) {
 	ec := pipeline.ExecutionContext{
-		MessagesJSON: `[{"role":"user","content":"hi"}]`,
+		MessagesJSON: `[{"role":"system","content":"client policy"},{"role":"user","content":"hi"}]`,
 	}
 	forwardExec := &pipeline.ForwardExecution{
-		FinalMessagesJSON: `[{"role":"system","content":"injected"},{"role":"user","content":"hi"}]`,
+		FinalMessagesJSON: `[{"role":"system","content":"configured"},{"role":"user","content":"hi"}]`,
 	}
 	req := &genaiProxy.ProxyRequest{
 		Type: genaiProxy.RequestTypeMessage,
 		Body: []byte(`{"model":"m","system":"client policy","messages":[{"role":"user","content":"hi"}]}`),
 	}
 
-	applyModifiedMessages(context.Background(), req, ec, forwardExec)
+	require.NoError(t, applyModifiedMessages(context.Background(), req, ec, forwardExec))
 
 	opts := llm.NewChatCompletionOptions(req.ChatOptions...)
-	if len(opts.Messages) != 3 {
-		t.Fatalf("messages = %d, want 3", len(opts.Messages))
-	}
-	if opts.Messages[0].Role() != llm.RoleSystem || opts.Messages[0].Content() != "client policy" {
-		t.Errorf("first message = (%q, %q), want the client system prompt", opts.Messages[0].Role(), opts.Messages[0].Content())
-	}
-	if opts.Messages[1].Content() != "injected" {
-		t.Errorf("second message = %q, want the injected instruction", opts.Messages[1].Content())
-	}
+	require.Len(t, opts.Messages, 2)
+	require.Equal(t, llm.RoleSystem, opts.Messages[0].Role())
+	require.Equal(t, "configured", opts.Messages[0].Content())
+	require.Equal(t, llm.RoleUser, opts.Messages[1].Role())
+
+	body := decodeBody(t, req.Body)
+	require.JSONEq(t, `"configured"`, string(body["system"]))
+	require.JSONEq(t, `[{"role":"user","content":"hi"}]`, string(body["messages"]))
 }
 
 func TestApplyModifiedMessages_AnthropicSystemBlocks(t *testing.T) {
+	system := `[{"type":"text","text":"first"},{"type":"text","text":"second","cache_control":{"type":"ephemeral","ttl":"1h"}}]`
 	ec := pipeline.ExecutionContext{
-		MessagesJSON: `[{"role":"user","content":"hi"}]`,
+		MessagesJSON: `[{"role":"system","content":` + system + `},{"role":"user","content":"hi"}]`,
 	}
 	forwardExec := &pipeline.ForwardExecution{
-		FinalMessagesJSON: `[{"role":"user","content":"bonjour"}]`,
+		FinalMessagesJSON: `[{"role":"system","content":` + system + `},{"role":"user","content":"bonjour"}]`,
 	}
 	req := &genaiProxy.ProxyRequest{
 		Type: genaiProxy.RequestTypeMessage,
-		Body: []byte(`{"model":"m","system":[{"type":"text","text":"first"},{"type":"text","text":"second","cache_control":{"type":"ephemeral","ttl":"1h"}}]}`),
+		Body: []byte(`{"model":"m","system":` + system + `,"messages":[{"role":"user","content":"hi"}]}`),
 	}
 
-	applyModifiedMessages(context.Background(), req, ec, forwardExec)
+	require.NoError(t, applyModifiedMessages(context.Background(), req, ec, forwardExec))
 
 	opts := llm.NewChatCompletionOptions(req.ChatOptions...)
 	if len(opts.Messages) != 3 {
@@ -159,30 +163,64 @@ func TestApplyModifiedMessages_AnthropicSystemBlocks(t *testing.T) {
 	if first, ok := opts.Messages[0].(llm.CacheControlMessage); ok && first.CacheControl() != nil {
 		t.Errorf("first block carries no cache_control, got %+v", first.CacheControl())
 	}
+
+	// The relayed body keeps the blocks as sent.
+	require.JSONEq(t, system, string(decodeBody(t, req.Body)["system"]))
 }
 
-func TestRequestSystemMessages_Absent(t *testing.T) {
-	for name, body := range map[string]string{
-		"empty body":   "",
-		"no system":    `{"model":"m","messages":[]}`,
-		"null system":  `{"model":"m","system":null}`,
-		"empty string": `{"model":"m","system":""}`,
+// A node that drops every system message leaves the request without one, on
+// both paths.
+func TestApplyModifiedMessages_AnthropicSystemDropped(t *testing.T) {
+	ec := pipeline.ExecutionContext{
+		MessagesJSON: `[{"role":"system","content":"client policy"},{"role":"user","content":"hi"}]`,
+	}
+	forwardExec := &pipeline.ForwardExecution{FinalMessagesJSON: `[{"role":"user","content":"hi"}]`}
+	req := &genaiProxy.ProxyRequest{
+		Type: genaiProxy.RequestTypeMessage,
+		Body: []byte(`{"model":"m","system":"client policy","messages":[{"role":"user","content":"hi"}]}`),
+	}
+
+	require.NoError(t, applyModifiedMessages(context.Background(), req, ec, forwardExec))
+
+	opts := llm.NewChatCompletionOptions(req.ChatOptions...)
+	require.Len(t, opts.Messages, 1)
+	require.Equal(t, llm.RoleUser, opts.Messages[0].Role())
+	_, hasSystem := decodeBody(t, req.Body)["system"]
+	require.False(t, hasSystem, "the relayed body must not carry the dropped prompt")
+}
+
+func TestPipelineMessages(t *testing.T) {
+	for name, tc := range map[string]struct {
+		reqType genaiProxy.RequestType
+		body    string
+		want    string
+	}{
+		"messages, string system": {
+			genaiProxy.RequestTypeMessage,
+			`{"system":"be <brief>","messages":[{"role":"user","content":"hi"}]}`,
+			`[{"role":"system","content":"be <brief>"},{"role":"user","content":"hi"}]`,
+		},
+		"messages, system blocks": {
+			genaiProxy.RequestTypeMessage,
+			`{"system":[{"type":"text","text":"a","cache_control":{"type":"ephemeral"}}],"messages":[]}`,
+			`[{"role":"system","content":[{"type":"text","text":"a","cache_control":{"type":"ephemeral"}}]}]`,
+		},
+		"messages, no system":    {genaiProxy.RequestTypeMessage, `{"messages":[{"role":"user","content":"hi"}]}`, `[{"role":"user","content":"hi"}]`},
+		"messages, null system":  {genaiProxy.RequestTypeMessage, `{"system":null,"messages":[]}`, `[]`},
+		"messages, empty system": {genaiProxy.RequestTypeMessage, `{"system":"","messages":[]}`, `[]`},
+		"messages, no blocks":    {genaiProxy.RequestTypeMessage, `{"system":[],"messages":[]}`, `[]`},
+		// Not reachable through the Messages handler, which refuses such a
+		// body first: the pipeline then works on the messages alone.
+		"messages, unsupported system": {genaiProxy.RequestTypeMessage, `{"system":42,"messages":[]}`, `[]`},
+		// The chat completions route has no such field.
+		"chat completion": {genaiProxy.RequestTypeChatCompletion, `{"system":"ignored","messages":[]}`, `[]`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			msgs, err := requestSystemMessages([]byte(body))
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if len(msgs) != 0 {
-				t.Errorf("messages = %d, want 0", len(msgs))
-			}
+			req := &genaiProxy.ProxyRequest{Type: tc.reqType, Body: []byte(tc.body)}
+			messages, bodyMessages := pipelineMessages(context.Background(), req)
+			require.Equal(t, tc.want, messages)
+			require.Equal(t, extractMessagesJSON(req.Body), bodyMessages)
 		})
-	}
-}
-
-func TestRequestSystemMessages_UnsupportedType(t *testing.T) {
-	if _, err := requestSystemMessages([]byte(`{"system":42}`)); err == nil {
-		t.Error("expected an error for a numeric system prompt")
 	}
 }
 
@@ -267,6 +305,26 @@ func TestBuildEC_PopulatesBodyJSON_PersonalVMPath(t *testing.T) {
 	}
 	if ec.BodyJSON != string(body) {
 		t.Fatalf("BodyJSON = %q, want %q", ec.BodyJSON, string(body))
+	}
+}
+
+// Both entry points of a pipeline hand it the Messages system prompt as the
+// leading message, and keep the body as the client sent it (#33).
+func TestBuildEC_FoldsTheMessagesSystemPrompt(t *testing.T) {
+	adapter := newAdapterForBuildEC()
+	body := []byte(`{"model":"m","system":"client policy","messages":[{"role":"user","content":"hi"}]}`)
+	req := &genaiProxy.ProxyRequest{Body: body, Type: genaiProxy.RequestTypeMessage, Model: "m"}
+
+	ec, err := adapter.buildEC(context.Background(), req, nil, &stubVM{id: "vm-1"})
+	require.NoError(t, err)
+	mw := adapter.buildMiddlewareEC(context.Background(), req, stubOrg())
+
+	for name, got := range map[string]pipeline.ExecutionContext{"virtual model": ec, "middleware": mw} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, `[{"role":"system","content":"client policy"},{"role":"user","content":"hi"}]`, got.MessagesJSON)
+			require.Equal(t, `[{"role":"user","content":"hi"}]`, got.BodyMessagesJSON)
+			require.Equal(t, string(body), got.BodyJSON)
+		})
 	}
 }
 

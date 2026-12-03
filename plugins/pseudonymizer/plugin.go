@@ -723,6 +723,10 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	var outputsJSON string
 	if requestBody != nil {
 		requestBody["messages"] = filtered
+		// On the Messages route the host folds the top-level system prompt
+		// into the messages, pseudonymized above with the rest: the field
+		// would hand downstream nodes the prompt in clear.
+		delete(requestBody, "system")
 		if b, err := json.Marshal(requestBody); err == nil {
 			outputs := map[string]any{"request": string(b)}
 			if ob, err := json.Marshal(outputs); err == nil {
@@ -1038,8 +1042,9 @@ func injectPlaceholderInstruction(messages []map[string]any, mapping map[string]
 		return messages
 	}
 
-	// On the Messages route the client's system prompt is a top-level field,
-	// outside messages: the proxy puts it back in front of this one.
+	// No system prompt to append to: the instruction opens the conversation.
+	// On the Messages route the host folds the client's top-level system
+	// prompt into the messages, so a client that sent one has it above.
 	systemMsg := map[string]any{"role": "system", "content": instruction}
 	return append([]map[string]any{systemMsg}, messages...)
 }

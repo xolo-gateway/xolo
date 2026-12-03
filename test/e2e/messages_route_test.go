@@ -124,6 +124,125 @@ func TestMessagesRoute_ClientSystemPromptWithoutARewritingNode(t *testing.T) {
 	}
 }
 
+// The client's system prompt goes through the pipeline like the rest of the
+// conversation (#33): behind the pseudonymizer, it reaches the provider
+// pseudonymized, with the placeholders of the rest of the conversation.
+func TestMessagesRoute_ClientSystemPromptIsPseudonymized(t *testing.T) {
+	before := len(env.provider.Requests())
+
+	res := messagesRequest(t, tokenAlice, modelTagStrategy, "Bonjour, je m'appelle Jean Dupont.", []map[string]any{
+		{"role": "user", "content": "Bonjour, je m'appelle Jean Dupont."},
+	})
+	if res.Status != 200 {
+		t.Fatalf("status = %d, body = %s", res.Status, res.Body)
+	}
+
+	upstream := env.provider.RequestsSince(before)
+	if len(upstream) != 1 {
+		t.Fatalf("upstream calls = %d, want 1", len(upstream))
+	}
+	sent := upstream[0]
+	if strings.Contains(sent.Raw, "Jean Dupont") {
+		t.Fatalf("the name reached the provider in clear: %s", sent.Raw)
+	}
+
+	if len(sent.Messages) != 2 || sent.Messages[0].Role != "system" || sent.Messages[1].Role != "user" {
+		t.Fatalf("upstream messages = %+v, want one system prompt then the user message", sent.Messages)
+	}
+	system, _ := sent.Messages[0].Content.(string)
+	user, _ := sent.Messages[1].Content.(string)
+	placeholder := placeholderPattern.FindString(system)
+	if placeholder == "" {
+		t.Fatalf("no placeholder in the system prompt: %q", system)
+	}
+	if !strings.Contains(user, placeholder) {
+		t.Errorf("the user message does not share the system prompt's placeholder %s: %q", placeholder, user)
+	}
+}
+
+// The system-prompt plugin rewrites the client's top-level system prompt as
+// it rewrites a system message on the chat completions route (#114): the
+// provider gets exactly one, the configured prompt alone in replace mode, the
+// client's followed by the configured one in append mode.
+func TestMessagesRoute_SystemPromptPlugin(t *testing.T) {
+	for name, tc := range map[string]struct{ model, want string }{
+		"replace": {vmSystemPrompt, "Tu es l'assistant e2e."},
+		"append":  {vmSystemAppend, "Politique du client.\n\nTu es l'assistant e2e."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := len(env.provider.Requests())
+
+			res := messagesRequest(t, tokenAlice, tc.model, "Politique du client.", []map[string]any{
+				{"role": "user", "content": "Qui es-tu ?"},
+			})
+			if res.Status != 200 {
+				t.Fatalf("status = %d, body = %s", res.Status, res.Body)
+			}
+
+			upstream := env.provider.RequestsSince(before)
+			if len(upstream) != 1 {
+				t.Fatalf("upstream calls = %d, want 1", len(upstream))
+			}
+			msgs := upstream[0].Messages
+			if len(msgs) != 2 || msgs[0].Role != "system" || msgs[0].Content != tc.want {
+				t.Fatalf("upstream messages = %+v, want the single system prompt %q", msgs, tc.want)
+			}
+			if msgs[1].Role != "user" || msgs[1].Content != "Qui es-tu ?" {
+				t.Errorf("user message altered: %+v", msgs[1])
+			}
+		})
+	}
+}
+
+// Relayed to an anthropic provider, the request carries the pseudonymized
+// system prompt in its top-level field, and no system message in messages.
+func TestMessagesRelay_ClientSystemPromptIsPseudonymized(t *testing.T) {
+	before := len(env.provider.Requests())
+
+	status, sse := postStreamedMessages(t, tokenAlice, map[string]any{
+		"model":      modelClaude,
+		"max_tokens": 256,
+		"stream":     true,
+		"system":     "Bonjour, je m'appelle Jean Dupont.",
+		"messages":   []map[string]any{{"role": "user", "content": "Bonjour, je m'appelle Jean Dupont."}},
+	})
+	if status != 200 {
+		t.Fatalf("status = %d, body = %s", status, sse)
+	}
+
+	upstream := env.provider.RequestsSince(before)
+	if len(upstream) != 1 {
+		t.Fatalf("upstream calls = %d, want 1", len(upstream))
+	}
+	sent := upstream[0]
+	if strings.Contains(sent.Raw, "Jean Dupont") {
+		t.Fatalf("the relayed request leaked the name: %s", sent.Raw)
+	}
+
+	var body struct {
+		System   json.RawMessage `json:"system"`
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(sent.Raw), &body); err != nil {
+		t.Fatalf("could not parse the relayed request: %v\n%s", err, sent.Raw)
+	}
+	placeholder := placeholderPattern.Find(body.System)
+	if placeholder == nil {
+		t.Fatalf("system = %s, want the pseudonymized client prompt", body.System)
+	}
+	for _, m := range body.Messages {
+		if m.Role == "system" {
+			t.Errorf("a system message was relayed inside messages: %s", sent.Raw)
+		}
+	}
+	if len(body.Messages) == 0 || !bytes.Contains(body.Messages[len(body.Messages)-1].Content, placeholder) {
+		t.Errorf("the user message does not share the system prompt's placeholder %s: %s", placeholder, sent.Raw)
+	}
+}
+
 // postStreamedMessages posts a streamed request to the Anthropic Messages route and
 // returns the status and the raw server-sent events.
 func postStreamedMessages(t *testing.T, token string, body map[string]any) (int, string) {

@@ -496,6 +496,46 @@ func TestPreRequest_AppendMode_SkipsEmptySystemMessages(t *testing.T) {
 	})
 }
 
+// TestPreRequest_AppendMode_KeepsCacheBreakpoints covers a client system
+// prompt carrying a cache breakpoint, as the top-level system field of the
+// Messages route often does: flattened to a text, it would lose the breakpoint
+// and the upstream cache with it. The prompts are kept as text blocks, each
+// client block with its breakpoint, the configured prompt last.
+// TestPreRequest_AppendMode_KeepsCacheBreakpoints pins the block shape of
+// append mode when a client part carries a cache breakpoint: one text block
+// per client part, as written, then the configured prompt. The block boundary
+// is the only separation, no blank line is added to the client's text, unlike
+// the joined text of the branch without breakpoint.
+func TestPreRequest_AppendMode_KeepsCacheBreakpoints(t *testing.T) {
+	input := mustMarshal(t, []map[string]any{
+		{"role": "system", "content": "first"},
+		{"role": "system", "content": []any{
+			map[string]any{"type": "text", "text": "attribution"},
+			map[string]any{"type": "image_url", "image_url": map[string]any{"url": "https://example.test/a.png"}},
+			map[string]any{"type": "text", "text": "rules", "cache_control": map[string]any{"type": "ephemeral", "ttl": "1h"}},
+		}},
+		{"role": "user", "content": "hello"},
+	})
+	out := runPreRequest(t, `{"system_prompt":"configured prompt","append":true}`, input)
+
+	var msgs []json.RawMessage
+	if err := json.Unmarshal([]byte(out), &msgs); err != nil {
+		t.Fatalf("invalid output %s: %v", out, err)
+	}
+	if len(msgs) != 2 {
+		t.Fatalf("expected 2 messages, got %s", out)
+	}
+	want := `{"content":[{"text":"first","type":"text"},{"text":"attribution","type":"text"},` +
+		`{"cache_control":{"ttl":"1h","type":"ephemeral"},"text":"rules","type":"text"},` +
+		`{"text":"configured prompt","type":"text"}],"role":"system"}`
+	if string(msgs[0]) != want {
+		t.Errorf("system message = %s\nwant %s", msgs[0], want)
+	}
+	if string(msgs[1]) != `{"content":"hello","role":"user"}` {
+		t.Errorf("user message altered: %s", msgs[1])
+	}
+}
+
 // TestPreRequest_BothModes_LeaveExactlyOneLeadingSystemMessage pins the
 // invariant shared by both modes: whatever the client sends, the rewritten
 // conversation holds exactly one system message, and it comes first.
