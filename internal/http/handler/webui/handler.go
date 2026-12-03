@@ -8,6 +8,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/catalog"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/service"
+	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/admin"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/join"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org"
@@ -44,6 +45,7 @@ type Handler struct {
 	orgHandler          *org.Handler
 	profileHandler      *profile.Handler
 	adminHandler        *admin.Handler
+	enrollment          bool
 }
 
 // WithTeams enables the team pages and the team pickers of the profile.
@@ -74,6 +76,14 @@ func (h *Handler) WithProviderHealth(health *service.ProviderHealthService) *Han
 	return h
 }
 
+// WithEnrollment enables the pages of the enrollment rules. Nil leaves them
+// out, for an instance where rules do not apply.
+func (h *Handler) WithEnrollment(enrollment *service.EnrollmentService) *Handler {
+	h.orgHandler.SetEnrollment(enrollment)
+	h.enrollment = enrollment != nil
+	return h
+}
+
 // WithCatalog lets the provider pages import from the open model catalog,
 // the models imported remembering their entry in origins.
 func (h *Handler) WithCatalog(source *catalog.Source, origins port.CatalogOriginStore) *Handler {
@@ -84,6 +94,9 @@ func (h *Handler) WithCatalog(source *catalog.Source, origins port.CatalogOrigin
 
 // ServeHTTP implements http.Handler.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.enrollment {
+		r = r.WithContext(httpCtx.SetEnrollmentEnabled(r.Context(), true))
+	}
 	h.mux.ServeHTTP(w, r)
 }
 
