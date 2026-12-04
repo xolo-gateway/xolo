@@ -13,8 +13,11 @@ model with the capability receives the request unchanged.
 Before upgrading, check the Reasoning capability of every model that reasons,
 the ones imported from a provider's model list in particular: they are created
 without any capability. A reasoning model left without it now answers without
-reasoning, and without an error; a debug log names the model and the removed
-fields. No migration.
+reasoning, and without an error. The first removal for a model logs a warning
+naming the model and the removed fields, repeated at most once an hour per
+provider API key or after the model is edited; the next ones are logged at
+debug level. Only these four fields are removed: the `anthropic-beta` header and
+`output_config.effort` are forwarded unchanged. No migration.
 
 # Unreleased — plan reads without parallel workers
 

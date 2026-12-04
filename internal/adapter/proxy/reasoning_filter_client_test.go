@@ -207,6 +207,27 @@ func TestReasoningFilter_RelayedMessagesRequest(t *testing.T) {
 		}
 	})
 
+	t.Run("a body that is not a JSON object is relayed as is", func(t *testing.T) {
+		for _, raw := range []string{"", "null", `[{"thinking":true}]`, "not json"} {
+			recorder := &optionsRecorderClient{}
+			client := newReasoningFilterClient(recorder, "plain", false)
+			if _, err := llm.RelayMessages(context.Background(), client, []byte(raw), nil); err != nil {
+				t.Fatalf("body %q: the filter must not fail the relay: %v", raw, err)
+			}
+			if string(recorder.body) != raw {
+				t.Errorf("body %q changed: got %q", raw, recorder.body)
+			}
+		}
+		recorder := &optionsRecorderClient{}
+		client := newReasoningFilterClient(recorder, "plain", false)
+		if _, err := llm.RelayMessages(context.Background(), client, nil, nil); err != nil {
+			t.Fatalf("nil body: the filter must not fail the relay: %v", err)
+		}
+		if recorder.body != nil {
+			t.Errorf("nil body changed: got %q", recorder.body)
+		}
+	})
+
 	t.Run("operator extra body is merged after the filter", func(t *testing.T) {
 		recorder := &optionsRecorderClient{}
 		operator := map[string]any{"thinking": map[string]any{"type": "disabled"}}

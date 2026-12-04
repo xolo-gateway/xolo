@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync"
 
 	"github.com/bornholm/genai/llm"
 	"github.com/pkg/errors"
@@ -30,6 +31,12 @@ var reasoningRequestFields = []string{"reasoning_effort", "reasoning", "thinking
 type reasoningFilterClient struct {
 	inner llm.Client
 	model string
+	// warned makes the first removal a warning, once per built client, so
+	// that an operator sees a mis-declared capability without a log per
+	// request. The router caches a client per model and API key for an hour
+	// at most, and rebuilds it when the model changes: the warning comes
+	// back at that pace.
+	warned sync.Once
 }
 
 // newReasoningFilterClient returns a client filtering the reasoning
@@ -66,6 +73,12 @@ func (c *reasoningFilterClient) logRemoved(ctx context.Context, removed []string
 	if len(removed) == 0 {
 		return
 	}
+	c.warned.Do(func() {
+		slog.WarnContext(ctx, "reasoning instructions are removed from the requests of a model without the reasoning capability; enable the capability if the model reasons",
+			slog.String("model", c.model),
+			slog.Any("removed", removed),
+		)
+	})
 	slog.DebugContext(ctx, "removed reasoning instructions for a model without the reasoning capability",
 		slog.String("model", c.model),
 		slog.Any("removed", removed),
@@ -86,7 +99,8 @@ func (c *reasoningFilterClient) Embeddings(ctx context.Context, inputs []string,
 
 // RelayMessages implements llm.MessagesRelayClient: the reasoning instructions
 // are removed from the top level of the relayed body, the rest of it reaching
-// the upstream as sent.
+// the upstream as sent. A body that is not a JSON object holds no instruction
+// to remove and is relayed as is, for the upstream to answer.
 func (c *reasoningFilterClient) RelayMessages(ctx context.Context, body []byte, header http.Header) (<-chan llm.StreamChunk, error) {
 	filtered, removed, err := removeBodyFields(body, reasoningRequestFields)
 	if err != nil {
@@ -108,12 +122,12 @@ func (c *reasoningFilterClient) Transcription(ctx context.Context, audio []byte,
 }
 
 // removeBodyFields removes top-level fields of a JSON request body and returns
-// the names of those it held. A body holding none of them is returned as is,
-// byte for byte.
+// the names of those it held. A body holding none of them, or that is not a
+// JSON object (empty, null, an array…), is returned as is, byte for byte.
 func removeBodyFields(body []byte, fields []string) ([]byte, []string, error) {
 	var decoded map[string]json.RawMessage
-	if err := json.Unmarshal(body, &decoded); err != nil {
-		return nil, nil, errors.Wrap(err, "request body is not a JSON object")
+	if err := json.Unmarshal(body, &decoded); err != nil || decoded == nil {
+		return body, nil, nil
 	}
 	var removed []string
 	for key := range decoded {
