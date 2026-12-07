@@ -41,7 +41,7 @@ func PayloadClaims(payload []byte) ClaimsSource {
 		if err := json.Unmarshal(payload, &raw); err != nil {
 			return nil, nil
 		}
-		return newClaims(raw, maxClaimsSize, maxClaimValues, compared)
+		return newClaims(raw, maxClaimsSize, maxClaimValues, compared, true)
 	}
 }
 
@@ -64,29 +64,30 @@ func (c Claims) Has(name, value string) bool {
 // names of the claims it dropped: PayloadClaims then makes room for those the
 // rules compare.
 func NewClaims(raw map[string]any) (Claims, []string) {
-	return newClaims(raw, maxClaimsSize, maxClaimValues, nil)
+	return newClaims(raw, maxClaimsSize, maxClaimValues, nil, true)
 }
 
-// NewSessionClaims is NewClaims within what a session cookie can carry. The
-// claims compared lists, per claim name, the values the rules compare: those
-// claims come first, reduced to those values when they do not fit whole. It
-// also returns the names of the claims it dropped, for they then match no
-// rule.
+// NewSessionClaims keeps, within what a session cookie can carry, only the
+// values the rules compare, listed per claim name: a session stores nothing no
+// rule uses. It also returns the names of the claims it dropped, for they then
+// match no rule.
 func NewSessionClaims(raw map[string]any, compared map[string][]string) (Claims, []string) {
-	return newClaims(raw, maxSessionClaimsSize, maxSessionClaimValues, compared)
+	return newClaims(raw, maxSessionClaimsSize, maxSessionClaimValues, compared, false)
 }
 
-// newClaims takes the compared claims, then the others, each in name order
-// until maxSize, so the same token always gives the same result, and drops
-// whole a claim that does not fit.
-func newClaims(raw map[string]any, maxSize, maxValues int, compared map[string][]string) (Claims, []string) {
+// newClaims takes the compared claims, then, with others, the rest, each in
+// name order until maxSize, so the same token always gives the same result,
+// and drops whole a claim that does not fit. With others, a compared claim is
+// reduced to the values the rules compare only when it does not fit whole;
+// without, it always is.
+func newClaims(raw map[string]any, maxSize, maxValues int, compared map[string][]string, others bool) (Claims, []string) {
 	var first, then []string
 	for name := range raw {
 		switch _, skip := protocolClaims[name]; {
 		case skip:
 		case len(compared[name]) > 0:
 			first = append(first, name)
-		default:
+		case others:
 			then = append(then, name)
 		}
 	}
@@ -110,7 +111,7 @@ func newClaims(raw map[string]any, maxSize, maxValues int, compared map[string][
 	}
 	for _, name := range first {
 		values := claimValues(raw[name])
-		if len(values) == 0 || fits(name, values) {
+		if len(values) == 0 || (others && fits(name, values)) {
 			continue
 		}
 		matching := slices.DeleteFunc(slices.Clone(values), func(value string) bool {
