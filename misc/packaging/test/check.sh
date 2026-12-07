@@ -123,7 +123,7 @@ step "account, files and permissions"
 [ "$(stat -c '%a %U:%G' /var/lib/xolo)" = "750 xolo:xolo" ] || fail "/var/lib/xolo: $(stat -c '%a %U:%G' /var/lib/xolo)"
 [ "$(stat -c '%a %U:%G' /etc/xolo/secret.env)" = "640 root:xolo" ] || fail "secret.env: $(stat -c '%a %U:%G' /etc/xolo/secret.env)"
 grep -Eq '^XOLO_SECRET_KEY=[0-9a-f]{64}$' /etc/xolo/secret.env || fail "no generated XOLO_SECRET_KEY"
-grep -Eq '^XOLO_HTTP_SESSION_KEYS=[0-9a-f]{32}$' /etc/xolo/secret.env || fail "no generated XOLO_HTTP_SESSION_KEYS"
+grep -Eq '^XOLO_HTTP_SESSION_KEYS=[0-9a-f]{32},[0-9a-f]{32}$' /etc/xolo/secret.env || fail "no generated XOLO_HTTP_SESSION_KEYS"
 for binary in xolo-server xolo-migrate xolo-adoption xolo-admin; do
     [ -x "/usr/bin/$binary" ] || fail "missing /usr/bin/$binary"
 done

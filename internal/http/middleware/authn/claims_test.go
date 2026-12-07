@@ -58,9 +58,12 @@ func TestClaimsHas(t *testing.T) {
 // A provider can send anything: the session cookie must still fit, and the
 // same token must give the same claims.
 func TestNewSessionClaimsIsBounded(t *testing.T) {
-	raw := map[string]any{"a_short": "kept", "huge": strings.Repeat("x", maxSessionClaimsSize+1)}
+	huge := strings.Repeat("x", maxSessionClaimsSize+1)
+	raw := map[string]any{"a_short": "kept", "huge": huge}
+	compared := map[string][]string{"a_short": {"kept"}, "huge": {huge}, "many": {"v"}}
 	for i := range 100 {
 		raw["claim_"+strconv.Itoa(i)] = strings.Repeat("y", 64)
+		compared["claim_"+strconv.Itoa(i)] = []string{strings.Repeat("y", 64)}
 	}
 	many := make([]any, maxSessionClaimValues+1)
 	for i := range many {
@@ -68,7 +71,7 @@ func TestNewSessionClaimsIsBounded(t *testing.T) {
 	}
 	raw["many"] = many
 
-	claims, dropped := NewSessionClaims(raw, nil)
+	claims, dropped := NewSessionClaims(raw, compared)
 	if size := claimsSize(claims); size > maxSessionClaimsSize {
 		t.Fatalf("claims take %d bytes", size)
 	}
@@ -81,7 +84,7 @@ func TestNewSessionClaimsIsBounded(t *testing.T) {
 	if !slices.Contains(dropped, "huge") || !slices.Contains(dropped, "many") {
 		t.Fatalf("dropped claims not reported: %v", dropped)
 	}
-	again, _ := NewSessionClaims(raw, nil)
+	again, _ := NewSessionClaims(raw, compared)
 	if !reflect.DeepEqual(claims, again) {
 		t.Fatal("the same token gave different claims")
 	}
@@ -99,7 +102,11 @@ func TestNewClaimsKeepsLargeGroups(t *testing.T) {
 	if claims, dropped := NewClaims(raw); !claims.Has("groups", groups[99].(string)) || len(dropped) > 0 {
 		t.Fatal("a large groups claim was dropped from a token")
 	}
-	if _, dropped := NewSessionClaims(raw, nil); !slices.Contains(dropped, "groups") {
+	all := make([]string, 0, len(groups))
+	for _, group := range groups {
+		all = append(all, group.(string))
+	}
+	if _, dropped := NewSessionClaims(raw, map[string][]string{"groups": all}); !slices.Contains(dropped, "groups") {
 		t.Fatal("a session can not carry it")
 	}
 
@@ -136,30 +143,22 @@ func TestPayloadClaimsKeepsComparedValues(t *testing.T) {
 	}
 }
 
-// The claims a rule compares come first, reduced to the values the rules
-// compare when they do not fit whole.
-func TestNewSessionClaimsKeepsComparedClaims(t *testing.T) {
+// A session keeps only the values the rules compare: nothing else the
+// provider asserted is stored.
+func TestNewSessionClaimsKeepsOnlyComparedValues(t *testing.T) {
 	groups := make([]any, 0, 100)
 	for i := range 100 {
 		groups = append(groups, "group-"+strconv.Itoa(i))
 	}
-	raw := map[string]any{"address": strings.Repeat("a", maxSessionClaimsSize-10), "groups": groups}
+	raw := map[string]any{"address": "1 rue de la Paix", "email": "a@example.org", "groups": groups}
 
 	claims, dropped := NewSessionClaims(raw, map[string][]string{"groups": {"group-99", "absent"}})
-	if !reflect.DeepEqual(claims["groups"], []string{"group-99"}) {
-		t.Fatalf("groups: %v", claims["groups"])
-	}
-	if !slices.Contains(dropped, "address") || slices.Contains(dropped, "groups") {
-		t.Fatalf("dropped: %v", dropped)
-	}
-	if size := claimsSize(claims); size > maxSessionClaimsSize {
-		t.Fatalf("claims take %d bytes", size)
+	if !reflect.DeepEqual(claims, Claims{"groups": {"group-99"}}) || len(dropped) > 0 {
+		t.Fatalf("claims=%v dropped=%v", claims, dropped)
 	}
 
-	small := map[string]any{"groups": []any{"ops", "staff"}}
-	whole, _ := NewSessionClaims(small, map[string][]string{"groups": {"ops"}})
-	if !whole.Has("groups", "staff") {
-		t.Fatal("a compared claim that fits was reduced")
+	if claims, _ := NewSessionClaims(raw, nil); len(claims) > 0 {
+		t.Fatalf("without rules: %v", claims)
 	}
 }
 
