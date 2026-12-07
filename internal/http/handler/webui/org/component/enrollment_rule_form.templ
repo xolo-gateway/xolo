@@ -5,9 +5,11 @@ import (
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/alert"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/card"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/form"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/icon"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/input"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/selectbox"
 	switchcomp "github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/switch"
@@ -57,6 +59,18 @@ templ EnrollmentRuleFormPage(vmodel EnrollmentRuleFormVModel) {
 		<div class="space-y-6 max-w-2xl">
 			@common.PageHeader(common.PageHeaderProps{Title: enrollmentRuleFormTitle(ctx, vmodel)})
 			@common.FlashError(vmodel.Error, i18n.T(ctx, "org.enrollment.flash_error_subject"))
+			if !vmodel.IsApprover {
+				@alert.Alert(alert.Props{Variant: alert.VariantDefault}) {
+					@icon.ShieldCheck(icon.Props{Class: "size-4"})
+					@alert.Description(alert.DescriptionProps{}) {
+						if vmodel.RuleID != "" && vmodel.Approved {
+							{ i18n.T(ctx, "org.enrollment.form.reapproval_help") }
+						} else {
+							{ i18n.T(ctx, "org.enrollment.approval_help") }
+						}
+					}
+				}
+			}
 			<form method="POST" action={ action } class="space-y-4">
 				@card.Card() {
 					@card.Content() {

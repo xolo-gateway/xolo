@@ -78,8 +78,23 @@ func (s *Store) ListActiveEnrollmentRules(ctx context.Context, tenantID model.Te
 	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {
 		active := db.Session(&gorm.Session{NewDB: true}).Model(&Organization{}).Select("id").
 			Where("tenant_id = ? AND active <> 0", string(tenantID))
-		return errors.WithStack(db.Where("enabled = ? AND org_id IN (?)", true, active).
+		return errors.WithStack(db.Where("enabled = ? AND approved = ? AND org_id IN (?)", true, true, active).
 			Where(notFrozen("enrollment_rules", "enrollment_rules")).
+			Order("created_at, id").Find(&rows).Error)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return wrapEnrollmentRules(rows), nil
+}
+
+// ListPendingEnrollmentRules implements port.EnrollmentStore.
+func (s *Store) ListPendingEnrollmentRules(ctx context.Context, tenantID model.TenantID) ([]model.EnrollmentRule, error) {
+	var rows []*EnrollmentRule
+	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {
+		orgs := db.Session(&gorm.Session{NewDB: true}).Model(&Organization{}).Select("id").
+			Where("tenant_id = ?", string(tenantID))
+		return errors.WithStack(db.Where("approved = ? AND org_id IN (?)", false, orgs).
 			Order("created_at, id").Find(&rows).Error)
 	})
 	if err != nil {
@@ -118,6 +133,80 @@ func (s *Store) CountEnrollmentApplications(ctx context.Context, orgID model.Org
 			Where("org_id = ? AND user_id = ?", string(orgID), string(userID)).Count(&count).Error)
 	})
 	return count, err
+}
+
+// AttachEnrollmentMembership implements port.EnrollmentStore.
+func (s *Store) AttachEnrollmentMembership(ctx context.Context, ruleID model.EnrollmentRuleID, userID model.UserID, membershipID model.MembershipID) error {
+	return s.withRetry(ctx, true, func(ctx context.Context, db *gorm.DB) error {
+		return errors.WithStack(db.Model(&EnrollmentApplication{}).
+			Where("rule_id = ? AND user_id = ?", string(ruleID), string(userID)).
+			Update("membership_id", string(membershipID)).Error)
+	})
+}
+
+// GetEnrolledMembership implements port.EnrollmentStore.
+func (s *Store) GetEnrolledMembership(ctx context.Context, orgID model.OrgID, userID model.UserID) (model.MembershipID, error) {
+	var ids []string
+	err := s.withRetry(ctx, false, func(ctx context.Context, db *gorm.DB) error {
+		return errors.WithStack(db.Model(&EnrollmentApplication{}).
+			Joins("JOIN memberships ON memberships.id = enrollment_applications.membership_id").
+			Where("enrollment_applications.org_id = ? AND enrollment_applications.user_id = ?", string(orgID), string(userID)).
+			Limit(1).Pluck("enrollment_applications.membership_id", &ids).Error)
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(ids) == 0 {
+		return "", errors.WithStack(port.ErrNotFound)
+	}
+	return model.MembershipID(ids[0]), nil
+}
+
+// ListEnrollmentNotices implements port.EnrollmentStore.
+func (s *Store) ListEnrollmentNotices(ctx context.Context, userID model.UserID) ([]model.EnrollmentNotice, error) {
+	var rows []struct {
+		OrgID          string
+		OrgName        string
+		OrgSlug        string
+		RuleName       *string
+		CreatedAt      time.Time
+		AcknowledgedAt *time.Time
+	}
+	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {
+		return errors.WithStack(db.Model(&EnrollmentApplication{}).
+			Select("enrollment_applications.org_id, organizations.name AS org_name, organizations.slug AS org_slug, "+
+				"enrollment_rules.name AS rule_name, enrollment_applications.created_at, enrollment_applications.acknowledged_at").
+			Joins("JOIN memberships ON memberships.id = enrollment_applications.membership_id AND memberships.user_id = enrollment_applications.user_id").
+			Joins("JOIN organizations ON organizations.id = enrollment_applications.org_id").
+			Joins("LEFT JOIN enrollment_rules ON enrollment_rules.id = enrollment_applications.rule_id").
+			Where("enrollment_applications.user_id = ?", string(userID)).
+			Order("enrollment_applications.created_at DESC, enrollment_applications.rule_id").
+			Scan(&rows).Error)
+	})
+	if err != nil {
+		return nil, err
+	}
+	notices := make([]model.EnrollmentNotice, 0, len(rows))
+	for _, row := range rows {
+		notice := model.EnrollmentNotice{
+			OrgID: model.OrgID(row.OrgID), OrgName: row.OrgName, OrgSlug: row.OrgSlug,
+			EnrolledAt: row.CreatedAt, Acknowledged: row.AcknowledgedAt != nil,
+		}
+		if row.RuleName != nil {
+			notice.RuleName = *row.RuleName
+		}
+		notices = append(notices, notice)
+	}
+	return notices, nil
+}
+
+// AcknowledgeEnrollments implements port.EnrollmentStore.
+func (s *Store) AcknowledgeEnrollments(ctx context.Context, userID model.UserID) error {
+	return s.withRetry(ctx, true, func(ctx context.Context, db *gorm.DB) error {
+		return errors.WithStack(db.Model(&EnrollmentApplication{}).
+			Where("user_id = ? AND membership_id <> '' AND acknowledged_at IS NULL", string(userID)).
+			Update("acknowledged_at", time.Now()).Error)
+	})
 }
 
 // MarkEnrollmentActivationPending implements port.EnrollmentStore.

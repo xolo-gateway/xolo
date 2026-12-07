@@ -27,6 +27,9 @@ type Handler struct {
 	exchangeRateService *service.ExchangeRateService
 	pluginManager       pluginManagerIface
 	tenantSettingsStore port.TenantSettingsStore
+	// enrollment enables the approval of the enrollment rules, see
+	// SetEnrollment.
+	enrollment *service.EnrollmentService
 }
 
 // ServeHTTP implements http.Handler.
@@ -69,6 +72,10 @@ func NewHandler(userStore port.UserStore, orgStore port.OrgStore, roleStore port
 
 	// Exchange rate routes
 	h.mux.Handle("GET /exchange-rates", assertAdmin(http.HandlerFunc(h.getExchangeRatesPage)))
+
+	// Enrollment rules waiting for an approval
+	h.mux.Handle("GET /enrollment-rules", assertAdmin(http.HandlerFunc(h.getEnrollmentRulesPage)))
+	h.mux.Handle("POST /enrollment-rules/{orgID}/{ruleID}/approve", assertAdmin(http.HandlerFunc(h.approveEnrollmentRule)))
 
 	// Plugin diagnostics
 	h.mux.Handle("GET /plugins", assertAdmin(http.HandlerFunc(h.getPluginsDiagnosticsPage)))
