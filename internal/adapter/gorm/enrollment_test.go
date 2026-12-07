@@ -37,7 +37,7 @@ func newEnrollmentFixture(t *testing.T, store *xologorm.Store) *enrollmentFixtur
 func (f *enrollmentFixture) rule(t *testing.T, kind model.EnrollmentKind, claim, value, role string) model.EnrollmentRule {
 	t.Helper()
 	rule := model.NewEnrollmentRule(f.org.ID(), "rule", kind, claim, value, role, true)
-	require.NoError(t, f.service.SaveRule(t.Context(), f.tenant.ID(), rule, true))
+	require.NoError(t, f.service.SaveRule(t.Context(), f.tenant.ID(), rule, true, true))
 	saved, err := f.service.GetRule(t.Context(), f.org.ID(), rule.ID())
 	require.NoError(t, err)
 	return saved
@@ -85,7 +85,7 @@ func TestEnrollmentRuleValidation(t *testing.T) {
 			"unknown role":     model.NewEnrollmentRule(f.org.ID(), "r", model.EnrollmentKindClaim, "iss", "x", string(model.NewRoleID()), true),
 		} {
 			t.Run(name, func(t *testing.T) {
-				require.ErrorIs(t, f.service.SaveRule(t.Context(), f.tenant.ID(), rule, true), port.ErrInvalid)
+				require.ErrorIs(t, f.service.SaveRule(t.Context(), f.tenant.ID(), rule, true, true), port.ErrInvalid)
 			})
 		}
 
@@ -95,12 +95,12 @@ func TestEnrollmentRuleValidation(t *testing.T) {
 			role := model.NewRole(other.ID(), "Reader", "")
 			require.NoError(t, store.CreateRole(t.Context(), role))
 			rule := model.NewEnrollmentRule(f.org.ID(), "r", model.EnrollmentKindClaim, "iss", "x", string(role.ID()), true)
-			require.ErrorIs(t, f.service.SaveRule(t.Context(), f.tenant.ID(), rule, true), port.ErrInvalid)
+			require.ErrorIs(t, f.service.SaveRule(t.Context(), f.tenant.ID(), rule, true, true), port.ErrInvalid)
 		})
 
 		t.Run("another tenant can not write a rule", func(t *testing.T) {
 			rule := model.NewEnrollmentRule(f.org.ID(), "r", model.EnrollmentKindClaim, "iss", "x", model.RoleMember, true)
-			require.ErrorIs(t, f.service.SaveRule(t.Context(), model.NewTenantID(), rule, true), port.ErrNotFound)
+			require.ErrorIs(t, f.service.SaveRule(t.Context(), model.NewTenantID(), rule, true, true), port.ErrNotFound)
 		})
 
 		t.Run("a rule of another organization is not found", func(t *testing.T) {
@@ -129,7 +129,7 @@ func TestEnrollmentRuleValidation(t *testing.T) {
 			require.Equal(t, "groups", rule.Claim())
 			require.Equal(t, "staff", rule.Value())
 			blank := model.NewEnrollmentRule(f.org.ID(), "r", model.EnrollmentKindClaim, "groups", "  ", model.RoleMember, true)
-			require.ErrorIs(t, f.service.SaveRule(t.Context(), f.tenant.ID(), blank, true), port.ErrInvalid)
+			require.ErrorIs(t, f.service.SaveRule(t.Context(), f.tenant.ID(), blank, true, true), port.ErrInvalid)
 		})
 	})
 }
@@ -216,7 +216,7 @@ func TestEnrollmentMatching(t *testing.T) {
 			f := newEnrollmentFixture(t, store)
 			rule := model.UpdateEnrollmentRule(f.rule(t, model.EnrollmentKindClaim, "iss", enrollmentIssuer, model.RoleMember),
 				model.WithEnrollmentRuleEnabled(false))
-			require.NoError(t, f.service.SaveRule(ctx, f.tenant.ID(), rule, false))
+			require.NoError(t, f.service.SaveRule(ctx, f.tenant.ID(), rule, false, true))
 			user := f.user(t, true)
 			_, _, err := f.service.Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
 			require.NoError(t, err)
@@ -518,7 +518,7 @@ func TestEnrollmentRetryKeepsADeactivation(t *testing.T) {
 	require.NoError(t, store.CreateOrg(ctx, other))
 	require.NoError(t, store.EnsureBuiltinRoles(ctx, other.ID()))
 	broken := model.NewEnrollmentRule(other.ID(), "rule", model.EnrollmentKindClaim, "iss", enrollmentIssuer, model.RoleMember, true)
-	require.NoError(t, f.service.SaveRule(ctx, f.tenant.ID(), broken, true))
+	require.NoError(t, f.service.SaveRule(ctx, f.tenant.ID(), broken, true, true))
 	require.NoError(t, db.Exec("UPDATE enrollment_rules SET role = ? WHERE id = ?", string(model.NewRoleID()), string(broken.ID())).Error)
 	user := f.user(t, false)
 
@@ -555,13 +555,13 @@ func TestEnrollmentReenabledRuleActs(t *testing.T) {
 		require.NoError(t, err)
 
 		replica := service.NewEnrollmentService(store, store)
-		require.NoError(t, replica.SaveRule(ctx, f.tenant.ID(), model.UpdateEnrollmentRule(rule, model.WithEnrollmentRuleEnabled(false)), false))
+		require.NoError(t, replica.SaveRule(ctx, f.tenant.ID(), model.UpdateEnrollmentRule(rule, model.WithEnrollmentRuleEnabled(false)), false, true))
 		user := f.user(t, true)
 		enrollments, _, err := f.service.Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
 		require.NoError(t, err)
 		require.Empty(t, enrollments)
 
-		require.NoError(t, replica.SaveRule(ctx, f.tenant.ID(), model.UpdateEnrollmentRule(rule, model.WithEnrollmentRuleEnabled(true)), false))
+		require.NoError(t, replica.SaveRule(ctx, f.tenant.ID(), model.UpdateEnrollmentRule(rule, model.WithEnrollmentRuleEnabled(true)), false, true))
 		enrollments, _, err = f.service.Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
 		require.NoError(t, err)
 		require.Len(t, enrollments, 1)
@@ -620,7 +620,7 @@ func TestEnrollmentRuleProjection(t *testing.T) {
 		scope := model.CommonScope{Family: model.FamilyEnrollmentRule, TenantID: string(f.tenant.ID()), OrganizationID: string(f.org.ID())}
 		item, err := store.ReadProjection(t.Context(), scope, string(rule.ID()))
 		require.NoError(t, err)
-		require.JSONEq(t, `{"name":"rule","kind":"claim","claim":"iss","value":"`+enrollmentIssuer+`","role":"member","enabled":true}`, string(item.Representation))
+		require.JSONEq(t, `{"name":"rule","kind":"claim","claim":"iss","value":"`+enrollmentIssuer+`","role":"member","enabled":true,"approved":true}`, string(item.Representation))
 		require.NoError(t, f.service.DeleteRule(t.Context(), f.tenant.ID(), f.org.ID(), rule.ID()))
 		_, err = store.ReadProjection(t.Context(), scope, string(rule.ID()))
 		require.ErrorIs(t, err, port.ErrNotFound)

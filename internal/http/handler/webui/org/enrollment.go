@@ -16,8 +16,15 @@ import (
 	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
+	"github.com/xolo-gateway/xolo/internal/http/middleware/authz"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
+
+// isEnrollmentApprover tells whether the current user approves the rules: a
+// platform administrator decides which identities an organization enrolls.
+func isEnrollmentApprover(ctx context.Context) bool {
+	return common.AssertUser(ctx, authz.Has(authz.RoleAdmin))
+}
 
 // SetEnrollment enables the pages of the enrollment rules.
 func (h *Handler) SetEnrollment(enrollment *service.EnrollmentService) {
@@ -99,6 +106,7 @@ func (h *Handler) getEnrollmentRulesPage(w http.ResponseWriter, r *http.Request)
 		Rules:           rules,
 		RoleName:        func(value string) string { return names[value] },
 		CanWrite:        canWrite,
+		IsApprover:      isEnrollmentApprover(ctx),
 		Success:         r.URL.Query().Get("success"),
 	})).ServeHTTP(w, r)
 }
@@ -115,6 +123,7 @@ func (h *Handler) enrollmentForm(ctx context.Context, org model.Organization, ti
 		Kind:            model.EnrollmentKindEmailDomain,
 		Enabled:         true,
 		OrgRoles:        roles,
+		IsApprover:      isEnrollmentApprover(ctx),
 	}
 	if rule != nil {
 		vmodel.RuleID = rule.ID()
@@ -124,6 +133,7 @@ func (h *Handler) enrollmentForm(ctx context.Context, org model.Organization, ti
 		vmodel.Value = rule.Value()
 		vmodel.Role = rule.Role()
 		vmodel.Enabled = rule.Enabled()
+		vmodel.Approved = rule.Approved()
 	}
 	return vmodel, nil
 }
@@ -236,7 +246,7 @@ func (h *Handler) updateEnrollmentRule(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) saveEnrollmentRule(w http.ResponseWriter, r *http.Request, org model.Organization, rule model.EnrollmentRule, create bool) {
 	ctx := r.Context()
-	err := h.enrollment.SaveRule(ctx, org.TenantID(), rule, create)
+	err := h.enrollment.SaveRule(ctx, org.TenantID(), rule, create, isEnrollmentApprover(ctx))
 	switch {
 	case err == nil:
 		success := "updated"
@@ -245,6 +255,10 @@ func (h *Handler) saveEnrollmentRule(w http.ResponseWriter, r *http.Request, org
 		}
 		http.Redirect(w, r, "/orgs/"+org.Slug()+"/admin/enrollment-rules?success="+success, http.StatusSeeOther)
 	case errors.Is(err, port.ErrInvalid):
+		message := i18n.T(ctx, "org.enrollment.form.invalid")
+		if errors.Is(err, port.ErrPublicEmailDomain) {
+			message = i18n.T(ctx, "org.enrollment.form.public_domain")
+		}
 		title := rule.Name()
 		if create {
 			title = i18n.T(ctx, "org.enrollment.new")
@@ -257,7 +271,7 @@ func (h *Handler) saveEnrollmentRule(w http.ResponseWriter, r *http.Request, org
 		if create {
 			vmodel.RuleID = ""
 		}
-		vmodel.Error = i18n.T(ctx, "org.enrollment.form.invalid")
+		vmodel.Error = message
 		w.WriteHeader(http.StatusBadRequest)
 		h.renderEnrollmentForm(w, r, vmodel)
 	case webcommon.RejectLocked(w, r, err):
@@ -281,4 +295,25 @@ func (h *Handler) deleteEnrollmentRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/orgs/"+org.Slug()+"/admin/enrollment-rules?success=deleted", http.StatusSeeOther)
+}
+
+func (h *Handler) approveEnrollmentRule(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	org, ok := h.enrollmentOrg(w, r)
+	if !ok {
+		return
+	}
+	if !isEnrollmentApprover(ctx) {
+		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+		return
+	}
+	err := h.enrollment.ApproveRule(ctx, org.TenantID(), org.ID(), model.EnrollmentRuleID(r.PathValue("ruleID")))
+	if err != nil {
+		if webcommon.RejectLocked(w, r, err) {
+			return
+		}
+		writeResourceLookupError(ctx, w, err)
+		return
+	}
+	http.Redirect(w, r, "/orgs/"+org.Slug()+"/admin/enrollment-rules?success=approved", http.StatusSeeOther)
 }

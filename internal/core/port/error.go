@@ -45,6 +45,10 @@ var (
 	// enrollment rule grants: the rule would then fail on every sign-in.
 	ErrRoleGrantedByEnrollment = fmt.Errorf("role granted by an enrollment rule: %w", ErrNotAllowed)
 
+	// ErrPublicEmailDomain refuses an enrollment rule on the domain of a
+	// mailbox provider open to anyone.
+	ErrPublicEmailDomain = fmt.Errorf("public email domain: %w", ErrInvalid)
+
 	// ErrPlatformAdminProtected refuses any provisioning change to a platform
 	// administrator: provisioning never acts on platform-wide privileges.
 	ErrPlatformAdminProtected = fmt.Errorf("platform admin protected: %w", ErrNotAllowed)

@@ -44,7 +44,9 @@ var businessRoutes = []businessRoute{
 		required: []string{"name", "type", "base_url", "active", "currency", "cloud_tier", "billing_mode", "subscription_plan", "retry_config", "rate_limit_config"},
 		nullable: []string{"subscription_plan", "retry_config", "rate_limit_config", "request_headers"},
 		optional: []string{"api_key", "request_headers"}},
-	{family: model.FamilyEnrollmentRule, required: []string{"name", "kind", "claim", "value", "role", "enabled"}},
+	// approved is optional: a rule the provisioning API writes is approved
+	// unless it says otherwise.
+	{family: model.FamilyEnrollmentRule, required: []string{"name", "kind", "claim", "value", "role", "enabled"}, optional: []string{"approved"}},
 	{family: model.FamilyLLMModel, readOnly: true},
 	{family: model.FamilyVirtualModel, required: []string{"name", "description", "catalog_overrides", "graph"}, nullable: []string{"catalog_overrides"}},
 	{family: model.FamilyMiddleware, required: []string{"name", "description", "enabled", "priority", "applies_to_all", "targets", "graph"}},

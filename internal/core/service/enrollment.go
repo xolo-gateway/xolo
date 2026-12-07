@@ -28,6 +28,9 @@ const (
 	// enrollmentActivationWindow bounds how long a rule that failed on the
 	// sign-in that created an account may still activate it.
 	enrollmentActivationWindow = time.Hour
+	// enrollmentInformedTTL bounds how long a replica takes the word that a
+	// user has nothing new to be told: every page they load asks.
+	enrollmentInformedTTL = time.Minute
 )
 
 // Enrollment is a membership a rule created.
@@ -47,6 +50,8 @@ type EnrollmentService struct {
 	transactions port.ProvisioningTransaction
 	rules        *expirable.LRU[model.TenantID, *tenantRules]
 	settled      *expirable.LRU[string, time.Time]
+	// informed holds the users told of every enrollment.
+	informed *expirable.LRU[model.UserID, struct{}]
 }
 
 // tenantRules are the active rules of a tenant, and the claim values they
@@ -62,6 +67,7 @@ func NewEnrollmentService(store port.EnrollmentStore, transactions port.Provisio
 		transactions: transactions,
 		rules:        expirable.NewLRU[model.TenantID, *tenantRules](enrollmentCacheSize, nil, enrollmentRulesTTL),
 		settled:      expirable.NewLRU[string, time.Time](enrollmentSettledSize, nil, enrollmentSettledTTL),
+		informed:     expirable.NewLRU[model.UserID, struct{}](enrollmentSettledSize, nil, enrollmentInformedTTL),
 	}
 }
 
@@ -76,6 +82,9 @@ func ValidateEnrollmentRule(rule model.EnrollmentRule) error {
 		domain := model.NormalizeEnrollmentDomain(rule.Value())
 		if rule.Claim() != "" || !strings.Contains(domain, ".") || strings.ContainsAny(domain, "@ \t") {
 			return errors.Wrap(port.ErrInvalid, "invalid email domain")
+		}
+		if IsPublicEmailDomain(domain) {
+			return errors.Wrap(port.ErrPublicEmailDomain, domain)
 		}
 	case model.EnrollmentKindClaim:
 		if rule.Claim() == "" || rule.Value() == "" {
@@ -141,8 +150,11 @@ func (s *EnrollmentService) GetRule(ctx context.Context, orgID model.OrgID, id m
 	return rule, nil
 }
 
-// SaveRule creates the rule, or updates the one it replaces.
-func (s *EnrollmentService) SaveRule(ctx context.Context, tenantID model.TenantID, rule model.EnrollmentRule, create bool) error {
+// SaveRule creates the rule, or updates the one it replaces. A rule an
+// approver saves is approved. Otherwise a new rule waits for an approval, and
+// so does a rule whose condition changes: only a platform administrator
+// decides which identities an organization enrolls.
+func (s *EnrollmentService) SaveRule(ctx context.Context, tenantID model.TenantID, rule model.EnrollmentRule, create, approver bool) error {
 	normalized := normalizedEnrollmentRule(rule)
 	if err := ValidateEnrollmentRule(normalized); err != nil {
 		return err
@@ -159,7 +171,7 @@ func (s *EnrollmentService) SaveRule(ctx context.Context, tenantID model.TenantI
 			return err
 		}
 		if create {
-			return errors.WithStack(tx.CreateEnrollmentRule(ctx, normalized))
+			return errors.WithStack(tx.CreateEnrollmentRule(ctx, model.UpdateEnrollmentRule(normalized, model.WithEnrollmentRuleApproved(approver))))
 		}
 		existing, err := tx.GetEnrollmentRuleByID(ctx, rule.ID())
 		if err != nil {
@@ -168,13 +180,117 @@ func (s *EnrollmentService) SaveRule(ctx context.Context, tenantID model.TenantI
 		if existing.OrgID() != rule.OrgID() {
 			return errors.WithStack(port.ErrNotFound)
 		}
-		return errors.WithStack(tx.UpdateEnrollmentRule(ctx, normalized))
+		approved := approver || (existing.Approved() && !model.EnrollmentTargetChanged(existing, normalized))
+		return errors.WithStack(tx.UpdateEnrollmentRule(ctx, model.UpdateEnrollmentRule(normalized, model.WithEnrollmentRuleApproved(approved))))
 	})
 	if err != nil {
 		return err
 	}
 	s.rules.Remove(tenantID)
 	return nil
+}
+
+// ApproveRule lets a rule of an organization apply. Only a platform
+// administrator approves: the caller checks it.
+func (s *EnrollmentService) ApproveRule(ctx context.Context, tenantID model.TenantID, orgID model.OrgID, id model.EnrollmentRuleID) error {
+	err := s.transactions.WithProvisioningTransaction(ctx, func(tx port.ProvisioningTx) error {
+		org, err := tx.GetOrgByID(ctx, orgID)
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		if org.TenantID() != tenantID {
+			return errors.WithStack(port.ErrNotFound)
+		}
+		rule, err := tx.GetEnrollmentRuleByID(ctx, id)
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		if rule.OrgID() != orgID {
+			return errors.WithStack(port.ErrNotFound)
+		}
+		if rule.Approved() {
+			return nil
+		}
+		return errors.WithStack(tx.UpdateEnrollmentRule(ctx, model.UpdateEnrollmentRule(rule, model.WithEnrollmentRuleApproved(true))))
+	})
+	if err != nil {
+		return err
+	}
+	s.rules.Remove(tenantID)
+	return nil
+}
+
+// ListPendingRules returns the rules of a tenant that wait for an approval.
+func (s *EnrollmentService) ListPendingRules(ctx context.Context, tenantID model.TenantID) ([]model.EnrollmentRule, error) {
+	rules, err := s.store.ListPendingEnrollmentRules(ctx, tenantID)
+	return rules, errors.WithStack(err)
+}
+
+// Notices returns the memberships rules created for a user that still exist.
+func (s *EnrollmentService) Notices(ctx context.Context, userID model.UserID) ([]model.EnrollmentNotice, error) {
+	notices, err := s.store.ListEnrollmentNotices(ctx, userID)
+	return notices, errors.WithStack(err)
+}
+
+// HasUnacknowledgedNotice tells whether a rule made the user a member of an
+// organization they were not told about yet.
+func (s *EnrollmentService) HasUnacknowledgedNotice(ctx context.Context, userID model.UserID) (bool, error) {
+	if _, informed := s.informed.Get(userID); informed {
+		return false, nil
+	}
+	notices, err := s.Notices(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	if slices.ContainsFunc(notices, func(n model.EnrollmentNotice) bool { return !n.Acknowledged }) {
+		return true, nil
+	}
+	s.informed.Add(userID, struct{}{})
+	return false, nil
+}
+
+// AcknowledgeNotices records that the user was told of their enrollments.
+func (s *EnrollmentService) AcknowledgeNotices(ctx context.Context, userID model.UserID) error {
+	if err := s.store.AcknowledgeEnrollments(ctx, userID); err != nil {
+		return errors.WithStack(err)
+	}
+	s.informed.Add(userID, struct{}{})
+	return nil
+}
+
+// Leave removes the membership a rule created for the user in an
+// organization. The application of the rule stays, so no rule of the
+// organization enrolls them again. A member who became owner since can not
+// leave this way: the organization would lose an owner without anyone
+// deciding it.
+func (s *EnrollmentService) Leave(ctx context.Context, user model.User, orgID model.OrgID) error {
+	ctx = model.WithActor(ctx, model.Actor{UserID: user.ID(), RequestID: model.ActorFromContext(model.EnsureActor(ctx)).RequestID})
+	return s.transactions.WithProvisioningTransaction(ctx, func(tx port.ProvisioningTx) error {
+		org, err := tx.GetOrgByID(ctx, orgID)
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		if org.TenantID() != user.TenantID() {
+			return errors.WithStack(port.ErrNotFound)
+		}
+		id, err := tx.GetEnrolledMembership(ctx, orgID, user.ID())
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		membership, err := tx.GetMembership(ctx, id)
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		if membership.UserID() != user.ID() || membership.OrgID() != orgID {
+			return errors.WithStack(port.ErrNotFound)
+		}
+		for _, role := range membership.Roles() {
+			if role.Builtin() && role.BuiltinKind() == model.BuiltinKindOwner {
+				return errors.Wrap(port.ErrNotAllowed, "an owner can not leave an organization through its enrollment")
+			}
+		}
+		return errors.WithStack(tx.RemoveMember(ctx, id))
+	})
 }
 
 // DeleteRule removes a rule of an organization. Memberships stay, and so does
@@ -276,6 +392,7 @@ func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID,
 		s.settle(user, rule, enrollmentSettledTTL)
 		if result.enrollment != nil {
 			enrollments = append(enrollments, *result.enrollment)
+			s.informed.Remove(user.ID())
 		}
 	}
 	// No rule is left to retry: nothing will activate the account anymore.
@@ -378,7 +495,7 @@ func (s *EnrollmentService) apply(ctx context.Context, user model.User, rule mod
 		if org.TenantID() != user.TenantID() {
 			return nil
 		}
-		if !current.Enabled() || !org.Active() {
+		if !current.Enabled() || !current.Approved() || !org.Active() {
 			result.outcome = ruleWithdrawn
 			return nil
 		}
@@ -433,6 +550,9 @@ func (s *EnrollmentService) apply(ctx context.Context, user model.User, rule mod
 			return errors.WithStack(err)
 		}
 		if err := tx.SetMembershipRoles(ctx, membership.ID(), []model.RoleID{role.ID()}); err != nil {
+			return errors.WithStack(err)
+		}
+		if err := tx.AttachEnrollmentMembership(ctx, current.ID(), user.ID(), membership.ID()); err != nil {
 			return errors.WithStack(err)
 		}
 		if err := activateMember(true); err != nil {

@@ -49,6 +49,10 @@ type EnrollmentRule interface {
 	// custom role of the organization.
 	Role() string
 	Enabled() bool
+	// Approved tells that a platform administrator, or the provisioning API,
+	// allowed the rule to apply: an organization administrator can not
+	// enroll on their own the accounts of a domain or an issuer.
+	Approved() bool
 }
 
 // EnrollmentIdentity is what a rule can compare.
@@ -93,6 +97,9 @@ type EnrollmentRuleSettings struct {
 	Value   string         `json:"value"`
 	Role    string         `json:"role"`
 	Enabled bool           `json:"enabled"`
+	// Approved defaults to true: the provisioning API speaks for the
+	// platform.
+	Approved *bool `json:"approved,omitempty"`
 }
 
 type BaseEnrollmentRule struct {
@@ -104,6 +111,7 @@ type BaseEnrollmentRule struct {
 	value     string
 	role      string
 	enabled   bool
+	approved  bool
 	createdAt time.Time
 	updatedAt time.Time
 }
@@ -131,6 +139,7 @@ func (r *BaseEnrollmentRule) Claim() string        { return r.claim }
 func (r *BaseEnrollmentRule) Value() string        { return r.value }
 func (r *BaseEnrollmentRule) Role() string         { return r.role }
 func (r *BaseEnrollmentRule) Enabled() bool        { return r.enabled }
+func (r *BaseEnrollmentRule) Approved() bool       { return r.approved }
 func (r *BaseEnrollmentRule) CreatedAt() time.Time { return r.createdAt }
 func (r *BaseEnrollmentRule) UpdatedAt() time.Time { return r.updatedAt }
 
@@ -165,6 +174,16 @@ func WithEnrollmentRuleEnabled(enabled bool) EnrollmentRuleOption {
 	return func(r *BaseEnrollmentRule) { r.enabled = enabled }
 }
 
+func WithEnrollmentRuleApproved(approved bool) EnrollmentRuleOption {
+	return func(r *BaseEnrollmentRule) { r.approved = approved }
+}
+
+// EnrollmentTargetChanged tells whether next designates other identities than
+// current, which then needs a new approval.
+func EnrollmentTargetChanged(current, next EnrollmentRule) bool {
+	return current.Kind() != next.Kind() || current.Claim() != next.Claim() || current.Value() != next.Value()
+}
+
 // UpdateEnrollmentRule returns a copy of the given rule with the options
 // applied and the updatedAt timestamp refreshed.
 func UpdateEnrollmentRule(rule EnrollmentRule, opts ...EnrollmentRuleOption) *BaseEnrollmentRule {
@@ -177,6 +196,7 @@ func UpdateEnrollmentRule(rule EnrollmentRule, opts ...EnrollmentRuleOption) *Ba
 		value:     rule.Value(),
 		role:      rule.Role(),
 		enabled:   rule.Enabled(),
+		approved:  rule.Approved(),
 		createdAt: rule.CreatedAt(),
 		updatedAt: time.Now(),
 	}
@@ -184,4 +204,16 @@ func UpdateEnrollmentRule(rule EnrollmentRule, opts ...EnrollmentRuleOption) *Ba
 		opt(r)
 	}
 	return r
+}
+
+// EnrollmentNotice tells a member that a rule made them a member of an
+// organization, which they can leave.
+type EnrollmentNotice struct {
+	OrgID   OrgID
+	OrgName string
+	OrgSlug string
+	// RuleName is empty once the rule is deleted.
+	RuleName     string
+	EnrolledAt   time.Time
+	Acknowledged bool
 }
