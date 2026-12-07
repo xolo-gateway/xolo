@@ -1,0 +1,89 @@
+package component
+
+import (
+	"github.com/xolo-gateway/xolo/internal/core/model"
+	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/icon"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/table"
+	"github.com/xolo-gateway/xolo/internal/i18n"
+)
+
+type EnrollmentRulesPageVModel struct {
+	common.AppLayoutVModel
+	// Rules wait for an approval.
+	Rules   []model.EnrollmentRule
+	Orgs    map[model.OrgID]model.Organization
+	Success string
+}
+
+templ EnrollmentRulesPage(vmodel EnrollmentRulesPageVModel) {
+	@common.AppLayout(vmodel.AppLayoutVModel, common.WithTitle(i18n.T(ctx, "admin.enrollment.title"))) {
+		<div class="space-y-6">
+			@common.PageHeader(common.PageHeaderProps{
+				Title:    i18n.T(ctx, "admin.enrollment.title"),
+				Subtitle: i18n.T(ctx, "admin.enrollment.subtitle"),
+			})
+			@common.FlashToastFeminine(vmodel.Success, i18n.T(ctx, "org.enrollment.flash_subject"))
+			if len(vmodel.Rules) == 0 {
+				@common.EmptyState(common.EmptyStateProps{
+					Icon:        icon.ShieldCheck,
+					Title:       i18n.T(ctx, "admin.enrollment.empty.title"),
+					Description: i18n.T(ctx, "admin.enrollment.empty.description"),
+				})
+			} else {
+				@common.Section() {
+					@table.Table() {
+						@table.Header() {
+							@table.Row() {
+								@table.Head() {
+									{ i18n.T(ctx, "admin.enrollment.col.organization") }
+								}
+								@table.Head() {
+									{ i18n.T(ctx, "org.enrollment.col.name") }
+								}
+								@table.Head() {
+									{ i18n.T(ctx, "org.enrollment.col.condition") }
+								}
+								@table.Head() {
+									{ i18n.T(ctx, "admin.enrollment.col.updated") }
+								}
+								@table.Head()
+							}
+						}
+						@table.Body() {
+							for _, rule := range vmodel.Rules {
+								{{ org := vmodel.Orgs[rule.OrgID()] }}
+								@table.Row() {
+									@table.Cell(table.CellProps{Class: "font-medium"}) {
+										<a class="hover:underline" href={ common.BaseURLString(ctx, common.WithPath("/orgs/", org.Slug(), "/admin/enrollment-rules")) }>{ org.Name() }</a>
+									}
+									@table.Cell() {
+										{ rule.Name() }
+									}
+									@table.Cell(table.CellProps{Class: "font-mono text-xs max-w-xs truncate"}) {
+										if rule.Kind() == model.EnrollmentKindClaim {
+											{ rule.Claim() } = { rule.Value() }
+										} else {
+											{ "@" + rule.Value() }
+										}
+									}
+									@table.Cell(table.CellProps{Class: "text-muted-foreground"}) {
+										{ rule.UpdatedAt().Format(i18n.T(ctx, "admin.enrollment.date_layout")) }
+									}
+									@table.Cell(table.CellProps{Class: "text-right"}) {
+										<form method="POST" action={ common.BaseURLString(ctx, common.WithPath("/admin/enrollment-rules/", string(rule.OrgID()), "/", string(rule.ID()), "/approve")) }>
+											@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Variant: button.VariantOutline}) {
+												{ i18n.T(ctx, "org.enrollment.approve") }
+											}
+										</form>
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		</div>
+	}
+}

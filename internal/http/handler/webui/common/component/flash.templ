@@ -162,6 +162,8 @@ func flashMessageFeminine(ctx context.Context, success, subject string) string {
 		return i18n.T(ctx, "common.flash.deleted_subject_feminine", subject)
 	case "revoked":
 		return i18n.T(ctx, "common.flash.revoked_subject_feminine", subject)
+	case "approved":
+		return i18n.T(ctx, "common.flash.approved_subject_feminine", subject)
 	default:
 		return flashMessage(ctx, success, subject)
 	}

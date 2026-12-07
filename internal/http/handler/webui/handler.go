@@ -1,11 +1,14 @@
 package webui
 
 import (
-	"github.com/xolo-gateway/xolo/internal/core/model"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 
+	"github.com/bornholm/go-x/slogx"
 	"github.com/xolo-gateway/xolo/internal/catalog"
+	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
@@ -46,6 +49,7 @@ type Handler struct {
 	profileHandler      *profile.Handler
 	adminHandler        *admin.Handler
 	enrollment          bool
+	enrollmentService   *service.EnrollmentService
 }
 
 // WithTeams enables the team pages and the team pickers of the profile.
@@ -80,7 +84,10 @@ func (h *Handler) WithProviderHealth(health *service.ProviderHealthService) *Han
 // out, for an instance where rules do not apply.
 func (h *Handler) WithEnrollment(enrollment *service.EnrollmentService) *Handler {
 	h.orgHandler.SetEnrollment(enrollment)
+	h.adminHandler.SetEnrollment(enrollment)
+	h.profileHandler.SetEnrollment(enrollment)
 	h.enrollment = enrollment != nil
+	h.enrollmentService = enrollment
 	return h
 }
 
@@ -96,8 +103,45 @@ func (h *Handler) WithCatalog(source *catalog.Source, origins port.CatalogOrigin
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.enrollment {
 		r = r.WithContext(httpCtx.SetEnrollmentEnabled(r.Context(), true))
+		if h.mustTellEnrollment(r) {
+			http.Redirect(w, r, enrollmentsRedirect(r), http.StatusSeeOther)
+			return
+		}
 	}
 	h.mux.ServeHTTP(w, r)
+}
+
+// enrollmentsPage tells a member which organizations rules enrolled them in.
+const enrollmentsPage = "/profile/enrollments"
+
+// enrollmentsRedirect sends to the enrollments page, which returns to the
+// requested page once the member is told: an invitation link stays followed.
+func enrollmentsRedirect(r *http.Request) string {
+	requested := r.URL
+	if current, ok := httpCtx.LookupCurrentURL(r.Context()); ok {
+		requested = current
+	}
+	target := httpCtx.BaseURL(r.Context()).JoinPath(enrollmentsPage)
+	target.RawQuery = url.Values{"return_to": {requested.RequestURI()}}.Encode()
+	return target.String()
+}
+
+// mustTellEnrollment tells whether a page load must first send the member to
+// the enrollments page: a rule made them a member of an organization they
+// were not told about. Only a whole page is redirected, never a fragment, and
+// never for an inactive account, which the page would refuse.
+func (h *Handler) mustTellEnrollment(r *http.Request) bool {
+	ctx := r.Context()
+	user := httpCtx.User(ctx)
+	if user == nil || !user.Active() || r.Method != http.MethodGet || r.Header.Get("HX-Request") != "" || strings.HasPrefix(r.URL.Path, enrollmentsPage) {
+		return false
+	}
+	unacknowledged, err := h.enrollmentService.HasUnacknowledgedNotice(ctx, user.ID())
+	if err != nil {
+		slog.ErrorContext(ctx, "could not read enrollment notices", slogx.Error(err))
+		return false
+	}
+	return unacknowledged
 }
 
 func NewHandler(

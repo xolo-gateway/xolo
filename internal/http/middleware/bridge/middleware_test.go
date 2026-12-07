@@ -678,7 +678,7 @@ func enrollmentSetup(t *testing.T) (*xologorm.Store, bridge.Options, model.Organ
 	}
 	enrollment := service.NewEnrollmentService(store, store)
 	rule := model.NewEnrollmentRule(org.ID(), "Staff", model.EnrollmentKindClaim, "groups", "staff", model.RoleMember, true)
-	if err := enrollment.SaveRule(t.Context(), testTenant.ID(), rule, true); err != nil {
+	if err := enrollment.SaveRule(t.Context(), testTenant.ID(), rule, true, true); err != nil {
 		t.Fatal(err)
 	}
 	return store, bridge.Options{AutoCreateUsers: true, Enrollment: enrollment}, org

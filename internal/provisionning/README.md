@@ -610,7 +610,7 @@ only where shown.
 | `application` | `{"name","description","active","role_ids":[…],"team_id"}` |
 | `quota` | `{"scope","scope_id","currency","daily_budget","monthly_budget","yearly_budget"}`, budgets in microcents or `null` |
 | `alert` | `{"name","description","scope","owner_id","query","aggregation","window_seconds","comparator","threshold","for_seconds","enabled"}` |
-| `enrollment_rule` | `{"name","kind","claim","value","role","enabled"}`, `kind` being `email_domain` or `claim`, `role` being `member`, `org:admin` or the ID of a custom role; `claim` must be empty for `email_domain` |
+| `enrollment_rule` | `{"name","kind","claim","value","role","enabled","approved"}`, `kind` being `email_domain` or `claim`, `role` being `member`, `org:admin` or the ID of a custom role; `claim` must be empty for `email_domain`, a public mailbox domain is refused; `approved` is optional and defaults to `true`: the API speaks for the platform, while a rule an organization administrator writes waits for a platform administrator's approval |
 | `virtual_model` | `{"name","description","catalog_overrides","graph"}`, `catalog_overrides` `null` or `{"contextWindow","maxOutputTokens","capabilities"}`, as in the web UI |
 | `middleware` | `{"name","description","enabled","priority","applies_to_all","targets":[{"kind","id"}],"graph"}` |
 | `llm_model` | `{"provider_id","proxy_name","kind","enabled"}`, read-only |

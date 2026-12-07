@@ -11,7 +11,9 @@ type EnrollmentRulesPageVModel struct {
 	Rules    []model.EnrollmentRule
 	RoleName func(value string) string
 	CanWrite bool
-	Success  string
+	// IsApprover is a platform administrator, who approves the rules.
+	IsApprover bool
+	Success    string
 }
 
 type EnrollmentRuleFormVModel struct {
@@ -25,5 +27,8 @@ type EnrollmentRuleFormVModel struct {
 	Role     string
 	Enabled  bool
 	OrgRoles []model.Role
-	Error    string
+	// Approved is the approval of the rule edited.
+	Approved   bool
+	IsApprover bool
+	Error      string
 }

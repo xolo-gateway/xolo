@@ -41,6 +41,8 @@ type Handler struct {
 	// usageStore reads the figures of the personal models' pipelines, see
 	// SetUsage.
 	usageStore port.UsageStore
+	// enrollment enables the enrollments page, see SetEnrollment.
+	enrollment *service.EnrollmentService
 }
 
 // SetUsage gives the personal models page the figures of their pipelines.
@@ -78,6 +80,9 @@ func NewHandler(userStore port.UserStore, orgStore port.OrgStore, inviteStore po
 	h.mux.Handle("POST /tokens", assertUser(http.HandlerFunc(h.createToken)))
 	h.mux.Handle("DELETE /tokens/{tokenID}", assertUser(http.HandlerFunc(h.deleteToken)))
 	h.mux.Handle("GET /invitations", assertUser(http.HandlerFunc(h.getInvitationsPage)))
+	h.mux.Handle("GET /enrollments", assertUser(http.HandlerFunc(h.getEnrollmentsPage)))
+	h.mux.Handle("POST /enrollments/acknowledge", assertUser(http.HandlerFunc(h.acknowledgeEnrollments)))
+	h.mux.Handle("POST /enrollments/{orgID}/leave", assertUser(http.HandlerFunc(h.leaveEnrolledOrg)))
 	// Plugin UI proxy (personal context — no org required)
 	// Both GET and POST are registered explicitly to avoid a ServeMux conflict
 	// with the "GET /" catch-all pattern.

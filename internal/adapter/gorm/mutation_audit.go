@@ -65,7 +65,7 @@ var mutationColumns = map[string]string{
 	// The evaluation state (state, pending_since, last_evaluated_at) is left
 	// out: the evaluator rewrites it on every tick, outside the recorder.
 	"alert":           "id, org_id, owner_id, scope, name, description, query, aggregation, window_seconds, comparator, threshold, for_seconds, enabled",
-	"enrollment_rule": "id, org_id, name, kind, claim, value, role, enabled",
+	"enrollment_rule": "id, org_id, name, kind, claim, value, role, enabled, approved",
 	// api_key is replaced by its fingerprint before leaving the snapshot.
 	"provider": "id, org_id, name, type, base_url, api_key, active, currency, cloud_tier, billing_mode, subscription_plan, retry_config, rate_limit_config, request_headers",
 	// Only what designates a model: its routing (real model, base URL, extra
@@ -190,7 +190,7 @@ func mutationSnapshot(db *gorm.DB, key mutationKey) ([]byte, error) {
 			row[k] = string(b)
 		}
 	}
-	for _, column := range []string{"active", "builtin", "share_quota_equally", "enabled", "applies_to_all"} {
+	for _, column := range []string{"active", "builtin", "share_quota_equally", "enabled", "applies_to_all", "approved"} {
 		if value, ok := row[column]; ok {
 			row[column] = fmt.Sprint(value) == "true" || fmt.Sprint(value) == "1"
 		}

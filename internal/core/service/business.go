@@ -246,7 +246,12 @@ func (s *ProvisioningService) PutAlert(ctx context.Context, tenantID model.Tenan
 // PutEnrollmentRule creates the rule or brings it to the given representation.
 // The other replicas see the change within enrollmentRulesTTL.
 func (s *ProvisioningService) PutEnrollmentRule(ctx context.Context, tenantID model.TenantID, orgID model.OrgID, key string, condition model.MatchCondition, v model.EnrollmentRuleSettings) (model.CommonItem, error) {
-	rule := model.NewEnrollmentRule(orgID, v.Name, v.Kind, v.Claim, v.Value, v.Role, v.Enabled)
+	if v.Approved == nil {
+		approved := true
+		v.Approved = &approved
+	}
+	rule := model.UpdateEnrollmentRule(model.NewEnrollmentRule(orgID, v.Name, v.Kind, v.Claim, v.Value, v.Role, v.Enabled),
+		model.WithEnrollmentRuleApproved(*v.Approved))
 	rule.SetID(model.EnrollmentRuleID(key))
 	normalized := normalizedEnrollmentRule(rule)
 	if err := ValidateEnrollmentRule(normalized); err != nil {
@@ -278,7 +283,8 @@ func (s *ProvisioningService) PutEnrollmentRule(ctx context.Context, tenantID mo
 		return errors.WithStack(tx.tx.UpdateEnrollmentRule(ctx, model.UpdateEnrollmentRule(current,
 			model.WithEnrollmentRuleName(normalized.Name()), model.WithEnrollmentRuleKind(normalized.Kind()),
 			model.WithEnrollmentRuleClaim(normalized.Claim()), model.WithEnrollmentRuleValue(normalized.Value()),
-			model.WithEnrollmentRuleRole(normalized.Role()), model.WithEnrollmentRuleEnabled(normalized.Enabled()))))
+			model.WithEnrollmentRuleRole(normalized.Role()), model.WithEnrollmentRuleEnabled(normalized.Enabled()),
+			model.WithEnrollmentRuleApproved(normalized.Approved()))))
 	})
 }
 

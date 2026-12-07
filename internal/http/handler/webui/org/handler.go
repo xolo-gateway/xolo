@@ -247,6 +247,8 @@ func NewHandler(
 	h.mux.Handle("GET /{orgSlug}/admin/enrollment-rules/{ruleID}/edit", assertPerm(rbac.PermInvitesRead)(http.HandlerFunc(h.getEditEnrollmentRulePage)))
 	h.mux.Handle("POST /{orgSlug}/admin/enrollment-rules/{ruleID}/edit", assertPerm(rbac.PermInvitesWrite)(http.HandlerFunc(h.updateEnrollmentRule)))
 	h.mux.Handle("POST /{orgSlug}/admin/enrollment-rules/{ruleID}/delete", assertPerm(rbac.PermInvitesWrite)(http.HandlerFunc(h.deleteEnrollmentRule)))
+	// Only a platform administrator approves, which the handler checks.
+	h.mux.Handle("POST /{orgSlug}/admin/enrollment-rules/{ruleID}/approve", assertPerm(rbac.PermInvitesRead)(http.HandlerFunc(h.approveEnrollmentRule)))
 
 	// usage:read held on the organization shows every request; held on teams
 	// only, the requests of those teams (see usageScope).

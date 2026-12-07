@@ -11,10 +11,11 @@ func TestFlashMessageAgreesWithAFeminineSubject(t *testing.T) {
 	fr, es := inLanguage(t, language.French), inLanguage(t, language.Spanish)
 
 	for verb, want := range map[string]string{
-		"created": "La règle a été créée.",
-		"updated": "La règle a été enregistrée.",
-		"deleted": "La règle a été supprimée.",
-		"revoked": "La règle a été révoquée.",
+		"created":  "La règle a été créée.",
+		"updated":  "La règle a été enregistrée.",
+		"deleted":  "La règle a été supprimée.",
+		"revoked":  "La règle a été révoquée.",
+		"approved": "La règle a été approuvée.",
 	} {
 		require.Equal(t, want, flashMessageFeminine(fr, verb, "La règle"), verb)
 	}

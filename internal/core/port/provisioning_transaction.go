@@ -79,6 +79,8 @@ type ProvisioningBusinessStore interface {
 	GetEnrollmentRuleByID(ctx context.Context, id model.EnrollmentRuleID) (model.EnrollmentRule, error)
 	RecordEnrollmentApplication(ctx context.Context, rule model.EnrollmentRule, userID model.UserID) (bool, error)
 	CountEnrollmentApplications(ctx context.Context, orgID model.OrgID, userID model.UserID) (int64, error)
+	AttachEnrollmentMembership(ctx context.Context, ruleID model.EnrollmentRuleID, userID model.UserID, membershipID model.MembershipID) error
+	GetEnrolledMembership(ctx context.Context, orgID model.OrgID, userID model.UserID) (model.MembershipID, error)
 	ClearEnrollmentActivationPending(ctx context.Context, userID model.UserID) error
 	CreateProvider(ctx context.Context, p model.Provider) error
 	SaveProvider(ctx context.Context, p model.Provider) error

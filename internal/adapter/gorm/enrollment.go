@@ -15,6 +15,7 @@ type EnrollmentRule struct {
 	Value     string
 	Role      string
 	Enabled   bool `gorm:"index"`
+	Approved  bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -22,10 +23,15 @@ type EnrollmentRule struct {
 // EnrollmentApplication records that a rule acted on a user. It outlives the
 // membership: a member an administrator removed is not enrolled again.
 type EnrollmentApplication struct {
-	RuleID    string `gorm:"primaryKey;autoIncrement:false"`
-	UserID    string `gorm:"primaryKey;autoIncrement:false;index"`
-	OrgID     string `gorm:"index"`
-	CreatedAt time.Time
+	RuleID string `gorm:"primaryKey;autoIncrement:false"`
+	UserID string `gorm:"primaryKey;autoIncrement:false;index"`
+	OrgID  string `gorm:"index"`
+	// MembershipID is the membership the rule created, empty when it
+	// created none.
+	MembershipID string
+	// AcknowledgedAt is when the member was told of the enrollment.
+	AcknowledgedAt *time.Time
+	CreatedAt      time.Time
 }
 
 // EnrollmentPendingActivation remembers an account a sign-in created inactive
@@ -48,6 +54,7 @@ func (w *wrappedEnrollmentRule) Claim() string              { return w.r.Claim }
 func (w *wrappedEnrollmentRule) Value() string              { return w.r.Value }
 func (w *wrappedEnrollmentRule) Role() string               { return w.r.Role }
 func (w *wrappedEnrollmentRule) Enabled() bool              { return w.r.Enabled }
+func (w *wrappedEnrollmentRule) Approved() bool             { return w.r.Approved }
 func (w *wrappedEnrollmentRule) CreatedAt() time.Time       { return w.r.CreatedAt }
 func (w *wrappedEnrollmentRule) UpdatedAt() time.Time       { return w.r.UpdatedAt }
 
@@ -63,6 +70,7 @@ func fromEnrollmentRule(r model.EnrollmentRule) *EnrollmentRule {
 		Value:     r.Value(),
 		Role:      r.Role(),
 		Enabled:   r.Enabled(),
+		Approved:  r.Approved(),
 		CreatedAt: r.CreatedAt(),
 		UpdatedAt: r.UpdatedAt(),
 	}

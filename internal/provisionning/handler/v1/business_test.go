@@ -125,6 +125,7 @@ func TestEnrollmentRuleEndpoints(t *testing.T) {
 	rec = call(t, env.handler, http.MethodGet, rules+"/"+key, nil)
 	assertStatus(t, rec, http.StatusOK)
 	require.Equal(t, "iss", decodeBody(t, rec)["claim"])
+	require.Equal(t, true, decodeBody(t, rec)["approved"], "the provisioning API approves the rules it writes")
 
 	created, err := env.store.GetEnrollmentRuleByID(t.Context(), model.EnrollmentRuleID(key))
 	require.NoError(t, err)
@@ -151,6 +152,20 @@ func TestEnrollmentRuleEndpoints(t *testing.T) {
 	rec = call(t, env.handler, http.MethodPut, rules+"/"+domainKey, domain)
 	assertStatus(t, rec, http.StatusOK)
 	require.Equal(t, etag, rec.Header().Get("ETag"), "the stored form is the representation")
+
+	staged := body("member")
+	staged["approved"] = false
+	stagedKey := uuid.NewString()
+	assertStatus(t, call(t, env.handler, http.MethodPut, rules+"/"+stagedKey, staged), http.StatusOK)
+	require.Equal(t, false, decodeBody(t, call(t, env.handler, http.MethodGet, rules+"/"+stagedKey, nil))["approved"])
+	stagedRule, err := env.store.GetEnrollmentRuleByID(t.Context(), model.EnrollmentRuleID(stagedKey))
+	require.NoError(t, err)
+	require.False(t, stagedRule.Approved())
+
+	public := body("member")
+	public["kind"], public["claim"], public["value"] = "email_domain", "", "gmail.com"
+	rec = call(t, env.handler, http.MethodPut, rules+"/"+uuid.NewString(), public)
+	require.GreaterOrEqual(t, rec.Code, 400, "a public mailbox domain is refused")
 
 	rec = call(t, env.handler, http.MethodDelete, rules+"/"+key, nil)
 	assertStatus(t, rec, http.StatusNoContent)

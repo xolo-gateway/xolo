@@ -39,7 +39,7 @@ func TestEnrollmentByBearerToken(t *testing.T) {
 	require.NoError(t, db.First(&org, "slug = ?", "acme").Error)
 	require.NoError(t, db.Create(&gormadapter.EnrollmentRule{
 		ID: string(model.NewEnrollmentRuleID()), OrgID: org.ID, Name: "Staff", Kind: string(model.EnrollmentKindClaim),
-		Claim: "groups", Value: "staff", Role: model.RoleMember, Enabled: true,
+		Claim: "groups", Value: "staff", Role: model.RoleMember, Enabled: true, Approved: true,
 	}).Error)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
