@@ -25,6 +25,9 @@ const runnerScript = `proc := import("process"); result = proc(ctx)`
 //
 // ctx.request contains the full LLM request body.
 // ctx.inputs contains the connected input port values.
+// ctx.headers contains the incoming request headers the instance allows
+// plugins to read (XOLO_PLUGINS_HEADER_ALLOWLIST), keyed by their canonical
+// name: ctx.headers["X-Xolo-Project"].
 type Plugin struct {
 	proto.UnimplementedXoloPluginServer
 }
@@ -64,9 +67,17 @@ func (p *Plugin) PreRequest(_ context.Context, in *proto.PreRequestInput) (*prot
 		}
 	}
 
+	// Build ctx.headers from the allowed request headers. A Tengo map holds
+	// interface values only.
+	headersMap := make(map[string]interface{})
+	for name, value := range pluginsdk.RequestHeaders(in.GetCtx()) {
+		headersMap[name] = value
+	}
+
 	ctx := map[string]interface{}{
 		"request": requestMap,
 		"inputs":  inputsMap,
+		"headers": headersMap,
 	}
 
 	// Register user script as a source module named "process".

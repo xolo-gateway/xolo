@@ -125,6 +125,9 @@ templ page(pd uiPageData) {
 									<strong>ctx.inputs["nom"]</strong> { i18n.T(ctx, "plugin.script_processor.script.help.inputs") }
 								</p>
 								<p>
+									<strong>ctx.headers["X-Xolo-Project"]</strong> { i18n.T(ctx, "plugin.script_processor.script.help.headers") }
+								</p>
+								<p>
 									{ i18n.T(ctx, "plugin.script_processor.script.help.return_before") }
 									<code class="font-mono">&#123;messages: […]&#125;</code>
 									{ i18n.T(ctx, "plugin.script_processor.script.help.return_after") }

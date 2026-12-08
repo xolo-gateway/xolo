@@ -2,7 +2,10 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"time"
+
+	"golang.org/x/net/http/httpguts"
 )
 
 // PluginsConfig controls where Xolo looks for plugin binaries.
@@ -33,6 +36,14 @@ type PluginsConfig struct {
 	// repeatedly. Set via XOLO_PLUGINS_RESTART_COOLDOWN (e.g. "30s", "1m").
 	// Set to "0s" to disable. Default: 30s.
 	RestartCooldown time.Duration `env:"RESTART_COOLDOWN" envDefault:"30s"`
+
+	// HeaderAllowlist names the incoming request headers pipeline plugins may
+	// read (RequestContext.headers_json), separated by commas, e.g.
+	// "X-Xolo-Project". Names are matched case-insensitively, as HTTP does.
+	// Empty (default) exposes no header: Authorization, Cookie and every
+	// other header stay hidden unless listed here. Set via
+	// XOLO_PLUGINS_HEADER_ALLOWLIST.
+	HeaderAllowlist []string `env:"HEADER_ALLOWLIST" envSeparator:","`
 }
 
 // Bounds of PluginsConfig.MaxMessageSize: below 1 MiB an ordinary
@@ -45,6 +56,11 @@ const (
 func (c PluginsConfig) Validate() error {
 	if c.MaxMessageSize < MinPluginMaxMessageSize || c.MaxMessageSize > MaxPluginMaxMessageSize {
 		return fmt.Errorf("XOLO_PLUGINS_MAX_MESSAGE_SIZE must be between %d (1 MiB) and %d (1 GiB) bytes, got %d", MinPluginMaxMessageSize, MaxPluginMaxMessageSize, c.MaxMessageSize)
+	}
+	for _, name := range c.HeaderAllowlist {
+		if name = strings.TrimSpace(name); name != "" && !httpguts.ValidHeaderFieldName(name) {
+			return fmt.Errorf("XOLO_PLUGINS_HEADER_ALLOWLIST: %q is not a valid HTTP header name", name)
+		}
 	}
 	return nil
 }

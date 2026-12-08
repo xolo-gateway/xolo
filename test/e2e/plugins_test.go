@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -139,6 +140,49 @@ func TestPlugins_PromptGuard(t *testing.T) {
 
 // TestPlugins_Telemetry reads the outputs of the analysis plugins and of a
 // script-processor from the trace event they all feed.
+// TestPlugins_RequestHeaders runs a real server started with
+// XOLO_PLUGINS_HEADER_ALLOWLIST: a plugin node reads the allowed headers the
+// request carries, by canonical name, repeated values joined, and never the
+// credentials nor an unlisted header (#282).
+func TestPlugins_RequestHeaders(t *testing.T) {
+	for name, tc := range map[string]struct {
+		headers http.Header
+		project string
+		tag     string
+		count   float64
+	}{
+		"allowed headers": {
+			headers: http.Header{"X-Xolo-Project": {"xolo-gateway/xolo"}, "X-Tag": {"a", "b"}, "X-Other": {"z"}, "Cookie": {"session=secret"}},
+			project: "xolo-gateway/xolo", tag: "a, b", count: 2,
+		},
+		"none allowed present": {
+			headers: http.Header{"X-Other": {"z"}, "Cookie": {"session=secret"}},
+			project: "absent", tag: "absent", count: 0,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			snap := snapshotEvents(t)
+			res := chatMessagesWithHeaders(t, tokenAlice, vmHeaders, []map[string]any{{"role": "user", "content": "Bonjour"}}, tc.headers)
+			if res.Status != 200 {
+				t.Fatalf("status = %d, body = %s", res.Status, res.Body)
+			}
+			evt := traceEvent(t, snap, "headers")
+			if got := portString(t, evt, "project"); got != tc.project {
+				t.Errorf("port.project = %q, want %q", got, tc.project)
+			}
+			if got := portString(t, evt, "tag"); got != tc.tag {
+				t.Errorf("port.tag = %q, want %q", got, tc.tag)
+			}
+			if got := portString(t, evt, "credentials"); got != "false" {
+				t.Errorf("port.credentials = %q, want false: Authorization or Cookie reached the plugin", got)
+			}
+			if got := portNumber(t, evt, "count"); got != tc.count {
+				t.Errorf("port.count = %v, want %v", got, tc.count)
+			}
+		})
+	}
+}
+
 func TestPlugins_Telemetry(t *testing.T) {
 	snap := snapshotEvents(t)
 

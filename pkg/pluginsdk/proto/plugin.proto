@@ -184,6 +184,13 @@ message RequestContext {
   // session, say) across the requests of one conversation, and empty for
   // none.
   string session_id = 11;
+  // headers_json is a JSON object {name: value} of the incoming request
+  // headers the instance allows plugins to read (XOLO_PLUGINS_HEADER_ALLOWLIST),
+  // keyed by their canonical name ("X-Xolo-Project"). Only the allowed
+  // headers present in the request are listed, the values of a repeated
+  // header joined with ", ". Empty when none is allowed or present: read it
+  // with pluginsdk.RequestHeaders.
+  string headers_json = 12;
 }
 
 message ModelInfo {

@@ -268,7 +268,8 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		WithBackwardTimeout(conf.Proxy.PipelineBackwardTimeout).
 		WithDrainTimeout(conf.Proxy.DrainTimeout).
 		WithFirstChunkTimeout(conf.Proxy.UpstreamTimeout).
-		WithRejectionRecorder(usageTracker)
+		WithRejectionRecorder(usageTracker).
+		WithPluginHeaderAllowlist(proxyAdapter.NewPluginHeaderAllowlist(conf.Plugins.HeaderAllowlist...))
 	// Plugins may ask the host for a completion (e.g. llm-classifier); it goes
 	// through the same model resolution as a proxied request.
 	pluginManager.HostService().SetModelCompleter(pipelineHookAdapter)

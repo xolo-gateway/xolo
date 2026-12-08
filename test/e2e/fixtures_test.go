@@ -82,7 +82,12 @@ const (
 	vmBlock        = "acme/e2e-block"           // prompt-guard risk → compare → block
 	vmAgent        = "acme/e2e-agent"           // the guarded agent: system-prompt, pseudonymizer, prompt-guard → compare → block, llm-classifier → compare(text) → select, trace
 	vmTraceCond    = "acme/e2e-trace-condition" // two traces, one whose condition holds and one whose condition does not
+	vmHeaders      = "acme/e2e-headers"         // script-processor reading the allowed request headers → trace
 )
+
+// pluginHeaderAllowlist is the server's XOLO_PLUGINS_HEADER_ALLOWLIST, in a
+// case the server has to canonicalize.
+const pluginHeaderAllowlist = "x-xolo-project, X-Tag"
 
 const dummyTemplate = "Réponse factice pour {{.User}} : {{.LastMessage}}"
 
@@ -606,6 +611,37 @@ func virtualModelGraphs() map[string]*graph {
 			edge("no.value", "skipped.condition").
 			edge("score.value", "recorded.score").
 			edge("score.value", "skipped.score").
+			edge("gen.request", "llm.request").
+			edge("llm.response", "out.response"),
+
+		// A script reporting what it reads of the request headers: the
+		// allowed ones, and whether the credentials reached it.
+		vmHeaders: newGraph().
+			generator("gen").
+			plugin("script", "script-processor", string(mustJSON(map[string]any{
+				"script": `export func(ctx) {
+	value := func(name) { v := ctx.headers[name]; return is_undefined(v) ? "absent" : v }
+	return { outputs: {
+		project: value("X-Xolo-Project"),
+		tag: value("X-Tag"),
+		credentials: !is_undefined(ctx.headers["Authorization"]) || !is_undefined(ctx.headers["Cookie"]),
+		count: len(ctx.headers)
+	} }
+}`,
+				"outputs": []map[string]string{
+					{"name": "project", "portType": "string"},
+					{"name": "tag", "portType": "string"},
+					{"name": "credentials", "portType": "boolean"},
+					{"name": "count", "portType": "number"},
+				},
+			}))).
+			trace("trace", "headers", "project:string", "tag:string", "credentials:boolean", "count:number").
+			modelNode("llm", modelFast).
+			sink("out").
+			edge("script.project", "trace.project").
+			edge("script.tag", "trace.tag").
+			edge("script.credentials", "trace.credentials").
+			edge("script.count", "trace.count").
 			edge("gen.request", "llm.request").
 			edge("llm.response", "out.response"),
 

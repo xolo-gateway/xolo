@@ -1421,7 +1421,14 @@ type RequestContext struct {
 	// client sent one. Plugins use it to keep per-conversation state (an MCP
 	// session, say) across the requests of one conversation, and empty for
 	// none.
-	SessionId     string `protobuf:"bytes,11,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	SessionId string `protobuf:"bytes,11,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// headers_json is a JSON object {name: value} of the incoming request
+	// headers the instance allows plugins to read (XOLO_PLUGINS_HEADER_ALLOWLIST),
+	// keyed by their canonical name ("X-Xolo-Project"). Only the allowed
+	// headers present in the request are listed, the values of a repeated
+	// header joined with ", ". Empty when none is allowed or present: read it
+	// with pluginsdk.RequestHeaders.
+	HeadersJson   string `protobuf:"bytes,12,opt,name=headers_json,json=headersJson,proto3" json:"headers_json,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1529,6 +1536,13 @@ func (x *RequestContext) GetTeamSlug() string {
 func (x *RequestContext) GetSessionId() string {
 	if x != nil {
 		return x.SessionId
+	}
+	return ""
+}
+
+func (x *RequestContext) GetHeadersJson() string {
+	if x != nil {
+		return x.HeadersJson
 	}
 	return ""
 }
@@ -3138,7 +3152,7 @@ const file_pkg_pluginsdk_proto_plugin_proto_rawDesc = "" +
 	"\rRESOLVE_MODEL\x10\x03\x12\x0f\n" +
 	"\vLIST_MODELS\x10\x04\x12\x11\n" +
 	"\rTOOL_PROVIDER\x10\x05\x12\x19\n" +
-	"\x15TOOL_RESULT_INSPECTOR\x10\x06\"\xdf\x02\n" +
+	"\x15TOOL_RESULT_INSPECTOR\x10\x06\"\x82\x03\n" +
 	"\x0eRequestContext\x12\x15\n" +
 	"\x06org_id\x18\x01 \x01(\tR\x05orgId\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x19\n" +
@@ -3153,7 +3167,8 @@ const file_pkg_pluginsdk_proto_plugin_proto_rawDesc = "" +
 	"\tteam_slug\x18\n" +
 	" \x01(\tR\bteamSlug\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\v \x01(\tR\tsessionId\"\xb3\x04\n" +
+	"session_id\x18\v \x01(\tR\tsessionId\x12!\n" +
+	"\fheaders_json\x18\f \x01(\tR\vheadersJson\"\xb3\x04\n" +
 	"\tModelInfo\x12\x1d\n" +
 	"\n" +
 	"proxy_name\x18\x01 \x01(\tR\tproxyName\x12\x1d\n" +

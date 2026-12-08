@@ -20,4 +20,6 @@ Ce plugin ouvre son propre écran de configuration dans le panneau de droite.
 
 ## En pratique
 
-Le script reçoit `ctx.inputs` et `ctx.request`, renvoie `{ outputs: {...} }` et peut réécrire les messages en renvoyant aussi `messages`. Il sert de recours pour tout ce que les nœuds déclaratifs ne couvrent pas. Un script qu'un `compare` et un `select` pourraient remplacer mérite d'être remplacé.
+Le script reçoit `ctx.inputs`, `ctx.request` et `ctx.headers`, renvoie `{ outputs: {...} }` et peut réécrire les messages en renvoyant aussi `messages`. Il sert de recours pour tout ce que les nœuds déclaratifs ne couvrent pas. Un script qu'un `compare` et un `select` pourraient remplacer mérite d'être remplacé.
+
+`ctx.headers` contient les en-têtes de la requête que l'instance autorise (`XOLO_PLUGINS_HEADER_ALLOWLIST`), sous leur nom canonique : `ctx.headers["X-Xolo-Project"]`. Un en-tête absent ou non autorisé vaut `undefined`. Sans liste d'autorisation, `ctx.headers` est vide.
