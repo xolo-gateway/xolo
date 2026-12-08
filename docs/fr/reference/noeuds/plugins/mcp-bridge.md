@@ -20,6 +20,7 @@ Ce plugin ouvre son propre écran de configuration dans le panneau de droite.
 | `endpoint` | URL du serveur MCP |  |
 | `authHeaderName` | Nom de l'en-tête d'authentification |  |
 | `toolFilter` | Outils autorisés, vide pour tous |  |
+| `toolPrefix` | Préfixe des noms d'outils présentés au modèle, au format `<prefixe>_<outil>` | vide |
 | `resources` | Ressources MCP lues et injectées avant le premier appel, une par ligne |  |
 | `prefetchTool` | Outil appelé une fois avant le premier appel au modèle, à chaque requête |  |
 | `prefetchArguments` | Arguments JSON de cet outil, avec jetons | `{}` |
@@ -35,6 +36,8 @@ Le modèle peut appeler les outils pendant la génération. La passerelle exécu
 Un modèle n'appelle pas un outil parce qu'on le lui demande, il l'appelle quand il estime en avoir besoin. Quand il saute une recherche documentaire, il répond avec assurance sans s'appuyer sur aucun document. Deux champs règlent ce problème sans écrire de prompt.
 
 `prefetchTool` nomme un outil que la passerelle appelle elle-même avant le premier appel au modèle, à chaque requête. Le résultat est ajouté à la conversation, et le modèle le lit comme un contexte qu'on lui donne. `prefetchArguments` dit avec quoi l'appeler. Ses valeurs peuvent contenir des jetons : `{{last_user_message}}`, `{{user_id}}`, `{{org_id}}`, `{{display_name}}` et `{{session_id}}`. Une requête dont le dernier message utilisateur est vide ne déclenche pas l'appel. Un outil de recherche interrogé avec une question vide renvoie un résultat vide, que le modèle devrait ensuite interpréter. `prefetchResultTemplate` encadre le résultat et `prefetchLabel` lui donne un titre. L'outil pré-appelé doit figurer parmi les outils autorisés. Le pré-appel ne contourne pas le filtre fixé par l'administrateur.
+
+`toolPrefix` permet de placer dans un même pipeline plusieurs serveurs MCP qui exposent des outils de même nom, par exemple deux mémoires offrant chacune `recall` et `retain`. Sans préfixe, le modèle recevrait deux outils homonymes, ce que certains fournisseurs refusent, et l'appel serait ambigu. Avec le préfixe `projet`, l'outil `recall` du serveur est présenté au modèle sous le nom `projet_recall`, et le plugin retire le préfixe avant d'appeler le serveur. Un appel qui ne porte pas le préfixe est refusé sans contacter le serveur. `toolFilter` et `prefetchTool` gardent les noms du serveur, sans préfixe. L'outil de connexion OAuth reçoit lui aussi le préfixe. Le préfixe n'accepte que des lettres, des chiffres, `_` et `-`, les seuls caractères que les fournisseurs admettent dans un nom d'outil.
 
 `resources` liste, une par ligne, des ressources MCP désignées par leur URI ou par le nom que le serveur leur donne. Elles sont lues à chaque requête et injectées de la même façon. Une ressource absente ou illisible ne fait pas échouer la requête. Le texte injecté le signale, et l'opérateur le voit dans la réponse du modèle. Un serveur qui n'annonce pas la capacité *resources* n'est pas interrogé. Le contenu binaire est signalé par son type plutôt qu'encodé dans la requête.
 

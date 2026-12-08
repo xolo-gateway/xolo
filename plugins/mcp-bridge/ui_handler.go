@@ -119,6 +119,7 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		PublicBaseURL:           r.Header.Get("X-Xolo-Public-Base-URL"),
 		AuthHeaderName:          strings.TrimSpace(r.FormValue("auth_header_name")),
 		ToolFilter:              splitNonEmpty(r.FormValue("tool_filter")),
+		ToolPrefix:              strings.TrimSpace(r.FormValue("tool_prefix")),
 		TimeoutSeconds:          timeoutSeconds,
 		MaxConsecutiveToolCalls: maxConsecutiveToolCalls,
 		Resources:               splitLines(r.FormValue("resources")),
@@ -126,6 +127,11 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		PrefetchArguments:       strings.TrimSpace(r.FormValue("prefetch_arguments")),
 		PrefetchResultTemplate:  r.FormValue("prefetch_result_template"),
 		PrefetchLabel:           strings.TrimSpace(r.FormValue("prefetch_label")),
+	}
+
+	if err := validateToolPrefix(cfg.ToolPrefix); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 
 	if cfg.AuthMode != AuthModeOAuth {

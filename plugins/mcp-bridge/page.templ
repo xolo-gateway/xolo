@@ -99,6 +99,19 @@ templ page(pd uiPageData) {
 								})
 							</div>
 							<div class="space-y-1">
+								@label.Label(label.Props{For: "tool_prefix"}) { { i18n.T(ctx, "plugin.mcp_bridge.tool_prefix.label") } }
+								@input.Input(input.Props{
+									ID:          "tool_prefix",
+									Name:        "tool_prefix",
+									Value:       pd.Config.ToolPrefix,
+									Placeholder: i18n.T(ctx, "plugin.mcp_bridge.tool_prefix.placeholder"),
+									Attributes:  templ.Attributes{"pattern": "[A-Za-z0-9_\\-]*"},
+								})
+								<p class="text-xs text-muted-foreground">
+									{ i18n.T(ctx, "plugin.mcp_bridge.tool_prefix.help") }
+								</p>
+							</div>
+							<div class="space-y-1">
 								@label.Label(label.Props{For: "resources"}) { { i18n.T(ctx, "plugin.mcp_bridge.resources.label") } }
 								@textarea.Textarea(textarea.Props{
 									ID:          "resources",
