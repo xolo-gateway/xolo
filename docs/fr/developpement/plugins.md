@@ -194,6 +194,9 @@ func (p *Plugin) PreRequest(_ context.Context, in *proto.PreRequestInput) (*prot
 call is made outside of the request's hook chain: it is neither quota-checked
 nor recorded as usage, so point it at cheap models. A plugin gets the host
 client by implementing `pluginsdk.HostClientSetter`, with or without a UI.
+No HTTP request reaches the gateway on this path: the plugins of a virtual
+model it resolves get an empty `HeadersJson`, whatever headers the original
+request carried.
 
 ```go
 resp, err := host.ChatCompletion(ctx, &proto.HostChatCompletionRequest{
@@ -437,7 +440,8 @@ The `RequestContext` struct is passed to every capability method:
 `HeadersJson` lists the incoming request headers the instance lets plugins read
 (`XOLO_PLUGINS_HEADER_ALLOWLIST`), and those only: `Authorization`, `Cookie` and
 every header left out of the list never reach a plugin. It is empty when the list
-is, or when the request carries none of the listed headers. The values of a
+is, when the request carries none of the listed headers, and in the pipelines a
+plugin runs through `HostClient.ChatCompletion`, which no HTTP request reaches. The values of a
 repeated header are joined with `, `. Read it with `pluginsdk.RequestHeaders(ctx)`
 (a map keyed by canonical name) or `pluginsdk.RequestHeader(ctx, "x-xolo-project")`,
 which canonicalizes the name it is given.

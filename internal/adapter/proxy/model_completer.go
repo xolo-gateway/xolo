@@ -23,6 +23,8 @@ func (a *PipelineHookAdapter) Complete(ctx context.Context, req plugin.ModelComp
 		return nil, errors.New("model executor not configured")
 	}
 
+	// No HTTP request reaches the gateway here: the plugins of a virtual
+	// model resolved below get no request header (HeadersJSON stays empty).
 	ec := pipeline.ExecutionContext{
 		SecretScopeID:   string(req.OrgID),
 		OrgID:           string(req.OrgID),
