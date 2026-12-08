@@ -40,6 +40,14 @@ type PipelineHookAdapter struct {
 	quotaInfo         *QuotaInfoResolver
 	backwardTimeout   time.Duration
 	rejections        RejectionRecorder
+	pluginHeaders     PluginHeaderAllowlist
+}
+
+// WithPluginHeaderAllowlist lets the plugins of the pipelines read the
+// incoming request headers allowlist selects. Without it they read none.
+func (a *PipelineHookAdapter) WithPluginHeaderAllowlist(allowlist PluginHeaderAllowlist) *PipelineHookAdapter {
+	a.pluginHeaders = allowlist
+	return a
 }
 
 // RejectionRecorder records a request the pipeline refused: a block node or
@@ -563,6 +571,7 @@ func (a *PipelineHookAdapter) buildMiddlewareEC(ctx context.Context, req *genaiP
 		ToolInspectors:    pipeline.NewToolInspectorSet(),
 		ConversationTools: pipeline.NewConversationTools(),
 		SessionID:         req.SessionID,
+		HeadersJSON:       a.pluginHeaders.JSON(req.Headers),
 		// Every model node in a middleware chain is a passthrough: it wraps the
 		// requested model, never a fixed one.
 		ForcePassthrough: true,
@@ -829,6 +838,7 @@ func (a *PipelineHookAdapter) buildEC(ctx context.Context, req *genaiProxy.Proxy
 		// its per-conversation state is scoped to.
 		ConversationTools: pipeline.NewConversationTools(),
 		SessionID:         req.SessionID,
+		HeadersJSON:       a.pluginHeaders.JSON(req.Headers),
 	}
 	if org == nil {
 		return ec, nil

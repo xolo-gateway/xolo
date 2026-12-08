@@ -31,6 +31,10 @@ type ExecutionContext struct {
 	// read it from the client's session header. It is what a node keys its
 	// per-conversation state on (see SessionKey): empty for a standalone call.
 	SessionID string
+	// HeadersJSON is the JSON object {canonical name: value} of the incoming
+	// request headers the instance lets plugins read, handed to them as
+	// RequestContext.headers_json. Empty when none is allowed or present.
+	HeadersJSON string
 	// RequestedModel is the model name as the client sent it, team segment
 	// included.
 	RequestedModel string

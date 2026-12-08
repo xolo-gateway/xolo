@@ -169,3 +169,23 @@ func TestValidate_PluginsMaxMessageSize(t *testing.T) {
 		}
 	}
 }
+
+// TestValidate_PluginsHeaderAllowlist asserts that a name no HTTP header can
+// carry fails at start-up rather than silently exposing nothing.
+func TestValidate_PluginsHeaderAllowlist(t *testing.T) {
+	for _, tc := range []struct {
+		names   []string
+		wantErr bool
+	}{
+		{nil, false},
+		{[]string{"X-Xolo-Project"}, false},
+		{[]string{" x-xolo-project ", "", "X-Request-Id"}, false},
+		{[]string{"X Xolo"}, true},
+		{[]string{"X-Xolo:Project"}, true},
+	} {
+		err := PluginsConfig{MaxMessageSize: 64 << 20, HeaderAllowlist: tc.names}.Validate()
+		if (err != nil) != tc.wantErr {
+			t.Errorf("names %q: err=%v, want error=%t", tc.names, err, tc.wantErr)
+		}
+	}
+}

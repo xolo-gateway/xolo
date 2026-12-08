@@ -432,6 +432,17 @@ The `RequestContext` struct is passed to every capability method:
 | `DisplayName`    | `string` | User display name                        |
 | `ConfigJson`     | `string` | Org-level plugin configuration (JSON)    |
 | `UserConfigJson` | `string` | Per-user plugin configuration (optional) |
+| `HeadersJson`    | `string` | Allowed request headers, a JSON object keyed by canonical name (see below) |
+
+`HeadersJson` lists the incoming request headers the instance lets plugins read
+(`XOLO_PLUGINS_HEADER_ALLOWLIST`), and those only: `Authorization`, `Cookie` and
+every header left out of the list never reach a plugin. It is empty when the list
+is, or when the request carries none of the listed headers. The values of a
+repeated header are joined with `, `. Read it with `pluginsdk.RequestHeaders(ctx)`
+(a map keyed by canonical name) or `pluginsdk.RequestHeader(ctx, "x-xolo-project")`,
+which canonicalizes the name it is given.
+The values are what the client sent, unverified: use them to adapt the
+behaviour of a plugin (pick the memory of a project, say), never to grant access.
 
 ## ModelInfo
 

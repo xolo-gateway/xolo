@@ -1729,6 +1729,7 @@
   "plugin.script_processor.save": "Guardar",
   "plugin.script_processor.saved": "Configuración guardada correctamente.",
   "plugin.script_processor.script.help.inputs": "(valor del puerto de entrada)",
+  "plugin.script_processor.script.help.headers": "(cabecera de la solicitud autorizada por la instancia, por su nombre canónico; undefined si falta o no está autorizada)",
   "plugin.script_processor.script.help.modules": "Módulos disponibles:",
   "plugin.script_processor.script.help.request": "(cuerpo completo de la solicitud:",
   "plugin.script_processor.script.help.return_after": "para modificar los mensajes LLM (clave reservada).",

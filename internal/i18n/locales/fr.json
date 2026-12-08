@@ -1729,6 +1729,7 @@
   "plugin.script_processor.save": "Sauvegarder",
   "plugin.script_processor.saved": "Configuration sauvegardée avec succès.",
   "plugin.script_processor.script.help.inputs": "— valeur du port d'entrée",
+  "plugin.script_processor.script.help.headers": "— en-tête de la requête autorisé par l'instance, sous son nom canonique ; undefined s'il est absent ou non autorisé",
   "plugin.script_processor.script.help.modules": "Modules disponibles :",
   "plugin.script_processor.script.help.request": "— corps complet de la requête (",
   "plugin.script_processor.script.help.return_after": "pour modifier les messages LLM (clé réservée).",

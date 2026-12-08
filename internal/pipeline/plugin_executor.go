@@ -53,6 +53,7 @@ func (e *PluginExecutor) Forward(ctx context.Context, node model.PipelineNode, i
 		TeamId:        ec.TeamID,
 		TeamSlug:      ec.TeamSlug,
 		SessionId:     ec.SessionID,
+		HeadersJson:   ec.HeadersJSON,
 	}
 
 	// A node whose plugin inspects tool results registers itself for the

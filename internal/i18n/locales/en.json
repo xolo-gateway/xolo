@@ -1729,6 +1729,7 @@
   "plugin.script_processor.save": "Save",
   "plugin.script_processor.saved": "Configuration saved successfully.",
   "plugin.script_processor.script.help.inputs": "(input port value)",
+  "plugin.script_processor.script.help.headers": "(allowed request header, by canonical name; undefined when absent or not allowed by the instance)",
   "plugin.script_processor.script.help.modules": "Available modules:",
   "plugin.script_processor.script.help.request": "(full request body:",
   "plugin.script_processor.script.help.return_after": "to change the LLM messages (reserved key).",
