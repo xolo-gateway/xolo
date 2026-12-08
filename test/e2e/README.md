@@ -66,6 +66,7 @@ En cas d'échec de la mise en place, le journal du serveur est imprimé.
 | `TestPlugins_DummyModel` | `acme/e2e-dummy` | `dummy-model` | réponse forgée depuis le gabarit, aucun appel au fournisseur |
 | `TestPlugins_TimeRestriction` | `acme/e2e-open`, `acme/e2e-closed` | `time-restriction` | 200 dans la plage, 403 hors plage avec événement `request.blocked` ; la plage fermée vise un jour qui n'est pas aujourd'hui (UTC) |
 | `TestPlugins_PromptGuard` | `acme/e2e-guard` | `prompt-guard` | injection flagrante refusée (403) sans appel amont, question honnête servie |
+| `TestPlugins_RequestHeaders` | `acme/e2e-headers` | `script-processor` → `trace` | serveur lancé avec `XOLO_PLUGINS_HEADER_ALLOWLIST=x-xolo-project, X-Tag` : le script lit `X-Xolo-Project` et `X-Tag` (valeurs répétées jointes par `, `), jamais `Authorization`, `Cookie` ni un en-tête non listé |
 | `TestPlugins_Telemetry` | `acme/e2e-telemetry` | `request-inspector`, `text-classifier`, `energy-estimator`, `budget-pressure`, `script-processor` → `trace` | nombre de messages, catégorie `code` par règle, énergie > 0, budget présent (jeton de Carol), doublement par script Tengo |
 
 ### Guides de la documentation (`guides_test.go`)

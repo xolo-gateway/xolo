@@ -255,6 +255,9 @@ func serverEnv(pluginsDir string, port int, baseURL, dsn string) []string {
 		"XOLO_STORAGE_DATABASE_DSN=" + dsn,
 		"XOLO_SECRET_KEY=" + seedSecretKey,
 		"XOLO_PLUGINS_DIR=" + pluginsDir,
+		// The headers plugins may read, in a case the server canonicalizes
+		// (TestPlugins_RequestHeaders).
+		"XOLO_PLUGINS_HEADER_ALLOWLIST=" + pluginHeaderAllowlist,
 		"XOLO_LOGGER_LEVEL=0",
 		"XOLO_CATALOG_URL=" + env.catalogURL,
 	}
@@ -729,6 +732,13 @@ func chat(t *testing.T, token, modelName, userText string) chatResult {
 // chatMessages sends a non-streamed chat completion with the given messages.
 func chatMessages(t *testing.T, token, modelName string, messages []map[string]any) chatResult {
 	t.Helper()
+	return chatMessagesWithHeaders(t, token, modelName, messages, nil)
+}
+
+// chatMessagesWithHeaders sends a non-streamed chat completion with the given
+// messages and extra request headers.
+func chatMessagesWithHeaders(t *testing.T, token, modelName string, messages []map[string]any, headers http.Header) chatResult {
+	t.Helper()
 	payload := mustJSON(map[string]any{
 		"model":    modelName,
 		"messages": messages,
@@ -736,6 +746,11 @@ func chatMessages(t *testing.T, token, modelName string, messages []map[string]a
 	req, err := http.NewRequest(http.MethodPost, env.baseURL+"/api/v1/chat/completions", bytes.NewReader(payload))
 	if err != nil {
 		t.Fatal(err)
+	}
+	for name, values := range headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
