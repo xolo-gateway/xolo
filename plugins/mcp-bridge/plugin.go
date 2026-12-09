@@ -249,6 +249,22 @@ func (p *Plugin) connect(ctx context.Context, reqCtx *proto.RequestContext) (cfg
 		return Config{}, nil, false, err
 	}
 
+	// The endpoint is resolved before anything else uses it: the session pool,
+	// the OAuth token and the connect link all belong to the destination of this
+	// request, not to the configured template.
+	tpl, err := parseEndpointTemplate(cfg.Endpoint)
+	if err != nil {
+		return Config{}, nil, false, err
+	}
+	endpoint, ok := tpl.resolve(reqCtx)
+	if !ok {
+		return cfg, nil, false, errors.WithStack(errNotApplicable)
+	}
+	if err := checkResolvedEndpoint(endpoint); err != nil {
+		return Config{}, nil, false, err
+	}
+	cfg.Endpoint = endpoint
+
 	authHeaderName := cfg.AuthHeaderName
 	var authValue string
 	if cfg.AuthMode == AuthModeOAuth {
@@ -325,6 +341,11 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 
 func (p *Plugin) ListTools(ctx context.Context, in *proto.ListToolsInput) (*proto.ListToolsOutput, error) {
 	cfg, connector, pooled, err := p.connect(ctx, in.GetCtx())
+	if errors.Is(err, errNotApplicable) {
+		// No destination for this request: no tool, no resource, no prefetch,
+		// and no server contacted. The rest of the pipeline goes on without it.
+		return &proto.ListToolsOutput{}, nil
+	}
 	if errors.Is(err, ErrNotAuthorized) {
 		// The user has to authorize the server first: the only tool offered
 		// gives the link to do so.
@@ -487,6 +508,12 @@ func (p *Plugin) CallTool(ctx context.Context, in *proto.CallToolInput) (*proto.
 	}
 
 	cfg, connector, pooled, err := p.connect(ctx, in.GetCtx())
+	if errors.Is(err, errNotApplicable) {
+		return &proto.CallToolOutput{
+			ResultText: "Le serveur MCP de cet outil n'est pas disponible pour cette requête.",
+			IsError:    true,
+		}, nil
+	}
 	if errors.Is(err, ErrNotAuthorized) {
 		text := "L'utilisateur doit d'abord autoriser l'accès au serveur MCP, mais aucun lien d'autorisation n'a pu être créé : il doit renouveler sa demande plus tard."
 		link, offerErr := offerConnect(ctx, p.getHostClient(), "mcp-bridge", in.GetCtx().GetNodeId(), in.GetCtx().GetUserId(), cfg)

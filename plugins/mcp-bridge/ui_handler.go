@@ -129,6 +129,10 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		PrefetchLabel:           strings.TrimSpace(r.FormValue("prefetch_label")),
 	}
 
+	if _, err := parseEndpointTemplate(cfg.Endpoint); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if err := validateToolPrefix(cfg.ToolPrefix); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

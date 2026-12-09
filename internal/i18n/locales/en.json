@@ -1590,6 +1590,7 @@
   "plugin.mcp_bridge.connect.unsupported": "The MCP server does not support authorization: %s",
   "plugin.mcp_bridge.connect.warning": "Only continue if you recognize this server.",
   "plugin.mcp_bridge.connection.title": "Connection",
+  "plugin.mcp_bridge.endpoint.help": "Variables replaced on each request: {{user_id}}, {{org_id}}, {{team_slug}}, {{session_id}}, and {{header:Name}} for a request header allowed by XOLO_PLUGINS_HEADER_ALLOWLIST. The |slug filter lowers a value to letters, digits and dashes: {{header:X-Xolo-Project|slug}} turns My-Org/My-Project into my-org-my-project. Values are percent-encoded: they cannot add a path segment or a query parameter. When a variable has no value, the node offers no tool for that request and does not contact the server.",
   "plugin.mcp_bridge.endpoint.label": "MCP server URL",
   "plugin.mcp_bridge.intro": "The tools exposed by this server will be offered to the LLM. The matching tool calls are resolved automatically on the server side and are never sent back to the API client.",
   "plugin.mcp_bridge.max_tool_calls.help": "Beyond this, the LLM is forced to answer without calling another tool. Empty = default (2).",

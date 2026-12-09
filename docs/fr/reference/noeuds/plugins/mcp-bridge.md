@@ -17,7 +17,7 @@ Ce plugin ouvre son propre écran de configuration dans le panneau de droite.
 
 | Champ | Rôle | Défaut |
 | --- | --- | --- |
-| `endpoint` | URL du serveur MCP |  |
+| `endpoint` | URL du serveur MCP, avec des variables résolues à chaque requête |  |
 | `authHeaderName` | Nom de l'en-tête d'authentification |  |
 | `toolFilter` | Outils autorisés, vide pour tous |  |
 | `toolPrefix` | Préfixe des noms d'outils présentés au modèle, au format `<prefixe>_<outil>` | vide |
@@ -36,6 +36,14 @@ Le modèle peut appeler les outils pendant la génération. La passerelle exécu
 Un modèle n'appelle pas un outil parce qu'on le lui demande, il l'appelle quand il estime en avoir besoin. Quand il saute une recherche documentaire, il répond avec assurance sans s'appuyer sur aucun document. Deux champs règlent ce problème sans écrire de prompt.
 
 `prefetchTool` nomme un outil que la passerelle appelle elle-même avant le premier appel au modèle, à chaque requête. Le résultat est ajouté à la conversation, et le modèle le lit comme un contexte qu'on lui donne. `prefetchArguments` dit avec quoi l'appeler. Ses valeurs peuvent contenir des jetons : `{{last_user_message}}`, `{{user_id}}`, `{{org_id}}`, `{{display_name}}` et `{{session_id}}`. Une requête dont le dernier message utilisateur est vide ne déclenche pas l'appel. Un outil de recherche interrogé avec une question vide renvoie un résultat vide, que le modèle devrait ensuite interpréter. `prefetchResultTemplate` encadre le résultat et `prefetchLabel` lui donne un titre. L'outil pré-appelé doit figurer parmi les outils autorisés. Le pré-appel ne contourne pas le filtre fixé par l'administrateur.
+
+`endpoint` peut dépendre de la requête. Un même nœud interroge alors une destination différente selon l'utilisateur, l'organisation, l'équipe, la conversation ou le projet annoncé par le client, sans dupliquer le nœud ni le modèle virtuel. Les variables reconnues sont `{{user_id}}`, `{{org_id}}`, `{{team_slug}}`, `{{session_id}}` et `{{header:Nom}}`. Cette dernière ne lit qu'un en-tête autorisé par `XOLO_PLUGINS_HEADER_ALLOWLIST` (voir la [configuration](../../../exploitation/configuration.md)). Le filtre `|slug` réduit une valeur à des lettres minuscules, des chiffres et des tirets, sans accents : `{{header:X-Xolo-Project|slug}}` transforme `Mon-Orga/Mon-Projet` en `mon-orga-mon-projet`. Chaque valeur est codée en pourcentage, à l'exception des lettres, des chiffres et de `-`, `.`, `_` et `~`. Une valeur ne peut donc ajouter ni segment de chemin, ni paramètre de requête, ni fragment, où que soit placée la variable : un `/` reçu devient `%2F`, un `&` devient `%26`.
+
+Une variable sans valeur pour la requête rend le nœud inapplicable. C'est le cas d'un en-tête absent ou non autorisé, ou d'une valeur que `|slug` vide entièrement. Le nœud ne propose alors aucun outil, ne lit aucune ressource, ne déclenche aucun pré-appel et ne contacte aucun serveur. Le reste du pipeline continue sans lui. Une variable ou un filtre inconnu, ou une accolade non appariée, est une erreur de configuration, refusée à l'enregistrement du formulaire.
+
+L'URL résolue identifie la destination. Chaque destination a sa propre session MCP, et en mode OAuth sa propre autorisation : un utilisateur qui passe d'un projet à l'autre n'a pas à autoriser de nouveau le premier. Les autorisations obtenues avant cette version restent valables pour l'URL pour laquelle elles ont été données.
+
+Une valeur d'en-tête est envoyée par le client, sans vérification. Avec `{{header:X-Xolo-Project}}`, un client peut viser n'importe quel projet. Si la destination doit rester réservée à certains utilisateurs, c'est au serveur MCP de le vérifier, par exemple avec l'authentification OAuth, ou il faut combiner l'en-tête avec `{{user_id}}` ou `{{org_id}}` dans l'URL.
 
 `toolPrefix` permet de placer dans un même pipeline plusieurs serveurs MCP qui exposent des outils de même nom, par exemple deux mémoires offrant chacune `recall` et `retain`. Sans préfixe, le modèle recevrait deux outils homonymes, ce que certains fournisseurs refusent, et l'appel serait ambigu. Avec le préfixe `projet`, l'outil `recall` du serveur est présenté au modèle sous le nom `projet_recall`, et le plugin retire le préfixe avant d'appeler le serveur. Un appel qui ne porte pas le préfixe est refusé sans contacter le serveur. `toolFilter` et `prefetchTool` gardent les noms du serveur, sans préfixe. L'outil de connexion OAuth reçoit lui aussi le préfixe. Le préfixe n'accepte que des lettres, des chiffres, `_` et `-`, les seuls caractères que les fournisseurs admettent dans un nom d'outil.
 

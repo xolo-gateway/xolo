@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -33,8 +35,22 @@ const (
 // the MCP server yet: calling it gives the link to do so.
 const connectToolName = "mcp_bridge_connect"
 
-// oauthSecretKey is the secret holding the token of a user for a node.
-func oauthSecretKey(userID string) string {
+// oauthSecretKey is the secret holding the token of a user for a node and one
+// endpoint. The endpoint is part of the key because it can depend on the
+// request ({{header:X-Xolo-Project}}, say): one key per user and node would make
+// each destination overwrite the authorization of the previous one, and the user
+// authorize again every time they switch.
+//
+// The endpoint is hashed: it is an URL of arbitrary length, and the key only has
+// to tell destinations apart.
+func oauthSecretKey(userID, endpoint string) string {
+	sum := sha256.Sum256([]byte(endpoint))
+	return "oauth:" + userID + ":" + hex.EncodeToString(sum[:16])
+}
+
+// legacyOAuthSecretKey is where a token was stored before the key named its
+// endpoint. It is read only to move the token to its current key.
+func legacyOAuthSecretKey(userID string) string {
 	return "oauth:" + userID
 }
 
@@ -263,7 +279,7 @@ func saveToken(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeI
 	if err != nil {
 		return errors.WithStack(err)
 	}
-	return errors.WithStack(host.SetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthSecretKey(userID), string(data)))
+	return errors.WithStack(host.SetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthSecretKey(userID, token.Endpoint), string(data)))
 }
 
 // ErrNotAuthorized reports a user who has not authorized the MCP server
@@ -276,13 +292,18 @@ func (c *oauthClient) accessToken(ctx context.Context, host pluginsdk.HostClient
 	if strings.TrimSpace(userID) == "" {
 		return "", errors.WithStack(ErrNotAuthorized)
 	}
-	l := c.lock([4]string{"~:" + userID, pluginName, nodeID, oauthSecretKey(userID)})
+	l := c.lock([4]string{"~:" + userID, pluginName, nodeID, oauthSecretKey(userID, endpoint)})
 	l.Lock()
 	defer l.Unlock()
 
-	raw, found, err := host.GetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthSecretKey(userID))
+	raw, found, err := host.GetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthSecretKey(userID, endpoint))
 	if err != nil {
 		return "", errors.WithStack(err)
+	}
+	if !found {
+		if raw, found, err = migrateLegacyToken(ctx, host, pluginName, nodeID, userID, endpoint); err != nil {
+			return "", err
+		}
 	}
 	if !found {
 		return "", errors.WithStack(ErrNotAuthorized)
@@ -314,6 +335,34 @@ func (c *oauthClient) accessToken(ctx context.Context, host pluginsdk.HostClient
 		return "", err
 	}
 	return token.AccessToken, nil
+}
+
+// migrateLegacyToken moves a token stored under the key of a previous version
+// to the key of its endpoint, so the users who authorized a server before the
+// upgrade do not have to authorize it again. Only a token obtained for this
+// endpoint is moved: one for another server stays where it is, unused.
+//
+// The caller holds the lock of the current key; two endpoints migrating at once
+// cannot both take the legacy token, since only one of them matches it.
+func migrateLegacyToken(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID, endpoint string) (string, bool, error) {
+	raw, found, err := host.GetSecret(ctx, "~:"+userID, pluginName, nodeID, legacyOAuthSecretKey(userID))
+	if err != nil {
+		return "", false, errors.WithStack(err)
+	}
+	if !found {
+		return "", false, nil
+	}
+	var token oauthToken
+	if err := json.Unmarshal([]byte(raw), &token); err != nil || token.Endpoint != endpoint {
+		return "", false, nil
+	}
+	if err := saveToken(ctx, host, pluginName, nodeID, userID, &token); err != nil {
+		return "", false, err
+	}
+	// The token is already readable under its new key: a failed deletion only
+	// leaves a copy nothing reads once moved.
+	_ = host.DeleteSecret(ctx, "~:"+userID, pluginName, nodeID, legacyOAuthSecretKey(userID))
+	return raw, true, nil
 }
 
 // connectURL is the page where a user authorizes the MCP server of a node.

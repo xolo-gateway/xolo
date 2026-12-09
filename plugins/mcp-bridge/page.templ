@@ -52,6 +52,9 @@ templ page(pd uiPageData) {
 									Value:       pd.Config.Endpoint,
 									Placeholder: "https://mcp.example.com/mcp",
 								})
+								<p class="text-xs text-muted-foreground">
+									{ i18n.T(ctx, "plugin.mcp_bridge.endpoint.help") }
+								</p>
 							</div>
 							<div class="space-y-1">
 								@label.Label(label.Props{For: "auth_mode"}) { { i18n.T(ctx, "plugin.mcp_bridge.auth_mode.label") } }

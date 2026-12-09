@@ -265,10 +265,10 @@ func TestPlugin_OAuth_ConnectThenCall(t *testing.T) {
 	}
 
 	authorize(t, p, ui, "user-1", "node-1", endpoint)
-	if _, found, _ := hc.GetSecret(t.Context(), "~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1")); !found {
+	if _, found, _ := hc.GetSecret(t.Context(), "~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint)); !found {
 		t.Fatal("authorization must belong to the personal profile")
 	}
-	if _, found, _ := hc.GetSecret(t.Context(), "org-1", "mcp-bridge", "node-1", oauthSecretKey("user-1")); found {
+	if _, found, _ := hc.GetSecret(t.Context(), "org-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint)); found {
 		t.Fatal("authorization leaked into organization scope")
 	}
 	reqCtx.OrgId, reqCtx.SecretScopeId = "org-2", "org-2"
@@ -300,10 +300,10 @@ func TestPlugin_OAuth_RefreshRotatesTheToken(t *testing.T) {
 
 	expire := func() {
 		var token oauthToken
-		json.Unmarshal([]byte(hc.secrets[[4]string{"~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1")}]), &token)
+		json.Unmarshal([]byte(hc.secrets[[4]string{"~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint)}]), &token)
 		token.Expiry = time.Now().Add(-time.Minute)
 		data, _ := json.Marshal(token)
-		hc.secrets[[4]string{"~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1")}] = string(data)
+		hc.secrets[[4]string{"~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint)}] = string(data)
 	}
 
 	// Two refreshes in a row: the second one must present the rotated
@@ -428,7 +428,7 @@ func TestPlugin_OAuth_NoLegacyScopeFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := hc.SetSecret(t.Context(), "org-1", "mcp-bridge", "node-1", oauthSecretKey("user-1"), string(data)); err != nil {
+	if err := hc.SetSecret(t.Context(), "org-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint), string(data)); err != nil {
 		t.Fatal(err)
 	}
 	if names := toolNames(t, p, oauthRequestContext(endpoint, "user-1")); len(names) != 1 || names[0] != connectToolName {
@@ -441,7 +441,7 @@ func TestPlugin_OAuth_ConcurrentRefresh(t *testing.T) {
 	endpoint := as.URL + "/mcp"
 	p, ui, hc := newOAuthPlugin(t)
 	authorize(t, p, ui, "user-1", "node-1", endpoint)
-	raw, found, err := hc.GetSecret(t.Context(), "~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1"))
+	raw, found, err := hc.GetSecret(t.Context(), "~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint))
 	if err != nil || !found {
 		t.Fatalf("token not found: %v", err)
 	}
