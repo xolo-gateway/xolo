@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -593,5 +594,60 @@ func TestPlugin_OAuth_EndpointPerRequest(t *testing.T) {
 	}
 	if names := toolNames(t, p, reqCtx("other")); len(names) != 1 || names[0] != connectToolName {
 		t.Errorf("expected the connect tool for a destination not authorized, got %v", names)
+	}
+}
+
+// TestOAuth_LocksAreReleased checks the lock of a token key is dropped once
+// nobody holds or waits for it: the key carries the endpoint resolved from the
+// request, so keeping every lock would grow memory with each value a client
+// sends.
+func TestOAuth_LocksAreReleased(t *testing.T) {
+	hc := newFakeHostClient()
+	c := newOAuthClient()
+	for i := range 50 {
+		endpoint := fmt.Sprintf("https://mcp.example.com/project-%d", i)
+		if _, err := c.accessToken(t.Context(), hc, "mcp-bridge", "node-1", "user-1", endpoint); err == nil {
+			t.Fatalf("%s: expected no token", endpoint)
+		}
+	}
+	c.mu.Lock()
+	n := len(c.locks)
+	c.mu.Unlock()
+	if n != 0 {
+		t.Errorf("expected every lock released, %d left", n)
+	}
+}
+
+// TestOAuth_LockExcludesWhileWaited checks a released lock still excludes the
+// callers waiting for it, and is dropped after the last one.
+func TestOAuth_LockExcludesWhileWaited(t *testing.T) {
+	c := newOAuthClient()
+	key := [4]string{"~:user-1", "mcp-bridge", "node-1", "k"}
+	var (
+		wg      sync.WaitGroup
+		inside  atomic.Int32
+		overlap atomic.Bool
+	)
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			unlock := c.lock(key)
+			if inside.Add(1) > 1 {
+				overlap.Store(true)
+			}
+			time.Sleep(time.Millisecond)
+			inside.Add(-1)
+			unlock()
+		}()
+	}
+	wg.Wait()
+	if overlap.Load() {
+		t.Error("expected one holder at a time")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.locks) != 0 {
+		t.Errorf("expected the lock dropped after the last holder, %d left", len(c.locks))
 	}
 }

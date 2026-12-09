@@ -94,7 +94,18 @@ type oauthClient struct {
 
 	mu      sync.Mutex
 	pending map[string]*pendingAuthorization
-	locks   map[[4]string]*sync.Mutex
+	// locks serializes the reads and refreshes of one token. An entry lives
+	// only while a caller holds or waits for it: its key carries the endpoint
+	// resolved from the request, so a map that kept every key would grow with
+	// each value a client sends.
+	locks map[[4]string]*keyLock
+}
+
+// keyLock is the lock of one token key and the number of callers holding or
+// waiting for it.
+type keyLock struct {
+	mu      sync.Mutex
+	holders int
 }
 
 func newOAuthClient() *oauthClient {
@@ -104,7 +115,7 @@ func newOAuthClient() *oauthClient {
 			return pluginsdk.HostClientFromContext(ctx), pluginsdk.PluginNameFromContext(ctx)
 		},
 		pending: map[string]*pendingAuthorization{},
-		locks:   map[[4]string]*sync.Mutex{},
+		locks:   map[[4]string]*keyLock{},
 	}
 }
 
@@ -123,15 +134,28 @@ type pendingAuthorization struct {
 // pendingTTL bounds how long the user may take to authorize.
 const pendingTTL = 15 * time.Minute
 
-func (c *oauthClient) lock(key [4]string) *sync.Mutex {
+// lock takes the lock of key and returns its release, which drops the entry
+// once no caller holds or waits for it.
+func (c *oauthClient) lock(key [4]string) (unlock func()) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	l, ok := c.locks[key]
 	if !ok {
-		l = &sync.Mutex{}
+		l = &keyLock{}
 		c.locks[key] = l
 	}
-	return l
+	l.holders++
+	c.mu.Unlock()
+
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		l.holders--
+		if l.holders == 0 {
+			delete(c.locks, key)
+		}
+	}
 }
 
 func randomString(n int) (string, error) {
@@ -292,9 +316,8 @@ func (c *oauthClient) accessToken(ctx context.Context, host pluginsdk.HostClient
 	if strings.TrimSpace(userID) == "" {
 		return "", errors.WithStack(ErrNotAuthorized)
 	}
-	l := c.lock([4]string{"~:" + userID, pluginName, nodeID, oauthSecretKey(userID, endpoint)})
-	l.Lock()
-	defer l.Unlock()
+	unlock := c.lock([4]string{"~:" + userID, pluginName, nodeID, oauthSecretKey(userID, endpoint)})
+	defer unlock()
 
 	raw, found, err := host.GetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthSecretKey(userID, endpoint))
 	if err != nil {
