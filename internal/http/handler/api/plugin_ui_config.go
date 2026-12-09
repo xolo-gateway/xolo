@@ -5,15 +5,19 @@ import (
 	"net/http"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
-	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/plugin"
-	"github.com/pkg/errors"
 )
 
 func httpCtxUser(r *http.Request) model.User {
 	return httpCtx.User(r.Context())
 }
+
+// pluginUIConfigPerm is required to hand a node config to an organization's
+// plugin UI or read it back: the permission of the plugin UI route itself
+// (see the org webui handler), since only its editor exchanges this config.
+const pluginUIConfigPerm = rbac.PermVirtualModelsWrite
 
 // pluginManagerWithHostService is the extended interface exposing HostService.
 type pluginManagerWithHostService interface {
@@ -26,21 +30,14 @@ type pluginManagerWithHostService interface {
 // is opened.
 // PUT /api/orgs/{orgSlug}/plugin-ui-config?plugin=<name>
 func (h *Handler) handleSeedPluginUIConfig(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	orgSlug := r.PathValue("orgSlug")
 	pluginName := r.URL.Query().Get("plugin")
 	if pluginName == "" {
 		http.Error(w, "missing plugin query param", http.StatusBadRequest)
 		return
 	}
 
-	org, err := h.orgStore.GetOrgBySlug(ctx, httpCtx.TenantID(ctx), orgSlug)
-	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "org not found", http.StatusNotFound)
-			return
-		}
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	org, ok := h.orgForPerm(w, r, pluginUIConfigPerm)
+	if !ok {
 		return
 	}
 
@@ -138,21 +135,14 @@ func (h *Handler) handleReadPersonalPluginUIConfig(w http.ResponseWriter, r *htt
 // handleReadPluginUIConfig returns the config last saved by the plugin UI.
 // GET /api/orgs/{orgSlug}/plugin-ui-config?plugin=<name>
 func (h *Handler) handleReadPluginUIConfig(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	orgSlug := r.PathValue("orgSlug")
 	pluginName := r.URL.Query().Get("plugin")
 	if pluginName == "" {
 		http.Error(w, "missing plugin query param", http.StatusBadRequest)
 		return
 	}
 
-	org, err := h.orgStore.GetOrgBySlug(ctx, httpCtx.TenantID(ctx), orgSlug)
-	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "org not found", http.StatusNotFound)
-			return
-		}
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	org, ok := h.orgForPerm(w, r, pluginUIConfigPerm)
+	if !ok {
 		return
 	}
 
