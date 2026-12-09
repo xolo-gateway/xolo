@@ -131,21 +131,27 @@ Il compte trois sièges :
   ni dirigeant d'un membre du consortium.
 
 Ces trois sièges forment tout le comité. L'entrée d'une entreprise dans le
-consortium ne lui donne aucun droit à un siège ; toute modification de la
-composition du comité, y compris un siège pour un nouveau membre du
+consortium ne lui donne aucun droit à un siège ; ajouter ou supprimer un
+siège, ou en modifier les règles, y compris pour un nouveau membre du
 consortium, passe par le processus de RFC applicable à ce document.
+Remplacer le titulaire d'un siège n'y est pas soumis.
 
 Lorsque le titulaire du siège de Cadoles ou de BeeWii le quitte, ce membre du
-consortium présente un autre mainteneur, qui prend le siège sans RFC ; le
-siège reste vacant d'ici là. Une entreprise qui quitte le consortium perd son
-siège.
+consortium présente un contributeur pour le remplacer ; le siège reste
+vacant d'ici là. Le TSC nomme cette personne mainteneur si elle ne l'est pas
+déjà, par consensus tacite, et elle prend le siège. Une entreprise qui
+quitte le consortium perd son siège.
 
 Le siège communautaire est élu pour deux ans par les contributeurs dont une
 contribution a été intégrée dans les douze mois précédant l'ouverture de
 l'élection. Le TSC publie la liste des votants à l'ouverture des
-candidatures, et chacun peut demander l'ajout d'un nom manquant jusqu'au
-début du vote. Le TSC ouvre l'élection publiquement dès qu'un
-mainteneur remplit les critères du siège, puis à chaque fin de mandat. Les
+candidatures. Jusqu'au début du vote, chacun peut demander l'ajout d'un nom
+manquant : le nom est ajouté dès que le dépôt montre une contribution
+intégrée de cette personne dans la période, et tout refus est publié avec
+son motif. La liste est close à l'ouverture du vote.
+
+Le TSC ouvre l'élection publiquement dès qu'un mainteneur remplit les
+critères du siège, puis à chaque fin de mandat. Les
 candidatures restent ouvertes au moins quatorze jours et le vote au moins
 sept ; le candidat qui recueille le plus de voix est élu. Un siège devenu
 vacant avant la fin d'un mandat est pourvu par une nouvelle élection, pour un
@@ -188,10 +194,13 @@ Ces deux rôles prennent fin d'eux-mêmes avec la première version stable,
 sans modification de ce document. Le rôle de release manager commence alors
 à alterner entre les membres du consortium.
 
-S'il est indisponible d'ici là, le TSC désigne un mainteneur pour tenir les
-deux rôles par intérim ; si le TSC ne parvient pas à décider, le conseil
-d'administration de l'association le fait. L'intérim prend fin lorsqu'il est
-de nouveau disponible.
+S'il est indisponible d'ici là, le conseil d'administration de
+l'association le constate, à sa demande ou lorsqu'il n'a pas répondu au TSC
+pendant trente jours. Le TSC désigne alors un mainteneur pour tenir les deux
+rôles par intérim ; s'il ne l'a pas fait sous quatorze jours, le conseil en
+désigne un sans délai, sans passer par la procédure de désaccord. L'intérim
+prend fin lorsque le conseil constate qu'il est de nouveau disponible, ou
+avec la première version stable.
 
 ## Prise de décision
 

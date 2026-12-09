@@ -126,20 +126,26 @@ It has three seats:
   nor an officer of a consortium member.
 
 These three seats are the whole committee. Joining the consortium gives a
-company no right to a seat; any change to the composition of the committee,
-including a seat for a new consortium member, goes through the RFC process
-for this document.
+company no right to a seat; adding, removing or changing the rules of a
+seat, including a seat for a new consortium member, goes through the RFC
+process for this document. Replacing the holder of a seat does not.
 
 When the holder of the Cadoles or the BeeWii seat leaves it, that consortium
-member puts forward another maintainer, who takes the seat without an RFC;
-the seat stays vacant until then. A company that leaves the consortium loses
-its seat.
+member puts forward a contributor to replace them; the seat stays vacant
+until then. The TSC names the person a maintainer if they are not one
+already, by lazy consensus, and they take the seat. A company that leaves the
+consortium loses its seat.
 
 The community seat is elected for two years by the contributors who had a
 contribution merged in the twelve months before the election opens. The TSC
-publishes the list of voters when it opens candidacies, and anyone may ask
-for a missing name to be added until the vote starts. The TSC opens the election publicly as soon as a maintainer
-meets the criteria of the seat, and again at the end of each term.
+publishes the list of voters when it opens candidacies. Until the vote
+starts, anyone may ask for a missing name to be added: the name is added
+when the repository shows a merged contribution of that person within the
+window, and any refusal is published with its reason. The list closes when
+the vote opens.
+
+The TSC opens the election publicly as soon as a maintainer meets the
+criteria of the seat, and again at the end of each term.
 Candidacies stay open for at least fourteen days and the vote for at least
 seven; the candidate with the most votes cast is elected. A seat left vacant
 before the end of a term is filled by a new election, for a full term. Until
@@ -179,9 +185,12 @@ Both roles end on their own with the first stable release, without a change
 to this document. The release manager role then starts rotating between the
 consortium members.
 
-If he is unavailable before then, the TSC designates a maintainer to hold
-both roles in the interim; if the TSC cannot reach a decision, the
-association's board does. The interim ends when he is available again.
+If he is unavailable before then, the association's board records it,
+either at his request or when he has not answered the TSC for thirty days.
+The TSC then designates a maintainer to hold both roles in the interim; if
+it has not done so within fourteen days, the board designates one at once,
+without going through the disagreement procedure. The interim ends when the
+board records that he is available again, or with the first stable release.
 
 ## Decision making
 
