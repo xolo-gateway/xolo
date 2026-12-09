@@ -256,8 +256,16 @@ func (p *Plugin) connect(ctx context.Context, reqCtx *proto.RequestContext) (cfg
 	if err != nil {
 		return Config{}, nil, false, err
 	}
-	endpoint, ok := tpl.resolve(reqCtx)
-	if !ok {
+	endpoint, missing := tpl.resolve(reqCtx)
+	if missing != "" {
+		// Not an error: a client that does not announce a project is a normal
+		// request. But nothing else tells an administrator why the node offers
+		// no tool, so it is logged, without the values of the other variables.
+		slog.DebugContext(ctx, "mcp-bridge: node not applicable to this request, an endpoint variable has no value",
+			slog.String("node_id", reqCtx.GetNodeId()),
+			slog.String("variable", missing),
+			slog.String("hint", "a header must be sent by the client and listed in XOLO_PLUGINS_HEADER_ALLOWLIST; {{team_slug}} is empty for a request charged to the organization alone; {{session_id}} is empty when the client sends no conversation id; |slug empties a value with no letter or digit"),
+		)
 		return cfg, nil, false, errors.WithStack(errNotApplicable)
 	}
 	if err := checkResolvedEndpoint(endpoint); err != nil {

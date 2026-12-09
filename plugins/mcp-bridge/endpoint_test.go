@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -57,9 +59,9 @@ func TestEndpoint_Resolve(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.raw, err)
 		}
-		got, ok := tpl.resolve(endpointRequestContext())
-		if !ok || got != c.want {
-			t.Errorf("%s: got %q, %v; want %q", c.raw, got, ok, c.want)
+		got, missing := tpl.resolve(endpointRequestContext())
+		if missing != "" || got != c.want {
+			t.Errorf("%s: got %q, missing %q; want %q", c.raw, got, missing, c.want)
 		}
 	}
 }
@@ -76,8 +78,8 @@ func TestEndpoint_ValueCannotAddParameters(t *testing.T) {
 		reqCtx := endpointRequestContext()
 		data, _ := json.Marshal(map[string]string{"X-Xolo-Project": value})
 		reqCtx.HeadersJson = string(data)
-		resolved, ok := tpl.resolve(reqCtx)
-		if !ok {
+		resolved, missing := tpl.resolve(reqCtx)
+		if missing != "" {
 			t.Fatalf("%q: not resolved", value)
 		}
 		u, err := url.Parse(resolved)
@@ -113,7 +115,8 @@ func TestEndpoint_MissingValueNotApplicable(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", raw, err)
 		}
-		if got, ok := tpl.resolve(reqCtx); ok {
+		got, missing := tpl.resolve(reqCtx)
+		if missing == "" {
 			t.Errorf("%s: expected not applicable, got %q", raw, got)
 		}
 	}
@@ -171,7 +174,7 @@ func TestPlugin_EndpointPerRequest(t *testing.T) {
 	p := newTestPlugin(t)
 
 	reqCtx := func(project string) *proto.RequestContext {
-		rc := requestContext(srv.URL+"/mcp/{{header:X-Xolo-Project|slug}}", `,"prefetchTool":"echo","resources":["file:///x"]`)
+		rc := requestContext(srv.URL+"/mcp/{{org_id}}/{{header:X-Xolo-Project|slug}}", `,"prefetchTool":"echo","resources":["file:///x"]`)
 		if project != "" {
 			rc.HeadersJson = `{"X-Xolo-Project":"` + project + `"}`
 		}
@@ -189,7 +192,7 @@ func TestPlugin_EndpointPerRequest(t *testing.T) {
 		}
 	}
 	got := hits()
-	if got["/mcp/orga-alpha"] == 0 || got["/mcp/orga-beta"] == 0 {
+	if got["/mcp/org-1/orga-alpha"] == 0 || got["/mcp/org-1/orga-beta"] == 0 {
 		t.Fatalf("expected both destinations reached, got %v", got)
 	}
 
@@ -205,7 +208,7 @@ func TestPlugin_EndpointPerRequest(t *testing.T) {
 	if err != nil || !res.IsError {
 		t.Errorf("expected a call without a destination refused, got %+v %v", res, err)
 	}
-	if after := hits(); len(after) != len(before) || after["/mcp/orga-alpha"] != before["/mcp/orga-alpha"] || after["/mcp/orga-beta"] != before["/mcp/orga-beta"] {
+	if after := hits(); len(after) != len(before) || after["/mcp/org-1/orga-alpha"] != before["/mcp/org-1/orga-alpha"] || after["/mcp/org-1/orga-beta"] != before["/mcp/org-1/orga-beta"] {
 		t.Errorf("expected no server contacted without a destination, before %v after %v", before, after)
 	}
 }
@@ -216,7 +219,7 @@ func TestPlugin_EndpointKeysThePool(t *testing.T) {
 	srv, _ := newProjectMCPServer(t)
 	p := newTestPlugin(t)
 	for _, project := range []string{"alpha", "beta"} {
-		rc := requestContext(srv.URL+"/mcp/{{header:X-Xolo-Project}}", "")
+		rc := requestContext(srv.URL+"/mcp/{{user_id}}/{{header:X-Xolo-Project}}", "")
 		rc.HeadersJson = `{"X-Xolo-Project":"` + project + `"}`
 		if _, err := p.ListTools(context.Background(), &proto.ListToolsInput{Ctx: rc}); err != nil {
 			t.Fatalf("%s: %v", project, err)
@@ -297,5 +300,100 @@ func TestUI_SaveConfig_InvalidEndpoint(t *testing.T) {
 	handleSaveConfig(rec, req)
 	if rec.Code != http.StatusBadRequest || hc.saved != "" {
 		t.Fatalf("expected an unknown variable refused, got %d (saved %q)", rec.Code, hc.saved)
+	}
+}
+
+func TestEndpoint_VariablesOnlyInPath(t *testing.T) {
+	cases := []struct {
+		raw string
+		ok  bool
+	}{
+		{"https://m.example.com/mcp", true},
+		{"https://m.example.com/{{header:X-Xolo-Project|slug}}", true},
+		{"https://m.example.com:8443/mcp/{{org_id}}/{{session_id}}", true},
+		{"http://127.0.0.1:9000/{{user_id}}", true},
+		{"https://m.example.com/mcp?project={{header:X-Xolo-Project}}", true},
+		// The client, or the request, would pick the server.
+		{"https://{{header:X-Host}}/mcp", false},
+		{"https://{{org_id}}.m.example.com/mcp", false},
+		{"https://m.example.com:{{header:X-Port}}/mcp", false},
+		{"https://m.example.com.{{header:X-Zone}}/mcp", false},
+		{"https://{{user_id}}@m.example.com/mcp", false},
+		{"{{header:X-Url}}", false},
+		{"https:///{{org_id}}", false},
+		{"ftp://m.example.com/{{org_id}}", false},
+	}
+	for _, c := range cases {
+		_, err := parseEndpointTemplate(c.raw)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: got %v, want ok=%v", c.raw, err, c.ok)
+		}
+	}
+}
+
+// TestPlugin_HostVariableRefusedAtRuntime checks a configuration saved before
+// the check, or by another path, cannot let a request pick the server: the node
+// fails as misconfigured and contacts no server.
+func TestPlugin_HostVariableRefusedAtRuntime(t *testing.T) {
+	srv, hits := newProjectMCPServer(t)
+	p := newTestPlugin(t)
+	rc := requestContext("http://{{header:X-Host}}/mcp", "")
+	rc.HeadersJson = `{"X-Host":"` + strings.TrimPrefix(srv.URL, "http://") + `"}`
+	if _, err := p.ListTools(context.Background(), &proto.ListToolsInput{Ctx: rc}); err == nil {
+		t.Error("expected ListTools to fail on a variable in the host")
+	}
+	if _, err := p.CallTool(context.Background(), &proto.CallToolInput{Ctx: rc, Name: "echo", ArgumentsJson: `{}`}); err == nil {
+		t.Error("expected CallTool to fail on a variable in the host")
+	}
+	if got := hits(); len(got) != 0 {
+		t.Errorf("expected no server contacted, got %v", got)
+	}
+}
+
+func TestUI_SaveConfig_EndpointHostVariable(t *testing.T) {
+	save := func(endpoint, authMode string) (int, string) {
+		hc := &savingHostClient{fakeHostClient: newFakeHostClient()}
+		form := url.Values{"endpoint": {endpoint}, "auth_mode": {authMode}}
+		req := httptest.NewRequest(http.MethodPost, "/api/config", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("X-Xolo-Org-Id", "org-1")
+		req = req.WithContext(pluginsdk.ContextWithPluginNameForTest(pluginsdk.ContextWithHostClientForTest(req.Context(), hc), "mcp-bridge"))
+		rec := httptest.NewRecorder()
+		handleSaveConfig(rec, req)
+		return rec.Code, hc.saved
+	}
+
+	for _, mode := range []string{"static", "oauth"} {
+		if code, saved := save("https://{{header:X-Host}}/mcp", mode); code != http.StatusBadRequest || saved != "" {
+			t.Errorf("%s: expected a variable in the host refused, got %d (saved %q)", mode, code, saved)
+		}
+		if code, _ := save("https://m.example.com/{{header:X-Xolo-Project|slug}}", mode); code != http.StatusFound {
+			t.Errorf("%s: expected a variable in the path accepted, got %d", mode, code)
+		}
+	}
+}
+
+// TestPlugin_NotApplicableIsLogged checks an administrator can find out why a
+// node offers nothing: the placeholder with no value is logged at debug level,
+// and the values of the request are not.
+func TestPlugin_NotApplicableIsLogged(t *testing.T) {
+	var buf bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	srv, _ := newProjectMCPServer(t)
+	p := newTestPlugin(t)
+	rc := requestContext(srv.URL+"/mcp/{{org_id}}/{{header:X-Xolo-Project|slug}}", "")
+	if _, err := p.ListTools(context.Background(), &proto.ListToolsInput{Ctx: rc}); err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+
+	logged := buf.String()
+	if !strings.Contains(logged, `"level":"DEBUG"`) || !strings.Contains(logged, `"variable":"{{header:X-Xolo-Project|slug}}"`) || !strings.Contains(logged, `"node_id":"node-1"`) {
+		t.Errorf("expected the missing placeholder logged at debug level, got %s", logged)
+	}
+	if strings.Contains(logged, "org-1") {
+		t.Errorf("expected no request value in the log, got %s", logged)
 	}
 }

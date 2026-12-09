@@ -15,7 +15,7 @@ const configSchemaJSON = `{
     "endpoint": {
       "type": "string",
       "title": "URL du serveur MCP",
-      "description": "Endpoint Streamable HTTP, ex: https://mcp.example.com/mcp. Variables : {{user_id}}, {{org_id}}, {{team_slug}}, {{session_id}}, {{header:Nom}} (en-têtes autorisés par XOLO_PLUGINS_HEADER_ALLOWLIST), filtre |slug. Une variable sans valeur rend le nœud inapplicable à la requête."
+      "description": "Endpoint Streamable HTTP, ex: https://mcp.example.com/mcp. Variables : {{user_id}}, {{org_id}}, {{team_slug}}, {{session_id}}, {{header:Nom}} (en-têtes autorisés par XOLO_PLUGINS_HEADER_ALLOWLIST), filtre |slug. Une variable sans valeur rend le nœud inapplicable à la requête. Les variables ne sont acceptées que dans le chemin, après l'adresse du serveur."
     },
     "authMode": {
       "type": "string",
