@@ -76,6 +76,6 @@ A rule created later applies to existing accounts at their next sign-in. Changin
 
 ## Data kept
 
-For every account a rule acted on, the table `enrollment_applications` keeps the identifiers of the rule, the organization and the account, the membership created, the enrollment date and the date the person was told. It holds no email and no claim. It is kept as long as the account and the organization exist, also after the member leaves or the rule is deleted: that is what keeps a rule from enrolling again a removed member. It goes with the account or the organization. `enrollment_pending_activations` only holds, for an hour at most, the identifier of an account a rule still has to activate.
+For every account a rule acted on, the table `enrollment_applications` keeps the identifiers of the rule, the organization and the account, the membership created, the enrollment date and the date the person was told. It holds no email and no claim. It is kept as long as the account and the organization exist, also after the member leaves or the rule is deleted: that is what keeps a rule from enrolling again a removed member. It goes with the account or the organization. `enrollment_pending_activations` only holds the identifier of an account a rule still has to activate: it goes once the account is activated, or at the latest ten minutes after the hour during which a rule may still activate it, when a sweep removes the older rows.
 
 Rules can also be managed through the [provisioning API](../exploitation/provisioning.md#business-resources).
