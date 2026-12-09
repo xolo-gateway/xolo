@@ -46,4 +46,7 @@ type EnrollmentStore interface {
 	// since the given time.
 	IsEnrollmentActivationPending(ctx context.Context, userID model.UserID, since time.Time) (bool, error)
 	ClearEnrollmentActivationPending(ctx context.Context, userID model.UserID) error
+	// PurgeEnrollmentActivationsPending forgets the accounts marked before
+	// the given time, which no rule may activate any more.
+	PurgeEnrollmentActivationsPending(ctx context.Context, before time.Time) (int64, error)
 }
