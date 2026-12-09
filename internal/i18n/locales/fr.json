@@ -1579,6 +1579,7 @@
   "plugin.mcp_bridge.auth_value.label": "Valeur d'authentification",
   "plugin.mcp_bridge.connect.denied": "L'autorisation a été refusée (%s).",
   "plugin.mcp_bridge.connect.done": "Xolo peut désormais interroger %s en votre nom. Vous pouvez fermer cette page et renouveler votre demande à l'assistant.",
+  "plugin.mcp_bridge.connect.expired_link": "Ce lien a expiré ou ne vous était pas destiné. Renouvelez votre demande à l'assistant pour en obtenir un nouveau.",
   "plugin.mcp_bridge.connect.failed": "L'autorisation n'a pas pu aboutir. Recommencez depuis le lien donné par l'assistant.",
   "plugin.mcp_bridge.connect.invalid_link": "Lien d'autorisation invalide.",
   "plugin.mcp_bridge.connect.request_after": "(%s). Vous allez être redirigé vers ce service pour vous identifier et autoriser Xolo.",

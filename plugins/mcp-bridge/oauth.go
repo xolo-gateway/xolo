@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -249,6 +250,11 @@ func (c *oauthClient) complete(ctx context.Context, host pluginsdk.HostClient, p
 	if err := saveToken(ctx, host, pluginName, pending.nodeID, userID, &stored); err != nil {
 		return nil, err
 	}
+	// The offer is used: a later link must come from a new tool call, with
+	// the node's configuration of that time.
+	if err := host.DeleteSecret(ctx, "~:"+userID, pluginName, pending.nodeID, oauthEndpointKey(userID)); err != nil {
+		slog.WarnContext(ctx, "mcp-bridge: could not discard the connect offer", slog.Any("error", err))
+	}
 	return pending, nil
 }
 
@@ -319,20 +325,62 @@ func connectURL(cfg Config, nodeID string) string {
 	}.Encode()
 }
 
+// connectOfferTTL bounds how long a connect link stays usable: the endpoint
+// it recorded may no longer be the node's once the configuration changes.
+const connectOfferTTL = time.Hour
+
+// connectOffer is the endpoint a user was asked to authorize for a node,
+// stored under oauthEndpointKey.
+type connectOffer struct {
+	Endpoint  string    `json:"endpoint"`
+	OfferedAt time.Time `json:"offered_at"`
+}
+
+// ErrConnectUnavailable reports a connect link that cannot be offered: no
+// host, no user or no node to record it for.
+var ErrConnectUnavailable = errors.New("no authorization link can be offered")
+
 // offerConnect records the endpoint of the node the user is asked to
-// authorize, and returns the link to do so.
+// authorize, and returns the link to do so. An offer of the same endpoint
+// still fresh is kept as is.
 func offerConnect(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string, cfg Config) (string, error) {
 	if host == nil || strings.TrimSpace(userID) == "" || strings.TrimSpace(nodeID) == "" {
-		return "", errors.WithStack(ErrNotAuthorized)
+		return "", errors.WithStack(ErrConnectUnavailable)
 	}
-	if err := host.SetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthEndpointKey(userID), cfg.Endpoint); err != nil {
+	key := oauthEndpointKey(userID)
+	if offer, err := readOffer(ctx, host, pluginName, nodeID, userID); err == nil && offer != nil &&
+		offer.Endpoint == cfg.Endpoint && time.Since(offer.OfferedAt) < connectOfferTTL/2 {
+		return connectURL(cfg, nodeID), nil
+	}
+	data, err := json.Marshal(connectOffer{Endpoint: cfg.Endpoint, OfferedAt: time.Now()})
+	if err != nil {
+		return "", errors.WithStack(err)
+	}
+	if err := host.SetSecret(ctx, "~:"+userID, pluginName, nodeID, key, string(data)); err != nil {
 		return "", errors.WithStack(err)
 	}
 	return connectURL(cfg, nodeID), nil
 }
 
+// readOffer returns the offer recorded for the user and the node, nil when
+// there is none or it cannot be read.
+func readOffer(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string) (*connectOffer, error) {
+	raw, found, err := host.GetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthEndpointKey(userID))
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	if !found {
+		return nil, nil
+	}
+	var offer connectOffer
+	if err := json.Unmarshal([]byte(raw), &offer); err != nil {
+		return nil, nil
+	}
+	return &offer, nil
+}
+
 // ErrUnknownConnect reports a connect link naming a node the plugin never
-// asked the user to authorize.
+// asked the user to authorize, or an offer that expired or was used.
 var ErrUnknownConnect = errors.New("no authorization was offered for this node")
 
 // connectEndpoint returns the endpoint recorded by offerConnect for the user
@@ -344,16 +392,16 @@ func connectEndpoint(ctx context.Context, host pluginsdk.HostClient, pluginName,
 	if strings.TrimSpace(userID) == "" || strings.TrimSpace(nodeID) == "" {
 		return "", nil, errors.WithStack(ErrUnknownConnect)
 	}
-	raw, found, err := host.GetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthEndpointKey(userID))
+	offer, err := readOffer(ctx, host, pluginName, nodeID, userID)
 	if err != nil {
-		return "", nil, errors.WithStack(err)
+		return "", nil, err
 	}
-	if !found {
+	if offer == nil || time.Since(offer.OfferedAt) > connectOfferTTL {
 		return "", nil, errors.WithStack(ErrUnknownConnect)
 	}
-	endpoint, err := parseEndpoint(raw)
+	endpoint, err := parseEndpoint(offer.Endpoint)
 	if err != nil {
 		return "", nil, errors.Wrap(ErrUnknownConnect, err.Error())
 	}
-	return raw, endpoint, nil
+	return offer.Endpoint, endpoint, nil
 }

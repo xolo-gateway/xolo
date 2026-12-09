@@ -74,14 +74,14 @@ func (o *oauthClient) resolveConnect(w http.ResponseWriter, r *http.Request, nod
 	host, pluginName := o.host(ctx)
 	raw, endpoint, err := connectEndpoint(ctx, host, pluginName, nodeID, userID)
 	if err != nil {
-		status := http.StatusInternalServerError
+		status, message := http.StatusInternalServerError, "plugin.mcp_bridge.connect.invalid_link"
 		if errors.Is(err, ErrUnknownConnect) {
-			status = http.StatusBadRequest
+			status, message = http.StatusBadRequest, "plugin.mcp_bridge.connect.expired_link"
 		} else {
 			slog.WarnContext(ctx, "mcp-bridge/ui: could not resolve the endpoint", slog.Any("error", err))
 		}
 		w.WriteHeader(status)
-		pd.Error = i18n.T(ctx, "plugin.mcp_bridge.connect.invalid_link")
+		pd.Error = i18n.T(ctx, message)
 		renderTempl(w, r, connectPage(pd))
 		return pd, "", false
 	}

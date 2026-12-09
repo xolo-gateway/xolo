@@ -468,3 +468,64 @@ func TestPlugin_OAuth_ConcurrentRefresh(t *testing.T) {
 		t.Fatalf("refresh must rotate exactly once, rotations=%d revoked=%v", len(as.used), as.revoked)
 	}
 }
+
+// An offer expires, and is consumed by the authorization it led to: a link
+// cannot outlive the node configuration it was given for.
+func TestPlugin_OAuth_ConnectOfferLifecycle(t *testing.T) {
+	as := newFakeAuthServer(t)
+	endpoint := as.URL + "/mcp"
+	p, ui, hc := newOAuthPlugin(t)
+	key := [4]string{"~:user-1", "mcp-bridge", "node-1", oauthEndpointKey("user-1")}
+
+	// A fresh offer of the same endpoint is not written again.
+	offerLink(t, p, "user-1", "node-1", endpoint)
+	first := hc.secrets[key]
+	offerLink(t, p, "user-1", "node-1", endpoint)
+	if hc.secrets[key] != first {
+		t.Error("a fresh offer must not be rewritten")
+	}
+
+	// An expired offer is refused, with a message asking for a new link.
+	data, _ := json.Marshal(connectOffer{Endpoint: endpoint, OfferedAt: time.Now().Add(-connectOfferTTL - time.Minute)})
+	hc.secrets[key] = string(data)
+	rec := uiRequest(t, ui, http.MethodGet, "/connect?nodeId=node-1", "user-1", nil)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "expiré") {
+		t.Fatalf("expected an expired offer to be refused, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// A new tool call offers again; once authorized, the offer is gone.
+	authorize(t, p, ui, "user-1", "node-1", endpoint)
+	if _, found := hc.secrets[key]; found {
+		t.Error("the offer must be discarded once the authorization is stored")
+	}
+	if rec := uiRequest(t, ui, http.MethodGet, "/connect?nodeId=node-1", "user-1", nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("expected a used offer to be refused, got %d", rec.Code)
+	}
+}
+
+// Without a user or a host to record the offer, the tool still tells the
+// model the user must authorize, without a link.
+func TestPlugin_OAuth_ConnectWithoutOffer(t *testing.T) {
+	as := newFakeAuthServer(t)
+	endpoint := as.URL + "/mcp"
+
+	withHost, _, _ := newOAuthPlugin(t)
+	noHost := &Plugin{}
+	t.Cleanup(noHost.Close)
+
+	for name, tc := range map[string]struct {
+		p      *Plugin
+		userID string
+	}{
+		"no user": {withHost, ""},
+		"no host": {noHost, "user-1"},
+	} {
+		out, err := tc.p.CallTool(context.Background(), &proto.CallToolInput{Ctx: oauthRequestContext(endpoint, tc.userID), Name: connectToolName, ArgumentsJson: "{}"})
+		if err != nil {
+			t.Fatalf("%s: CallTool: %+v", name, err)
+		}
+		if out.IsError || strings.Contains(out.ResultText, "/connect") || !strings.Contains(out.ResultText, "autoriser") {
+			t.Errorf("%s: unexpected answer %+v", name, out)
+		}
+	}
+}

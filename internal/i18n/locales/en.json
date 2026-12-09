@@ -1579,6 +1579,7 @@
   "plugin.mcp_bridge.auth_value.label": "Authentication value",
   "plugin.mcp_bridge.connect.denied": "Authorization was denied (%s).",
   "plugin.mcp_bridge.connect.done": "Xolo can now query %s on your behalf. You can close this page and repeat your request to the assistant.",
+  "plugin.mcp_bridge.connect.expired_link": "This link has expired or was not given to you. Ask the assistant again to get a new one.",
   "plugin.mcp_bridge.connect.failed": "The authorization could not be completed. Start again from the link given by the assistant.",
   "plugin.mcp_bridge.connect.invalid_link": "Invalid authorization link.",
   "plugin.mcp_bridge.connect.request_after": "(%s). You will be redirected to this service to sign in and authorize Xolo.",
