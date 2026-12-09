@@ -47,7 +47,8 @@ see [GOVERNANCE.md](GOVERNANCE.md).
 
 The second contributor seat and the user seat on the board are vacant.
 
-Consortium members: Cadoles, BeeWii.
+Consortium members: [Cadoles](https://www.cadoles.com),
+[BeeWii](https://beewii.fr).
 
 To join the association, or for any question about the trademark, write to
 wpetit@cadoles.com.

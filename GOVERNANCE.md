@@ -24,7 +24,8 @@ It gathers its members in three colleges:
 
 - **Consortium members**: companies that contribute substantially and
   durably to Xolo and have signed the partnership agreement that binds them.
-  The founding members are [Cadoles](https://www.cadoles.com) and BeeWii.
+  The founding members are [Cadoles](https://www.cadoles.com) and
+  [BeeWii](https://beewii.fr).
 - **Contributor members**: individuals who contribute to the project,
   maintainers and committers among them.
 - **User members**: individuals or organizations that use Xolo or support
