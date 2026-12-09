@@ -539,6 +539,15 @@ aucune lecture ne cherche dans un autre périmètre. Les identifiants vides ou
 composés uniquement d'espaces sont refusés (`InvalidArgument`), sans normalisation.
 Une valeur secrète vide reste autorisée.
 
+Le serveur sait quel plugin l'appelle : chacun joint le service hôte par sa propre
+connexion, liée au nom qu'il a déclaré dans `Describe` au chargement. Un appel à
+`GetSecret`, `SetSecret`, `DeleteSecret`, `GetConfig` ou `SaveConfig` dont le
+`plugin_name` n'est pas celui du plugin appelant est refusé (`PermissionDenied`) et
+journalisé côté serveur : un plugin n'atteint que ses propres secrets et sa propre
+configuration. `EmitEvent` n'est pas refusé, mais la source de l'événement et le
+préfixe de son type sont toujours ceux du plugin appelant. Passer à ces méthodes le
+nom déclaré dans `Describe`, le même que celui donné à `pluginsdk.ServeWithUI`.
+
 Pour la configuration d'un nœud, utiliser `RequestContext.SecretScopeId`, qui suit
 le propriétaire du graphe lors des appels imbriqués, et `RequestContext.NodeId`.
 `OrgId` reste le contexte de résolution des modèles, des quotas et des événements.
@@ -570,8 +579,10 @@ Avant cette mise à niveau :
 Les secrets historiquement écrasés ne sont pas récupérables par cette migration.
 Les autorisations OAuth qui avaient été enregistrées sous un périmètre
 d'organisation doivent être renouvelées depuis le profil : aucun repli de lecture
-ne les récupère. Les plugins installés restent des composants de confiance ; ce
-correctif ne constitue pas une autorisation des RPC face à un binaire malveillant.
+ne les récupère. Les plugins installés restent des composants de confiance : le
+service hôte lie chaque appel au plugin appelant, mais pas encore au périmètre de la
+requête en cours, si bien qu'un plugin peut toujours nommer le `scope_id` d'une
+autre organisation pour ses propres secrets.
 
 ## Protocole version 3 : corps de requête transmis une seule fois
 

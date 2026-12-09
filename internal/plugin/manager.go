@@ -435,7 +435,9 @@ func (m *Manager) loadPlugin(ctx context.Context, binaryPath string, accept func
 // Returns 0 if the plugin has no HTTP UI or if initialization fails.
 func (m *Manager) initialize(ctx context.Context, client proto.XoloPluginClient, broker *goplugin.GRPCBroker, pluginName string) uint32 {
 	brokerID := broker.NextId()
-	hostSvc := m.hostService
+	// Each plugin gets the host service bound to its own name, so it can only
+	// reach its own secrets and UI config.
+	hostSvc := m.hostService.boundTo(pluginName)
 
 	// AcceptAndServe blocks until the plugin connects, so it must run in a goroutine.
 	// We call it before client.Initialize so the listener is ready when the plugin

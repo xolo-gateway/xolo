@@ -12,6 +12,11 @@ import (
 )
 
 // HostClient is the interface plugins use to interact with Xolo's XoloHostService gRPC.
+//
+// The host binds each plugin's connection to the name the plugin returned from
+// Describe: the pluginName given to GetConfig, SaveConfig and the secret
+// methods must be that name, or the host refuses the call with
+// codes.PermissionDenied.
 type HostClient interface {
 	GetConfig(ctx context.Context, orgID, pluginName string) (string, error)
 	SaveConfig(ctx context.Context, orgID, pluginName, configJSON string) error
