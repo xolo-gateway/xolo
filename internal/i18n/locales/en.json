@@ -1577,6 +1577,7 @@
   "plugin.mcp_bridge.auth_value.configured": "A value is already configured for this node. Leave empty to keep it.",
   "plugin.mcp_bridge.auth_value.help": "e.g. a Bearer token. Stored separately, never displayed.",
   "plugin.mcp_bridge.auth_value.label": "Authentication value",
+  "plugin.mcp_bridge.connect.changed": "The server to authorize has changed since this page was shown. Check it below before authorizing.",
   "plugin.mcp_bridge.connect.denied": "Authorization was denied (%s).",
   "plugin.mcp_bridge.connect.done": "Xolo can now query %s on your behalf. You can close this page and repeat your request to the assistant.",
   "plugin.mcp_bridge.connect.expired_link": "This link has expired or was not given to you. Ask the assistant again to get a new one.",

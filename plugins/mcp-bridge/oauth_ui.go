@@ -18,6 +18,9 @@ type connectPageData struct {
 	Host     string
 	Done     bool
 	Error    string
+	// Changed tells the user the server to authorize is no longer the one
+	// the page showed them.
+	Changed bool
 }
 
 // handleConnect asks the user to confirm the authorization: the link comes
@@ -41,6 +44,14 @@ func (o *oauthClient) handleStartConnect(w http.ResponseWriter, r *http.Request)
 	}
 	pd, userID, ok := o.resolveConnect(w, r, r.FormValue("nodeId"))
 	if !ok {
+		return
+	}
+	// The user consented to the server the page showed: if the offer changed
+	// since, they confirm the new one first.
+	if r.FormValue("endpoint") != pd.Endpoint {
+		w.WriteHeader(http.StatusConflict)
+		pd.Changed = true
+		renderTempl(w, r, connectPage(pd))
 		return
 	}
 	publicBaseURL := r.Header.Get("X-Xolo-Public-Base-URL")
@@ -74,7 +85,7 @@ func (o *oauthClient) resolveConnect(w http.ResponseWriter, r *http.Request, nod
 	host, pluginName := o.host(ctx)
 	raw, endpoint, err := connectEndpoint(ctx, host, pluginName, nodeID, userID)
 	if err != nil {
-		status, message := http.StatusInternalServerError, "plugin.mcp_bridge.connect.invalid_link"
+		status, message := http.StatusInternalServerError, "plugin.mcp_bridge.connect.failed"
 		if errors.Is(err, ErrUnknownConnect) {
 			status, message = http.StatusBadRequest, "plugin.mcp_bridge.connect.expired_link"
 		} else {

@@ -32,8 +32,16 @@ templ connectPage(pd connectPageData) {
 					}
 				}
 			} else {
+				if pd.Changed {
+					@alert.Alert(alert.Props{Variant: alert.VariantDefault}) {
+						@alert.Description() {
+							{ i18n.T(ctx, "plugin.mcp_bridge.connect.changed") }
+						}
+					}
+				}
 				<form method="POST" action="connect" class="space-y-4">
 					<input type="hidden" name="nodeId" value={ pd.NodeID }/>
+					<input type="hidden" name="endpoint" value={ pd.Endpoint }/>
 					@card.Card() {
 						@card.Content() {
 							<p class="text-sm pt-6">

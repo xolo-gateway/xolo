@@ -1577,6 +1577,7 @@
   "plugin.mcp_bridge.auth_value.configured": "Une valeur est déjà configurée pour ce nœud. Laisser vide pour la conserver.",
   "plugin.mcp_bridge.auth_value.help": "ex: jeton Bearer. Stockée séparément, jamais affichée.",
   "plugin.mcp_bridge.auth_value.label": "Valeur d'authentification",
+  "plugin.mcp_bridge.connect.changed": "Le serveur à autoriser a changé depuis l'affichage de cette page. Vérifiez-le ci-dessous avant d'autoriser.",
   "plugin.mcp_bridge.connect.denied": "L'autorisation a été refusée (%s).",
   "plugin.mcp_bridge.connect.done": "Xolo peut désormais interroger %s en votre nom. Vous pouvez fermer cette page et renouveler votre demande à l'assistant.",
   "plugin.mcp_bridge.connect.expired_link": "Ce lien a expiré ou ne vous était pas destiné. Renouvelez votre demande à l'assistant pour en obtenir un nouveau.",

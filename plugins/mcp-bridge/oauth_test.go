@@ -191,7 +191,7 @@ func authorize(t *testing.T, p *Plugin, ui http.Handler, userID, nodeID, endpoin
 		t.Fatalf("connect page: %d %s", rec.Code, rec.Body.String())
 	}
 
-	rec := uiRequest(t, ui, http.MethodPost, "/connect", userID, url.Values{"nodeId": {nodeID}})
+	rec := uiRequest(t, ui, http.MethodPost, "/connect", userID, url.Values{"nodeId": {nodeID}, "endpoint": {endpoint}})
 	if rec.Code != http.StatusFound {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
 	}
@@ -339,7 +339,7 @@ func TestPlugin_OAuth_CallbackOfAnotherUserIsRejected(t *testing.T) {
 	offerLink(t, p, "user-1", "node-1", endpoint)
 	offered := len(hc.secrets)
 
-	rec := uiRequest(t, ui, http.MethodPost, "/connect", "user-1", url.Values{"nodeId": {"node-1"}})
+	rec := uiRequest(t, ui, http.MethodPost, "/connect", "user-1", url.Values{"nodeId": {"node-1"}, "endpoint": {endpoint}})
 	res, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Get(rec.Header().Get("Location"))
 	if err != nil {
 		t.Fatalf("authorize: %v", err)
@@ -395,7 +395,13 @@ func TestPlugin_OAuth_ConnectIgnoresRequestEndpoint(t *testing.T) {
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), target.URL) || !strings.Contains(rec.Body.String(), endpoint) {
 		t.Fatalf("connect page: %d %s", rec.Code, rec.Body.String())
 	}
+	// A forged endpoint posted is never a target: it only differs from the
+	// offer, so the page asks to confirm the offered server again.
 	rec = uiRequest(t, ui, http.MethodPost, "/connect", "user-1", url.Values{"nodeId": {"node-1"}, "endpoint": {forged}})
+	if rec.Code != http.StatusConflict || strings.Contains(rec.Body.String(), target.URL) || !strings.Contains(rec.Body.String(), endpoint) {
+		t.Fatalf("start with a forged endpoint: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = uiRequest(t, ui, http.MethodPost, "/connect", "user-1", url.Values{"nodeId": {"node-1"}, "endpoint": {endpoint}})
 	if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), as.URL+"/authorize?") {
 		t.Fatalf("start: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
@@ -527,5 +533,34 @@ func TestPlugin_OAuth_ConnectWithoutOffer(t *testing.T) {
 		if out.IsError || strings.Contains(out.ResultText, "/connect") || !strings.Contains(out.ResultText, "autoriser") {
 			t.Errorf("%s: unexpected answer %+v", name, out)
 		}
+	}
+}
+
+// The user authorizes the server the page showed them: when the offer was
+// replaced since, the start is refused and the new server shown instead.
+func TestPlugin_OAuth_ConnectOfferChangedSinceShown(t *testing.T) {
+	first, second := newFakeAuthServer(t), newFakeAuthServer(t)
+	p, ui, _ := newOAuthPlugin(t)
+
+	link := offerLink(t, p, "user-1", "node-1", first.URL+"/mcp")
+	if rec := uiRequest(t, ui, http.MethodGet, link, "user-1", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), first.URL) {
+		t.Fatalf("connect page: %d %s", rec.Code, rec.Body.String())
+	}
+	// The node is repointed and the user asks the assistant again.
+	offerLink(t, p, "user-1", "node-1", second.URL+"/mcp")
+
+	rec := uiRequest(t, ui, http.MethodPost, "/connect", "user-1", url.Values{"nodeId": {"node-1"}, "endpoint": {first.URL + "/mcp"}})
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), second.URL) || !strings.Contains(rec.Body.String(), "a changé") {
+		t.Fatalf("expected the changed server to be shown, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// An internal failure is not worded as an invalid link.
+func TestPlugin_OAuth_ConnectWithoutHost(t *testing.T) {
+	p, ui, _ := newOAuthPlugin(t)
+	p.oauthClient().host = func(context.Context) (pluginsdk.HostClient, string) { return nil, "mcp-bridge" }
+	rec := uiRequest(t, ui, http.MethodGet, "/connect?nodeId=node-1", "user-1", nil)
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "invalide") {
+		t.Fatalf("expected a neutral internal error, got %d %s", rec.Code, rec.Body.String())
 	}
 }

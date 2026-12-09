@@ -1577,6 +1577,7 @@
   "plugin.mcp_bridge.auth_value.configured": "Ya hay un valor configurado para este nodo. Déjelo vacío para conservarlo.",
   "plugin.mcp_bridge.auth_value.help": "p. ej. un token Bearer. Se almacena por separado y nunca se muestra.",
   "plugin.mcp_bridge.auth_value.label": "Valor de autenticación",
+  "plugin.mcp_bridge.connect.changed": "El servidor que se va a autorizar ha cambiado desde que se mostró esta página. Compruébelo a continuación antes de autorizar.",
   "plugin.mcp_bridge.connect.denied": "Se denegó la autorización (%s).",
   "plugin.mcp_bridge.connect.done": "Xolo ahora puede consultar %s en su nombre. Puede cerrar esta página y repetir su solicitud al asistente.",
   "plugin.mcp_bridge.connect.expired_link": "Este enlace ha caducado o no estaba destinado a usted. Vuelva a preguntar al asistente para obtener uno nuevo.",
