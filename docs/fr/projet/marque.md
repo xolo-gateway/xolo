@@ -15,10 +15,13 @@ La marque verbale **Xolo** et le logo Xolo (les fichiers sous
 `internal/http/handler/webui/common/assets/` : `logo.svg`, `banner.svg`,
 `favicon.svg` et leurs variantes bitmap) sont déposés en France auprès de
 l'INPI, sous les numéros 5295297 pour la marque verbale et 5295272 pour le
-logo. Ils sont détenus par William Petit, mainteneur principal, jusqu'à la
-création d'une association destinée à porter le projet, à laquelle les
-marques seront alors cédées. Cette politique sera mise à jour ce jour-là ;
-les permissions ci-dessous seront reprises telles quelles.
+logo. Ils sont détenus par William Petit, qui les a déposés pour le compte du
+projet et s'est engagé de manière irrévocable à les céder, pour un euro
+symbolique, à l'association Xolo qui porte désormais le projet (voir
+[GOVERNANCE.md](../../../GOVERNANCE.md)). La cession est signée une fois
+l'acquisition approuvée par l'assemblée générale de l'association. Cette
+politique sera mise à jour ce jour-là ; les permissions ci-dessous seront
+reprises telles quelles.
 
 ## Ce que vous pouvez faire sans demander
 
@@ -81,7 +84,8 @@ utilisateurs sur ce qui est officiel, signalez-le via le contact indiqué dans
 
 ## Évolution de cette politique
 
-Cette politique peut être assouplie à tout moment. La rendre plus stricte
-suit le processus de RFC de [GOVERNANCE.md](../../../GOVERNANCE.md), avec la
+La politique de marque est adoptée par le conseil d'administration de
+l'association Xolo. Elle peut être assouplie à tout moment. La rendre plus
+stricte suit le processus de RFC de [GOVERNANCE.md](../../../GOVERNANCE.md), avec la
 période de commentaires de trente jours, et ne s'applique jamais
 rétroactivement aux usages autorisés au moment où ils ont commencé.

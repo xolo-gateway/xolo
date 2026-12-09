@@ -15,10 +15,12 @@ The word mark **Xolo** and the Xolo logo (the files under
 `internal/http/handler/webui/common/assets/`: `logo.svg`, `banner.svg`,
 `favicon.svg` and their bitmap variants) are registered in France with the
 INPI, under filing numbers 5295297 for the word mark and 5295272 for the
-logo. They are held by William Petit, the lead maintainer, until an
-association is created to carry the project, at which point the marks will
-be transferred to it. This policy will be updated on that day; the permissions
-below will carry over unchanged.
+logo. They are held by William Petit, who filed them on behalf of the
+project and has irrevocably promised to transfer them, for a symbolic euro,
+to the Xolo association that now carries the project (see
+[GOVERNANCE.md](GOVERNANCE.md)). The transfer is signed once the
+association's general assembly has approved it. This policy will be updated
+on that day; the permissions below will carry over unchanged.
 
 ## What you may do without asking
 
@@ -73,7 +75,7 @@ official, tell us through the contact in [MAINTAINERS.md](MAINTAINERS.md).
 
 ## Changes to this policy
 
-This policy may be relaxed at any time. Making it stricter follows the RFC
-process in [GOVERNANCE.md](GOVERNANCE.md), with the thirty-day comment
-period, and never applies retroactively to uses that were allowed when they
-started.
+The trademark policy is adopted by the board of the Xolo association. It may
+be relaxed at any time. Making it stricter follows the RFC process in
+[GOVERNANCE.md](GOVERNANCE.md), with the thirty-day comment period, and never
+applies retroactively to uses that were allowed when they started.

@@ -23,9 +23,10 @@ mais n'est pas exigée.
 
 ## Qui traite les signalements
 
-Les signalements sont traités par les mainteneurs listés dans
-[MAINTAINERS.md](../../../MAINTAINERS.md), sous la responsabilité du
-mainteneur principal. Les informations relatives à une vulnérabilité non
+Les signalements sont traités par l'équipe sécurité listée dans
+[MAINTAINERS.md](../../../MAINTAINERS.md), qui comprend au moins un
+représentant habilité de chaque membre du consortium de l'association Xolo.
+Les informations relatives à une vulnérabilité non
 publiée sont confidentielles et restent sous embargo jusqu'à la publication
 de l'avis ; elles ne sont jamais utilisées ni mentionnées, commercialement
 ou autrement, avant divulgation.
