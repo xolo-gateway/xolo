@@ -233,6 +233,19 @@ func (s *Store) ClearEnrollmentActivationPending(ctx context.Context, userID mod
 	})
 }
 
+// PurgeEnrollmentActivationsPending implements port.EnrollmentStore.
+func (s *Store) PurgeEnrollmentActivationsPending(ctx context.Context, before time.Time) (int64, error) {
+	var purged int64
+	err := s.withRetry(ctx, true, func(ctx context.Context, db *gorm.DB) error {
+		result := db.Where("created_at < ?", before).
+			Where(notFrozen("enrollment_pending_activations", "enrollment_pending_activations")).
+			Delete(&EnrollmentPendingActivation{})
+		purged = result.RowsAffected
+		return errors.WithStack(result.Error)
+	})
+	return purged, err
+}
+
 func wrapEnrollmentRules(rows []*EnrollmentRule) []model.EnrollmentRule {
 	rules := make([]model.EnrollmentRule, 0, len(rows))
 	for _, r := range rows {

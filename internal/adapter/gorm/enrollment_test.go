@@ -12,6 +12,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/service"
+	gormpkg "gorm.io/gorm"
 )
 
 const enrollmentIssuer = "https://id.example.test/"
@@ -697,5 +698,34 @@ func TestEnrollmentReportsAStaleAccount(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, stale)
 		})
+	})
+}
+
+// An account a rule may no longer activate is forgotten, unless its scope is
+// frozen: the purge of the deletion removes it then.
+func TestEnrollmentActivationsPendingArePurged(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := lifecycleStore(t, db)
+		f := newEnrollmentFixture(t, store)
+		expired, recent, frozen := f.user(t, false), f.user(t, false), f.user(t, false)
+		for _, user := range []model.User{expired, recent, frozen} {
+			require.NoError(t, store.MarkEnrollmentActivationPending(ctx, user.ID()))
+		}
+		old := time.Now().Add(-2 * time.Hour)
+		require.NoError(t, db.Exec("UPDATE enrollment_pending_activations SET created_at = ? WHERE user_id IN (?, ?)", old, string(expired.ID()), string(frozen.ID())).Error)
+		_, err := store.FreezeResource(ctx, memberScope(f.tenant.ID()), string(frozen.ID()), model.MatchCondition{})
+		require.NoError(t, err)
+
+		purged, err := store.PurgeEnrollmentActivationsPending(ctx, time.Now().Add(-time.Hour))
+		require.NoError(t, err)
+		require.EqualValues(t, 1, purged)
+		var left []string
+		require.NoError(t, db.Table("enrollment_pending_activations").Order("user_id").Pluck("user_id", &left).Error)
+		want := []string{string(recent.ID()), string(frozen.ID())}
+		if want[0] > want[1] {
+			want[0], want[1] = want[1], want[0]
+		}
+		require.Equal(t, want, left)
 	})
 }
