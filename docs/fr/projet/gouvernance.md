@@ -62,7 +62,7 @@ La seule évolution de licence que le projet s'autorise est la bascule vers
 une version ultérieure de la GNU AGPL ou une licence libre garantissant des
 libertés équivalentes. Cette bascule est une décision protégée de
 l'association, et elle exige en outre l'autorisation de chaque titulaire de
-droits dont la loi requiert le consentement. Édition propriétaire et double
+droits. Édition propriétaire et double
 licence sont exclues d'emblée par les statuts de l'association : c'est sur
 cet engagement que la communauté peut construire.
 
@@ -125,15 +125,25 @@ Le TSC est l'autorité technique du projet. Il :
 
 Il compte trois sièges :
 
-- un mainteneur présenté par chaque membre du consortium ;
+- un mainteneur présenté par Cadoles ;
+- un mainteneur présenté par BeeWii ;
 - un **siège communautaire**, occupé par un mainteneur qui n'est ni salarié
-  ni dirigeant d'un membre du consortium. Il est élu par les committers et
-  les mainteneurs pour deux ans, et reste vacant tant qu'aucun mainteneur ne
-  remplit ces critères.
+  ni dirigeant d'un membre du consortium.
 
-L'entrée d'une entreprise dans le consortium ne lui donne aucun droit à un
-siège au TSC ; toute modification de la composition du comité passe par le
-processus de RFC applicable à ce document.
+Ces trois sièges forment tout le comité. L'entrée d'une entreprise dans le
+consortium ne lui donne aucun droit à un siège ; toute modification de la
+composition du comité, y compris un siège pour un nouveau membre du
+consortium, passe par le processus de RFC applicable à ce document.
+
+Le siège communautaire est élu pour deux ans par les contributeurs, au sens
+de la section Rôles. Le TSC ouvre l'élection publiquement dès qu'un
+mainteneur remplit les critères du siège, puis à chaque fin de mandat. Les
+candidatures restent ouvertes au moins quatorze jours et le vote au moins
+sept ; le candidat qui recueille le plus de voix est élu. Un siège devenu
+vacant avant la fin d'un mandat est pourvu par une nouvelle élection, pour un
+mandat complet. Tant qu'aucun mainteneur ne remplit les critères, le siège
+reste vacant ; c'est en nommant des committers et des mainteneurs extérieurs
+aux membres du consortium qu'il pourra être pourvu.
 
 Les membres initiaux ont été désignés par le conseil d'administration de
 l'association. Les membres actuels sont listés dans
@@ -146,8 +156,11 @@ client ou un concurrent du projet, et s'abstient sur toute décision qui le
 concerne directement, lui, son employeur ou un client qu'il a déclaré.
 
 Le TSC décide par consensus tacite, comme le reste du projet. Lorsque le
-consensus ne se dégage pas, il décide à la majorité de ses membres en
-fonction ; faute de majorité, la procédure de désaccord ci-dessous
+consensus ne se dégage pas, il vote. Les membres qui s'abstiennent en
+application de la règle ci-dessus ne sont pas comptés ; une décision requiert
+les voix de plus de la moitié des membres qui prennent part au vote, et au
+moins deux voix pour. À défaut, y compris lorsque les abstentions ne laissent
+qu'un seul membre en mesure de voter, la procédure de désaccord ci-dessous
 s'applique. Il publie ses décisions non confidentielles, avec leurs motifs,
 dans le dépôt du projet.
 
@@ -275,7 +288,7 @@ Les modifications substantielles passent par le processus de RFC ci-dessus,
 avec la période de commentaires de trente jours, et sont approuvées par le
 TSC. L'engagement de licence ci-dessus échappe à ce processus : c'est une
 décision protégée de l'association, qui exige en outre l'autorisation de
-chaque titulaire de droits dont la loi requiert le consentement.
+chaque titulaire de droits.
 
 Ce document reste cohérent avec les statuts de l'association et avec la
 convention de partenariat qui lie les membres du consortium. En cas de

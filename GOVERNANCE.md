@@ -60,10 +60,9 @@ proprietary edition and will not adopt dual licensing.
 The only license change the project allows itself is a switch to a later
 version of the GNU AGPL, or to a free-software license guaranteeing
 equivalent freedoms. That switch is a protected decision of the association,
-and it also requires the authorization of every rights holder whose consent
-the law requires. A proprietary edition and dual licensing are excluded
-outright by the association's statutes: that commitment is what the
-community can build on.
+and it also requires the authorization of every rights holder. A
+proprietary edition and dual licensing are excluded outright by the
+association's statutes: that commitment is what the community can build on.
 
 Plugins are a separate matter. The plugin SDK (`pkg/pluginsdk`) is
 distributed under the Apache License 2.0, and [LICENSE-EXCEPTION](LICENSE-EXCEPTION)
@@ -121,15 +120,24 @@ The TSC is the technical authority of the project. It:
 
 It has three seats:
 
-- one maintainer put forward by each consortium member;
+- one maintainer put forward by Cadoles;
+- one maintainer put forward by BeeWii;
 - one **community seat**, held by a maintainer who is neither employed by
-  nor an officer of a consortium member. The community seat is elected by the
-  committers and maintainers for two years, and stays vacant until a
-  maintainer meets these criteria.
+  nor an officer of a consortium member.
 
-Joining the consortium gives a company no right to a TSC seat; any change to
-the composition of the committee goes through the RFC process for this
-document.
+These three seats are the whole committee. Joining the consortium gives a
+company no right to a seat; any change to the composition of the committee,
+including a seat for a new consortium member, goes through the RFC process
+for this document.
+
+The community seat is elected for two years by the contributors, as defined
+under Roles. The TSC opens the election publicly as soon as a maintainer
+meets the criteria of the seat, and again at the end of each term.
+Candidacies stay open for at least fourteen days and the vote for at least
+seven; the candidate with the most votes cast is elected. A seat left vacant
+before the end of a term is filled by a new election, for a full term. Until
+a maintainer meets the criteria, the seat stays vacant; naming committers
+and maintainers outside the consortium members is how it gets filled.
 
 The initial members were designated by the association's board. Current
 members are listed in [MAINTAINERS.md](MAINTAINERS.md).
@@ -141,8 +149,11 @@ project, and abstains from a decision that directly concerns them, their
 employer or a client they declared.
 
 The TSC decides by lazy consensus, like the rest of the project. When
-consensus does not emerge, it decides by a majority of its sitting members;
-without a majority, the disagreement procedure below applies. It
+consensus does not emerge, it votes. Members who abstain under the rule above
+are not counted; a decision needs the votes of more than half of the members
+who take part, and at least two votes in favour. Without that, including
+when abstentions leave a single member able to vote, the disagreement
+procedure below applies. It
 publishes its non-confidential decisions, with their reasons, in the project
 repository.
 
@@ -263,8 +274,7 @@ the project durably inaccessible.
 Substantial changes go through the RFC process above, with the thirty-day
 comment period, and are approved by the TSC. The license commitment above is
 not subject to this process: it is a protected decision of the association,
-which also requires the authorization of every rights holder whose consent
-the law requires.
+which also requires the authorization of every rights holder.
 
 This document stays consistent with the association's statutes and with the
 partnership agreement between the consortium members. Where they conflict,
