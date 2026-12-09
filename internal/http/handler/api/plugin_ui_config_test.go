@@ -30,13 +30,15 @@ func (m *fakeHostPluginManager) HostService() *plugin.XoloHostService { return m
 // tenant holding a third one, and a host service where each organization
 // already has a plugin UI config.
 type pluginUIConfigFixture struct {
-	tenant       model.Tenant
-	orgA, orgB   model.Organization
-	foreignOrg   model.Organization
-	user         model.User
-	host         *plugin.XoloHostService
-	handler      http.Handler
-	grantedOrgID model.OrgID
+	tenant     model.Tenant
+	orgA, orgB model.Organization
+	foreignOrg model.Organization
+	user       model.User
+	host       *plugin.XoloHostService
+	handler    http.Handler
+	// perms is what the caller holds in each organization; an organization
+	// missing from it resolves to an empty set.
+	perms map[model.OrgID]rbac.PermissionSet
 }
 
 const pluginUIConfigTestPlugin = "pseudonymizer"
@@ -54,7 +56,9 @@ func newPluginUIConfigFixture(t *testing.T) *pluginUIConfigFixture {
 		host:       plugin.NewXoloHostService(nil, nil, nil, nil, ""),
 	}
 	// The user can edit the pipelines of org A only.
-	f.grantedOrgID = f.orgA.ID()
+	f.perms = map[model.OrgID]rbac.PermissionSet{
+		f.orgA.ID(): rbac.NewPermissionSet([]string{string(rbac.PermVirtualModelsWrite)}, nil),
+	}
 
 	for _, org := range []model.Organization{f.orgA, f.orgB, f.foreignOrg} {
 		if err := f.host.SeedConfig(context.Background(), string(org.ID()), pluginUIConfigTestPlugin, `{"owner":"`+org.Slug()+`"}`); err != nil {
@@ -73,11 +77,16 @@ func newPluginUIConfigFixture(t *testing.T) *pluginUIConfigFixture {
 
 func (f *pluginUIConfigFixture) do(t *testing.T, method, orgSlug, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, "/api/orgs/"+orgSlug+"/plugin-ui-config?plugin="+pluginUIConfigTestPlugin, strings.NewReader(body))
+	return f.doURL(t, method, "/api/orgs/"+orgSlug+"/plugin-ui-config?plugin="+pluginUIConfigTestPlugin, body)
+}
+
+func (f *pluginUIConfigFixture) doURL(t *testing.T, method, url, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, url, strings.NewReader(body))
 	ctx := httpCtx.SetUser(httpCtx.SetTenant(req.Context(), f.tenant), f.user)
 	ctx = httpCtx.SetPermissionResolver(ctx, func(ctx context.Context, orgID model.OrgID) (rbac.PermissionSet, error) {
-		if orgID == f.grantedOrgID {
-			return rbac.NewPermissionSet([]string{string(rbac.PermVirtualModelsWrite)}, nil), nil
+		if set, ok := f.perms[orgID]; ok {
+			return set, nil
 		}
 		return rbac.NewPermissionSet(nil, nil), nil
 	})
@@ -157,5 +166,50 @@ func TestPluginUIConfig_SeedsAndReadsBackForAnEditor(t *testing.T) {
 	}
 	if got := f.stored(t, f.orgB); got != `{"owner":"org-b"}` {
 		t.Fatalf("seeding org A touched org B: %s", got)
+	}
+}
+
+// assertEditsOrgB seeds then reads back org B's config, which the default
+// fixture user cannot edit, and fails unless both succeed.
+func (f *pluginUIConfigFixture) assertEditsOrgB(t *testing.T) {
+	t.Helper()
+	rec := f.do(t, http.MethodPut, f.orgB.Slug(), `{"configJson":"{\"threshold\":5}"}`)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("PUT: expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = f.do(t, http.MethodGet, f.orgB.Slug(), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `threshold`) {
+		t.Fatalf("GET: expected the seeded config, got %s", rec.Body.String())
+	}
+}
+
+func TestPluginUIConfig_OrganizationOwnerBypassesThePermission(t *testing.T) {
+	f := newPluginUIConfigFixture(t)
+	f.perms[f.orgB.ID()] = rbac.OwnerPermissionSet()
+
+	f.assertEditsOrgB(t)
+}
+
+func TestPluginUIConfig_PlatformAdminBypassesThePermission(t *testing.T) {
+	f := newPluginUIConfigFixture(t)
+	f.user = model.NewUser(f.tenant.ID(), "test", "admin", "admin@example.com", "Admin", true, model.PlatformRoleAdmin)
+
+	f.assertEditsOrgB(t)
+}
+
+func TestPluginUIConfig_MissingPluginParamIsRejected(t *testing.T) {
+	f := newPluginUIConfigFixture(t)
+
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		rec := f.doURL(t, method, "/api/orgs/"+f.orgA.Slug()+"/plugin-ui-config", `{"configJson":"{}"}`)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: expected 400, got %d: %s", method, rec.Code, rec.Body.String())
+		}
+	}
+	if got := f.stored(t, f.orgA); got != `{"owner":"org-a"}` {
+		t.Fatalf("a request without plugin touched the stored config: %s", got)
 	}
 }
