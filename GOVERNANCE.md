@@ -146,6 +146,21 @@ without a majority, the disagreement procedure below applies. It
 publishes its non-confidential decisions, with their reasons, in the project
 repository.
 
+## Until the first stable release
+
+Until Xolo publishes its first stable release (version 1.0.0), William Petit
+([@Bornholm](https://github.com/Bornholm)), who founded the project, remains
+its **lead maintainer** and its **release manager**.
+
+As lead maintainer, he chairs the TSC and coordinates the technical roadmap
+and the work of the maintainers, within the powers this document gives the
+TSC. As release manager, he prepares and publishes every release; each one
+still needs the approval of at least one other maintainer.
+
+Both roles end on their own with the first stable release, without a change
+to this document. The release manager role then starts rotating between the
+consortium members.
+
 ## Decision making
 
 Day-to-day decisions are made by lazy consensus, in public. A proposal
@@ -207,8 +222,9 @@ the release process, passes the automated checks, carries a version number
 and release notes, is signed or attested, and is approved by the release
 manager and at least one other maintainer.
 
-The release manager role rotates between the consortium members on a
-schedule set by the TSC.
+From the first stable release on, the release manager role rotates between
+the consortium members on a schedule set by the TSC. Until then, it is held
+by the lead maintainer (see above).
 
 A modified distribution published by anyone, consortium members included,
 must make it possible to identify its differences from the official release.

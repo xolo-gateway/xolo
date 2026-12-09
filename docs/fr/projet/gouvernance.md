@@ -151,6 +151,22 @@ fonction ; faute de majorité, la procédure de désaccord ci-dessous
 s'applique. Il publie ses décisions non confidentielles, avec leurs motifs,
 dans le dépôt du projet.
 
+## Jusqu'à la première version stable
+
+Jusqu'à la publication de la première version stable de Xolo (version
+1.0.0), William Petit ([@Bornholm](https://github.com/Bornholm)), fondateur
+du projet, en reste le **mainteneur principal** et le **release manager**.
+
+En tant que mainteneur principal, il préside le TSC et coordonne la feuille
+de route technique et le travail des mainteneurs, dans les limites des
+pouvoirs que ce document confie au TSC. En tant que release manager, il
+prépare et publie chaque version ; chacune requiert toujours l'approbation
+d'au moins un autre mainteneur.
+
+Ces deux rôles prennent fin d'eux-mêmes avec la première version stable,
+sans modification de ce document. Le rôle de release manager commence alors
+à alterner entre les membres du consortium.
+
 ## Prise de décision
 
 Les décisions courantes sont prises par consensus tacite, en public. Une
@@ -213,8 +229,9 @@ officiel, suit le processus de publication, passe les contrôles automatisés,
 porte un numéro de version et des notes de version, est signée ou attestée,
 et est approuvée par le release manager et au moins un autre mainteneur.
 
-Le rôle de release manager alterne entre les membres du consortium selon un
-calendrier fixé par le TSC.
+À partir de la première version stable, le rôle de release manager alterne
+entre les membres du consortium selon un calendrier fixé par le TSC.
+Jusque-là, il est tenu par le mainteneur principal (voir plus haut).
 
 Toute distribution modifiée publiée par quiconque, membres du consortium
 compris, doit permettre d'identifier ses différences avec la version

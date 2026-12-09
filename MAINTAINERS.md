@@ -12,6 +12,11 @@ Roles are defined in [GOVERNANCE.md](GOVERNANCE.md).
 
 Designated by the board of the Xolo association.
 
+## Lead maintainer and release manager
+
+William Petit, until the first stable release (see
+[GOVERNANCE.md](GOVERNANCE.md)).
+
 ## Security team
 
 William Petit (Cadoles) and Benjamin Gaudé (BeeWii). Reports go through the
