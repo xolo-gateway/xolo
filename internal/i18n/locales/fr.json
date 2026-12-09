@@ -182,6 +182,7 @@
   "error.forbidden_page": "Vous n'avez pas les permissions nécessaires pour accéder à cette page.",
   "error.resource_managed": "Cette ressource est gérée par le système de pilotage : elle ne peut pas être modifiée depuis cette instance.",
   "error.resource_deleting": "Cette ressource est en cours de suppression : elle ne peut plus être modifiée.",
+  "error.enrollment_org_inactive": "Cette organisation est inactive : ses règles d'inscription ne peuvent pas être approuvées.",
 
   "join.error.title": "Invitation invalide",
   "join.error.back_home": "Retour à l'accueil",

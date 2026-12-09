@@ -182,6 +182,7 @@
   "error.forbidden_page": "You do not have the permissions required to access this page.",
   "error.resource_managed": "This resource is managed by the control plane: it cannot be modified from this instance.",
   "error.resource_deleting": "This resource is being deleted: it can no longer be modified.",
+  "error.enrollment_org_inactive": "This organization is inactive: its enrollment rules can not be approved.",
 
   "join.error.title": "Invalid invitation",
   "join.error.back_home": "Back to home",

@@ -312,6 +312,10 @@ func (h *Handler) approveEnrollmentRule(w http.ResponseWriter, r *http.Request) 
 		if webcommon.RejectLocked(w, r, err) {
 			return
 		}
+		if errors.Is(err, port.ErrInvalid) {
+			webcommon.HandleError(w, r, webcommon.NewError(err.Error(), i18n.T(ctx, "error.enrollment_org_inactive"), http.StatusConflict))
+			return
+		}
 		writeResourceLookupError(ctx, w, err)
 		return
 	}

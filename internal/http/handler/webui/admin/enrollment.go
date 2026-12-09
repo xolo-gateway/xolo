@@ -77,6 +77,8 @@ func (h *Handler) approveEnrollmentRule(w http.ResponseWriter, r *http.Request) 
 	case webcommon.RejectLocked(w, r, err):
 	case errors.Is(err, port.ErrNotFound):
 		http.NotFound(w, r)
+	case errors.Is(err, port.ErrInvalid):
+		webcommon.HandleError(w, r, webcommon.NewError(err.Error(), i18n.T(ctx, "error.enrollment_org_inactive"), http.StatusConflict))
 	default:
 		webcommon.HandleError(w, r, errors.WithStack(err))
 	}

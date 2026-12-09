@@ -182,6 +182,7 @@
   "error.forbidden_page": "No tiene los permisos necesarios para acceder a esta página.",
   "error.resource_managed": "Este recurso lo gestiona el plano de control: no se puede modificar desde esta instancia.",
   "error.resource_deleting": "Este recurso se está eliminando: ya no se puede modificar.",
+  "error.enrollment_org_inactive": "Esta organización está inactiva: sus reglas de inscripción no se pueden aprobar.",
 
   "join.error.title": "Invitación no válida",
   "join.error.back_home": "Volver al inicio",
