@@ -34,7 +34,7 @@ func (p *Plugin) getHostClient() pluginsdk.HostClient {
 
 // emitBlocked émet, de façon non bloquante, un événement lorsqu'une requête est
 // bloquée hors des plages horaires autorisées.
-func (p *Plugin) emitBlocked(reqCtx *proto.RequestContext, reason string) {
+func (p *Plugin) emitBlocked(ctx context.Context, reqCtx *proto.RequestContext, reason string) {
 	hc := p.getHostClient()
 	if hc == nil {
 		return
@@ -51,7 +51,8 @@ func (p *Plugin) emitBlocked(reqCtx *proto.RequestContext, reason string) {
 		evt.UserID = reqCtx.GetUserId()
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// Keep the call's values (the host's capability) past its end.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err := hc.EmitEvent(ctx, evt); err != nil {
 			slog.Warn("time-restriction: could not emit event", slog.Any("error", err))
@@ -76,7 +77,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	}, nil
 }
 
-func (p *Plugin) PreRequest(_ context.Context, in *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
+func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
 	cfg, err := parseConfig(in.GetCtx().GetConfigJson())
 	if err != nil {
 		slog.Warn("time-restriction: failed to parse config, denying request", slog.Any("error", err))
@@ -95,7 +96,7 @@ func (p *Plugin) PreRequest(_ context.Context, in *proto.PreRequestInput) (*prot
 	}
 	if !allowed {
 		slog.Debug("time-restriction: request denied (outside allowed time slots)")
-		p.emitBlocked(in.GetCtx(), "hors des plages horaires autorisées")
+		p.emitBlocked(ctx, in.GetCtx(), "hors des plages horaires autorisées")
 		return &proto.PreRequestOutput{
 			Allowed:         false,
 			RejectionReason: "Accès refusé : hors des plages horaires autorisées.",

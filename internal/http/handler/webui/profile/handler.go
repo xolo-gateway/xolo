@@ -20,10 +20,13 @@ import (
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/profile/component"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/authz"
 	"github.com/xolo-gateway/xolo/internal/i18n"
+	"github.com/xolo-gateway/xolo/internal/plugin"
 )
 
 type pluginManagerIface interface {
-	HTTPPort(pluginName string) uint32
+	// GrantUI returns the UI port of a plugin and a capability scoped to
+	// grant, for one relayed request; see plugin.Manager.GrantUI.
+	GrantUI(pluginName string, grant plugin.ScopeGrant) (uint32, string, func())
 }
 
 type Handler struct {

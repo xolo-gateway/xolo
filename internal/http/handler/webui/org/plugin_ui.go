@@ -13,6 +13,8 @@ import (
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/locale"
 	"github.com/xolo-gateway/xolo/internal/i18n"
+	"github.com/xolo-gateway/xolo/internal/plugin"
+	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 )
 
 // servePluginUI reverse-proxies requests to a plugin's embedded HTTP server.
@@ -28,6 +30,8 @@ import (
 //   - X-Xolo-Locale        — language of the console page, as resolved by the host
 //   - X-Xolo-Node-Id       — pipeline node instance ID (from the ?nodeId= query param), used
 //     by the plugin to scope GetSecret/SetSecret calls to this node placement
+//   - X-Xolo-Host-Capability — the capability the plugin hands back to the host: the
+//     host answers it within this organization and this user only, for this request
 //
 // Redirects emitted by the plugin are rewritten to stay under the plugin's base path.
 func (h *Handler) servePluginUI(w http.ResponseWriter, r *http.Request) {
@@ -44,11 +48,6 @@ func (h *Handler) servePluginUI(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	uiPort := h.pluginManager.HTTPPort(pluginName)
-	if uiPort == 0 {
-		http.NotFound(w, r)
-		return
-	}
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
@@ -61,6 +60,21 @@ func (h *Handler) servePluginUI(w http.ResponseWriter, r *http.Request) {
 			)
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		}
+		return
+	}
+
+	// The plugin UI reaches the host for this organization and this user
+	// only: the config handed over by the editor, the node secrets of the
+	// organization and the user's personal secrets (MCP OAuth tokens).
+	uiPort, capability, release := h.pluginManager.GrantUI(pluginName, plugin.ScopeGrant{
+		OrgID:        string(org.ID()),
+		UserID:       string(user.ID()),
+		SecretScopes: []string{string(org.ID()), plugin.PersonalScope(string(user.ID()))},
+		ConfigScopes: []string{string(org.ID())},
+	})
+	defer release()
+	if uiPort == 0 {
+		http.NotFound(w, r)
 		return
 	}
 
@@ -83,6 +97,7 @@ func (h *Handler) servePluginUI(w http.ResponseWriter, r *http.Request) {
 		// Inject org context so the plugin can identify which org is making the request.
 		req.Header.Set("X-Xolo-Org-Id", string(org.ID()))
 		req.Header.Set("X-Xolo-Secret-Scope-Id", string(org.ID()))
+		req.Header.Set(pluginsdk.CapabilityHeader, capability)
 		// Inject the mount base path so the plugin can build correct relative/absolute URLs.
 		req.Header.Set("X-Xolo-Plugin-Base-Path", pluginBasePath+"/")
 		// The user and the public URL are always set, never forwarded from the

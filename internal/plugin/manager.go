@@ -29,6 +29,9 @@ type PluginEntry struct {
 	HTTPPort      uint32
 	binaryPath    string
 	lastRestartAt time.Time // zero if never restarted
+	// capabilities are those issued to this process: the host answers it
+	// only for the calls they were issued for.
+	capabilities *capabilities
 }
 
 // Manager discovers and manages plugin subprocess lifecycles.
@@ -255,6 +258,23 @@ func (m *Manager) HTTPPort(pluginName string) uint32 {
 	return 0
 }
 
+// GrantUI returns the HTTP UI port of a named plugin and a capability scoped
+// to grant, for one request relayed to that UI: the host answers the plugin's
+// UI handler within grant only. release ends the request; the capability stays
+// valid a short while after. The port is 0, with nothing to release, if the
+// plugin has no HTTP UI or is not loaded.
+func (m *Manager) GrantUI(pluginName string, grant ScopeGrant) (uint32, string, func()) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, e := range m.plugins {
+		if e.Descriptor.Name == pluginName && e.HTTPPort != 0 && e.capabilities != nil {
+			token, release := e.capabilities.issue(grant)
+			return e.HTTPPort, token, release
+		}
+	}
+	return 0, "", func() {}
+}
+
 // Shutdown terminates all plugin subprocesses gracefully.
 func (m *Manager) Shutdown() {
 	m.mu.Lock()
@@ -375,12 +395,15 @@ func (m *Manager) loadPlugin(ctx context.Context, binaryPath string, accept func
 	pluginCmd.Env = m.pluginEnv(ctx)
 	bindToServer(pluginCmd)
 
+	// Every call to the plugin carrying a request context hands it a
+	// capability scoped to that request, the only one its host service answers.
+	caps := newCapabilities()
 	client := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig:  pluginsdk.HandshakeConfig,
 		Plugins:          pluginsdk.PluginMap,
 		Cmd:              pluginCmd,
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
-		GRPCDialOptions:  pluginsdk.GRPCDialOptions(m.maxMessageSize),
+		GRPCDialOptions:  append(pluginsdk.GRPCDialOptions(m.maxMessageSize), grpc.WithChainUnaryInterceptor(caps.interceptor)),
 		Logger: hclog.New(&hclog.LoggerOptions{
 			Name:   filepath.Base(binaryPath),
 			Level:  slogLevelToHCLog(ctx),
@@ -420,24 +443,26 @@ func (m *Manager) loadPlugin(ctx context.Context, binaryPath string, accept func
 		}
 	}
 
-	httpPort := m.initialize(ctx, grpcClient, bundle.Broker, desc.Name)
+	httpPort := m.initialize(ctx, grpcClient, bundle.Broker, desc.Name, caps)
 
 	return &PluginEntry{
-		Descriptor: desc,
-		Client:     grpcClient,
-		gopClient:  client,
-		HTTPPort:   httpPort,
-		binaryPath: binaryPath,
+		Descriptor:   desc,
+		Client:       grpcClient,
+		gopClient:    client,
+		HTTPPort:     httpPort,
+		binaryPath:   binaryPath,
+		capabilities: caps,
 	}, nil
 }
 
 // initialize calls Initialize on the plugin via the broker mechanism.
 // Returns 0 if the plugin has no HTTP UI or if initialization fails.
-func (m *Manager) initialize(ctx context.Context, client proto.XoloPluginClient, broker *goplugin.GRPCBroker, pluginName string) uint32 {
+func (m *Manager) initialize(ctx context.Context, client proto.XoloPluginClient, broker *goplugin.GRPCBroker, pluginName string, caps *capabilities) uint32 {
 	brokerID := broker.NextId()
-	// Each plugin gets the host service bound to its own name, so it can only
-	// reach its own secrets and UI config.
-	hostSvc := m.hostService.boundTo(pluginName)
+	// Each plugin gets the host service bound to its own name and to the
+	// capabilities issued to it, so it can only reach its own data, for the
+	// call it is serving.
+	hostSvc := m.hostService.boundTo(pluginName, caps)
 
 	// AcceptAndServe blocks until the plugin connects, so it must run in a goroutine.
 	// We call it before client.Initialize so the listener is ready when the plugin

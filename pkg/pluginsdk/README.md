@@ -70,7 +70,22 @@ including while running organization graphs. There is no fallback scope.
 
 Rebuild and ship the host and all plugins together when upgrading this contract
 (`scope_id` in secret RPCs and `secret_scope_id` in `RequestContext`).
-The handshake protocol is version 3; older binaries are rejected.
+The handshake protocol is version 4; older binaries are rejected.
+
+## Host capability
+
+The host answers a plugin only for the call it is serving, within the scopes of
+that call: its organization, its user, the secret scope of its graph and the
+user's personal scope. Every call of the host to the plugin, and every request
+relayed to its UI, carries a capability that the SDK hands back on each call to
+the host. A call outside these scopes, naming another plugin, or without a
+capability is refused with `codes.PermissionDenied`.
+
+Call the host with the context of the call being served, or one derived from
+it. Work that outlives the call, such as an event emitted in a goroutine, must
+keep that context's values with `context.WithoutCancel(ctx)`, never
+`context.Background()`. The capability stays valid for 30 seconds after the call
+has returned.
 
 ## Request payload
 

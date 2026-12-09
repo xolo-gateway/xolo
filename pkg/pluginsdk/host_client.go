@@ -15,7 +15,10 @@ import (
 //
 // The host binds each plugin's connection to the name the plugin returned from
 // Describe: the pluginName given to GetConfig, SaveConfig and the secret
-// methods must be that name, or the host refuses the call with
+// methods must be that name. It also answers only for the call the plugin is
+// serving, within its scopes: pass the context of that call, or one derived
+// from it with context.WithoutCancel for work that outlives it (see
+// CapabilityMetadataKey). Otherwise the host refuses the call with
 // codes.PermissionDenied.
 type HostClient interface {
 	GetConfig(ctx context.Context, orgID, pluginName string) (string, error)

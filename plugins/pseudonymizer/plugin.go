@@ -67,7 +67,7 @@ func (p *Plugin) getHostClient() pluginsdk.HostClient {
 
 // emitEvent émet un événement de façon non bloquante (l'appel gRPC vers l'hôte
 // ne doit pas ralentir le traitement de la requête).
-func (p *Plugin) emitEvent(evt pluginsdk.Event) {
+func (p *Plugin) emitEvent(ctx context.Context, evt pluginsdk.Event) {
 	hc := p.getHostClient()
 	if hc == nil {
 		return
@@ -75,7 +75,8 @@ func (p *Plugin) emitEvent(evt pluginsdk.Event) {
 	p.emitting.Add(1)
 	go func() {
 		defer p.emitting.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// Keep the call's values (the host's capability) past its end.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err := hc.EmitEvent(ctx, evt); err != nil {
 			slog.Warn("pseudonymizer: could not emit event", slog.Any("error", err))
@@ -125,7 +126,7 @@ func (p *Plugin) passthroughOnError(ctx context.Context, in *proto.PreRequestInp
 	if err != nil {
 		attrs["error"] = err.Error()
 	}
-	p.emitEvent(pluginsdk.Event{
+	p.emitEvent(ctx, pluginsdk.Event{
 		PluginName: "pseudonymizer",
 		OrgID:      in.GetCtx().GetOrgId(),
 		UserID:     in.GetCtx().GetUserId(),
@@ -264,7 +265,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		// Fail-closed: a hash strategy without a usable key cannot protect
 		// anything, so the request is refused rather than forwarded in clear.
 		slog.WarnContext(ctx, "pseudonymizer: request blocked, anonymization options unavailable", slog.Any("error", err))
-		p.emitEvent(pluginsdk.Event{
+		p.emitEvent(ctx, pluginsdk.Event{
 			PluginName: "pseudonymizer",
 			OrgID:      in.GetCtx().GetOrgId(),
 			UserID:     in.GetCtx().GetUserId(),
@@ -291,7 +292,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		// appearance: a placeholder kept from an earlier turn may then be
 		// restored to another entity (#56).
 		slog.WarnContext(ctx, "pseudonymizer: placeholder indexes follow the order of appearance, no index key", slog.Any("error", err))
-		p.emitEvent(pluginsdk.Event{
+		p.emitEvent(ctx, pluginsdk.Event{
 			PluginName: "pseudonymizer",
 			OrgID:      in.GetCtx().GetOrgId(),
 			UserID:     in.GetCtx().GetUserId(),
@@ -352,7 +353,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			return
 		}
 		report := &anonymizer.VerificationReport{Leaks: slices.Collect(maps.Values(observedLeaks))}
-		emitLeakEvent(in, report, leakAction(reqOut), p.getHostClient())
+		emitLeakEvent(ctx, in, report, leakAction(reqOut), p.getHostClient())
 	}()
 
 	// detectKept expose la détection en lecture seule sur laquelle s'appuient les
@@ -450,7 +451,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			messages[i][fieldToolCalls] = calls
 		}
 		if err != nil {
-			if out := handleVerificationError(in, err, p.getHostClient()); out != nil {
+			if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 				return out, nil
 			}
 			slog.WarnContext(ctx, "pseudonymizer: failed to anonymize tool calls",
@@ -470,7 +471,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		case string:
 			result, err := anonymize(c)
 			if err != nil {
-				if out := handleVerificationError(in, err, p.getHostClient()); out != nil {
+				if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 					return out, nil
 				}
 				slog.WarnContext(ctx, "pseudonymizer: failed to anonymize string content", slog.Any("error", err))
@@ -500,7 +501,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					text, _ := partMap["text"].(string)
 					result, err := anonymize(text)
 					if err != nil {
-						if out := handleVerificationError(in, err, p.getHostClient()); out != nil {
+						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil
 						}
 						slog.WarnContext(ctx, "pseudonymizer: failed to anonymize text part", slog.Any("error", err))
@@ -591,7 +592,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					// unpaired id. What cannot be read is replaced in place.
 					updated, err := anonymizeToolPart(partMap, anonymizeText)
 					if err != nil {
-						if out := handleVerificationError(in, err, p.getHostClient()); out != nil {
+						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil
 						}
 						slog.WarnContext(ctx, "pseudonymizer: failed to anonymize tool part",
@@ -629,7 +630,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 
 					result, err := anonymize(text)
 					if err != nil {
-						if out := handleVerificationError(in, err, p.getHostClient()); out != nil {
+						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil
 						}
 						// An attachment whose text could not be anonymized must
@@ -699,7 +700,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	// analyzed. Under the "block" policy the request is refused rather than
 	// answered from a silently amputated prompt.
 	if len(removedParts) > 0 && cfg.UnsupportedAttachments == "block" {
-		p.emitBlockedAttachmentsEvent(in, removedParts)
+		p.emitBlockedAttachmentsEvent(ctx, in, removedParts)
 		slog.InfoContext(ctx, "pseudonymizer: request blocked, attachments cannot be pseudonymized",
 			slog.Int("attachments", len(removedParts)),
 		)
@@ -773,7 +774,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			// content that survived, pseudonymized or not.
 			message = "Pièce(s) jointe(s) non pseudonymisable(s) retirée(s)"
 		}
-		p.emitEvent(pluginsdk.Event{
+		p.emitEvent(ctx, pluginsdk.Event{
 			PluginName: "pseudonymizer",
 			OrgID:      in.GetCtx().GetOrgId(),
 			UserID:     in.GetCtx().GetUserId(),
@@ -795,7 +796,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	// A content whose anonymization failed was forwarded as is: say so, since
 	// nothing in the request itself tells the administrator the filter gave up.
 	if anonymizeFailures > 0 {
-		p.emitEvent(pluginsdk.Event{
+		p.emitEvent(ctx, pluginsdk.Event{
 			PluginName: "pseudonymizer",
 			OrgID:      in.GetCtx().GetOrgId(),
 			UserID:     in.GetCtx().GetUserId(),
@@ -814,7 +815,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	// Informational: the invention was reported on the turn that produced it,
 	// and the client sends its history back on every turn.
 	if neutralizedPlaceholders > 0 {
-		p.emitEvent(pluginsdk.Event{
+		p.emitEvent(ctx, pluginsdk.Event{
 			PluginName: "pseudonymizer",
 			OrgID:      in.GetCtx().GetOrgId(),
 			UserID:     in.GetCtx().GetUserId(),
@@ -843,7 +844,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	}, nil
 }
 
-func (p *Plugin) PostResponse(_ context.Context, in *proto.PostResponseInput) (*proto.PostResponseOutput, error) {
+func (p *Plugin) PostResponse(ctx context.Context, in *proto.PostResponseInput) (*proto.PostResponseOutput, error) {
 	if len(in.NodeState) == 0 {
 		return &proto.PostResponseOutput{}, nil
 	}
@@ -896,7 +897,7 @@ func (p *Plugin) PostResponse(_ context.Context, in *proto.PostResponseInput) (*
 	}
 
 	if invented > 0 {
-		p.emitEvent(pluginsdk.Event{
+		p.emitEvent(ctx, pluginsdk.Event{
 			PluginName: "pseudonymizer",
 			OrgID:      in.GetCtx().GetOrgId(),
 			UserID:     in.GetCtx().GetUserId(),
@@ -1080,24 +1081,24 @@ func instructionText(language string) string {
 // plugin. Si l'erreur n'est pas une *VerificationError, retourne nil (à
 // traiter comme une autre erreur par l'appelant). Seule la vérification qui
 // bloque en produit une (verificationMode) : la requête est refusée.
-func handleVerificationError(in *proto.PreRequestInput, err error, host pluginsdk.HostClient) *proto.PreRequestOutput {
+func handleVerificationError(ctx context.Context, in *proto.PreRequestInput, err error, host pluginsdk.HostClient) *proto.PreRequestOutput {
 	var verr *anonymizer.VerificationError
 	if !errors.As(err, &verr) {
 		return nil
 	}
-	emitLeakEvent(in, verr.Report, leakBlocked, host)
+	emitLeakEvent(ctx, in, verr.Report, leakBlocked, host)
 	return &proto.PreRequestOutput{Allowed: false}
 }
 
 // emitBlockedAttachmentsEvent signale le refus d'une requête portant des
 // pièces jointes non pseudonymisables. Comme les autres événements, il ne
 // transporte que des noms de fichiers et des motifs, jamais de contenu.
-func (p *Plugin) emitBlockedAttachmentsEvent(in *proto.PreRequestInput, parts []removedPart) {
+func (p *Plugin) emitBlockedAttachmentsEvent(ctx context.Context, in *proto.PreRequestInput, parts []removedPart) {
 	reasons := make([]string, 0, len(parts))
 	for _, part := range parts {
 		reasons = append(reasons, part.Reason)
 	}
-	p.emitEvent(pluginsdk.Event{
+	p.emitEvent(ctx, pluginsdk.Event{
 		PluginName: "pseudonymizer",
 		OrgID:      in.GetCtx().GetOrgId(),
 		UserID:     in.GetCtx().GetUserId(),
@@ -1167,7 +1168,7 @@ func leakAction(out *proto.PreRequestOutput) string {
 
 // emitLeakEvent publie un événement décrivant la fuite détectée. Le rapport
 // est sérialisé sans texte source (offsets et types seulement).
-func emitLeakEvent(in *proto.PreRequestInput, report *anonymizer.VerificationReport, action string, host pluginsdk.HostClient) {
+func emitLeakEvent(ctx context.Context, in *proto.PreRequestInput, report *anonymizer.VerificationReport, action string, host pluginsdk.HostClient) {
 	if host == nil {
 		return
 	}
@@ -1180,7 +1181,8 @@ func emitLeakEvent(in *proto.PreRequestInput, report *anonymizer.VerificationRep
 		attrs["leak_"+k.String()] = strconv.Itoa(n)
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// Keep the call's values (the host's capability) past its end.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err := host.EmitEvent(ctx, pluginsdk.Event{
 			PluginName: "pseudonymizer",

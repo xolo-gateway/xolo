@@ -18,71 +18,129 @@ import (
 // plugin only reaches its own secrets and UI config, and the events it emits
 // are attributed to it whatever it declares.
 //
-// It does not bind the scope (organization or personal profile) of a request:
-// a plugin can still name a scope it is not serving. See issue #116.
+// The host also answers a plugin only for the call it is serving: each call of
+// the host to the plugin, and each request relayed to its UI, carries a
+// capability scoped to that call (see capabilities). A request without a valid
+// capability, or naming an organization, a user or a scope outside it, is
+// refused, so a plugin cannot reach another tenant's data by naming it.
 type pluginBoundHostService struct {
 	*XoloHostService
-	pluginName string
+	pluginName   string
+	capabilities *capabilities
 }
 
-// boundTo returns the host service as served to the plugin named pluginName.
-func (s *XoloHostService) boundTo(pluginName string) *pluginBoundHostService {
-	return &pluginBoundHostService{XoloHostService: s, pluginName: pluginName}
+// boundTo returns the host service as served to the plugin named pluginName,
+// answering the capabilities issued to it.
+func (s *XoloHostService) boundTo(pluginName string, caps *capabilities) *pluginBoundHostService {
+	return &pluginBoundHostService{XoloHostService: s, pluginName: pluginName, capabilities: caps}
 }
 
-// checkPlugin refuses a request whose plugin name is not the caller's.
-func (s *pluginBoundHostService) checkPlugin(ctx context.Context, method, requested string) error {
-	if requested == s.pluginName {
+// errOutOfScope is the answer to any request outside the plugin's call.
+var errOutOfScope = status.Error(codes.PermissionDenied, "a plugin can only reach its own data, for the call it is serving")
+
+// authorize returns the grant of the call the plugin is serving, after
+// checking that the request names the calling plugin and fits the grant.
+func (s *pluginBoundHostService) authorize(ctx context.Context, method, requestedPlugin string, fits func(ScopeGrant) bool) error {
+	grant, ok := s.capabilities.grantFromIncoming(ctx)
+	switch {
+	case !ok:
+		s.refuse(ctx, method, "no valid capability: call the host with the context of the call being served", requestedPlugin)
+	case requestedPlugin != s.pluginName:
+		s.refuse(ctx, method, "named another plugin", requestedPlugin)
+	case !fits(grant):
+		s.refuse(ctx, method, "out of the scope of the call", requestedPlugin)
+	default:
 		return nil
 	}
-	slog.WarnContext(ctx, "host service: plugin named another plugin, refused",
+	return errOutOfScope
+}
+
+func (s *pluginBoundHostService) refuse(ctx context.Context, method, reason, requestedPlugin string) {
+	slog.WarnContext(ctx, "host service: plugin request refused",
 		slog.String("method", method),
 		slog.String("plugin", s.pluginName),
-		slog.String("requested_plugin", requested),
+		slog.String("requested_plugin", requestedPlugin),
+		slog.String("reason", reason),
 	)
-	return status.Error(codes.PermissionDenied, "a plugin can only reach its own data")
 }
 
 func (s *pluginBoundHostService) GetConfig(ctx context.Context, req *proto.GetConfigRequest) (*proto.GetConfigResponse, error) {
-	if err := s.checkPlugin(ctx, "GetConfig", req.GetPluginName()); err != nil {
+	if err := s.authorize(ctx, "GetConfig", req.GetPluginName(), func(g ScopeGrant) bool {
+		return g.allowsConfigScope(req.GetOrgId())
+	}); err != nil {
 		return nil, err
 	}
 	return s.XoloHostService.GetConfig(ctx, req)
 }
 
 func (s *pluginBoundHostService) SaveConfig(ctx context.Context, req *proto.SaveConfigRequest) (*proto.SaveConfigResponse, error) {
-	if err := s.checkPlugin(ctx, "SaveConfig", req.GetPluginName()); err != nil {
+	if err := s.authorize(ctx, "SaveConfig", req.GetPluginName(), func(g ScopeGrant) bool {
+		return g.allowsConfigScope(req.GetOrgId())
+	}); err != nil {
 		return nil, err
 	}
 	return s.XoloHostService.SaveConfig(ctx, req)
 }
 
 func (s *pluginBoundHostService) GetSecret(ctx context.Context, req *proto.GetSecretRequest) (*proto.GetSecretResponse, error) {
-	if err := s.checkPlugin(ctx, "GetSecret", req.GetPluginName()); err != nil {
+	if err := s.authorize(ctx, "GetSecret", req.GetPluginName(), func(g ScopeGrant) bool {
+		return g.allowsSecretScope(req.GetScopeId())
+	}); err != nil {
 		return nil, err
 	}
 	return s.XoloHostService.GetSecret(ctx, req)
 }
 
 func (s *pluginBoundHostService) SetSecret(ctx context.Context, req *proto.SetSecretRequest) (*proto.SetSecretResponse, error) {
-	if err := s.checkPlugin(ctx, "SetSecret", req.GetPluginName()); err != nil {
+	if err := s.authorize(ctx, "SetSecret", req.GetPluginName(), func(g ScopeGrant) bool {
+		return g.allowsSecretScope(req.GetScopeId())
+	}); err != nil {
 		return nil, err
 	}
 	return s.XoloHostService.SetSecret(ctx, req)
 }
 
 func (s *pluginBoundHostService) DeleteSecret(ctx context.Context, req *proto.DeleteSecretRequest) (*proto.DeleteSecretResponse, error) {
-	if err := s.checkPlugin(ctx, "DeleteSecret", req.GetPluginName()); err != nil {
+	if err := s.authorize(ctx, "DeleteSecret", req.GetPluginName(), func(g ScopeGrant) bool {
+		return g.allowsSecretScope(req.GetScopeId())
+	}); err != nil {
 		return nil, err
 	}
 	return s.XoloHostService.DeleteSecret(ctx, req)
 }
 
+// ListModels lists the models of the call's organization only.
+func (s *pluginBoundHostService) ListModels(ctx context.Context, req *proto.ListModelsForOrgRequest) (*proto.ListModelsForOrgResponse, error) {
+	if err := s.authorize(ctx, "ListModels", s.pluginName, func(g ScopeGrant) bool {
+		return g.allowsOrg(req.GetOrgId())
+	}); err != nil {
+		return nil, err
+	}
+	return s.XoloHostService.ListModels(ctx, req)
+}
+
+// ChatCompletion calls a model of the call's organization, for the call's
+// user or for none.
+func (s *pluginBoundHostService) ChatCompletion(ctx context.Context, req *proto.HostChatCompletionRequest) (*proto.HostChatCompletionResponse, error) {
+	if err := s.authorize(ctx, "ChatCompletion", s.pluginName, func(g ScopeGrant) bool {
+		return g.allowsOrg(req.GetOrgId()) && g.allowsUser(req.GetUserId())
+	}); err != nil {
+		return nil, err
+	}
+	return s.XoloHostService.ChatCompletion(ctx, req)
+}
+
 // EmitEvent attributes the event to the calling plugin. An event is not
 // refused for naming another plugin: the name only sets its source and type
 // prefix, which are forced instead, so a plugin never loses its events and
-// never impersonates another one.
+// never impersonates another one. Its organization and user must be those of
+// the call, or empty for a platform-wide event.
 func (s *pluginBoundHostService) EmitEvent(ctx context.Context, req *proto.EmitEventRequest) (*proto.EmitEventResponse, error) {
+	if err := s.authorize(ctx, "EmitEvent", s.pluginName, func(g ScopeGrant) bool {
+		return (req.GetOrgId() == "" || g.allowsOrg(req.GetOrgId())) && g.allowsUser(req.GetUserId())
+	}); err != nil {
+		return nil, err
+	}
 	bound := &proto.EmitEventRequest{}
 	if req != nil {
 		bound = protobuf.Clone(req).(*proto.EmitEventRequest)

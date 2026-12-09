@@ -51,7 +51,7 @@ func (w *uiWrapper) Initialize(_ context.Context, req *proto.InitializeRequest) 
 		return nil, fmt.Errorf("broker not set: GRPCServer must be called before Initialize")
 	}
 
-	conn, err := w.broker.DialWithOptions(req.HostServiceBrokerId, GRPCDialOptions(MaxMessageSizeFromEnv())...)
+	conn, err := w.broker.DialWithOptions(req.HostServiceBrokerId, hostDialOptions(MaxMessageSizeFromEnv())...)
 	if err != nil {
 		return nil, fmt.Errorf("dial XoloHostService: %w", err)
 	}
@@ -62,9 +62,10 @@ func (w *uiWrapper) Initialize(_ context.Context, req *proto.InitializeRequest) 
 		setter.SetHostClient(hostClient)
 	}
 
-	// Inject HostClient and plugin name into every request context.
+	// Inject HostClient, plugin name and the host's capability into every
+	// request context.
 	wrapped := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		ctx := contextWithHostClient(r.Context(), hostClient)
+		ctx := contextWithHostClient(withRequestCapability(r), hostClient)
 		ctx = contextWithPluginName(ctx, w.pluginName)
 		w.uiHandler.ServeHTTP(rw, r.WithContext(ctx))
 	})

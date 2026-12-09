@@ -10,12 +10,16 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/authz"
+	"github.com/xolo-gateway/xolo/internal/plugin"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
 
 type pluginManagerIface interface {
 	List() []*proto.PluginDescriptor
 	HTTPPort(pluginName string) uint32
+	// GrantUI returns the UI port of a plugin and a capability scoped to
+	// grant, for one relayed request; see plugin.Manager.GrantUI.
+	GrantUI(pluginName string, grant plugin.ScopeGrant) (uint32, string, func())
 }
 
 // Handler serves the org-admin section: /orgs/{orgSlug}/admin/
