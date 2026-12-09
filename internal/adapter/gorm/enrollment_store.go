@@ -92,9 +92,10 @@ func (s *Store) ListActiveEnrollmentRules(ctx context.Context, tenantID model.Te
 func (s *Store) ListPendingEnrollmentRules(ctx context.Context, tenantID model.TenantID) ([]model.EnrollmentRule, error) {
 	var rows []*EnrollmentRule
 	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {
-		orgs := db.Session(&gorm.Session{NewDB: true}).Model(&Organization{}).Select("id").
-			Where("tenant_id = ?", string(tenantID))
-		return errors.WithStack(db.Where("approved = ? AND org_id IN (?)", false, orgs).
+		active := db.Session(&gorm.Session{NewDB: true}).Model(&Organization{}).Select("id").
+			Where("tenant_id = ? AND active <> 0", string(tenantID))
+		return errors.WithStack(db.Where("approved = ? AND org_id IN (?)", false, active).
+			Where(notFrozen("enrollment_rules", "enrollment_rules")).
 			Order("created_at, id").Find(&rows).Error)
 	})
 	if err != nil {

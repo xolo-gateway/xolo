@@ -208,6 +208,11 @@ func (s *EnrollmentService) ApproveRule(ctx context.Context, tenantID model.Tena
 		if rule.OrgID() != orgID {
 			return errors.WithStack(port.ErrNotFound)
 		}
+		// A rule of an inactive organization never applies. A frozen scope
+		// is refused by the lifecycle guards.
+		if !org.Active() {
+			return errors.WithStack(port.ErrInvalid)
+		}
 		if rule.Approved() {
 			return nil
 		}

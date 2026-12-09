@@ -8,6 +8,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/service"
+	gormpkg "gorm.io/gorm"
 )
 
 // An organization administrator can not enroll on their own the accounts of a
@@ -175,5 +176,38 @@ func TestEnrollmentLeaveIsLimitedToEnrolledMemberships(t *testing.T) {
 		}
 		require.ErrorIs(t, f.service.Leave(ctx, promoted, f.org.ID()), port.ErrNotAllowed)
 		require.NotNil(t, f.membership(t, promoted))
+	})
+}
+
+// A rule of an inactive organization or of a frozen scope never applies: it
+// waits for no approval and can not get one.
+func TestEnrollmentApprovalSkipsInactiveAndFrozenOrganizations(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := lifecycleStore(t, db)
+		f := newEnrollmentFixture(t, store)
+		rule := model.NewEnrollmentRule(f.org.ID(), "rule", model.EnrollmentKindClaim, "iss", enrollmentIssuer, model.RoleMember, true)
+		require.NoError(t, f.service.SaveRule(ctx, f.tenant.ID(), rule, true, false))
+		pendingCount := func() int {
+			pending, err := f.service.ListPendingRules(ctx, f.tenant.ID())
+			require.NoError(t, err)
+			return len(pending)
+		}
+		require.Equal(t, 1, pendingCount())
+
+		require.NoError(t, store.SaveOrg(ctx, model.UpdateOrganization(f.org, model.WithOrgActive(false))))
+		require.Zero(t, pendingCount(), "a rule of an inactive organization is not listed")
+		require.ErrorIs(t, f.service.ApproveRule(ctx, f.tenant.ID(), f.org.ID(), rule.ID()), port.ErrInvalid)
+
+		require.NoError(t, store.SaveOrg(ctx, model.UpdateOrganization(f.org, model.WithOrgActive(true))))
+		require.Equal(t, 1, pendingCount())
+		_, err := store.FreezeResource(ctx, tenantScope, string(f.tenant.ID()), model.MatchCondition{})
+		require.NoError(t, err)
+		require.Zero(t, pendingCount(), "a rule of a frozen scope is not listed")
+		require.ErrorIs(t, f.service.ApproveRule(ctx, f.tenant.ID(), f.org.ID(), rule.ID()), port.ErrResourceDeleted)
+
+		saved, err := f.service.GetRule(ctx, f.org.ID(), rule.ID())
+		require.NoError(t, err)
+		require.False(t, saved.Approved())
 	})
 }
