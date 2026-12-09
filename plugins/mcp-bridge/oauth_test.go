@@ -564,3 +564,34 @@ func TestPlugin_OAuth_ConnectWithoutHost(t *testing.T) {
 		t.Fatalf("expected a neutral internal error, got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestPlugin_OAuth_EndpointPerRequest checks an OAuth node whose endpoint
+// depends on the request: the connect offer records the resolved destination,
+// not the template, and an authorization for one destination is not used for
+// another.
+func TestPlugin_OAuth_EndpointPerRequest(t *testing.T) {
+	as := newFakeAuthServer(t)
+	p, ui, hc := newOAuthPlugin(t)
+	reqCtx := func(project string) *proto.RequestContext {
+		rc := oauthRequestContext(as.URL+"/{{header:X-Xolo-Project}}", "user-1")
+		rc.HeadersJson = `{"X-Xolo-Project":"` + project + `"}`
+		return rc
+	}
+
+	out, err := p.CallTool(context.Background(), &proto.CallToolInput{Ctx: reqCtx("mcp"), Name: connectToolName, ArgumentsJson: "{}"})
+	if err != nil || out.IsError || !strings.Contains(out.ResultText, "/connect?") {
+		t.Fatalf("expected a connect link, got %+v %v", out, err)
+	}
+	offer, err := readOffer(t.Context(), hc, "mcp-bridge", "node-1", "user-1")
+	if err != nil || offer == nil || offer.Endpoint != as.URL+"/mcp" {
+		t.Fatalf("expected the offer to record the resolved endpoint, got %+v %v", offer, err)
+	}
+
+	authorize(t, p, ui, "user-1", "node-1", as.URL+"/mcp")
+	if names := toolNames(t, p, reqCtx("mcp")); len(names) != 1 || names[0] != "echo" {
+		t.Fatalf("expected the server tools once authorized, got %v", names)
+	}
+	if names := toolNames(t, p, reqCtx("other")); len(names) != 1 || names[0] != connectToolName {
+		t.Errorf("expected the connect tool for a destination not authorized, got %v", names)
+	}
+}
