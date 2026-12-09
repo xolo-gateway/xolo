@@ -37,6 +37,14 @@ func oauthSecretKey(userID string) string {
 	return "oauth:" + userID
 }
 
+// oauthEndpointKey is the secret holding the endpoint a user may authorize
+// for a node. The plugin writes it when it hands the user the connect link,
+// from the node's configuration: the connect page reads the endpoint there,
+// never from the request, so a link cannot make Xolo reach another server.
+func oauthEndpointKey(userID string) string {
+	return "oauth-endpoint:" + userID
+}
+
 // oauthToken is the authorization of a user on an MCP server, stored as a
 // node secret. It is bound to the endpoint it was obtained for: a token is
 // never sent to another server.
@@ -303,9 +311,49 @@ func (c *oauthClient) accessToken(ctx context.Context, host pluginsdk.HostClient
 }
 
 // connectURL is the page where a user authorizes the MCP server of a node.
+// It names the node only: the endpoint is resolved server-side by
+// connectEndpoint.
 func connectURL(cfg Config, nodeID string) string {
 	return strings.TrimSuffix(cfg.PublicBaseURL, "/") + "/profile/plugins/mcp-bridge/ui/connect?" + url.Values{
-		"nodeId":   {nodeID},
-		"endpoint": {cfg.Endpoint},
+		"nodeId": {nodeID},
 	}.Encode()
+}
+
+// offerConnect records the endpoint of the node the user is asked to
+// authorize, and returns the link to do so.
+func offerConnect(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string, cfg Config) (string, error) {
+	if host == nil || strings.TrimSpace(userID) == "" || strings.TrimSpace(nodeID) == "" {
+		return "", errors.WithStack(ErrNotAuthorized)
+	}
+	if err := host.SetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthEndpointKey(userID), cfg.Endpoint); err != nil {
+		return "", errors.WithStack(err)
+	}
+	return connectURL(cfg, nodeID), nil
+}
+
+// ErrUnknownConnect reports a connect link naming a node the plugin never
+// asked the user to authorize.
+var ErrUnknownConnect = errors.New("no authorization was offered for this node")
+
+// connectEndpoint returns the endpoint recorded by offerConnect for the user
+// and the node, as configured, and its parsed form.
+func connectEndpoint(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string) (string, *url.URL, error) {
+	if host == nil {
+		return "", nil, errors.New("missing host context")
+	}
+	if strings.TrimSpace(userID) == "" || strings.TrimSpace(nodeID) == "" {
+		return "", nil, errors.WithStack(ErrUnknownConnect)
+	}
+	raw, found, err := host.GetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthEndpointKey(userID))
+	if err != nil {
+		return "", nil, errors.WithStack(err)
+	}
+	if !found {
+		return "", nil, errors.WithStack(ErrUnknownConnect)
+	}
+	endpoint, err := parseEndpoint(raw)
+	if err != nil {
+		return "", nil, errors.Wrap(ErrUnknownConnect, err.Error())
+	}
+	return raw, endpoint, nil
 }

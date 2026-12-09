@@ -16,7 +16,7 @@ func newUIHandler(oauth *oauthClient) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", handleIndex)
 	mux.HandleFunc("POST /api/config", handleSaveConfig)
-	mux.HandleFunc("GET /connect", handleConnect)
+	mux.HandleFunc("GET /connect", oauth.handleConnect)
 	mux.HandleFunc("POST /connect", oauth.handleStartConnect)
 	mux.HandleFunc("GET /callback", oauth.handleCallback)
 	return uilocale.Handler(mux)

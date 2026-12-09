@@ -34,7 +34,6 @@ templ connectPage(pd connectPageData) {
 			} else {
 				<form method="POST" action="connect" class="space-y-4">
 					<input type="hidden" name="nodeId" value={ pd.NodeID }/>
-					<input type="hidden" name="endpoint" value={ pd.Endpoint }/>
 					@card.Card() {
 						@card.Content() {
 							<p class="text-sm pt-6">

@@ -160,16 +160,38 @@ func uiRequest(t *testing.T, ui http.Handler, method, target, userID string, for
 	return rec
 }
 
+// offerLink calls the connect tool as the user and returns the connect page
+// path it gives, relative to the plugin UI.
+func offerLink(t *testing.T, p *Plugin, userID, nodeID, endpoint string) string {
+	t.Helper()
+	reqCtx := oauthRequestContext(endpoint, userID)
+	reqCtx.NodeId = nodeID
+	out, err := p.CallTool(context.Background(), &proto.CallToolInput{Ctx: reqCtx, Name: connectToolName, ArgumentsJson: "{}"})
+	if err != nil || out.IsError {
+		t.Fatalf("connect tool: %+v %v", out, err)
+	}
+	const prefix = "https://xolo.example.net/profile/plugins/mcp-bridge/ui"
+	i := strings.Index(out.ResultText, prefix)
+	if i < 0 {
+		t.Fatalf("no connect link in %q", out.ResultText)
+	}
+	link := out.ResultText[i+len(prefix):]
+	if strings.Contains(link, "endpoint") {
+		t.Fatalf("the connect link must not carry the endpoint: %s", link)
+	}
+	return link
+}
+
 // authorize runs the whole authorization of the user through the plugin UI.
 func authorize(t *testing.T, p *Plugin, ui http.Handler, userID, nodeID, endpoint string) {
 	t.Helper()
 
-	connect := "/connect?" + url.Values{"nodeId": {nodeID}, "endpoint": {endpoint}}.Encode()
+	connect := offerLink(t, p, userID, nodeID, endpoint)
 	if rec := uiRequest(t, ui, http.MethodGet, connect, userID, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Autoriser") {
 		t.Fatalf("connect page: %d %s", rec.Code, rec.Body.String())
 	}
 
-	rec := uiRequest(t, ui, http.MethodPost, "/connect", userID, url.Values{"nodeId": {nodeID}, "endpoint": {endpoint}})
+	rec := uiRequest(t, ui, http.MethodPost, "/connect", userID, url.Values{"nodeId": {nodeID}})
 	if rec.Code != http.StatusFound {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
 	}
@@ -313,9 +335,11 @@ func TestPlugin_OAuth_RefreshRotatesTheToken(t *testing.T) {
 func TestPlugin_OAuth_CallbackOfAnotherUserIsRejected(t *testing.T) {
 	as := newFakeAuthServer(t)
 	endpoint := as.URL + "/mcp"
-	_, ui, hc := newOAuthPlugin(t)
+	p, ui, hc := newOAuthPlugin(t)
+	offerLink(t, p, "user-1", "node-1", endpoint)
+	offered := len(hc.secrets)
 
-	rec := uiRequest(t, ui, http.MethodPost, "/connect", "user-1", url.Values{"nodeId": {"node-1"}, "endpoint": {endpoint}})
+	rec := uiRequest(t, ui, http.MethodPost, "/connect", "user-1", url.Values{"nodeId": {"node-1"}})
 	res, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Get(rec.Header().Get("Location"))
 	if err != nil {
 		t.Fatalf("authorize: %v", err)
@@ -326,7 +350,7 @@ func TestPlugin_OAuth_CallbackOfAnotherUserIsRejected(t *testing.T) {
 	if rec := uiRequest(t, ui, http.MethodGet, "/callback?"+callback.RawQuery, "user-2", nil); rec.Code != http.StatusBadRequest {
 		t.Errorf("expected the callback of another user to be rejected, got %d", rec.Code)
 	}
-	if len(hc.secrets) != 0 {
+	if len(hc.secrets) != offered {
 		t.Errorf("expected no token to be stored, got %v", hc.secrets)
 	}
 	// The request is consumed: the legitimate user cannot replay it either.
@@ -337,10 +361,56 @@ func TestPlugin_OAuth_CallbackOfAnotherUserIsRejected(t *testing.T) {
 
 func TestPlugin_OAuth_ConnectRejectsInvalidLinks(t *testing.T) {
 	_, ui, _ := newOAuthPlugin(t)
-	for _, target := range []string{"/connect?nodeId=node-1&endpoint=javascript:alert(1)", "/connect?endpoint=https://example.net/mcp"} {
+	for _, target := range []string{"/connect?nodeId=node-1&endpoint=javascript:alert(1)", "/connect?endpoint=https://example.net/mcp", "/connect?nodeId=node-1"} {
 		if rec := uiRequest(t, ui, http.MethodGet, target, "user-1", nil); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: expected 400, got %d", target, rec.Code)
 		}
+	}
+}
+
+// The connect page never reaches a server named by the request: only the
+// endpoint of the node the user was offered to authorize.
+func TestPlugin_OAuth_ConnectIgnoresRequestEndpoint(t *testing.T) {
+	as := newFakeAuthServer(t)
+	endpoint := as.URL + "/mcp"
+
+	var hits sync.Map
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Store(r.URL.Path, true)
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(target.Close)
+	forged := target.URL + "/internal"
+
+	p, ui, hc := newOAuthPlugin(t)
+
+	// No link was ever offered for the node: refused, nothing reached.
+	if rec := uiRequest(t, ui, http.MethodPost, "/connect", "user-1", url.Values{"nodeId": {"node-1"}, "endpoint": {forged}}); rec.Code != http.StatusBadRequest {
+		t.Errorf("expected a node never offered to be rejected, got %d", rec.Code)
+	}
+
+	// Once offered, a forged endpoint is ignored: the configured one is used.
+	offerLink(t, p, "user-1", "node-1", endpoint)
+	rec := uiRequest(t, ui, http.MethodGet, "/connect?"+url.Values{"nodeId": {"node-1"}, "endpoint": {forged}}.Encode(), "user-1", nil)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), target.URL) || !strings.Contains(rec.Body.String(), endpoint) {
+		t.Fatalf("connect page: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = uiRequest(t, ui, http.MethodPost, "/connect", "user-1", url.Values{"nodeId": {"node-1"}, "endpoint": {forged}})
+	if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), as.URL+"/authorize?") {
+		t.Fatalf("start: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// Another user cannot use the link offered to the first one.
+	if rec := uiRequest(t, ui, http.MethodPost, "/connect", "user-2", url.Values{"nodeId": {"node-1"}}); rec.Code != http.StatusBadRequest {
+		t.Errorf("expected another user to be rejected, got %d", rec.Code)
+	}
+
+	hits.Range(func(path, _ any) bool {
+		t.Errorf("the forged endpoint was reached: %v", path)
+		return true
+	})
+	if _, found, _ := hc.GetSecret(t.Context(), "~:user-2", "mcp-bridge", "node-1", oauthEndpointKey("user-2")); found {
+		t.Error("no endpoint must be recorded for a user never offered the link")
 	}
 }
 

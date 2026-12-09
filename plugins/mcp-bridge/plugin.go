@@ -465,8 +465,12 @@ func conversationTools(cfg Config, tools []*proto.ToolDescriptor) []*proto.ToolC
 func (p *Plugin) CallTool(ctx context.Context, in *proto.CallToolInput) (*proto.CallToolOutput, error) {
 	cfg, connector, pooled, err := p.connect(ctx, in.GetCtx())
 	if errors.Is(err, ErrNotAuthorized) {
+		link, offerErr := offerConnect(ctx, p.getHostClient(), "mcp-bridge", in.GetCtx().GetNodeId(), in.GetCtx().GetUserId(), cfg)
+		if offerErr != nil {
+			return nil, errors.Wrap(offerErr, "offer the authorization link")
+		}
 		return &proto.CallToolOutput{
-			ResultText: "L'utilisateur doit d'abord autoriser l'accès au serveur MCP en ouvrant ce lien, puis renouveler sa demande : " + connectURL(cfg, in.GetCtx().GetNodeId()),
+			ResultText: "L'utilisateur doit d'abord autoriser l'accès au serveur MCP en ouvrant ce lien, puis renouveler sa demande : " + link,
 			IsError:    in.Name != connectToolName,
 		}, nil
 	}

@@ -21,42 +21,35 @@ type connectPageData struct {
 }
 
 // handleConnect asks the user to confirm the authorization: the link comes
-// from a tool call, the server it names is shown before going further.
-func handleConnect(w http.ResponseWriter, r *http.Request) {
-	pd := connectPageData{
-		BasePath: basePath(r),
-		NodeID:   r.URL.Query().Get("nodeId"),
-		Endpoint: r.URL.Query().Get("endpoint"),
+// from a tool call, the server it names is shown before going further. The
+// link names the node only; the endpoint is the one recorded for the user
+// when the link was given.
+func (o *oauthClient) handleConnect(w http.ResponseWriter, r *http.Request) {
+	pd, _, ok := o.resolveConnect(w, r, r.URL.Query().Get("nodeId"))
+	if ok {
+		renderTempl(w, r, connectPage(pd))
 	}
-	endpoint, err := parseEndpoint(pd.Endpoint)
-	if err != nil || pd.NodeID == "" {
-		w.WriteHeader(http.StatusBadRequest)
-		pd.Error = i18n.T(r.Context(), "plugin.mcp_bridge.connect.invalid_link")
-	} else {
-		pd.Host = endpoint.Host
-	}
-	renderTempl(w, r, connectPage(pd))
 }
 
 // handleStartConnect registers Xolo on the authorization server of the MCP
 // server and sends the user there.
 func (o *oauthClient) handleStartConnect(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userID := r.Header.Get("X-Xolo-User-Id")
-	publicBaseURL := r.Header.Get("X-Xolo-Public-Base-URL")
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	pd := connectPageData{BasePath: basePath(r), NodeID: r.FormValue("nodeId"), Endpoint: r.FormValue("endpoint")}
-	endpoint, err := parseEndpoint(pd.Endpoint)
-	if err != nil || pd.NodeID == "" || userID == "" || publicBaseURL == "" {
+	pd, userID, ok := o.resolveConnect(w, r, r.FormValue("nodeId"))
+	if !ok {
+		return
+	}
+	publicBaseURL := r.Header.Get("X-Xolo-Public-Base-URL")
+	if publicBaseURL == "" {
 		w.WriteHeader(http.StatusBadRequest)
-		pd.Error = i18n.T(r.Context(), "plugin.mcp_bridge.connect.invalid_link")
+		pd.Error = i18n.T(ctx, "plugin.mcp_bridge.connect.invalid_link")
 		renderTempl(w, r, connectPage(pd))
 		return
 	}
-	pd.Host = endpoint.Host
 
 	redirectURI := strings.TrimSuffix(publicBaseURL, "/") + pd.BasePath + "callback"
 	authURL, err := o.start(ctx, userID, pd.NodeID, pd.Endpoint, redirectURI)
@@ -68,6 +61,32 @@ func (o *oauthClient) handleStartConnect(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	http.Redirect(w, r, authURL, http.StatusFound)
+}
+
+// resolveConnect loads the endpoint the signed-in user was offered to
+// authorize for the node. On failure it renders the error page and reports
+// false.
+func (o *oauthClient) resolveConnect(w http.ResponseWriter, r *http.Request, nodeID string) (connectPageData, string, bool) {
+	ctx := r.Context()
+	userID := r.Header.Get("X-Xolo-User-Id")
+	pd := connectPageData{BasePath: basePath(r), NodeID: nodeID}
+
+	host, pluginName := o.host(ctx)
+	raw, endpoint, err := connectEndpoint(ctx, host, pluginName, nodeID, userID)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, ErrUnknownConnect) {
+			status = http.StatusBadRequest
+		} else {
+			slog.WarnContext(ctx, "mcp-bridge/ui: could not resolve the endpoint", slog.Any("error", err))
+		}
+		w.WriteHeader(status)
+		pd.Error = i18n.T(ctx, "plugin.mcp_bridge.connect.invalid_link")
+		renderTempl(w, r, connectPage(pd))
+		return pd, "", false
+	}
+	pd.Endpoint, pd.Host = raw, endpoint.Host
+	return pd, userID, true
 }
 
 // handleCallback stores the token of the user coming back from the
