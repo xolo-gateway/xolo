@@ -5,13 +5,51 @@ made. A French translation is available in
 [`docs/fr/projet/gouvernance.md`](docs/fr/projet/gouvernance.md); the English
 version is authoritative.
 
-Xolo is led by a lead maintainer, William Petit ([@Bornholm](https://github.com/Bornholm)),
-who founded the project and holds final decision authority over it. Decisions
-are prepared in public and taken by lazy consensus whenever possible; the
-lead maintainer arbitrates when consensus does not emerge. This model is
-deliberately simple for a project of Xolo's current size. It is expected to
-evolve as the project grows, through the process described at the end of
-this document.
+Xolo is carried by the **Xolo association**, a French non-profit association
+(loi 1901) founded on 6 November 2026. The association holds the project's
+common assets and organizes the cooperation between the companies, the
+contributors and the users who build on Xolo. It does not develop the
+software itself: technical decisions belong to the **Technical Steering
+Committee** (TSC), under the rules set out in this document.
+
+## The association
+
+The association's statutes give it four jobs: hold and protect the Xolo name,
+logo, domain names and public accounts; administer the common infrastructure
+(the Git organization, continuous integration, package registries, signing
+keys); promote the project; and make sure it stays published under the GNU
+AGPL or a free-software license guaranteeing equivalent freedoms.
+
+It gathers its members in three colleges:
+
+- **Consortium members**: companies that contribute substantially and
+  durably to Xolo and have signed the partnership agreement that binds them.
+  The founding members are [Cadoles](https://www.cadoles.com) and BeeWii.
+- **Contributor members**: individuals who contribute to the project,
+  maintainers and committers among them.
+- **User members**: individuals or organizations that use Xolo or support
+  its purpose.
+
+The board of directors has one seat per consortium member, two seats elected
+by the contributors and one seat elected by the users. Consortium members can
+never hold more than half of the seats. The current board and its officers
+are listed in [MAINTAINERS.md](MAINTAINERS.md).
+
+The board adopts the trademark policy, rules on trademark license requests,
+approves common expenses and statements published in the project's name, and
+designates the administrators of the common infrastructure. A small set of
+**protected decisions** belongs to the general assembly and requires, on top
+of a two-thirds majority, the unanimity of the consortium members: changing
+the license, transferring the trademark, a main domain name or the Git
+organization, admitting or removing a consortium member, abandoning the
+project, dissolving the association.
+
+Being a member of the association, at any college, confers no role in the
+project. Becoming a committer, a maintainer or a TSC member follows the
+rules below, and nothing else.
+
+To join, write to the address listed in [MAINTAINERS.md](MAINTAINERS.md),
+stating the college you apply for.
 
 ## License commitment
 
@@ -21,22 +59,25 @@ proprietary edition and will not adopt dual licensing.
 
 The only license change the project allows itself is a switch to a later
 version of the GNU AGPL, or to a free-software license guaranteeing
-equivalent freedoms, and even that requires the authorization of every
-rights holder. A proprietary edition and dual licensing are excluded
-outright: that commitment is what the community can build on.
+equivalent freedoms. That switch is a protected decision of the association,
+and it also requires the authorization of every rights holder whose consent
+the law requires. A proprietary edition and dual licensing are excluded
+outright by the association's statutes: that commitment is what the
+community can build on.
 
 Plugins are a separate matter. The plugin SDK (`pkg/pluginsdk`) is
 distributed under the Apache License 2.0, and [LICENSE-EXCEPTION](LICENSE-EXCEPTION)
 lets plugins that talk to Xolo through its gRPC interface ship under any
 license. The core stays copyleft; the plugin boundary is open.
 
-The Xolo name and logo are trademarks, held by the lead maintainer until an
-association is created to carry the project. Their use is governed by
+The Xolo name and logo are trademarks, held by William Petit, who has
+promised to transfer them to the association. Their use is governed by
 [TRADEMARK.md](TRADEMARK.md).
 
 Contributors keep the copyright on their contributions. The project uses the
 [Developer Certificate of Origin](DCO), not a contributor license agreement:
-nobody is asked to assign or exclusively license their rights to the project.
+nobody is asked to assign or exclusively license their rights to the project
+or to the association.
 
 ## Roles
 
@@ -46,17 +87,13 @@ discussions.
 **Contributor.** Has at least one merged contribution, of any kind: code,
 documentation, translation, triage.
 
-**Committer.** May merge pull requests. Named by the lead maintainer.
+**Committer.** May merge pull requests. Named by the TSC.
 
 **Maintainer.** Holds decision responsibility over all or part of the
 project: roadmap, arbitration, releases, security response. Named by the
-lead maintainer.
+TSC.
 
-**Lead maintainer.** Holds final authority over the project: architecture,
-technical roadmap, development standards, appointment of committers and
-maintainers, approval of RFCs, compatibility and security policy, releases.
-Acts in the interest of the project and declares any conflict between that
-interest and the interest of an employer or a client.
+**TSC member.** Sits on the Technical Steering Committee, described below.
 
 Access to the committer and maintainer roles is public and based on:
 
@@ -66,9 +103,48 @@ Access to the committer and maintainer roles is public and based on:
 - compliance with the security rules and the code of conduct;
 - the ability to act in the general interest of the project.
 
-Working for the same employer as the lead maintainer, or funding the
-project, confers no role by itself. Current role holders are listed in
+Working for a consortium member, or funding the project or the association,
+confers no role by itself. Current role holders are listed in
 [MAINTAINERS.md](MAINTAINERS.md).
+
+## Technical Steering Committee
+
+The TSC is the technical authority of the project. It:
+
+- defines the architecture and runs the technical roadmap;
+- adopts the development standards;
+- names committers and maintainers;
+- approves RFCs and structural dependencies;
+- sets the compatibility, security and maintenance policies, including the
+  supported branches and their end of life;
+- authorizes official releases and sets the release manager schedule.
+
+It has three seats:
+
+- one maintainer put forward by each consortium member;
+- one **community seat**, held by a maintainer who is neither employed by
+  nor an officer of a consortium member. The community seat is elected by the
+  committers and maintainers for two years, and stays vacant until a
+  maintainer meets these criteria.
+
+Joining the consortium gives a company no right to a TSC seat; any change to
+the composition of the committee goes through the RFC process for this
+document.
+
+The initial members were designated by the association's board. Current
+members are listed in [MAINTAINERS.md](MAINTAINERS.md).
+
+TSC members act in the interest of the project, not of their employer or
+their clients. Each declares in writing, on taking office and whenever it
+changes, any link with a consortium member, a client or a competitor of the
+project, and abstains from a decision that directly concerns them, their
+employer or a client they declared.
+
+The TSC decides by lazy consensus, like the rest of the project. When
+consensus does not emerge, it decides by a majority of its sitting members;
+without a majority, the disagreement procedure below applies. It
+publishes its non-confidential decisions, with their reasons, in the project
+repository.
 
 ## Decision making
 
@@ -83,7 +159,8 @@ An objection must state:
 - an alternative, or the conditions under which it would be withdrawn.
 
 Structural decisions go through a public RFC, open for comments for at least
-**seven working days**. Are considered structural, among others:
+**seven working days**, and are approved by the TSC. Are considered
+structural, among others:
 
 - a major evolution of the architecture;
 - a compatibility break, including breaking changes to the plugin gRPC
@@ -94,19 +171,29 @@ Structural decisions go through a public RFC, open for comments for at least
 - the removal of a public feature;
 - the creation or removal of a main component;
 - changes to this document or to the licensing regime of the plugin
-  interface and SDK (`pkg/pluginsdk`) — these stay open for at least
+  interface and SDK (`pkg/pluginsdk`), which stay open for at least
   **thirty days**.
 
-When a technical disagreement persists, the positions are written down in
-the RFC, a reversible or experimental path is looked for, and the lead
-maintainer decides. Whatever the outcome, the decision and its reasons are
-published.
+When a technical disagreement persists:
+
+1. the positions are written down in the RFC, and a consultation of seven
+   working days is opened;
+2. the TSC looks for a reversible or experimental path;
+3. failing that, the association's board may appoint an independent expert,
+   whose opinion is advisory;
+4. as long as no decision is reached, the status quo holds, for sixty days
+   at most; after that, the board decides or refers the matter to the
+   expert.
+
+In a security emergency, the security team may take the protective measures
+the situation requires. The TSC reviews them as soon as the confidentiality
+of the incident allows. Whatever the outcome, decisions and their reasons
+are published.
 
 ## Development rules
 
 - No change reaches a protected branch without review; the author of a
-  contribution is never its only approver. When the lead maintainer is the
-  only other maintainer, a committer's review counts.
+  contribution is never its only approver.
 - Mandatory automated tests must pass.
 - Structural changes reference an RFC or an architecture decision.
 - Commits identify their author and origin (see the DCO in
@@ -117,32 +204,53 @@ published.
 
 A release is official when it is built from the official repository, follows
 the release process, passes the automated checks, carries a version number
-and release notes, is signed or attested, and is approved by the lead
-maintainer. The lead maintainer may delegate the release manager role to
-another maintainer.
+and release notes, is signed or attested, and is approved by the release
+manager and at least one other maintainer.
 
-A modified distribution published by anyone must make it possible to
-identify its differences from the official release.
+The release manager role rotates between the consortium members on a
+schedule set by the TSC.
+
+A modified distribution published by anyone, consortium members included,
+must make it possible to identify its differences from the official release.
 
 ## Funded development
 
-Anyone may fund the development of a feature. Funding confers no automatic
-right to integration in the core, to inclusion in a given release, to a
-change of technical standards, or to a maintainer role. Funded developments
-follow the same contribution process as everything else.
+Anyone may fund the development of a feature, a consortium member's client
+as much as anyone else. Funding confers no automatic right to integration in
+the core, to inclusion in a given release, to a change of technical
+standards, to a maintainer role, or to functional exclusivity. Funded
+developments follow the same contribution process as everything else.
+
+Extensions specific to one company must be clearly identifiable as such, and
+may not be presented as official components without the TSC's approval.
 
 ## Security
 
 Vulnerabilities are reported privately and handled under coordinated
-disclosure by the maintainers. See [SECURITY.md](SECURITY.md).
+disclosure by a restricted security team, which includes at least one
+authorized representative of each consortium member. Information about an
+unpublished vulnerability is confidential, and nobody may refer to it,
+commercially or otherwise, before the advisory is published. See
+[SECURITY.md](SECURITY.md).
+
+## Common infrastructure
+
+The association holds, or failing that administers, the project's common
+infrastructure. Every critical piece of it has at least two administrators
+from distinct consortium members, mandatory multi-factor authentication,
+secrets kept in a secure manager, documented recovery procedures and an
+access review at least once a year. No single member must be able to make
+the project durably inaccessible.
 
 ## Changes to this document
 
 Substantial changes go through the RFC process above, with the thirty-day
-comment period, and are approved by the lead maintainer. The license
-commitment above is not subject to this process: it can only be changed
-with the authorization of every rights holder.
+comment period, and are approved by the TSC. The license commitment above is
+not subject to this process: it is a protected decision of the association,
+which also requires the authorization of every rights holder whose consent
+the law requires.
 
-Moving to a shared governance (a maintainer council, a foundation, a
-multi-company partnership) is one such substantial change: it is proposed
-in the open, as an RFC, when the project has the contributors to justify it.
+This document stays consistent with the association's statutes and with the
+partnership agreement between the consortium members. Where they conflict,
+the statutes prevail on the association and the assets it holds, and the
+partnership agreement on the obligations between consortium members.
