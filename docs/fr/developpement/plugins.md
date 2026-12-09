@@ -598,11 +598,15 @@ désigne les périmètres que le plugin peut atteindre :
 
 | Appel servi | Secrets (`scope_id`) | Configuration (`GetConfig`, `SaveConfig`) | Organisation (`ListModels`, `ChatCompletion`, `EmitEvent`) | Utilisateur (`ChatCompletion`, `EmitEvent`) |
 | --- | --- | --- | --- | --- |
-| Appel de pipeline | `SecretScopeId` et `~:<UserId>` | aucune | `OrgId` | `UserId` ou vide |
-| Interface d'organisation | l'organisation et `~:<userID>` | l'organisation | l'organisation | l'utilisateur connecté ou vide |
-| Interface personnelle | `~:<userID>` | `~:<userID>` | aucune | l'utilisateur connecté ou vide |
+| Appel de pipeline | `SecretScopeId` et `~:<UserId>` | aucune | `OrgId` | `UserId` |
+| Interface d'organisation | l'organisation et `~:<userID>` | l'organisation | l'organisation | l'utilisateur connecté |
+| Interface personnelle | `~:<userID>` | `~:<userID>` | aucune | l'utilisateur connecté |
 
-`EmitEvent` accepte aussi une organisation vide, pour un événement de plateforme.
+Un `user_id` vide passé à `ChatCompletion` ou `EmitEvent` prend l'utilisateur de
+l'appel, et un `org_id` vide passé à `EmitEvent` prend son organisation : un plugin
+ne peut pas effacer l'attribution de ce qu'il dépense ou signale. Un événement
+n'est global à la plateforme que si l'appel servi n'a pas d'organisation
+(interface personnelle).
 Un appel au service hôte sans capacité valide est refusé : un plugin ne peut plus
 interroger le serveur hors de tout appel, au démarrage par exemple.
 
@@ -704,8 +708,8 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
     // …when something noteworthy happens:
     p.emitEvent(ctx, pluginsdk.Event{
         PluginName: "my-plugin",
-        OrgID:      in.GetCtx().GetOrgId(),  // the call's organization, or empty for a platform-global event
-        UserID:     in.GetCtx().GetUserId(), // the call's user, or empty when not tied to a user
+        OrgID:      in.GetCtx().GetOrgId(),  // the call's organization (empty takes it too)
+        UserID:     in.GetCtx().GetUserId(), // the call's user (empty takes it too)
         Type:       "something.happened",
         Severity:   "warning",              // "info" (default) | "warning" | "error"
         Message:    "Human-readable summary",
@@ -723,8 +727,8 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 | Field        | Description                                                                    |
 | ------------ | ------------------------------------------------------------------------------ |
 | `PluginName` | Your plugin's name. Used to derive the event source and type namespace.        |
-| `OrgID`      | Organisation the event belongs to; empty = platform-global event.              |
-| `UserID`     | User the event concerns; empty = not tied to a user.                           |
+| `OrgID`      | Organisation the event belongs to; empty = the call's, platform-global outside any organisation. |
+| `UserID`     | User the event concerns; empty = the call's user, if any.                      |
 | `Type`       | Short dotted type, e.g. `sensitive-data.detected`.                             |
 | `Severity`   | `info` (default), `warning`, or `error`.                                       |
 | `Message`    | Human-readable message (queryable with line filters `\|=`, `\|~`).             |

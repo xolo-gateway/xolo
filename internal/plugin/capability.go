@@ -71,7 +71,8 @@ func (g ScopeGrant) allowsOrg(orgID string) bool {
 	return orgID != "" && orgID == g.OrgID
 }
 
-// allowsUser reports whether userID is the call's user, or empty.
+// allowsUser reports whether userID is the call's user, or empty: the host then
+// attributes the request to the call's user.
 func (g ScopeGrant) allowsUser(userID string) bool {
 	return userID == "" || userID == g.UserID
 }

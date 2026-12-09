@@ -234,16 +234,26 @@ func TestBoundHostServiceUserAndOrganization(t *testing.T) {
 	require.Equal(t, codes.PermissionDenied, status.Code(chat("org-a", "user-2")))
 	require.Equal(t, codes.PermissionDenied, status.Code(chat("org-b", "user-1")))
 	require.Len(t, f.completer.requests, 2)
+	// A completion naming no user is attributed to the call's.
+	for _, req := range f.completer.requests {
+		require.Equal(t, model.UserID("user-1"), req.UserID)
+	}
 
 	emit := func(org, user string) error {
 		_, err := f.bound.EmitEvent(f.ctx, &proto.EmitEventRequest{OrgId: org, UserId: user, Type: "t"})
 		return err
 	}
 	require.NoError(t, emit("org-a", "user-1"))
-	require.NoError(t, emit("", ""), "a platform-wide event")
+	require.NoError(t, emit("", ""))
 	require.Equal(t, codes.PermissionDenied, status.Code(emit("org-b", "")))
 	require.Equal(t, codes.PermissionDenied, status.Code(emit("org-a", "user-2")))
 	require.Len(t, f.emitter.events, 2)
+	// An event naming no organization or user lands in the call's: it is
+	// never lost from the feed of the organization being served.
+	for _, event := range f.emitter.events {
+		require.Equal(t, model.OrgID("org-a"), event.OrgID())
+		require.Equal(t, model.UserID("user-1"), event.UserID())
+	}
 }
 
 func TestBoundHostServiceUIGrant(t *testing.T) {
@@ -262,6 +272,13 @@ func TestBoundHostServiceUIGrant(t *testing.T) {
 	_, err = f.bound.GetConfig(ctx, &proto.GetConfigRequest{OrgId: "org-a", PluginName: "mcp-bridge"})
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 	_, err = f.bound.ListModels(ctx, &proto.ListModelsForOrgRequest{OrgId: "org-a"})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+
+	// Outside any organization, an event is platform-wide.
+	_, err = f.bound.EmitEvent(ctx, &proto.EmitEventRequest{Type: "t"})
+	require.NoError(t, err)
+	require.Equal(t, model.OrgID(""), f.emitter.events[len(f.emitter.events)-1].OrgID())
+	_, err = f.bound.EmitEvent(ctx, &proto.EmitEventRequest{OrgId: "org-a", Type: "t"})
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 }
 

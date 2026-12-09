@@ -34,7 +34,8 @@ type HostClient interface {
 	DeleteSecret(ctx context.Context, scopeID, pluginName, nodeID, key string) error
 	// EmitEvent records an event in Xolo's event system. The host forces the
 	// event source to the plugin name and namespaces the type under
-	// "plugin.<name>.". orgID/userID may be empty for platform-global events.
+	// "plugin.<name>.". An empty OrgID or UserID takes those of the call being
+	// served: an event is platform-wide only outside any organization.
 	EmitEvent(ctx context.Context, event Event) error
 	// ChatCompletion calls a model of the org through the gateway (real or
 	// virtual, resolved like any request) and returns the answer.

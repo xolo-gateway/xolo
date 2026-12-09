@@ -40,7 +40,7 @@ var errOutOfScope = status.Error(codes.PermissionDenied, "a plugin can only reac
 
 // authorize returns the grant of the call the plugin is serving, after
 // checking that the request names the calling plugin and fits the grant.
-func (s *pluginBoundHostService) authorize(ctx context.Context, method, requestedPlugin string, fits func(ScopeGrant) bool) error {
+func (s *pluginBoundHostService) authorize(ctx context.Context, method, requestedPlugin string, fits func(ScopeGrant) bool) (ScopeGrant, error) {
 	grant, ok := s.capabilities.grantFromIncoming(ctx)
 	switch {
 	case !ok:
@@ -50,9 +50,9 @@ func (s *pluginBoundHostService) authorize(ctx context.Context, method, requeste
 	case !fits(grant):
 		s.refuse(ctx, method, "out of the scope of the call", requestedPlugin)
 	default:
-		return nil
+		return grant, nil
 	}
-	return errOutOfScope
+	return ScopeGrant{}, errOutOfScope
 }
 
 func (s *pluginBoundHostService) refuse(ctx context.Context, method, reason, requestedPlugin string) {
@@ -65,7 +65,7 @@ func (s *pluginBoundHostService) refuse(ctx context.Context, method, reason, req
 }
 
 func (s *pluginBoundHostService) GetConfig(ctx context.Context, req *proto.GetConfigRequest) (*proto.GetConfigResponse, error) {
-	if err := s.authorize(ctx, "GetConfig", req.GetPluginName(), func(g ScopeGrant) bool {
+	if _, err := s.authorize(ctx, "GetConfig", req.GetPluginName(), func(g ScopeGrant) bool {
 		return g.allowsConfigScope(req.GetOrgId())
 	}); err != nil {
 		return nil, err
@@ -74,7 +74,7 @@ func (s *pluginBoundHostService) GetConfig(ctx context.Context, req *proto.GetCo
 }
 
 func (s *pluginBoundHostService) SaveConfig(ctx context.Context, req *proto.SaveConfigRequest) (*proto.SaveConfigResponse, error) {
-	if err := s.authorize(ctx, "SaveConfig", req.GetPluginName(), func(g ScopeGrant) bool {
+	if _, err := s.authorize(ctx, "SaveConfig", req.GetPluginName(), func(g ScopeGrant) bool {
 		return g.allowsConfigScope(req.GetOrgId())
 	}); err != nil {
 		return nil, err
@@ -83,7 +83,7 @@ func (s *pluginBoundHostService) SaveConfig(ctx context.Context, req *proto.Save
 }
 
 func (s *pluginBoundHostService) GetSecret(ctx context.Context, req *proto.GetSecretRequest) (*proto.GetSecretResponse, error) {
-	if err := s.authorize(ctx, "GetSecret", req.GetPluginName(), func(g ScopeGrant) bool {
+	if _, err := s.authorize(ctx, "GetSecret", req.GetPluginName(), func(g ScopeGrant) bool {
 		return g.allowsSecretScope(req.GetScopeId())
 	}); err != nil {
 		return nil, err
@@ -92,7 +92,7 @@ func (s *pluginBoundHostService) GetSecret(ctx context.Context, req *proto.GetSe
 }
 
 func (s *pluginBoundHostService) SetSecret(ctx context.Context, req *proto.SetSecretRequest) (*proto.SetSecretResponse, error) {
-	if err := s.authorize(ctx, "SetSecret", req.GetPluginName(), func(g ScopeGrant) bool {
+	if _, err := s.authorize(ctx, "SetSecret", req.GetPluginName(), func(g ScopeGrant) bool {
 		return g.allowsSecretScope(req.GetScopeId())
 	}); err != nil {
 		return nil, err
@@ -101,7 +101,7 @@ func (s *pluginBoundHostService) SetSecret(ctx context.Context, req *proto.SetSe
 }
 
 func (s *pluginBoundHostService) DeleteSecret(ctx context.Context, req *proto.DeleteSecretRequest) (*proto.DeleteSecretResponse, error) {
-	if err := s.authorize(ctx, "DeleteSecret", req.GetPluginName(), func(g ScopeGrant) bool {
+	if _, err := s.authorize(ctx, "DeleteSecret", req.GetPluginName(), func(g ScopeGrant) bool {
 		return g.allowsSecretScope(req.GetScopeId())
 	}); err != nil {
 		return nil, err
@@ -111,7 +111,7 @@ func (s *pluginBoundHostService) DeleteSecret(ctx context.Context, req *proto.De
 
 // ListModels lists the models of the call's organization only.
 func (s *pluginBoundHostService) ListModels(ctx context.Context, req *proto.ListModelsForOrgRequest) (*proto.ListModelsForOrgResponse, error) {
-	if err := s.authorize(ctx, "ListModels", s.pluginName, func(g ScopeGrant) bool {
+	if _, err := s.authorize(ctx, "ListModels", s.pluginName, func(g ScopeGrant) bool {
 		return g.allowsOrg(req.GetOrgId())
 	}); err != nil {
 		return nil, err
@@ -120,25 +120,34 @@ func (s *pluginBoundHostService) ListModels(ctx context.Context, req *proto.List
 }
 
 // ChatCompletion calls a model of the call's organization, for the call's
-// user or for none.
+// user: a request naming no user is attributed to the call's, so that a
+// plugin cannot drop the attribution of what it spends.
 func (s *pluginBoundHostService) ChatCompletion(ctx context.Context, req *proto.HostChatCompletionRequest) (*proto.HostChatCompletionResponse, error) {
-	if err := s.authorize(ctx, "ChatCompletion", s.pluginName, func(g ScopeGrant) bool {
+	grant, err := s.authorize(ctx, "ChatCompletion", s.pluginName, func(g ScopeGrant) bool {
 		return g.allowsOrg(req.GetOrgId()) && g.allowsUser(req.GetUserId())
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, err
 	}
-	return s.XoloHostService.ChatCompletion(ctx, req)
+	bound := protobuf.Clone(req).(*proto.HostChatCompletionRequest)
+	if bound.UserId == "" {
+		bound.UserId = grant.UserID
+	}
+	return s.XoloHostService.ChatCompletion(ctx, bound)
 }
 
-// EmitEvent attributes the event to the calling plugin. An event is not
-// refused for naming another plugin: the name only sets its source and type
-// prefix, which are forced instead, so a plugin never loses its events and
-// never impersonates another one. Its organization and user must be those of
-// the call, or empty for a platform-wide event.
+// EmitEvent attributes the event to the calling plugin and to the call it
+// serves. An event is not refused for naming another plugin: the name only
+// sets its source and type prefix, which are forced instead, so a plugin
+// never loses its events and never impersonates another one. Its organization
+// and user must be those of the call; an event naming none gets the call's,
+// so that it lands in the feed of the organization being served. An event is
+// platform-wide only when the call has no organization (a personal UI).
 func (s *pluginBoundHostService) EmitEvent(ctx context.Context, req *proto.EmitEventRequest) (*proto.EmitEventResponse, error) {
-	if err := s.authorize(ctx, "EmitEvent", s.pluginName, func(g ScopeGrant) bool {
+	grant, err := s.authorize(ctx, "EmitEvent", s.pluginName, func(g ScopeGrant) bool {
 		return (req.GetOrgId() == "" || g.allowsOrg(req.GetOrgId())) && g.allowsUser(req.GetUserId())
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, err
 	}
 	bound := &proto.EmitEventRequest{}
@@ -146,5 +155,11 @@ func (s *pluginBoundHostService) EmitEvent(ctx context.Context, req *proto.EmitE
 		bound = protobuf.Clone(req).(*proto.EmitEventRequest)
 	}
 	bound.PluginName = s.pluginName
+	if bound.OrgId == "" {
+		bound.OrgId = grant.OrgID
+	}
+	if bound.UserId == "" {
+		bound.UserId = grant.UserID
+	}
 	return s.XoloHostService.EmitEvent(ctx, bound)
 }
