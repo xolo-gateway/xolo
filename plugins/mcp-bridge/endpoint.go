@@ -82,7 +82,7 @@ func checkFixedAuthority(raw string) error {
 	_, rest, found := strings.Cut(fixed, "://")
 	end := strings.IndexAny(rest, "/?")
 	if !found || end < 0 {
-		return errors.New("mcp-bridge: endpoint variables are only allowed in the path, after the server address (e.g. https://mcp.example.com/{{org_id}}): the scheme, host and port must be written in full")
+		return errors.New("mcp-bridge: endpoint variables are only allowed after the server address, in the path or the query (e.g. https://mcp.example.com/{{org_id}}): the scheme, host and port must be written in full")
 	}
 	u, err := url.Parse(fixed[:len(fixed)-len(rest)+end])
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
