@@ -135,8 +135,16 @@ consortium ne lui donne aucun droit à un siège ; toute modification de la
 composition du comité, y compris un siège pour un nouveau membre du
 consortium, passe par le processus de RFC applicable à ce document.
 
-Le siège communautaire est élu pour deux ans par les contributeurs, au sens
-de la section Rôles. Le TSC ouvre l'élection publiquement dès qu'un
+Lorsque le titulaire du siège de Cadoles ou de BeeWii le quitte, ce membre du
+consortium présente un autre mainteneur, qui prend le siège sans RFC ; le
+siège reste vacant d'ici là. Une entreprise qui quitte le consortium perd son
+siège.
+
+Le siège communautaire est élu pour deux ans par les contributeurs dont une
+contribution a été intégrée dans les douze mois précédant l'ouverture de
+l'élection. Le TSC publie la liste des votants à l'ouverture des
+candidatures, et chacun peut demander l'ajout d'un nom manquant jusqu'au
+début du vote. Le TSC ouvre l'élection publiquement dès qu'un
 mainteneur remplit les critères du siège, puis à chaque fin de mandat. Les
 candidatures restent ouvertes au moins quatorze jours et le vote au moins
 sept ; le candidat qui recueille le plus de voix est élu. Un siège devenu
@@ -179,6 +187,11 @@ d'au moins un autre mainteneur.
 Ces deux rôles prennent fin d'eux-mêmes avec la première version stable,
 sans modification de ce document. Le rôle de release manager commence alors
 à alterner entre les membres du consortium.
+
+S'il est indisponible d'ici là, le TSC désigne un mainteneur pour tenir les
+deux rôles par intérim ; si le TSC ne parvient pas à décider, le conseil
+d'administration de l'association le fait. L'intérim prend fin lorsqu'il est
+de nouveau disponible.
 
 ## Prise de décision
 

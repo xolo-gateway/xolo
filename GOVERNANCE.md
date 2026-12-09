@@ -130,8 +130,15 @@ company no right to a seat; any change to the composition of the committee,
 including a seat for a new consortium member, goes through the RFC process
 for this document.
 
-The community seat is elected for two years by the contributors, as defined
-under Roles. The TSC opens the election publicly as soon as a maintainer
+When the holder of the Cadoles or the BeeWii seat leaves it, that consortium
+member puts forward another maintainer, who takes the seat without an RFC;
+the seat stays vacant until then. A company that leaves the consortium loses
+its seat.
+
+The community seat is elected for two years by the contributors who had a
+contribution merged in the twelve months before the election opens. The TSC
+publishes the list of voters when it opens candidacies, and anyone may ask
+for a missing name to be added until the vote starts. The TSC opens the election publicly as soon as a maintainer
 meets the criteria of the seat, and again at the end of each term.
 Candidacies stay open for at least fourteen days and the vote for at least
 seven; the candidate with the most votes cast is elected. A seat left vacant
@@ -171,6 +178,10 @@ still needs the approval of at least one other maintainer.
 Both roles end on their own with the first stable release, without a change
 to this document. The release manager role then starts rotating between the
 consortium members.
+
+If he is unavailable before then, the TSC designates a maintainer to hold
+both roles in the interim; if the TSC cannot reach a decision, the
+association's board does. The interim ends when he is available again.
 
 ## Decision making
 
