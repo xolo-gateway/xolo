@@ -37,6 +37,13 @@ func TestEndpoint_ParseErrors(t *testing.T) {
 		"https://mcp.example.com/{{header:}}",
 		"https://mcp.example.com/{{header:X Project}}",
 		"https://mcp.example.com/{{}}",
+		// A brace left over, before, between or after the placeholders.
+		"https://mcp.example.com/mcp/{{user_id}}}",
+		"https://mcp.example.com/mcp/{{user_id}}/a{b",
+		"https://mcp.example.com/a}/{{user_id}}",
+		"https://mcp.example.com/{{{user_id}}}",
+		"https://mcp.example.com/{{org_id}}{/{{user_id}}",
+		"https://mcp.example.com/mcp}",
 	} {
 		if _, err := parseEndpointTemplate(raw); err == nil {
 			t.Errorf("%s: expected a configuration error", raw)

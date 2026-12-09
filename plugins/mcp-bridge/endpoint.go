@@ -92,8 +92,10 @@ func checkFixedAuthority(raw string) error {
 }
 
 func (t *endpointTemplate) addLiteral(s string) error {
-	if strings.Contains(s, "{{") || strings.Contains(s, "}}") {
-		return errors.Errorf("mcp-bridge: malformed placeholder in endpoint near %q", s)
+	// Any brace left outside a placeholder is a typo: a URL has no use for an
+	// unencoded one, and "{{user_id}}}" would otherwise resolve to ".../user-1}".
+	if strings.ContainsAny(s, "{}") {
+		return errors.Errorf("mcp-bridge: unpaired brace in endpoint near %q", s)
 	}
 	if s != "" {
 		t.parts = append(t.parts, endpointPart{literal: s})
