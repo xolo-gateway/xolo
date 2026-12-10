@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -115,5 +116,51 @@ func TestApplyModifiedMessages_FailsWhenTheBodyCannotCarryTheRewrite(t *testing.
 
 	if err := applyModifiedMessages(context.Background(), req, ec, forwardExec); err == nil {
 		t.Error("expected an error")
+	}
+	if len(req.ChatOptions) != 0 {
+		t.Errorf("ChatOptions = %d, want none on failure", len(req.ChatOptions))
+	}
+}
+
+// A conversion failure must reach the client as the pipeline error, and keep
+// the execution out of the request: nothing is sent upstream (#285).
+func TestFinishForwardExecution_RefusesMessagesItCannotConvert(t *testing.T) {
+	for name, reqType := range map[string]genaiProxy.RequestType{
+		"chat completion": genaiProxy.RequestTypeChatCompletion,
+		"messages":        genaiProxy.RequestTypeMessage,
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := `{"model":"acme/vm","messages":[{"role":"user","content":"Jean"}]}`
+			ec := pipeline.ExecutionContext{MessagesJSON: `[{"role":"user","content":"Jean"}]`}
+			forwardExec := &pipeline.ForwardExecution{
+				FinalMessagesJSON: `"PERSON_1"`,
+				ResolvedClient:    NewDummyLLMClient("hello", "dummy"),
+			}
+			req := &genaiProxy.ProxyRequest{
+				Type:     reqType,
+				Model:    "acme/vm",
+				Body:     []byte(body),
+				Metadata: map[string]any{},
+			}
+
+			result := (&PipelineHookAdapter{}).finishForwardExecution(context.Background(), req, ec, forwardExec, nil)
+
+			if result == nil || result.Response == nil {
+				t.Fatal("expected the request to be refused")
+			}
+			if result.Response.StatusCode != http.StatusInternalServerError {
+				t.Errorf("status = %d, want 500", result.Response.StatusCode)
+			}
+			errBody, _ := result.Response.Body.(map[string]any)["error"].(map[string]any)
+			if errBody["code"] != "pipeline_error" {
+				t.Errorf("error = %v, want code pipeline_error", errBody)
+			}
+			if _, ok := req.Metadata[metaPipelineExecution]; ok {
+				t.Error("the execution must not be stored for ResolveModel")
+			}
+			if string(req.Body) != body || len(req.ChatOptions) != 0 {
+				t.Error("the request must be left as the client sent it")
+			}
+		})
 	}
 }

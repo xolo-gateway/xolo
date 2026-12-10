@@ -83,7 +83,13 @@ const (
 	vmAgent        = "acme/e2e-agent"           // the guarded agent: system-prompt, pseudonymizer, prompt-guard → compare → block, llm-classifier → compare(text) → select, trace
 	vmTraceCond    = "acme/e2e-trace-condition" // two traces, one whose condition holds and one whose condition does not
 	vmHeaders      = "acme/e2e-headers"         // script-processor reading the allowed request headers → trace
+	vmBadMessages  = "acme/e2e-bad-messages"    // script-processor returning messages the proxy cannot convert
+	vmBadClaude    = "acme/e2e-bad-claude"      // the same, anthropic upstream
 )
+
+// badMessagesScript returns a conversation that is not one: the request must
+// be refused rather than sent with the client's own messages.
+const badMessagesScript = `export func(ctx) { return { messages: "pas une conversation" } }`
 
 // pluginHeaderAllowlist is the server's XOLO_PLUGINS_HEADER_ALLOWLIST, in a
 // case the server has to canonicalize.
@@ -642,6 +648,32 @@ func virtualModelGraphs() map[string]*graph {
 			edge("script.tag", "trace.tag").
 			edge("script.credentials", "trace.credentials").
 			edge("script.count", "trace.count").
+			edge("gen.request", "llm.request").
+			edge("llm.response", "out.response"),
+
+		// A node whose messages cannot be converted, in front of each
+		// upstream format.
+		vmBadMessages: newGraph().
+			generator("gen").
+			plugin("script", "script-processor", string(mustJSON(map[string]any{
+				"script": badMessagesScript,
+				"inputs": []map[string]string{{"name": "request", "portType": "request"}},
+			}))).
+			modelNode("llm", modelFast).
+			sink("out").
+			edge("gen.request", "script.request").
+			edge("gen.request", "llm.request").
+			edge("llm.response", "out.response"),
+
+		vmBadClaude: newGraph().
+			generator("gen").
+			plugin("script", "script-processor", string(mustJSON(map[string]any{
+				"script": badMessagesScript,
+				"inputs": []map[string]string{{"name": "request", "portType": "request"}},
+			}))).
+			modelNode("llm", modelClaudeDirect).
+			sink("out").
+			edge("gen.request", "script.request").
 			edge("gen.request", "llm.request").
 			edge("llm.response", "out.response"),
 

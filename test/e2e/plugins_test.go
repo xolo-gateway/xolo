@@ -218,3 +218,33 @@ func TestPlugins_Telemetry(t *testing.T) {
 		t.Errorf("port.has_budget = %q, want true", got)
 	}
 }
+
+// TestPlugins_UnconvertibleMessagesFailClosed checks that a node returning
+// messages the proxy cannot convert fails the request, on both routes and
+// both upstream formats, instead of sending the client's conversation
+// without the pipeline's rewrite (#285).
+func TestPlugins_UnconvertibleMessagesFailClosed(t *testing.T) {
+	user := []map[string]any{{"role": "user", "content": "Bonjour, je m'appelle Jean Dupont."}}
+	for name, send := range map[string]func() chatResult{
+		"chat completions": func() chatResult { return chatMessages(t, tokenAlice, vmBadMessages, user) },
+		"messages, translated": func() chatResult {
+			return messagesRequest(t, tokenAlice, vmBadMessages, "", user)
+		},
+		"messages, relayed": func() chatResult {
+			return messagesRequest(t, tokenAlice, vmBadClaude, "", user)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := len(env.provider.Requests())
+
+			res := send()
+
+			if res.Status != http.StatusInternalServerError || !strings.Contains(res.Body, "pipeline_error") {
+				t.Errorf("status = %d, body = %s, want 500 pipeline_error", res.Status, res.Body)
+			}
+			if sent := env.provider.RequestsSince(before); len(sent) != 0 {
+				t.Errorf("upstream calls = %d, want none: %+v", len(sent), sent)
+			}
+		})
+	}
+}

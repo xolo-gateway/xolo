@@ -21,7 +21,7 @@ func TestApplyModifiedMessages_OpenAI(t *testing.T) {
 	}
 	req := &genaiProxy.ProxyRequest{Type: genaiProxy.RequestTypeChatCompletion}
 
-	applyModifiedMessages(context.Background(), req, ec, forwardExec)
+	require.NoError(t, applyModifiedMessages(context.Background(), req, ec, forwardExec))
 
 	if len(req.ChatOptions) != 1 {
 		t.Fatalf("expected ChatOptions to be appended, got %d", len(req.ChatOptions))
@@ -46,9 +46,12 @@ func TestApplyModifiedMessages_Anthropic(t *testing.T) {
 	forwardExec := &pipeline.ForwardExecution{
 		FinalMessagesJSON: `[{"role":"system","content":"injected"},{"role":"user","content":"hi"}]`,
 	}
-	req := &genaiProxy.ProxyRequest{Type: genaiProxy.RequestTypeMessage}
+	req := &genaiProxy.ProxyRequest{
+		Type: genaiProxy.RequestTypeMessage,
+		Body: []byte(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`),
+	}
 
-	applyModifiedMessages(context.Background(), req, ec, forwardExec)
+	require.NoError(t, applyModifiedMessages(context.Background(), req, ec, forwardExec))
 
 	opts := llm.NewChatCompletionOptions(req.ChatOptions...)
 	if len(opts.Messages) != 2 {
@@ -68,26 +71,38 @@ func TestApplyModifiedMessages_NoChange(t *testing.T) {
 	}
 	req := &genaiProxy.ProxyRequest{Type: genaiProxy.RequestTypeChatCompletion}
 
-	applyModifiedMessages(context.Background(), req, ec, forwardExec)
+	require.NoError(t, applyModifiedMessages(context.Background(), req, ec, forwardExec))
 
 	if len(req.ChatOptions) != 0 {
 		t.Errorf("expected no ChatOptions appended, got %d", len(req.ChatOptions))
 	}
 }
 
+// Messages a node produced that the proxy cannot convert must fail the
+// request, leaving it as the client sent it: carried over silently, it would
+// go upstream without the pipeline's rewrite (#285).
 func TestApplyModifiedMessages_ConversionError(t *testing.T) {
-	ec := pipeline.ExecutionContext{
-		MessagesJSON: `[{"role":"user","content":"hi"}]`,
-	}
-	forwardExec := &pipeline.ForwardExecution{
-		FinalMessagesJSON: `not json`,
-	}
-	req := &genaiProxy.ProxyRequest{Type: genaiProxy.RequestTypeChatCompletion}
+	for name, tc := range map[string]struct {
+		reqType genaiProxy.RequestType
+		final   string
+	}{
+		"chat completion, not json":     {genaiProxy.RequestTypeChatCompletion, `not json`},
+		"chat completion, not an array": {genaiProxy.RequestTypeChatCompletion, `"PERSON_1"`},
+		"chat completion, bad item":     {genaiProxy.RequestTypeChatCompletion, `[42]`},
+		"messages, not json":            {genaiProxy.RequestTypeMessage, `not json`},
+		"messages, not an array":        {genaiProxy.RequestTypeMessage, `"PERSON_1"`},
+		"messages, bad item":            {genaiProxy.RequestTypeMessage, `[{"role":"user","content":"PERSON_1"},42]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := `{"model":"m","messages":[{"role":"user","content":"Jean"}]}`
+			ec := pipeline.ExecutionContext{MessagesJSON: `[{"role":"user","content":"Jean"}]`}
+			forwardExec := &pipeline.ForwardExecution{FinalMessagesJSON: tc.final}
+			req := &genaiProxy.ProxyRequest{Type: tc.reqType, Body: []byte(body)}
 
-	applyModifiedMessages(context.Background(), req, ec, forwardExec)
-
-	if len(req.ChatOptions) != 0 {
-		t.Errorf("expected no ChatOptions appended on conversion error, got %d", len(req.ChatOptions))
+			require.Error(t, applyModifiedMessages(context.Background(), req, ec, forwardExec))
+			require.Empty(t, req.ChatOptions)
+			require.Equal(t, body, string(req.Body))
+		})
 	}
 }
 
