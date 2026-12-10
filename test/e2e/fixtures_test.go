@@ -58,6 +58,14 @@ const (
 	modelClaudeDirectID   = "mdl-e2e-claude-direct"
 	realModelClaudeDirect = "e2e-claude-direct"
 
+	// Models wrapped by a middleware whose node returns messages the proxy
+	// cannot convert, one per upstream format: reached only by the
+	// fail-closed scenario.
+	realModelBadMiddleware       = "e2e-bad-middleware"
+	modelBadMiddleware           = "acme/" + realModelBadMiddleware
+	realModelBadMiddlewareClaude = "e2e-bad-middleware-claude"
+	modelBadMiddlewareClaude     = "acme/" + realModelBadMiddlewareClaude
+
 	// A provider of type typesafe, pointed at the fake evaluation endpoint,
 	// with one decision model.
 	providerAcmeTypeSafe = "prov-acme-typesafe"
@@ -295,6 +303,16 @@ func createAnthropicProvider(db *gorm.DB, providerURL string) error {
 			ContextWindow: 200_000, OutputWindow: 8_192, ActiveParams: 8_000_000_000,
 			TokensPerSecLow: 50, TokensPerSecHigh: 100,
 		},
+		{
+			ID: "mdl-" + realModelBadMiddlewareClaude, CreatedAt: now, UpdatedAt: now,
+			ProviderID: providerAcmeAnthropic, OrgID: orgAcme,
+			ProxyName: realModelBadMiddlewareClaude, RealModel: realModelBadMiddlewareClaude,
+			Description:           "Modèle de test e2e derrière un middleware aux messages inconvertibles.",
+			Enabled:               1,
+			PromptCostPer1KTokens: 100, CompletionCostPer1KTokens: 500,
+			ContextWindow: 200_000, OutputWindow: 8_192, ActiveParams: 8_000_000_000,
+			TokensPerSecLow: 50, TokensPerSecHigh: 100,
+		},
 	}
 	for _, m := range models {
 		if err := db.Create(m).Error; err != nil {
@@ -344,7 +362,7 @@ func createTypeSafeProvider(db *gorm.DB, providerURL string) error {
 
 func createModels(db *gorm.DB) error {
 	now := time.Now()
-	names := append([]string{"e2e-fast", "e2e-strong", realModelBroken, realModelIndecis}, guideModels...)
+	names := append([]string{"e2e-fast", "e2e-strong", realModelBroken, realModelIndecis, realModelBadMiddleware}, guideModels...)
 	for _, name := range names {
 		m := &gormadapter.LLMModel{
 			ID: "mdl-" + name, CreatedAt: now, UpdatedAt: now,
@@ -373,6 +391,7 @@ func createMiddlewares(db *gorm.DB) error {
 			`{"language":"fr","strategy":"tag"}`),
 		pseudonymizerMiddleware("mw-e2e-pseudo-indecis", "e2e-pseudonymizer-indecis", "mdl-"+realModelIndecis,
 			`{"engine":"indecis","language":"fr","strategy":"tag"}`),
+		badMessagesMiddleware(),
 	}
 	for _, mw := range middlewares {
 		if err := db.Create(mw).Error; err != nil {
@@ -404,6 +423,38 @@ func pseudonymizerMiddleware(id, name, targetModelID, pluginConfig string) *gorm
 		GraphJSON:   g.json(),
 		CreatedAt:   now,
 		UpdatedAt:   now,
+	}
+}
+
+// badMessagesMiddleware wraps the bad-middleware models with a script that
+// returns messages the proxy cannot convert:
+// generator → script → model (passthrough) → sink.
+func badMessagesMiddleware() *gormadapter.Middleware {
+	g := newGraph().
+		generator("gen").
+		plugin("script", "script-processor", string(mustJSON(map[string]any{
+			"script": badMessagesScript,
+			"inputs": []map[string]string{{"name": "request", "portType": "request"}},
+		}))).
+		node("llm", model.NodeTypeModel, model.ModelNodeData{Passthrough: true}).
+		sink("out").
+		edge("gen.request", "script.request").
+		edge("gen.request", "llm.request").
+		edge("llm.response", "out.response")
+	now := time.Now()
+	return &gormadapter.Middleware{
+		ID:       "mw-e2e-bad-messages",
+		OrgID:    orgAcme,
+		Name:     "e2e-bad-messages",
+		Enabled:  true,
+		Priority: 5,
+		TargetsJSON: string(mustJSON([]model.ModelRef{
+			{Kind: model.ModelRefKindLLM, ID: "mdl-" + realModelBadMiddleware},
+			{Kind: model.ModelRefKindLLM, ID: "mdl-" + realModelBadMiddlewareClaude},
+		})),
+		GraphJSON: g.json(),
+		CreatedAt: now,
+		UpdatedAt: now,
 	}
 }
 

@@ -3,6 +3,8 @@
 package e2e
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -220,31 +222,75 @@ func TestPlugins_Telemetry(t *testing.T) {
 }
 
 // TestPlugins_UnconvertibleMessagesFailClosed checks that a node returning
-// messages the proxy cannot convert fails the request, on both routes and
-// both upstream formats, instead of sending the client's conversation
-// without the pipeline's rewrite (#285).
+// messages the proxy cannot convert fails the request instead of sending the
+// client's conversation without the pipeline's rewrite (#285): on both
+// routes, both upstream formats, streamed or not, from a virtual model and
+// from a middleware.
 func TestPlugins_UnconvertibleMessagesFailClosed(t *testing.T) {
 	user := []map[string]any{{"role": "user", "content": "Bonjour, je m'appelle Jean Dupont."}}
-	for name, send := range map[string]func() chatResult{
-		"chat completions": func() chatResult { return chatMessages(t, tokenAlice, vmBadMessages, user) },
-		"messages, translated": func() chatResult {
-			return messagesRequest(t, tokenAlice, vmBadMessages, "", user)
-		},
-		"messages, relayed": func() chatResult {
-			return messagesRequest(t, tokenAlice, vmBadClaude, "", user)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			before := len(env.provider.Requests())
-
-			res := send()
-
-			if res.Status != http.StatusInternalServerError || !strings.Contains(res.Body, "pipeline_error") {
-				t.Errorf("status = %d, body = %s, want 500 pipeline_error", res.Status, res.Body)
-			}
-			if sent := env.provider.RequestsSince(before); len(sent) != 0 {
-				t.Errorf("upstream calls = %d, want none: %+v", len(sent), sent)
-			}
-		})
+	targets := []struct{ name, route, model string }{
+		{"virtual model, chat completions", routeChat, vmBadMessages},
+		{"virtual model, messages translated", routeMessages, vmBadMessages},
+		{"virtual model, messages relayed", routeMessages, vmBadClaude},
+		{"middleware, chat completions", routeChat, modelBadMiddleware},
+		{"middleware, messages translated", routeMessages, modelBadMiddleware},
+		{"middleware, messages relayed", routeMessages, modelBadMiddlewareClaude},
 	}
+	for _, target := range targets {
+		for _, stream := range []bool{false, true} {
+			name := target.name
+			if stream {
+				name += ", streamed"
+			}
+			t.Run(name, func(t *testing.T) {
+				before := len(env.provider.Requests())
+
+				res := postRoute(t, target.route, map[string]any{
+					"model":      target.model,
+					"max_tokens": 64,
+					"stream":     stream,
+					"messages":   user,
+				})
+
+				// The message tells this refusal from the other pipeline errors.
+				if res.Status != http.StatusInternalServerError || !strings.Contains(res.Body, "pipeline_error") ||
+					!strings.Contains(res.Body, "pipeline messages cannot be converted") {
+					t.Errorf("status = %d, body = %s, want 500 pipeline_error for unconvertible messages", res.Status, res.Body)
+				}
+				if sent := env.provider.RequestsSince(before); len(sent) != 0 {
+					t.Errorf("upstream calls = %d, want none: %+v", len(sent), sent)
+				}
+			})
+		}
+	}
+}
+
+const (
+	routeChat     = "/api/v1/chat/completions"
+	routeMessages = "/api/v1/messages"
+)
+
+// postRoute sends a body as is to a completion route with Alice's token and
+// returns the raw answer, whatever its status: unlike the other helpers, it
+// leaves a refused or streamed request to the caller's assertions.
+func postRoute(t *testing.T, route string, body map[string]any) chatResult {
+	t.Helper()
+
+	req, err := http.NewRequest(http.MethodPost, env.baseURL+route, bytes.NewReader(mustJSON(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tokenAlice)
+	req.Header.Set("Content-Type", "application/json")
+	if route == routeMessages {
+		req.Header.Set("anthropic-version", "2023-06-01")
+	}
+
+	resp, err := (&http.Client{Timeout: time.Minute}).Do(req)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return chatResult{Status: resp.StatusCode, Body: string(raw)}
 }
