@@ -68,6 +68,7 @@ En cas d'échec de la mise en place, le journal du serveur est imprimé.
 | `TestPlugins_PromptGuard` | `acme/e2e-guard` | `prompt-guard` | injection flagrante refusée (403) sans appel amont, question honnête servie |
 | `TestPlugins_RequestHeaders` | `acme/e2e-headers` | `script-processor` → `trace` | serveur lancé avec `XOLO_PLUGINS_HEADER_ALLOWLIST=x-xolo-project, X-Tag` : le script lit `X-Xolo-Project` et `X-Tag` (valeurs répétées jointes par `, `), jamais `Authorization`, `Cookie` ni un en-tête non listé |
 | `TestPlugins_Telemetry` | `acme/e2e-telemetry` | `request-inspector`, `text-classifier`, `energy-estimator`, `budget-pressure`, `script-processor` → `trace` | nombre de messages, catégorie `code` par règle, énergie > 0, budget présent (jeton de Carol), doublement par script Tengo |
+| `TestPlugins_UnconvertibleMessagesFailClosed` | `acme/e2e-bad-messages`, `acme/e2e-bad-claude` ; middleware `e2e-bad-messages` sur `acme/e2e-bad-middleware` et `acme/e2e-bad-middleware-claude` | `script-processor` | un nœud qui renvoie des messages que le proxy ne sait pas convertir fait échouer la requête (500 `pipeline_error`) sans appel amont, depuis un modèle virtuel comme depuis un middleware, sur `/v1/chat/completions` et `/v1/messages` (chemins traduit et relayé), en flux ou non : la conversation du client ne part jamais à la place de la réécriture |
 
 ### Guides de la documentation (`guides_test.go`)
 

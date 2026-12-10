@@ -342,9 +342,9 @@ func (a *PipelineHookAdapter) finishForwardExecution(ctx context.Context, req *g
 	// req.ChatOptions. ChatOptions is normally fixed before hooks run, but
 	// genai/proxy re-reads it after RunPreRequest, so this is the last word.
 	if err := applyModifiedMessages(ctx, req, ec, forwardExec); err != nil {
-		// The body would go upstream without the pipeline's rewrite — for the
-		// pseudonymizer, with the very data it exists to hide.
-		slog.ErrorContext(ctx, "pipeline: could not carry the modified messages over the request body",
+		// The request would go upstream without the pipeline's rewrite — for
+		// the pseudonymizer, with the very data it exists to hide.
+		slog.ErrorContext(ctx, "pipeline: could not apply the modified messages to the request",
 			slog.String("model", req.Model),
 			slog.Any("error", err))
 		return &genaiProxy.HookResult{
@@ -878,9 +878,12 @@ func (a *PipelineHookAdapter) withProtoLists(ctx context.Context, ec pipeline.Ex
 // of the incoming request (Anthropic Messages vs. OpenAI chat completions),
 // and appends llm.WithMessages to req.ChatOptions, which fully replaces
 // opts.Messages and is applied last by genai/proxy. On the Messages route it
-// also rewrites req.Body, and fails when it cannot: a relayed request is sent
-// from the body.
-func applyModifiedMessages(ctx context.Context, req *genaiProxy.ProxyRequest, ec pipeline.ExecutionContext, forwardExec *pipeline.ForwardExecution) error {
+// also rewrites req.Body: a relayed request is sent from the body.
+//
+// It fails, leaving req untouched, when the messages cannot be converted or
+// the body cannot carry them: the caller must then refuse the request rather
+// than send the client's conversation in place of the rewritten one.
+func applyModifiedMessages(_ context.Context, req *genaiProxy.ProxyRequest, ec pipeline.ExecutionContext, forwardExec *pipeline.ForwardExecution) error {
 	if forwardExec.FinalMessagesJSON == "" || forwardExec.FinalMessagesJSON == ec.MessagesJSON {
 		return nil
 	}
@@ -896,13 +899,10 @@ func applyModifiedMessages(ctx context.Context, req *genaiProxy.ProxyRequest, ec
 		convertedMsgs, convErr = genaiProxy.ConvertOpenAIMessagesJSON(json.RawMessage(forwardExec.FinalMessagesJSON))
 	}
 	if convErr != nil {
-		slog.WarnContext(ctx, "pipeline: failed to apply modified messages, ignoring",
-			slog.String("model", req.Model),
-			slog.Any("error", convErr))
-		return nil
+		// Left as is, the request would go upstream with the client's own
+		// conversation, without the pipeline's rewrite.
+		return errors.Wrap(convErr, "pipeline messages cannot be converted")
 	}
-
-	req.ChatOptions = append(req.ChatOptions, llm.WithMessages(convertedMsgs...))
 
 	// A request relayed to an Anthropic upstream is sent from the body, not
 	// rebuilt from ChatOptions (see genaiProxy.ProxyRequest.Body): the body has
@@ -914,6 +914,8 @@ func applyModifiedMessages(ctx context.Context, req *genaiProxy.ProxyRequest, ec
 		}
 		req.Body = body
 	}
+
+	req.ChatOptions = append(req.ChatOptions, llm.WithMessages(convertedMsgs...))
 	return nil
 }
 
