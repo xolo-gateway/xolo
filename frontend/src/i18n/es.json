@@ -65,6 +65,8 @@
   "picker.kind.model": "modelo",
   "picker.kind.virtual": "virtual",
   "picker.kind.personal": "personal",
+  "picker.group.virtual": "{org} · modelos virtuales",
+  "picker.group.personal": "Mis modelos",
   "schema.raw": "JSON sin procesar",
   "schema.add": "+ Añadir",
   "palette.builtins": "Nodos integrados",

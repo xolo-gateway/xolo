@@ -96,6 +96,10 @@ de pipeline, demande « Gérer les modèles virtuels » ou « Gérer les
 middlewares ». Elle ne sait pas quel pipeline elle configure, et elle n'échange
 que la configuration du nœud, déjà présente dans le graphe.
 
+Le sélecteur de modèle de l'éditeur de pipeline liste les modèles et les
+modèles virtuels de l'organisation. Il demande « Consulter les modèles
+virtuels » ou « Consulter les middlewares ».
+
 ### Budget
 
 | Permission          | Description              |

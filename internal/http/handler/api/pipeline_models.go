@@ -21,12 +21,16 @@ type pipelineModelOption struct {
 	Kind string `json:"kind"`
 	// Description helps the user tell models apart; may be empty.
 	Description string `json:"description,omitempty"`
-	// Provider or owner, for grouping.
+	// Group is the provider name of a model and the organization name of a
+	// virtual model, empty for a personal one. It is data, not copy: the
+	// picker labels each group by kind in the page language, which the API
+	// does not resolve.
 	Group string `json:"group,omitempty"`
 }
 
 // handlePipelineModels lists what a model_name port of the org's pipelines can
-// name: the org's enabled models and its virtual models.
+// name: the org's enabled models and its virtual models. Both pipeline editors
+// embed the picker, so either one's read permission opens it.
 func (h *Handler) handlePipelineModels(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -39,7 +43,7 @@ func (h *Handler) handlePipelineModels(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	if allowed, err := h.hasPermission(r, org.ID(), rbac.PermVirtualModelsRead); err != nil {
+	if allowed, err := h.hasAnyPermission(r, org.ID(), rbac.PipelineModelPermissions()...); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	} else if !allowed {
@@ -99,7 +103,6 @@ func (h *Handler) handlePersonalPipelineModels(w http.ResponseWriter, r *http.Re
 				ProxyName:   "~/" + vm.Name(),
 				Kind:        "personal",
 				Description: vm.Description(),
-				Group:       "Mes modèles",
 			})
 		}
 	}
@@ -191,7 +194,7 @@ func (h *Handler) orgModelOptionsWhere(r *http.Request, org model.Organization, 
 			ProxyName:   prefix + vm.Name(),
 			Kind:        "virtual",
 			Description: vm.Description(),
-			Group:       org.Name() + " · modèles virtuels",
+			Group:       org.Name(),
 		})
 	}
 

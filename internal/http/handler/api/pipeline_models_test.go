@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -194,5 +195,192 @@ type fakeProviderStoreForPicker struct {
 }
 
 func (s *fakeProviderStoreForPicker) GetProviderByID(ctx context.Context, id model.ProviderID) (model.Provider, error) {
+	return nil, port.ErrNotFound
+}
+
+// TestPipelineModelsOpenToEitherPipelineEditor pins the access to the model
+// picker of the org pipelines on the editors that embed it: the virtual model
+// editor and the middleware editor, each from its read permission.
+func TestPipelineModelsOpenToEitherPipelineEditor(t *testing.T) {
+	tenant := model.NewTenant("tenant", "Tenant", "")
+	org := model.NewOrganization(tenant.ID(), "acme", "ACME", "")
+	gpt := model.NewLLMModel(model.NewProviderID(), org.ID(), "gpt-4o", "openai/gpt-4o", "", 100, 200)
+	user := model.NewUser(tenant.ID(), "oidc", "human-1", "alice@example.com", "Alice", true, "user")
+	foreign := model.NewTenant("foreign", "Foreign", "")
+
+	for _, tc := range []struct {
+		name  string
+		slug  string
+		perms []rbac.Permission
+		want  int
+		// tenant is the request tenant; the organization's own by default.
+		tenant model.Tenant
+	}{
+		{"virtual models reader", "acme", []rbac.Permission{rbac.PermVirtualModelsRead}, http.StatusOK, nil},
+		{"virtual models editor", "acme", []rbac.Permission{rbac.PermVirtualModelsWrite}, http.StatusOK, nil},
+		{"middlewares reader", "acme", []rbac.Permission{rbac.PermMiddlewaresRead}, http.StatusOK, nil},
+		{"middlewares editor", "acme", []rbac.Permission{rbac.PermMiddlewaresWrite}, http.StatusOK, nil},
+		{"neither editor", "acme", []rbac.Permission{rbac.PermModelUseOrg, rbac.PermProvidersRead}, http.StatusForbidden, nil},
+		{"unknown organization", "umbrella", []rbac.Permission{rbac.PermMiddlewaresWrite}, http.StatusNotFound, nil},
+		{"organization of another tenant", "acme", []rbac.Permission{rbac.PermMiddlewaresWrite}, http.StatusNotFound, foreign},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := api.NewHandler(
+				&fakeProviderStoreForPicker{fakeProviderStoreForModels{
+					enabledModels: map[string][]model.LLMModel{string(org.ID()): {gpt}},
+				}},
+				&fakeOrgStore{orgsBySlug: map[string]model.Organization{"acme": org}},
+				&fakeVirtualModelStoreForModels{models: map[string][]model.VirtualModel{}},
+				nil, nil, nil, nil, nil)
+
+			req := httptest.NewRequest(http.MethodGet, "/api/orgs/"+tc.slug+"/pipeline-models", nil)
+			reqTenant := tc.tenant
+			if reqTenant == nil {
+				reqTenant = tenant
+			}
+			ctx := httpCtx.SetTenant(req.Context(), reqTenant)
+			ctx = httpCtx.SetUser(ctx, user)
+			ctx = httpCtx.SetPermissionResolver(ctx, func(ctx context.Context, orgID model.OrgID) (rbac.PermissionSet, error) {
+				granted := make([]string, len(tc.perms))
+				for i, p := range tc.perms {
+					granted[i] = string(p)
+				}
+				return rbac.NewPermissionSet(granted, nil), nil
+			})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req.WithContext(ctx))
+
+			if rec.Code != tc.want {
+				t.Fatalf("expected %d, got %d: %s", tc.want, rec.Code, rec.Body.String())
+			}
+			if tc.want != http.StatusOK {
+				return
+			}
+			var options []struct {
+				ProxyName string `json:"proxyName"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &options); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			if len(options) != 1 || options[0].ProxyName != "gpt-4o" {
+				t.Fatalf("unexpected options: %s", rec.Body.String())
+			}
+		})
+	}
+}
+
+// TestPipelineModelsGroupIsData pins the catalog contract with the picker:
+// group carries data only, the provider name of a model, the organization name
+// of a virtual model, nothing for a personal one. The picker writes the labels
+// around it in the page language, which the API does not resolve.
+func TestPipelineModelsGroupIsData(t *testing.T) {
+	tenant := model.NewTenant("tenant", "Tenant", "")
+	org := model.NewOrganization(tenant.ID(), "acme", "ACME", "")
+	provider := model.NewProvider(org.ID(), "OpenAI", "openai", "https://api.openai.com/v1", "", "EUR")
+	gpt := model.NewLLMModel(provider.ID(), org.ID(), "gpt-4o", "openai/gpt-4o", "", 100, 200)
+	vm := model.NewVirtualModel(org.ID(), "router", "")
+	user := model.NewUser(tenant.ID(), "oidc", "human-1", "alice@example.com", "Alice", true, "user")
+	pvm := model.NewPersonalVirtualModel(user.ID(), "mine", "")
+
+	h := api.NewHandler(
+		&fakeProviderStoreWithProviders{
+			fakeProviderStoreForModels: fakeProviderStoreForModels{
+				enabledModels: map[string][]model.LLMModel{string(org.ID()): {gpt}},
+			},
+			providers: map[model.ProviderID]model.Provider{provider.ID(): provider},
+		},
+		&fakeOrgStoreWithSlugs{
+			fakeOrgStoreForModels: fakeOrgStoreForModels{
+				orgsByID:    map[string]model.Organization{string(org.ID()): org},
+				memberships: map[string][]model.Membership{string(user.ID()): {model.NewMembership(user.ID(), org.ID())}},
+			},
+		},
+		&fakeVirtualModelStoreForModels{models: map[string][]model.VirtualModel{string(org.ID()): {vm}}},
+		&fakePersonalVMStore{vms: []model.PersonalVirtualModel{pvm}},
+		nil, nil, nil, nil)
+
+	for _, tc := range []struct {
+		target string
+		want   map[string]string // kind:proxyName → group
+	}{
+		{
+			target: "/api/orgs/acme/pipeline-models",
+			want: map[string]string{
+				"model:gpt-4o":   "OpenAI",
+				"virtual:router": "ACME",
+			},
+		},
+		{
+			target: "/api/personal-models/pipeline-models",
+			want: map[string]string{
+				"personal:~/mine":     "",
+				"model:acme/gpt-4o":   "OpenAI",
+				"virtual:acme/router": "ACME",
+			},
+		},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+			ctx := httpCtx.SetTenant(req.Context(), tenant)
+			ctx = httpCtx.SetUser(ctx, user)
+			ctx = httpCtx.SetPermissionResolver(ctx, func(ctx context.Context, orgID model.OrgID) (rbac.PermissionSet, error) {
+				return rbac.NewPermissionSet([]string{string(rbac.PermMiddlewaresRead), string(rbac.PermModelUseOrg), string(rbac.PermModelUseVirtual)}, nil), nil
+			})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req.WithContext(ctx))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+			}
+
+			var options []map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &options); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			got := map[string]string{}
+			for _, o := range options {
+				key := o["kind"].(string) + ":" + o["proxyName"].(string)
+				group, present := o["group"]
+				if present {
+					got[key] = group.(string)
+				} else {
+					got[key] = ""
+				}
+				if present && group == "" {
+					t.Errorf("%s: group sent empty instead of omitted", key)
+				}
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Fatalf("unexpected groups\nwant: %v\ngot:  %v", tc.want, got)
+			}
+		})
+	}
+}
+
+// fakeProviderStoreWithProviders resolves the providers the picker groups its
+// models by.
+type fakeProviderStoreWithProviders struct {
+	fakeProviderStoreForModels
+	providers map[model.ProviderID]model.Provider
+}
+
+func (s *fakeProviderStoreWithProviders) GetProviderByID(ctx context.Context, id model.ProviderID) (model.Provider, error) {
+	if p, ok := s.providers[id]; ok {
+		return p, nil
+	}
+	return nil, port.ErrNotFound
+}
+
+// fakeOrgStoreWithSlugs serves both the organization endpoint (by slug, in
+// the organization's tenant) and the personal one (by membership).
+type fakeOrgStoreWithSlugs struct {
+	fakeOrgStoreForModels
+}
+
+func (s *fakeOrgStoreWithSlugs) GetOrgBySlug(ctx context.Context, tenantID model.TenantID, slug string) (model.Organization, error) {
+	for _, org := range s.orgsByID {
+		if org.Slug() == slug && org.TenantID() == tenantID {
+			return org, nil
+		}
+	}
 	return nil, port.ErrNotFound
 }
