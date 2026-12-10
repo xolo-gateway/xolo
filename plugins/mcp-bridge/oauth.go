@@ -290,12 +290,30 @@ func (c *oauthClient) complete(ctx context.Context, host pluginsdk.HostClient, p
 	if err := saveToken(ctx, host, pluginName, pending.nodeID, userID, &stored); err != nil {
 		return nil, err
 	}
-	// The offer is used: a later link must come from a new tool call, with
-	// the node's configuration of that time.
-	if err := host.DeleteSecret(ctx, "~:"+userID, pluginName, pending.nodeID, oauthEndpointKey(userID)); err != nil {
+	c.discardUsedOffer(ctx, host, pluginName, pending.nodeID, userID, stored.Endpoint)
+	return pending, nil
+}
+
+// discardUsedOffer deletes the connect offer of the user for the node once the
+// endpoint it names is authorized: a later link must come from a new tool call,
+// with the node's configuration of that time. It runs under the offer's lock,
+// like offerConnect, and keeps an offer naming another endpoint: a tool call
+// may have written it since the authorization started, for a request resolving
+// to another destination, and its link was already handed to the user.
+func (c *oauthClient) discardUsedOffer(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID, endpoint string) {
+	unlock := c.lock(offerLock(pluginName, nodeID, userID))
+	defer unlock()
+	offer, err := readOffer(ctx, host, pluginName, nodeID, userID)
+	if err != nil {
+		slog.WarnContext(ctx, "mcp-bridge: could not read the connect offer", slog.Any("error", err))
+		return
+	}
+	if offer == nil || offer.Endpoint != endpoint {
+		return
+	}
+	if err := host.DeleteSecret(ctx, "~:"+userID, pluginName, nodeID, oauthEndpointKey(userID)); err != nil {
 		slog.WarnContext(ctx, "mcp-bridge: could not discard the connect offer", slog.Any("error", err))
 	}
-	return pending, nil
 }
 
 func saveToken(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string, token *oauthToken) error {
@@ -413,8 +431,9 @@ type connectOffer struct {
 var ErrConnectUnavailable = errors.New("no authorization link can be offered")
 
 // offerLock is the lock key of the connect offer of the user for the node:
-// offerConnect and connectEndpoint read and change the offer under it, so an
-// expired offer being discarded never deletes a fresh one written meanwhile.
+// offerConnect, connectEndpoint and discardUsedOffer read and change the offer
+// under it, so an offer being discarded never deletes a fresh one written
+// meanwhile.
 func offerLock(pluginName, nodeID, userID string) [4]string {
 	return [4]string{"~:" + userID, pluginName, nodeID, oauthEndpointKey(userID)}
 }
