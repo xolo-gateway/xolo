@@ -272,16 +272,13 @@ func (h *Handler) orgForAnyPerm(w http.ResponseWriter, r *http.Request, perms ..
 		return nil, false
 	}
 
-	for _, perm := range perms {
-		allowed, err := h.hasPermission(r, org.ID(), perm)
-		if err != nil {
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return nil, false
-		}
-		if allowed {
-			return org, true
-		}
+	if allowed, err := h.hasAnyPermission(r, org.ID(), perms...); err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return nil, false
+	} else if !allowed {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return nil, false
 	}
-	http.Error(w, "forbidden", http.StatusForbidden)
-	return nil, false
+
+	return org, true
 }
