@@ -193,11 +193,7 @@ func (tx *ProvisioningService) checkPipeline(ctx context.Context, tenantID model
 	if err != nil {
 		return errors.WithStack(err)
 	}
-	type pipeline struct {
-		name  string
-		graph *model.PipelineGraph
-	}
-	others := make([]pipeline, 0, len(vms)+len(mws))
+	others := make([]model.NamedGraph, 0, len(vms)+len(mws))
 	for _, vm := range vms {
 		// A virtual model and a middleware may share a client-chosen key:
 		// only the pipeline under write is skipped.
@@ -207,7 +203,7 @@ func (tx *ProvisioningService) checkPipeline(ctx context.Context, tenantID model
 		if family == model.FamilyVirtualModel && vm.Name() == name {
 			return errors.Wrapf(port.ErrAlreadyExists, "virtual model %q already exists", name)
 		}
-		others = append(others, pipeline{vm.Name(), vm.Graph()})
+		others = append(others, model.NamedGraph{Name: vm.Name(), Graph: vm.Graph()})
 	}
 	for _, mw := range mws {
 		if family == model.FamilyMiddleware && string(mw.ID()) == key {
@@ -216,15 +212,10 @@ func (tx *ProvisioningService) checkPipeline(ctx context.Context, tenantID model
 		if family == model.FamilyMiddleware && mw.Name() == name {
 			return errors.Wrapf(port.ErrAlreadyExists, "middleware %q already exists", name)
 		}
-		others = append(others, pipeline{mw.Name(), mw.Graph()})
+		others = append(others, model.NamedGraph{Name: mw.Name(), Graph: mw.Graph()})
 	}
-	placements := model.PluginPlacements(graph)
-	for _, other := range others {
-		for _, p := range model.PluginPlacements(other.graph) {
-			if slices.Contains(placements, p) {
-				return errors.Wrapf(port.ErrAlreadyExists, "plugin node %q of plugin %q is already used by %q", p.Node, p.Plugin, other.name)
-			}
-		}
+	if conflict := model.FindPluginPlacementConflict(graph, others); conflict != nil {
+		return errors.Wrap(port.ErrAlreadyExists, conflict.Error())
 	}
 	return nil
 }

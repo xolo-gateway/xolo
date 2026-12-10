@@ -20,6 +20,7 @@
   "editor.export.button": "Exporter",
   "editor.export.title": "Télécharger le pipeline courant (incluant la configuration de chaque nœud)",
   "editor.save": "Enregistrer",
+  "editor.save.pluginNodeConflict": "Le nœud {node} du plugin {plugin} est déjà utilisé par le pipeline {pipeline} : les deux partageraient ses secrets. Supprimez le nœud et ajoutez-le de nouveau depuis la palette pour lui donner un identifiant propre.",
   "editor.saving": "Enregistrement…",
   "validate.ok": "Graphe valide — tous les ports requis sont connectés.",
   "validate.missing": "Ports requis non connectés : {ports}{rest}.",

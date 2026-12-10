@@ -20,6 +20,7 @@
   "editor.export.button": "Export",
   "editor.export.title": "Download the current pipeline (including each node's configuration)",
   "editor.save": "Save",
+  "editor.save.pluginNodeConflict": "The node {node} of the plugin {plugin} is already used by the pipeline {pipeline}: both would share its secrets. Delete the node and add it again from the palette to give it an ID of its own.",
   "editor.saving": "Saving…",
   "validate.ok": "Valid graph — all required ports are connected.",
   "validate.missing": "Unconnected required ports: {ports}{rest}.",

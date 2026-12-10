@@ -20,6 +20,7 @@
   "editor.export.button": "Exportar",
   "editor.export.title": "Descargar el pipeline actual (incluida la configuración de cada nodo)",
   "editor.save": "Guardar",
+  "editor.save.pluginNodeConflict": "El nodo {node} del plugin {plugin} ya lo usa el pipeline {pipeline}: ambos compartirían sus secretos. Elimine el nodo y vuelva a añadirlo desde la paleta para darle un identificador propio.",
   "editor.saving": "Guardando…",
   "validate.ok": "Grafo válido — todos los puertos obligatorios están conectados.",
   "validate.missing": "Puertos obligatorios sin conectar: {ports}{rest}.",

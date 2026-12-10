@@ -70,14 +70,44 @@ export function backLink(): { href: string; label: string } {
 
 export { vmId, orgSlug }
 
+/** ApiError is a refused request: its status and body let a caller word it. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: string
+  ) {
+    super(t('api.error', { status, body }))
+  }
+}
+
+/**
+ * PluginNodeConflict is the 409 the server answers to a graph whose plugin
+ * node another pipeline of the same scope already places.
+ */
+export interface PluginNodeConflict {
+  node: string
+  plugin: string
+  pipeline: string
+}
+
+/** pluginNodeConflict returns the conflict err reports, null for any other error. */
+export function pluginNodeConflict(err: unknown): PluginNodeConflict | null {
+  if (!(err instanceof ApiError) || err.status !== 409) return null
+  try {
+    const e = (JSON.parse(err.body) as { error?: { type?: string } & PluginNodeConflict }).error
+    return e?.type === 'plugin_node_conflict' ? { node: e.node, plugin: e.plugin, pipeline: e.pipeline } : null
+  } catch {
+    return null
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(getBase() + path, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
   })
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(t('api.error', { status: res.status, body: text }))
+    throw new ApiError(res.status, await res.text())
   }
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>

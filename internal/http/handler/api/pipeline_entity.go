@@ -50,6 +50,9 @@ type graphUpdateRequest struct {
 type pipelineResource struct {
 	get       func(ctx context.Context, id string) (model.PipelineEntity, error)
 	save      func(ctx context.Context, e model.PipelineEntity) error
+	// others lists the graphs of the pipelines sharing the entity's secret
+	// scope, the entity left out.
+	others    func(ctx context.Context, e model.PipelineEntity) ([]model.NamedGraph, error)
 	readPerm  rbac.Permission
 	writePerm rbac.Permission
 	notFound  string
@@ -121,6 +124,10 @@ func (h *Handler) serveUpdateEntity(w http.ResponseWriter, r *http.Request, res 
 	}
 
 	if h.rejectGraph(w, r, req.Graph) {
+		return
+	}
+	others, err := res.others(ctx, e)
+	if rejectPluginNodeConflict(w, req.Graph, others, err) {
 		return
 	}
 
