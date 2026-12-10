@@ -764,3 +764,22 @@ func TestPlugin_OAuth_CallbackKeepsAnotherEndpointsOffer(t *testing.T) {
 		t.Error("expected the authorization stored")
 	}
 }
+
+// An offer of the authorized endpoint written once the authorization started
+// is kept too: its link was handed to the user after the one being completed.
+func TestPlugin_OAuth_CallbackKeepsAnOfferWrittenSinceItStarted(t *testing.T) {
+	as := newFakeAuthServer(t)
+	endpoint := as.URL + "/mcp"
+	p, ui, hc := newOAuthPlugin(t)
+	key := [4]string{"~:user-1", "mcp-bridge", "node-1", oauthEndpointKey("user-1")}
+	callback := authorizeUntilCallback(t, p, ui, "user-1", "node-1", endpoint)
+
+	rewritten, _ := json.Marshal(connectOffer{Endpoint: endpoint, OfferedAt: time.Now().Add(time.Second)})
+	hc.secrets[key] = string(rewritten)
+	if rec := uiRequest(t, ui, http.MethodGet, callback, "user-1", nil); rec.Code != http.StatusOK {
+		t.Fatalf("callback: %d %s", rec.Code, rec.Body.String())
+	}
+	if got, found := hc.secrets[key]; !found || got != string(rewritten) {
+		t.Errorf("expected the offer written since the authorization started kept, got %q (found %v)", got, found)
+	}
+}

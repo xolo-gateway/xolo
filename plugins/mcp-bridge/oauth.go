@@ -290,17 +290,17 @@ func (c *oauthClient) complete(ctx context.Context, host pluginsdk.HostClient, p
 	if err := saveToken(ctx, host, pluginName, pending.nodeID, userID, &stored); err != nil {
 		return nil, err
 	}
-	c.discardUsedOffer(ctx, host, pluginName, pending.nodeID, userID, stored.Endpoint)
+	c.discardUsedOffer(ctx, host, pluginName, pending.nodeID, userID, stored.Endpoint, pending.created)
 	return pending, nil
 }
 
-// discardUsedOffer deletes the connect offer of the user for the node once the
-// endpoint it names is authorized: a later link must come from a new tool call,
-// with the node's configuration of that time. It runs under the offer's lock,
-// like offerConnect, and keeps an offer naming another endpoint: a tool call
-// may have written it since the authorization started, for a request resolving
-// to another destination, and its link was already handed to the user.
-func (c *oauthClient) discardUsedOffer(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID, endpoint string) {
+// discardUsedOffer deletes the connect offer the authorization started at
+// started was built from, once its endpoint is authorized: a later link must
+// come from a new tool call, with the node's configuration of that time. It
+// runs under the offer's lock, like offerConnect, and keeps an offer a tool
+// call wrote since the authorization started, whatever endpoint it names: its
+// link was already handed to the user.
+func (c *oauthClient) discardUsedOffer(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID, endpoint string, started time.Time) {
 	unlock := c.lock(offerLock(pluginName, nodeID, userID))
 	defer unlock()
 	offer, err := readOffer(ctx, host, pluginName, nodeID, userID)
@@ -308,7 +308,7 @@ func (c *oauthClient) discardUsedOffer(ctx context.Context, host pluginsdk.HostC
 		slog.WarnContext(ctx, "mcp-bridge: could not read the connect offer", slog.Any("error", err))
 		return
 	}
-	if offer == nil || offer.Endpoint != endpoint {
+	if offer == nil || offer.Endpoint != endpoint || offer.OfferedAt.After(started) {
 		return
 	}
 	if err := host.DeleteSecret(ctx, "~:"+userID, pluginName, nodeID, oauthEndpointKey(userID)); err != nil {

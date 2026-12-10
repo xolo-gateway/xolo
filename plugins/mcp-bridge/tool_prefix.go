@@ -24,27 +24,38 @@ const maxToolNameLength = 64
 // half of a tool name to the server's own name.
 const maxToolPrefixLength = maxToolNameLength/2 - len(toolPrefixSeparator)
 
-// validateToolPrefix reports a prefix the providers would refuse, or one too
-// long to leave room for the server's tool names. An empty prefix is valid:
-// the tools keep their server names.
+// validateToolPrefix reports, when the node is saved, a prefix the providers
+// would refuse or one too long to leave room for the server's tool names. An
+// empty prefix is valid: the tools keep their server names.
 func validateToolPrefix(prefix string) error {
-	if prefix == "" {
-		return nil
+	if err := validateToolPrefixChars(prefix); err != nil {
+		return err
 	}
-	if !toolPrefixPattern.MatchString(prefix) {
-		return errors.Errorf("mcp-bridge: invalid tool prefix %q: only letters, digits, '_' and '-' are allowed", prefix)
-	}
+	// The pattern is ASCII: its length in bytes is its length in characters.
 	if len(prefix) > maxToolPrefixLength {
 		return errors.Errorf("mcp-bridge: invalid tool prefix %q: at most %d characters are allowed", prefix, maxToolPrefixLength)
 	}
 	return nil
 }
 
-// exposableToolName reports whether the name the model would see for a server
-// tool fits the providers' limit. Only the prefix is checked against it: a
-// server name already too long is the server's, and is left to the provider.
+// validateToolPrefixChars reports a prefix the providers would refuse. It is
+// what a stored configuration is checked against on first use: a prefix saved
+// longer than maxToolPrefixLength before the bound existed keeps its node
+// working, exposableToolName leaving out the tools it makes too long.
+func validateToolPrefixChars(prefix string) error {
+	if prefix == "" || toolPrefixPattern.MatchString(prefix) {
+		return nil
+	}
+	return errors.Errorf("mcp-bridge: invalid tool prefix %q: only letters, digits, '_' and '-' are allowed", prefix)
+}
+
+// exposableToolName reports whether a prefixed name the model would see fits
+// the providers' limit. Without a prefix the server's names are passed as they
+// are, and a name too long is left to the provider, as before prefixes. The
+// providers only accept ASCII tool names: the length in bytes is the length in
+// characters of any name they would take.
 func exposableToolName(prefix, serverName string) bool {
-	return prefix == "" || len(serverName) > maxToolNameLength || len(exposedToolName(prefix, serverName)) <= maxToolNameLength
+	return prefix == "" || len(exposedToolName(prefix, serverName)) <= maxToolNameLength
 }
 
 // exposedToolName is the name the model sees for a server tool.

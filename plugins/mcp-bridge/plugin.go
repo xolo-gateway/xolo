@@ -67,12 +67,14 @@ func (p *Plugin) endpointTemplate(nodeID, raw string) (*endpointTemplate, error)
 	return tpl, nil
 }
 
-// checkToolPrefix validates the tool prefix of the node on first use only.
+// checkToolPrefix validates the characters of the tool prefix of the node on
+// first use only. Its length is checked when the node is saved: a stored
+// prefix too long only gets the tools it makes too long left out.
 func (p *Plugin) checkToolPrefix(nodeID, prefix string) error {
 	if cached, ok := p.prefixes.Load(nodeID); ok && cached.(string) == prefix {
 		return nil
 	}
-	if err := validateToolPrefix(prefix); err != nil {
+	if err := validateToolPrefixChars(prefix); err != nil {
 		return err
 	}
 	p.prefixes.Store(nodeID, prefix)

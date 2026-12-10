@@ -252,12 +252,11 @@ func TestToolPrefix_Exposable(t *testing.T) {
 		prefix, name string
 		want         bool
 	}{
+		// Without a prefix, the server's names are passed as they are.
 		{"", strings.Repeat("t", maxToolNameLength+10), true},
 		{prefix, fits, true},
 		{prefix, fits + "t", false},
-		// A server name already over the limit is the server's: left to the
-		// provider, as without a prefix.
-		{prefix, strings.Repeat("t", maxToolNameLength+1), true},
+		{prefix, strings.Repeat("t", maxToolNameLength+1), false},
 	}
 	for _, tc := range cases {
 		if got := exposableToolName(tc.prefix, tc.name); got != tc.want {
@@ -303,4 +302,22 @@ type savingHostClient struct {
 func (c *savingHostClient) SaveConfig(_ context.Context, _, _, cfg string) error {
 	c.saved = cfg
 	return nil
+}
+
+// A prefix stored longer than the bound, before it existed, keeps its node
+// working: only the tools it makes too long are left out.
+func TestPlugin_ToolPrefix_StoredTooLongStillServes(t *testing.T) {
+	srv, _ := newCountingMCPServer(t)
+	p := newTestPlugin(t)
+	prefix := strings.Repeat("p", maxToolPrefixLength+9)
+	if validateToolPrefix(prefix) == nil {
+		t.Fatal("the prefix must be refused on save")
+	}
+	out, err := p.ListTools(context.Background(), &proto.ListToolsInput{Ctx: requestContext(srv.URL, `,"toolPrefix":"`+prefix+`"`)})
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	if len(out.Tools) != 1 || out.Tools[0].GetName() != prefix+"_echo" {
+		t.Fatalf("expected the prefixed echo tool, got %v", out.Tools)
+	}
 }
