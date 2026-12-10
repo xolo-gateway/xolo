@@ -253,6 +253,12 @@ func (h *Handler) handleDeleteMiddleware(w http.ResponseWriter, r *http.Request)
 
 // orgForPerm resolves the {orgSlug} route var and enforces a permission.
 func (h *Handler) orgForPerm(w http.ResponseWriter, r *http.Request, perm rbac.Permission) (model.Organization, bool) {
+	return h.orgForAnyPerm(w, r, perm)
+}
+
+// orgForAnyPerm resolves the {orgSlug} route var and enforces that the user
+// holds at least one of perms.
+func (h *Handler) orgForAnyPerm(w http.ResponseWriter, r *http.Request, perms ...rbac.Permission) (model.Organization, bool) {
 	ctx := r.Context()
 	orgSlug := r.PathValue("orgSlug")
 
@@ -266,13 +272,16 @@ func (h *Handler) orgForPerm(w http.ResponseWriter, r *http.Request, perm rbac.P
 		return nil, false
 	}
 
-	if allowed, err := h.hasPermission(r, org.ID(), perm); err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return nil, false
-	} else if !allowed {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return nil, false
+	for _, perm := range perms {
+		allowed, err := h.hasPermission(r, org.ID(), perm)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return nil, false
+		}
+		if allowed {
+			return org, true
+		}
 	}
-
-	return org, true
+	http.Error(w, "forbidden", http.StatusForbidden)
+	return nil, false
 }

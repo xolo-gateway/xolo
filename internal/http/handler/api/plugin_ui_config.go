@@ -14,11 +14,6 @@ func httpCtxUser(r *http.Request) model.User {
 	return httpCtx.User(r.Context())
 }
 
-// pluginUIConfigPerm is required to hand a node config to an organization's
-// plugin UI or read it back: the permission of the plugin UI route itself
-// (see the org webui handler), since only its editor exchanges this config.
-const pluginUIConfigPerm = rbac.PermVirtualModelsWrite
-
 // pluginManagerWithHostService is the extended interface exposing HostService.
 type pluginManagerWithHostService interface {
 	pluginManagerIface
@@ -36,7 +31,7 @@ func (h *Handler) handleSeedPluginUIConfig(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	org, ok := h.orgForPerm(w, r, pluginUIConfigPerm)
+	org, ok := h.orgForAnyPerm(w, r, rbac.PluginUIPermissions()...)
 	if !ok {
 		return
 	}
@@ -141,7 +136,7 @@ func (h *Handler) handleReadPluginUIConfig(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	org, ok := h.orgForPerm(w, r, pluginUIConfigPerm)
+	org, ok := h.orgForAnyPerm(w, r, rbac.PluginUIPermissions()...)
 	if !ok {
 		return
 	}

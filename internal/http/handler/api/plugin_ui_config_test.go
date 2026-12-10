@@ -186,6 +186,33 @@ func (f *pluginUIConfigFixture) assertEditsOrgB(t *testing.T) {
 	}
 }
 
+func TestPluginUIConfig_MiddlewareEditorSeedsAndReadsBack(t *testing.T) {
+	// The middleware pipeline editor embeds the same plugin UI.
+	f := newPluginUIConfigFixture(t)
+	f.perms[f.orgB.ID()] = rbac.NewPermissionSet([]string{string(rbac.PermMiddlewaresWrite)}, nil)
+
+	f.assertEditsOrgB(t)
+}
+
+func TestPluginUIConfig_RefusesAReader(t *testing.T) {
+	for _, perm := range []rbac.Permission{rbac.PermMiddlewaresRead, rbac.PermVirtualModelsRead} {
+		t.Run(string(perm), func(t *testing.T) {
+			f := newPluginUIConfigFixture(t)
+			f.perms[f.orgB.ID()] = rbac.NewPermissionSet([]string{string(perm)}, nil)
+
+			if rec := f.do(t, http.MethodGet, f.orgB.Slug(), ""); rec.Code != http.StatusForbidden {
+				t.Fatalf("GET: expected 403, got %d: %s", rec.Code, rec.Body.String())
+			}
+			if rec := f.do(t, http.MethodPut, f.orgB.Slug(), `{"configJson":"{}"}`); rec.Code != http.StatusForbidden {
+				t.Fatalf("PUT: expected 403, got %d: %s", rec.Code, rec.Body.String())
+			}
+			if got := f.stored(t, f.orgB); got != `{"owner":"org-b"}` {
+				t.Fatalf("a reader overwrote the config: %s", got)
+			}
+		})
+	}
+}
+
 func TestPluginUIConfig_OrganizationOwnerBypassesThePermission(t *testing.T) {
 	f := newPluginUIConfigFixture(t)
 	f.perms[f.orgB.ID()] = rbac.OwnerPermissionSet()

@@ -286,7 +286,7 @@ func NewHandler(
 	h.mux.Handle("POST /{orgSlug}/admin/applications/{appID}/quota", assertPerm(rbac.PermQuotaWrite)(http.HandlerFunc(h.saveApplicationQuota)))
 
 	// Plugin HTTP UI proxy — tied to virtual model / pipeline administration.
-	h.mux.Handle("/{orgSlug}/plugins/{pluginName}/ui/{uiPath...}", assertPerm(rbac.PermVirtualModelsWrite)(http.HandlerFunc(h.servePluginUI)))
+	h.mux.Handle("/{orgSlug}/plugins/{pluginName}/ui/{uiPath...}", assertAnyPerm(rbac.PluginUIPermissions()...)(http.HandlerFunc(h.servePluginUI)))
 
 	// Events explorer — accessible to any org member (own events by default).
 	h.mux.Handle("GET /{orgSlug}/events", assertOrgMember(http.HandlerFunc(h.getEventsExplorerPage)))
