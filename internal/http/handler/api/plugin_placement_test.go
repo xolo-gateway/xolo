@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,6 +29,8 @@ type placementStore struct {
 	pvms []model.PersonalVirtualModel
 	// pruned lists the (scope, plugin, node) whose secrets were deleted.
 	pruned [][3]string
+	// listErr fails the lists, to tell whether a write listed the pipelines.
+	listErr error
 }
 
 func (s *placementStore) GetOrgBySlug(_ context.Context, tenant model.TenantID, slug string) (model.Organization, error) {
@@ -38,7 +41,7 @@ func (s *placementStore) GetOrgBySlug(_ context.Context, tenant model.TenantID, 
 }
 
 func (s *placementStore) ListVirtualModels(context.Context, model.OrgID) ([]model.VirtualModel, error) {
-	return s.vms, nil
+	return s.vms, s.listErr
 }
 
 func (s *placementStore) GetVirtualModelByID(_ context.Context, id model.VirtualModelID) (model.VirtualModel, error) {
@@ -63,7 +66,7 @@ func (s *placementStore) CreateVirtualModel(_ context.Context, vm model.VirtualM
 func (s *placementStore) SaveVirtualModel(context.Context, model.VirtualModel) error { return nil }
 
 func (s *placementStore) ListMiddlewares(context.Context, model.OrgID) ([]model.Middleware, error) {
-	return s.mws, nil
+	return s.mws, s.listErr
 }
 
 func (s *placementStore) GetMiddlewareByID(_ context.Context, id model.MiddlewareID) (model.Middleware, error) {
@@ -78,7 +81,7 @@ func (s *placementStore) GetMiddlewareByID(_ context.Context, id model.Middlewar
 func (s *placementStore) SaveMiddleware(context.Context, model.Middleware) error { return nil }
 
 func (s *placementStore) ListPersonalVirtualModels(context.Context, model.UserID) ([]model.PersonalVirtualModel, error) {
-	return s.pvms, nil
+	return s.pvms, s.listErr
 }
 
 func (s *placementStore) GetPersonalVirtualModelByID(_ context.Context, id model.PersonalVirtualModelID) (model.PersonalVirtualModel, error) {
@@ -283,5 +286,66 @@ func TestPluginNodeConflict_PersonalGraphWrites(t *testing.T) {
 	assertConflict(t, f.do(t, http.MethodPost, "/api/personal-models", `{"name":"third","graph":`+guardGraphJSON+`}`), "first")
 	if len(f.store.pruned) != 0 {
 		t.Errorf("a refused save must prune nothing, got %v", f.store.pruned)
+	}
+}
+
+// A virtual model and a middleware may share an ID, chosen by the Provisionning
+// API's client: the write of either compares with the other.
+func TestPluginNodeConflict_SharedIDAcrossFamilies(t *testing.T) {
+	for _, target := range []string{"virtual-model", "middleware"} {
+		t.Run(target, func(t *testing.T) {
+			f := newPlacementFixture()
+			vm := model.NewVirtualModel(f.store.org.ID(), "vm", "")
+			mw := model.NewMiddleware(f.store.org.ID(), "mw", "")
+			mw.SetID(model.MiddlewareID(vm.ID()))
+			f.store.vms, f.store.mws = []model.VirtualModel{vm}, []model.Middleware{mw}
+
+			path, holder := "/api/orgs/org/middlewares/"+string(mw.ID()), "vm"
+			vm.SetGraph(guardGraph())
+			if target == "virtual-model" {
+				vm.SetGraph(nil)
+				mw.SetGraph(guardGraph())
+				path, holder = "/api/orgs/org/virtual-models/"+string(vm.ID()), "mw"
+			}
+			assertConflict(t, f.do(t, http.MethodPut, path, `{"graph":`+guardGraphJSON+`}`), holder)
+		})
+	}
+}
+
+// A conflict the pipeline already had is not refused: the pipeline stays
+// savable, and nothing pushes the operator to remove the node, which would
+// prune the secrets the other pipeline still uses.
+func TestPluginNodeConflict_ExistingConflictTolerated(t *testing.T) {
+	f := newPlacementFixture()
+	vm := model.NewVirtualModel(f.store.org.ID(), "vm", "")
+	vm.SetGraph(guardGraph())
+	mw := model.NewMiddleware(f.store.org.ID(), "mw", "")
+	mw.SetGraph(guardGraph())
+	f.store.vms, f.store.mws = []model.VirtualModel{vm}, []model.Middleware{mw}
+
+	if rec := f.do(t, http.MethodPut, "/api/orgs/org/virtual-models/"+string(vm.ID()), `{"description":"edited","graph":`+guardGraphJSON+`}`); rec.Code != http.StatusOK {
+		t.Fatalf("expected the existing conflict tolerated, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A write adding no plugin node lists no pipeline: it costs nothing more and
+// cannot fail on the lists.
+func TestPluginNodeConflict_NoAddedPluginNodeListsNothing(t *testing.T) {
+	f := newPlacementFixture()
+	vm := model.NewVirtualModel(f.store.org.ID(), "vm", "")
+	vm.SetGraph(guardGraph())
+	f.store.vms = []model.VirtualModel{vm}
+	pvm := model.NewPersonalVirtualModel(f.user.ID(), "pvm", "")
+	pvm.SetGraph(guardGraph())
+	f.store.pvms = []model.PersonalVirtualModel{pvm}
+	f.store.listErr = errors.New("list failed")
+
+	for _, path := range []string{"/api/orgs/org/virtual-models/" + string(vm.ID()), "/api/personal-models/" + string(pvm.ID())} {
+		if rec := f.do(t, http.MethodPut, path, `{"graph":`+guardGraphJSON+`}`); rec.Code != http.StatusOK {
+			t.Errorf("%s: expected 200 without listing, got %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := f.do(t, http.MethodPost, "/api/orgs/org/virtual-models/import", `{"version":"1","name":"plain","graph":{"nodes":[{"id":"gen","type":"generator"}]}}`); rec.Code != http.StatusCreated {
+		t.Errorf("import without plugin node: expected 201 without listing, got %d %s", rec.Code, rec.Body.String())
 	}
 }

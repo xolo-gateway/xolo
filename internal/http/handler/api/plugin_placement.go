@@ -46,8 +46,10 @@ func newPluginNodeID() string {
 }
 
 // orgPipelineGraphs lists the graphs of the organization's virtual models and
-// middlewares, but the one of ID skip, the pipeline being written.
-func (h *Handler) orgPipelineGraphs(ctx context.Context, orgID model.OrgID, skip string) ([]model.NamedGraph, error) {
+// middlewares, but the pipeline being written: the one of ID skip in family. A
+// virtual model and a middleware may share an ID, chosen by the Provisionning
+// API's client: only the family under write is skipped.
+func (h *Handler) orgPipelineGraphs(ctx context.Context, orgID model.OrgID, family, skip string) ([]model.NamedGraph, error) {
 	vms, err := h.virtualModelStore.ListVirtualModels(ctx, orgID)
 	if err != nil {
 		return nil, errors.WithStack(err)
@@ -60,12 +62,12 @@ func (h *Handler) orgPipelineGraphs(ctx context.Context, orgID model.OrgID, skip
 	}
 	others := make([]model.NamedGraph, 0, len(vms)+len(mws))
 	for _, vm := range vms {
-		if string(vm.ID()) != skip {
+		if family != model.FamilyVirtualModel || string(vm.ID()) != skip {
 			others = append(others, model.NamedGraph{Name: vm.Name(), Graph: vm.Graph()})
 		}
 	}
 	for _, mw := range mws {
-		if string(mw.ID()) != skip {
+		if family != model.FamilyMiddleware || string(mw.ID()) != skip {
 			others = append(others, model.NamedGraph{Name: mw.Name(), Graph: mw.Graph()})
 		}
 	}
@@ -88,17 +90,36 @@ func (h *Handler) personalPipelineGraphs(ctx context.Context, userID model.UserI
 	return others, nil
 }
 
-// rejectPluginNodeConflict answers 409 when graph places a plugin node one of
-// others already places, 500 when others could not be listed, and reports
-// whether it did.
-func rejectPluginNodeConflict(w http.ResponseWriter, graph *model.PipelineGraph, others []model.NamedGraph, err error) bool {
+// rejectPluginNodeConflict answers 409 when graph adds to previous, the graph
+// it replaces (nil for a new pipeline), a plugin node another pipeline of the
+// scope places, 500 when others fails, and reports whether it did. others
+// lists the other pipelines, only when graph adds a plugin node.
+func rejectPluginNodeConflict(w http.ResponseWriter, graph, previous *model.PipelineGraph, others func() ([]model.NamedGraph, error)) bool {
+	if len(model.AddedPluginPlacements(graph, previous)) == 0 {
+		return false
+	}
+	list, err := others()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return true
 	}
-	if c := model.FindPluginPlacementConflict(graph, others); c != nil {
+	if c := model.FindAddedPluginPlacementConflict(graph, previous, list); c != nil {
 		writePluginNodeConflict(w, c)
 		return true
 	}
 	return false
+}
+
+// ownPluginNodes gives the plugin nodes of an imported graph that another
+// pipeline of the scope places IDs of their own. others is only called when
+// the graph holds a plugin node.
+func ownPluginNodes(graph *model.PipelineGraph, others func() ([]model.NamedGraph, error)) (*model.PipelineGraph, error) {
+	if len(model.PluginPlacements(graph)) == 0 {
+		return graph, nil
+	}
+	list, err := others()
+	if err != nil {
+		return nil, err
+	}
+	return model.ReassignConflictingPluginNodes(graph, list, newPluginNodeID), nil
 }

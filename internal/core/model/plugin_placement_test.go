@@ -95,3 +95,24 @@ func TestReassignConflictingPluginNodes(t *testing.T) {
 		t.Fatal("the original graph was modified")
 	}
 }
+
+// Only the plugin nodes a graph adds to the one it replaces are compared.
+func TestFindAddedPluginPlacementConflict(t *testing.T) {
+	previous := &PipelineGraph{Nodes: []PipelineNode{pluginNode("guard", "deviance-guard")}}
+	graph := &PipelineGraph{Nodes: []PipelineNode{pluginNode("guard", "deviance-guard"), pluginNode("bridge", "mcp-bridge")}}
+	others := []NamedGraph{{Name: "a", Graph: &PipelineGraph{Nodes: []PipelineNode{pluginNode("guard", "deviance-guard")}}}}
+
+	if got := AddedPluginPlacements(graph, previous); !slices.Equal(got, []PluginPlacement{{Plugin: "mcp-bridge", Node: "bridge"}}) {
+		t.Fatalf("added: got %v", got)
+	}
+	if c := FindAddedPluginPlacementConflict(graph, previous, others); c != nil {
+		t.Fatalf("a conflict already held must be tolerated, got %v", c)
+	}
+	if c := FindAddedPluginPlacementConflict(graph, nil, others); c == nil || c.Node != "guard" {
+		t.Fatalf("a new pipeline must be compared in full, got %v", c)
+	}
+	others = append(others, NamedGraph{Name: "b", Graph: &PipelineGraph{Nodes: []PipelineNode{pluginNode("bridge", "mcp-bridge")}}})
+	if c := FindAddedPluginPlacementConflict(graph, previous, others); c == nil || c.Node != "bridge" || c.Pipeline != "b" {
+		t.Fatalf("an added node must be compared, got %v", c)
+	}
+}

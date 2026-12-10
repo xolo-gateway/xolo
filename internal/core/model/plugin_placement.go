@@ -29,7 +29,32 @@ func (c *PluginPlacementConflict) Error() string {
 // of others already places, nil when there is none. others must leave out the
 // pipeline being written.
 func FindPluginPlacementConflict(graph *PipelineGraph, others []NamedGraph) *PluginPlacementConflict {
-	placements := PluginPlacements(graph)
+	return findPluginPlacementConflict(PluginPlacements(graph), others)
+}
+
+// AddedPluginPlacements lists the placements of graph that previous, the
+// graph it replaces, does not hold.
+func AddedPluginPlacements(graph, previous *PipelineGraph) []PluginPlacement {
+	held := PluginPlacements(previous)
+	var added []PluginPlacement
+	for _, p := range PluginPlacements(graph) {
+		if !slices.Contains(held, p) {
+			added = append(added, p)
+		}
+	}
+	return added
+}
+
+// FindAddedPluginPlacementConflict is FindPluginPlacementConflict for the
+// plugin nodes graph adds to previous, the graph it replaces. A conflict the
+// pipeline already had is left to the operator: refusing it would leave the
+// pipeline unsavable, and removing the node prunes the secrets the other
+// pipeline still uses.
+func FindAddedPluginPlacementConflict(graph, previous *PipelineGraph, others []NamedGraph) *PluginPlacementConflict {
+	return findPluginPlacementConflict(AddedPluginPlacements(graph, previous), others)
+}
+
+func findPluginPlacementConflict(placements []PluginPlacement, others []NamedGraph) *PluginPlacementConflict {
 	if len(placements) == 0 {
 		return nil
 	}

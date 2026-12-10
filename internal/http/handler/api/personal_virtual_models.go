@@ -79,8 +79,9 @@ func (h *Handler) handleCreatePersonalVM(w http.ResponseWriter, r *http.Request)
 	if h.rejectGraph(w, r, req.Graph) {
 		return
 	}
-	others, err := h.personalPipelineGraphs(ctx, user.ID(), "")
-	if rejectPluginNodeConflict(w, req.Graph, others, err) {
+	if rejectPluginNodeConflict(w, req.Graph, nil, func() ([]model.NamedGraph, error) {
+		return h.personalPipelineGraphs(ctx, user.ID(), "")
+	}) {
 		return
 	}
 
@@ -186,8 +187,9 @@ func (h *Handler) handleUpdatePersonalVM(w http.ResponseWriter, r *http.Request)
 	if h.rejectGraph(w, r, req.Graph) {
 		return
 	}
-	others, err := h.personalPipelineGraphs(ctx, user.ID(), string(vm.ID()))
-	if rejectPluginNodeConflict(w, req.Graph, others, err) {
+	if rejectPluginNodeConflict(w, req.Graph, vm.Graph(), func() ([]model.NamedGraph, error) {
+		return h.personalPipelineGraphs(ctx, user.ID(), string(vm.ID()))
+	}) {
 		return
 	}
 
@@ -325,12 +327,14 @@ func (h *Handler) handleImportPersonalVM(w http.ResponseWriter, r *http.Request)
 	}
 	// A bundle exported by this member, or imported twice, names plugin nodes
 	// another of their pipelines already places: they get IDs of their own.
-	others, err := h.personalPipelineGraphs(ctx, user.ID(), "")
+	graph, err := ownPluginNodes(bundle.Graph, func() ([]model.NamedGraph, error) {
+		return h.personalPipelineGraphs(ctx, user.ID(), "")
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	bundle.Graph = model.ReassignConflictingPluginNodes(bundle.Graph, others, newPluginNodeID)
+	bundle.Graph = graph
 
 	var vm *model.BasePersonalVirtualModel
 	baseName := bundle.Name

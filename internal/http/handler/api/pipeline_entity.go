@@ -48,8 +48,8 @@ type graphUpdateRequest struct {
 // graph HTTP handlers, so virtual models and middlewares share the exact same
 // GET/PUT logic (serialization, RBAC, secret cleanup).
 type pipelineResource struct {
-	get       func(ctx context.Context, id string) (model.PipelineEntity, error)
-	save      func(ctx context.Context, e model.PipelineEntity) error
+	get  func(ctx context.Context, id string) (model.PipelineEntity, error)
+	save func(ctx context.Context, e model.PipelineEntity) error
 	// others lists the graphs of the pipelines sharing the entity's secret
 	// scope, the entity left out.
 	others    func(ctx context.Context, e model.PipelineEntity) ([]model.NamedGraph, error)
@@ -126,8 +126,7 @@ func (h *Handler) serveUpdateEntity(w http.ResponseWriter, r *http.Request, res 
 	if h.rejectGraph(w, r, req.Graph) {
 		return
 	}
-	others, err := res.others(ctx, e)
-	if rejectPluginNodeConflict(w, req.Graph, others, err) {
+	if rejectPluginNodeConflict(w, req.Graph, e.Graph(), func() ([]model.NamedGraph, error) { return res.others(ctx, e) }) {
 		return
 	}
 

@@ -29,7 +29,7 @@ func (h *Handler) mwResource() pipelineResource {
 			return h.middlewareStore.SaveMiddleware(ctx, e.(model.Middleware))
 		},
 		others: func(ctx context.Context, e model.PipelineEntity) ([]model.NamedGraph, error) {
-			return h.orgPipelineGraphs(ctx, e.OrgID(), e.EntityID())
+			return h.orgPipelineGraphs(ctx, e.OrgID(), model.FamilyMiddleware, e.EntityID())
 		},
 		readPerm:  rbac.PermMiddlewaresRead,
 		writePerm: rbac.PermMiddlewaresWrite,
