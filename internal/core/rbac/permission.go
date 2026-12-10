@@ -74,6 +74,14 @@ func PluginUIPermissions() []Permission {
 	return []Permission{PermVirtualModelsWrite, PermMiddlewaresWrite}
 }
 
+// PipelineModelPermissions returns the permissions that each list the models
+// an organization's pipelines can name: the read permission of either pipeline
+// editor, whose model picker offers them. Each write permission implies its
+// read.
+func PipelineModelPermissions() []Permission {
+	return []Permission{PermVirtualModelsRead, PermMiddlewaresRead}
+}
+
 // Model grant kinds, used by resource-scoped model access.
 const (
 	ModelKindLLM     = "llm"

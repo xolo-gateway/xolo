@@ -196,3 +196,66 @@ type fakeProviderStoreForPicker struct {
 func (s *fakeProviderStoreForPicker) GetProviderByID(ctx context.Context, id model.ProviderID) (model.Provider, error) {
 	return nil, port.ErrNotFound
 }
+
+// TestPipelineModelsOpenToEitherPipelineEditor pins the access to the model
+// picker of the org pipelines on the editors that embed it: the virtual model
+// editor and the middleware editor, each from its read permission.
+func TestPipelineModelsOpenToEitherPipelineEditor(t *testing.T) {
+	tenant := model.NewTenant("tenant", "Tenant", "")
+	org := model.NewOrganization(tenant.ID(), "acme", "ACME", "")
+	gpt := model.NewLLMModel(model.NewProviderID(), org.ID(), "gpt-4o", "openai/gpt-4o", "", 100, 200)
+	user := model.NewUser(tenant.ID(), "oidc", "human-1", "alice@example.com", "Alice", true, "user")
+
+	for _, tc := range []struct {
+		name  string
+		slug  string
+		perms []rbac.Permission
+		want  int
+	}{
+		{"virtual models reader", "acme", []rbac.Permission{rbac.PermVirtualModelsRead}, http.StatusOK},
+		{"virtual models editor", "acme", []rbac.Permission{rbac.PermVirtualModelsWrite}, http.StatusOK},
+		{"middlewares reader", "acme", []rbac.Permission{rbac.PermMiddlewaresRead}, http.StatusOK},
+		{"middlewares editor", "acme", []rbac.Permission{rbac.PermMiddlewaresWrite}, http.StatusOK},
+		{"neither editor", "acme", []rbac.Permission{rbac.PermModelUseOrg, rbac.PermProvidersRead}, http.StatusForbidden},
+		{"unknown organization", "umbrella", []rbac.Permission{rbac.PermMiddlewaresWrite}, http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := api.NewHandler(
+				&fakeProviderStoreForPicker{fakeProviderStoreForModels{
+					enabledModels: map[string][]model.LLMModel{string(org.ID()): {gpt}},
+				}},
+				&fakeOrgStore{orgsBySlug: map[string]model.Organization{"acme": org}},
+				&fakeVirtualModelStoreForModels{models: map[string][]model.VirtualModel{}},
+				nil, nil, nil, nil, nil)
+
+			req := httptest.NewRequest(http.MethodGet, "/api/orgs/"+tc.slug+"/pipeline-models", nil)
+			ctx := httpCtx.SetTenant(req.Context(), tenant)
+			ctx = httpCtx.SetUser(ctx, user)
+			ctx = httpCtx.SetPermissionResolver(ctx, func(ctx context.Context, orgID model.OrgID) (rbac.PermissionSet, error) {
+				granted := make([]string, len(tc.perms))
+				for i, p := range tc.perms {
+					granted[i] = string(p)
+				}
+				return rbac.NewPermissionSet(granted, nil), nil
+			})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req.WithContext(ctx))
+
+			if rec.Code != tc.want {
+				t.Fatalf("expected %d, got %d: %s", tc.want, rec.Code, rec.Body.String())
+			}
+			if tc.want != http.StatusOK {
+				return
+			}
+			var options []struct {
+				ProxyName string `json:"proxyName"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &options); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			if len(options) != 1 || options[0].ProxyName != "gpt-4o" {
+				t.Fatalf("unexpected options: %s", rec.Body.String())
+			}
+		})
+	}
+}

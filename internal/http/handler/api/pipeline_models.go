@@ -26,7 +26,8 @@ type pipelineModelOption struct {
 }
 
 // handlePipelineModels lists what a model_name port of the org's pipelines can
-// name: the org's enabled models and its virtual models.
+// name: the org's enabled models and its virtual models. Both pipeline editors
+// embed the picker, so either one's read permission opens it.
 func (h *Handler) handlePipelineModels(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -39,7 +40,7 @@ func (h *Handler) handlePipelineModels(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	if allowed, err := h.hasPermission(r, org.ID(), rbac.PermVirtualModelsRead); err != nil {
+	if allowed, err := h.hasAnyPermission(r, org.ID(), rbac.PipelineModelPermissions()...); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	} else if !allowed {
