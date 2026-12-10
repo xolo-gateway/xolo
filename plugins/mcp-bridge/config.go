@@ -15,7 +15,7 @@ const configSchemaJSON = `{
     "endpoint": {
       "type": "string",
       "title": "URL du serveur MCP",
-      "description": "Endpoint Streamable HTTP, ex: https://mcp.example.com/mcp"
+      "description": "Endpoint Streamable HTTP, ex: https://mcp.example.com/mcp. Variables : {{user_id}}, {{org_id}}, {{team_slug}}, {{session_id}}, {{header:Nom}} (en-têtes autorisés par XOLO_PLUGINS_HEADER_ALLOWLIST), filtre |slug. Une variable sans valeur rend le nœud inapplicable à la requête. Les variables ne sont acceptées qu'après l'adresse du serveur (chemin ou paramètres d'URL) : le schéma, l'hôte et le port s'écrivent en entier. Les valeurs sont codées : elles ne peuvent ajouter ni segment de chemin ni paramètre."
     },
     "authMode": {
       "type": "string",
@@ -37,6 +37,12 @@ const configSchemaJSON = `{
       "type": "array",
       "title": "Tools autorisés (vide = tous)",
       "items": { "type": "string" }
+    },
+    "toolPrefix": {
+      "type": "string",
+      "title": "Préfixe des tools",
+      "pattern": "^[A-Za-z0-9_-]*$",
+      "description": "Les tools sont présentés au modèle sous le nom <prefixe>_<tool>, ex: projet_recall. Le filtre et le tool pré-appelé gardent les noms du serveur. Vide = noms du serveur."
     },
     "resources": {
       "type": "array",
@@ -88,6 +94,10 @@ type Config struct {
 	ToolFilter              []string `json:"toolFilter,omitempty"`
 	TimeoutSeconds          int      `json:"timeoutSeconds,omitempty"`
 	MaxConsecutiveToolCalls int      `json:"maxConsecutiveToolCalls,omitempty"`
+	// ToolPrefix is prepended to the tool names the model sees, as
+	// "<prefix>_<tool>", so two servers exposing a tool of the same name can sit
+	// in one pipeline. ToolFilter and PrefetchTool keep the server names.
+	ToolPrefix string `json:"toolPrefix,omitempty"`
 	// Resources are the MCP resources injected before the model's first call,
 	// each named by URI or by resource name.
 	Resources []string `json:"resources,omitempty"`

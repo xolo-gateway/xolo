@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -265,10 +267,10 @@ func TestPlugin_OAuth_ConnectThenCall(t *testing.T) {
 	}
 
 	authorize(t, p, ui, "user-1", "node-1", endpoint)
-	if _, found, _ := hc.GetSecret(t.Context(), "~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1")); !found {
+	if _, found, _ := hc.GetSecret(t.Context(), "~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint)); !found {
 		t.Fatal("authorization must belong to the personal profile")
 	}
-	if _, found, _ := hc.GetSecret(t.Context(), "org-1", "mcp-bridge", "node-1", oauthSecretKey("user-1")); found {
+	if _, found, _ := hc.GetSecret(t.Context(), "org-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint)); found {
 		t.Fatal("authorization leaked into organization scope")
 	}
 	reqCtx.OrgId, reqCtx.SecretScopeId = "org-2", "org-2"
@@ -300,10 +302,10 @@ func TestPlugin_OAuth_RefreshRotatesTheToken(t *testing.T) {
 
 	expire := func() {
 		var token oauthToken
-		json.Unmarshal([]byte(hc.secrets[[4]string{"~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1")}]), &token)
+		json.Unmarshal([]byte(hc.secrets[[4]string{"~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint)}]), &token)
 		token.Expiry = time.Now().Add(-time.Minute)
 		data, _ := json.Marshal(token)
-		hc.secrets[[4]string{"~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1")}] = string(data)
+		hc.secrets[[4]string{"~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint)}] = string(data)
 	}
 
 	// Two refreshes in a row: the second one must present the rotated
@@ -428,7 +430,7 @@ func TestPlugin_OAuth_NoLegacyScopeFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := hc.SetSecret(t.Context(), "org-1", "mcp-bridge", "node-1", oauthSecretKey("user-1"), string(data)); err != nil {
+	if err := hc.SetSecret(t.Context(), "org-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint), string(data)); err != nil {
 		t.Fatal(err)
 	}
 	if names := toolNames(t, p, oauthRequestContext(endpoint, "user-1")); len(names) != 1 || names[0] != connectToolName {
@@ -441,7 +443,7 @@ func TestPlugin_OAuth_ConcurrentRefresh(t *testing.T) {
 	endpoint := as.URL + "/mcp"
 	p, ui, hc := newOAuthPlugin(t)
 	authorize(t, p, ui, "user-1", "node-1", endpoint)
-	raw, found, err := hc.GetSecret(t.Context(), "~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1"))
+	raw, found, err := hc.GetSecret(t.Context(), "~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint))
 	if err != nil || !found {
 		t.Fatalf("token not found: %v", err)
 	}
@@ -562,5 +564,150 @@ func TestPlugin_OAuth_ConnectWithoutHost(t *testing.T) {
 	rec := uiRequest(t, ui, http.MethodGet, "/connect?nodeId=node-1", "user-1", nil)
 	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "invalide") {
 		t.Fatalf("expected a neutral internal error, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestPlugin_OAuth_EndpointPerRequest checks an OAuth node whose endpoint
+// depends on the request: the connect offer records the resolved destination,
+// not the template, and an authorization for one destination is not used for
+// another.
+func TestPlugin_OAuth_EndpointPerRequest(t *testing.T) {
+	as := newFakeAuthServer(t)
+	p, ui, hc := newOAuthPlugin(t)
+	reqCtx := func(project string) *proto.RequestContext {
+		rc := oauthRequestContext(as.URL+"/{{header:X-Xolo-Project}}", "user-1")
+		rc.HeadersJson = `{"X-Xolo-Project":"` + project + `"}`
+		return rc
+	}
+
+	out, err := p.CallTool(context.Background(), &proto.CallToolInput{Ctx: reqCtx("mcp"), Name: connectToolName, ArgumentsJson: "{}"})
+	if err != nil || out.IsError || !strings.Contains(out.ResultText, "/connect?") {
+		t.Fatalf("expected a connect link, got %+v %v", out, err)
+	}
+	offer, err := readOffer(t.Context(), hc, "mcp-bridge", "node-1", "user-1")
+	if err != nil || offer == nil || offer.Endpoint != as.URL+"/mcp" {
+		t.Fatalf("expected the offer to record the resolved endpoint, got %+v %v", offer, err)
+	}
+
+	authorize(t, p, ui, "user-1", "node-1", as.URL+"/mcp")
+	if names := toolNames(t, p, reqCtx("mcp")); len(names) != 1 || names[0] != "echo" {
+		t.Fatalf("expected the server tools once authorized, got %v", names)
+	}
+	if names := toolNames(t, p, reqCtx("other")); len(names) != 1 || names[0] != connectToolName {
+		t.Errorf("expected the connect tool for a destination not authorized, got %v", names)
+	}
+}
+
+// TestOAuth_LocksAreReleased checks the lock of a token key is dropped once
+// nobody holds or waits for it: the key carries the endpoint resolved from the
+// request, so keeping every lock would grow memory with each value a client
+// sends.
+func TestOAuth_LocksAreReleased(t *testing.T) {
+	hc := newFakeHostClient()
+	c := newOAuthClient()
+	for i := range 50 {
+		endpoint := fmt.Sprintf("https://mcp.example.com/project-%d", i)
+		if _, err := c.accessToken(t.Context(), hc, "mcp-bridge", "node-1", "user-1", endpoint); err == nil {
+			t.Fatalf("%s: expected no token", endpoint)
+		}
+	}
+	c.mu.Lock()
+	n := len(c.locks)
+	c.mu.Unlock()
+	if n != 0 {
+		t.Errorf("expected every lock released, %d left", n)
+	}
+}
+
+// TestOAuth_LockExcludesWhileWaited checks a released lock still excludes the
+// callers waiting for it, and is dropped after the last one.
+func TestOAuth_LockExcludesWhileWaited(t *testing.T) {
+	c := newOAuthClient()
+	key := [4]string{"~:user-1", "mcp-bridge", "node-1", "k"}
+	var (
+		wg      sync.WaitGroup
+		inside  atomic.Int32
+		overlap atomic.Bool
+	)
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			unlock := c.lock(key)
+			if inside.Add(1) > 1 {
+				overlap.Store(true)
+			}
+			time.Sleep(time.Millisecond)
+			inside.Add(-1)
+			unlock()
+		}()
+	}
+	wg.Wait()
+	if overlap.Load() {
+		t.Error("expected one holder at a time")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.locks) != 0 {
+		t.Errorf("expected the lock dropped after the last holder, %d left", len(c.locks))
+	}
+}
+
+// TestPlugin_OAuth_ExpiredOfferDiscarded checks an expired offer is deleted
+// when it is read, instead of staying stored until a new one replaces it.
+func TestPlugin_OAuth_ExpiredOfferDiscarded(t *testing.T) {
+	as := newFakeAuthServer(t)
+	_, ui, hc := newOAuthPlugin(t)
+	key := [4]string{"~:user-1", "mcp-bridge", "node-1", oauthEndpointKey("user-1")}
+	data, _ := json.Marshal(connectOffer{Endpoint: as.URL + "/mcp", OfferedAt: time.Now().Add(-connectOfferTTL - time.Minute)})
+	hc.secrets[key] = string(data)
+
+	if rec := uiRequest(t, ui, http.MethodGet, "/connect?nodeId=node-1", "user-1", nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected the expired offer refused, got %d", rec.Code)
+	}
+	if _, found := hc.secrets[key]; found {
+		t.Error("expected the expired offer deleted")
+	}
+}
+
+// TestPlugin_OAuth_ExpiredOfferKeepsFreshOne checks discarding an expired
+// offer never deletes a fresh one written by a concurrent tool call: the
+// read and the deletion happen under the offer's lock.
+func TestPlugin_OAuth_ExpiredOfferKeepsFreshOne(t *testing.T) {
+	as := newFakeAuthServer(t)
+	p, ui, hc := newOAuthPlugin(t)
+	c := p.oauthClient()
+	key := [4]string{"~:user-1", "mcp-bridge", "node-1", oauthEndpointKey("user-1")}
+	expired, _ := json.Marshal(connectOffer{Endpoint: as.URL + "/mcp", OfferedAt: time.Now().Add(-connectOfferTTL - time.Minute)})
+	hc.secrets[key] = string(expired)
+
+	// Hold the offer's lock, as a tool call writing a new offer would.
+	unlock := c.lock(offerLock("mcp-bridge", "node-1", "user-1"))
+	done := make(chan int)
+	go func() {
+		done <- uiRequest(t, ui, http.MethodGet, "/connect?nodeId=node-1", "user-1", nil).Code
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for waiting := false; !waiting; {
+		if time.Now().After(deadline) {
+			unlock()
+			t.Fatal("expected /connect to wait for the offer's lock")
+		}
+		c.mu.Lock()
+		waiting = c.locks[offerLock("mcp-bridge", "node-1", "user-1")].holders == 2
+		c.mu.Unlock()
+		runtime.Gosched()
+	}
+	fresh, _ := json.Marshal(connectOffer{Endpoint: as.URL + "/mcp", OfferedAt: time.Now()})
+	if err := hc.SetSecret(t.Context(), key[0], key[1], key[2], key[3], string(fresh)); err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+
+	if code := <-done; code == http.StatusBadRequest {
+		t.Errorf("expected the fresh offer used, got %d", code)
+	}
+	if got, found, _ := hc.GetSecret(t.Context(), key[0], key[1], key[2], key[3]); !found || got != string(fresh) {
+		t.Errorf("expected the fresh offer kept, got %q (found %v)", got, found)
 	}
 }

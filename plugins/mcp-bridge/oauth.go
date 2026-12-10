@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -33,8 +35,22 @@ const (
 // the MCP server yet: calling it gives the link to do so.
 const connectToolName = "mcp_bridge_connect"
 
-// oauthSecretKey is the secret holding the token of a user for a node.
-func oauthSecretKey(userID string) string {
+// oauthSecretKey is the secret holding the token of a user for a node and one
+// endpoint. The endpoint is part of the key because it can depend on the
+// request ({{header:X-Xolo-Project}}, say): one key per user and node would make
+// each destination overwrite the authorization of the previous one, and the user
+// authorize again every time they switch.
+//
+// The endpoint is hashed: it is an URL of arbitrary length, and the key only has
+// to tell destinations apart.
+func oauthSecretKey(userID, endpoint string) string {
+	sum := sha256.Sum256([]byte(endpoint))
+	return "oauth:" + userID + ":" + hex.EncodeToString(sum[:16])
+}
+
+// legacyOAuthSecretKey is where a token was stored before the key named its
+// endpoint. It is read only to move the token to its current key.
+func legacyOAuthSecretKey(userID string) string {
 	return "oauth:" + userID
 }
 
@@ -78,7 +94,18 @@ type oauthClient struct {
 
 	mu      sync.Mutex
 	pending map[string]*pendingAuthorization
-	locks   map[[4]string]*sync.Mutex
+	// locks serializes the reads and refreshes of one token. An entry lives
+	// only while a caller holds or waits for it: its key carries the endpoint
+	// resolved from the request, so a map that kept every key would grow with
+	// each value a client sends.
+	locks map[[4]string]*keyLock
+}
+
+// keyLock is the lock of one token key and the number of callers holding or
+// waiting for it.
+type keyLock struct {
+	mu      sync.Mutex
+	holders int
 }
 
 func newOAuthClient() *oauthClient {
@@ -88,7 +115,7 @@ func newOAuthClient() *oauthClient {
 			return pluginsdk.HostClientFromContext(ctx), pluginsdk.PluginNameFromContext(ctx)
 		},
 		pending: map[string]*pendingAuthorization{},
-		locks:   map[[4]string]*sync.Mutex{},
+		locks:   map[[4]string]*keyLock{},
 	}
 }
 
@@ -107,15 +134,28 @@ type pendingAuthorization struct {
 // pendingTTL bounds how long the user may take to authorize.
 const pendingTTL = 15 * time.Minute
 
-func (c *oauthClient) lock(key [4]string) *sync.Mutex {
+// lock takes the lock of key and returns its release, which drops the entry
+// once no caller holds or waits for it.
+func (c *oauthClient) lock(key [4]string) (unlock func()) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	l, ok := c.locks[key]
 	if !ok {
-		l = &sync.Mutex{}
+		l = &keyLock{}
 		c.locks[key] = l
 	}
-	return l
+	l.holders++
+	c.mu.Unlock()
+
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		l.holders--
+		if l.holders == 0 {
+			delete(c.locks, key)
+		}
+	}
 }
 
 func randomString(n int) (string, error) {
@@ -263,7 +303,7 @@ func saveToken(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeI
 	if err != nil {
 		return errors.WithStack(err)
 	}
-	return errors.WithStack(host.SetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthSecretKey(userID), string(data)))
+	return errors.WithStack(host.SetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthSecretKey(userID, token.Endpoint), string(data)))
 }
 
 // ErrNotAuthorized reports a user who has not authorized the MCP server
@@ -276,13 +316,17 @@ func (c *oauthClient) accessToken(ctx context.Context, host pluginsdk.HostClient
 	if strings.TrimSpace(userID) == "" {
 		return "", errors.WithStack(ErrNotAuthorized)
 	}
-	l := c.lock([4]string{"~:" + userID, pluginName, nodeID, oauthSecretKey(userID)})
-	l.Lock()
-	defer l.Unlock()
+	unlock := c.lock([4]string{"~:" + userID, pluginName, nodeID, oauthSecretKey(userID, endpoint)})
+	defer unlock()
 
-	raw, found, err := host.GetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthSecretKey(userID))
+	raw, found, err := host.GetSecret(ctx, "~:"+userID, pluginName, nodeID, oauthSecretKey(userID, endpoint))
 	if err != nil {
 		return "", errors.WithStack(err)
+	}
+	if !found {
+		if raw, found, err = migrateLegacyToken(ctx, host, pluginName, nodeID, userID, endpoint); err != nil {
+			return "", err
+		}
 	}
 	if !found {
 		return "", errors.WithStack(ErrNotAuthorized)
@@ -316,6 +360,34 @@ func (c *oauthClient) accessToken(ctx context.Context, host pluginsdk.HostClient
 	return token.AccessToken, nil
 }
 
+// migrateLegacyToken moves a token stored under the key of a previous version
+// to the key of its endpoint, so the users who authorized a server before the
+// upgrade do not have to authorize it again. Only a token obtained for this
+// endpoint is moved: one for another server stays where it is, unused.
+//
+// The caller holds the lock of the current key; two endpoints migrating at once
+// cannot both take the legacy token, since only one of them matches it.
+func migrateLegacyToken(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID, endpoint string) (string, bool, error) {
+	raw, found, err := host.GetSecret(ctx, "~:"+userID, pluginName, nodeID, legacyOAuthSecretKey(userID))
+	if err != nil {
+		return "", false, errors.WithStack(err)
+	}
+	if !found {
+		return "", false, nil
+	}
+	var token oauthToken
+	if err := json.Unmarshal([]byte(raw), &token); err != nil || token.Endpoint != endpoint {
+		return "", false, nil
+	}
+	if err := saveToken(ctx, host, pluginName, nodeID, userID, &token); err != nil {
+		return "", false, err
+	}
+	// The token is already readable under its new key: a failed deletion only
+	// leaves a copy nothing reads once moved.
+	_ = host.DeleteSecret(ctx, "~:"+userID, pluginName, nodeID, legacyOAuthSecretKey(userID))
+	return raw, true, nil
+}
+
 // connectURL is the page where a user authorizes the MCP server of a node.
 // It names the node only: the endpoint is resolved server-side by
 // connectEndpoint.
@@ -340,14 +412,23 @@ type connectOffer struct {
 // host, no user or no node to record it for.
 var ErrConnectUnavailable = errors.New("no authorization link can be offered")
 
+// offerLock is the lock key of the connect offer of the user for the node:
+// offerConnect and connectEndpoint read and change the offer under it, so an
+// expired offer being discarded never deletes a fresh one written meanwhile.
+func offerLock(pluginName, nodeID, userID string) [4]string {
+	return [4]string{"~:" + userID, pluginName, nodeID, oauthEndpointKey(userID)}
+}
+
 // offerConnect records the endpoint of the node the user is asked to
 // authorize, and returns the link to do so. An offer of the same endpoint
 // still fresh is kept as is.
-func offerConnect(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string, cfg Config) (string, error) {
+func (c *oauthClient) offerConnect(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string, cfg Config) (string, error) {
 	if host == nil || strings.TrimSpace(userID) == "" || strings.TrimSpace(nodeID) == "" {
 		return "", errors.WithStack(ErrConnectUnavailable)
 	}
 	key := oauthEndpointKey(userID)
+	unlock := c.lock(offerLock(pluginName, nodeID, userID))
+	defer unlock()
 	if offer, err := readOffer(ctx, host, pluginName, nodeID, userID); err == nil && offer != nil &&
 		offer.Endpoint == cfg.Endpoint && time.Since(offer.OfferedAt) < connectOfferTTL/2 {
 		return connectURL(cfg, nodeID), nil
@@ -385,18 +466,29 @@ var ErrUnknownConnect = errors.New("no authorization was offered for this node")
 
 // connectEndpoint returns the endpoint recorded by offerConnect for the user
 // and the node, as configured, and its parsed form.
-func connectEndpoint(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string) (string, *url.URL, error) {
+func (c *oauthClient) connectEndpoint(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string) (string, *url.URL, error) {
 	if host == nil {
 		return "", nil, errors.New("missing host context")
 	}
 	if strings.TrimSpace(userID) == "" || strings.TrimSpace(nodeID) == "" {
 		return "", nil, errors.WithStack(ErrUnknownConnect)
 	}
+	unlock := c.lock(offerLock(pluginName, nodeID, userID))
+	defer unlock()
 	offer, err := readOffer(ctx, host, pluginName, nodeID, userID)
 	if err != nil {
 		return "", nil, err
 	}
-	if offer == nil || time.Since(offer.OfferedAt) > connectOfferTTL {
+	if offer == nil {
+		return "", nil, errors.WithStack(ErrUnknownConnect)
+	}
+	if time.Since(offer.OfferedAt) > connectOfferTTL {
+		// Expired: discarded now, or it would stay stored until a new offer
+		// replaces it. The lock keeps a fresh offer from being written between
+		// the read above and this deletion.
+		if err := host.DeleteSecret(ctx, "~:"+userID, pluginName, nodeID, oauthEndpointKey(userID)); err != nil {
+			slog.WarnContext(ctx, "mcp-bridge: could not discard the expired connect offer", slog.Any("error", err))
+		}
 		return "", nil, errors.WithStack(ErrUnknownConnect)
 	}
 	endpoint, err := parseEndpoint(offer.Endpoint)

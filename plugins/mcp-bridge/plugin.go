@@ -36,6 +36,47 @@ type Plugin struct {
 	// keys is the reverse index, so a connector's expiry can clear its own
 	// entry without any caller having to rebuild the key.
 	keys map[*mcpclient.Connector]string
+	// templates holds the parsed endpoint of each node and prefixes its last
+	// validated tool prefix, both keyed by node id: they only change when the
+	// node is saved, so the hot path does not parse them again, and a saved
+	// change replaces the node's entry instead of adding one.
+	templates sync.Map // node id -> *parsedEndpoint
+	prefixes  sync.Map // node id -> string
+}
+
+// parsedEndpoint keeps the raw endpoint next to its parsed form, so a node
+// saved with another endpoint is never served a stale template.
+type parsedEndpoint struct {
+	raw string
+	tpl *endpointTemplate
+}
+
+// endpointTemplate returns the parsed endpoint of the node, parsed on first use
+// only. A configuration error is not cached: it is reported again on every
+// request until the node is fixed.
+func (p *Plugin) endpointTemplate(nodeID, raw string) (*endpointTemplate, error) {
+	if cached, ok := p.templates.Load(nodeID); ok && cached.(*parsedEndpoint).raw == raw {
+		return cached.(*parsedEndpoint).tpl, nil
+	}
+	tpl, err := parseEndpointTemplate(raw)
+	if err != nil {
+		return nil, err
+	}
+	// resolve only reads the template, so concurrent requests share it.
+	p.templates.Store(nodeID, &parsedEndpoint{raw: raw, tpl: tpl})
+	return tpl, nil
+}
+
+// checkToolPrefix validates the tool prefix of the node on first use only.
+func (p *Plugin) checkToolPrefix(nodeID, prefix string) error {
+	if cached, ok := p.prefixes.Load(nodeID); ok && cached.(string) == prefix {
+		return nil
+	}
+	if err := validateToolPrefix(prefix); err != nil {
+		return err
+	}
+	p.prefixes.Store(nodeID, prefix)
+	return nil
 }
 
 // oauthClient returns the client shared by the tool calls and the UI.
@@ -245,6 +286,33 @@ func (p *Plugin) connect(ctx context.Context, reqCtx *proto.RequestContext) (cfg
 	if cfg.Endpoint == "" {
 		return Config{}, nil, false, errors.New("mcp-bridge: endpoint not configured")
 	}
+	if err := p.checkToolPrefix(reqCtx.GetNodeId(), cfg.ToolPrefix); err != nil {
+		return Config{}, nil, false, err
+	}
+
+	// The endpoint is resolved before anything else uses it: the session pool,
+	// the OAuth token and the connect link all belong to the destination of this
+	// request, not to the configured template.
+	tpl, err := p.endpointTemplate(reqCtx.GetNodeId(), cfg.Endpoint)
+	if err != nil {
+		return Config{}, nil, false, err
+	}
+	endpoint, missing := tpl.resolve(reqCtx)
+	if missing != "" {
+		// Not an error: a client that does not announce a project is a normal
+		// request. But nothing else tells an administrator why the node offers
+		// no tool, so it is logged, without the values of the other variables.
+		slog.DebugContext(ctx, "mcp-bridge: node not applicable to this request, an endpoint variable has no value",
+			slog.String("node_id", reqCtx.GetNodeId()),
+			slog.String("variable", missing),
+			slog.String("hint", "a header must be sent by the client and listed in XOLO_PLUGINS_HEADER_ALLOWLIST; {{team_slug}} is empty for a request charged to the organization alone; {{session_id}} is empty when the client sends no conversation id; |slug empties a value with no letter or digit"),
+		)
+		return cfg, nil, false, errors.WithStack(errNotApplicable)
+	}
+	if err := checkResolvedEndpoint(endpoint); err != nil {
+		return Config{}, nil, false, err
+	}
+	cfg.Endpoint = endpoint
 
 	authHeaderName := cfg.AuthHeaderName
 	var authValue string
@@ -307,7 +375,7 @@ func sessionKey(reqCtx *proto.RequestContext) string {
 func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.PluginDescriptor, error) {
 	return &proto.PluginDescriptor{
 		Name:         "mcp-bridge",
-		Version:      "0.2.0",
+		Version:      "0.3.0",
 		Description:  "Connecte un serveur MCP (Streamable HTTP) externe : expose ses tools au LLM, résout les appels d'outils côté serveur et injecte les tools et ressources configurés avant le premier appel au modèle.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_TOOL_PROVIDER},
 		ConfigSchema: configSchemaJSON,
@@ -322,12 +390,17 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 
 func (p *Plugin) ListTools(ctx context.Context, in *proto.ListToolsInput) (*proto.ListToolsOutput, error) {
 	cfg, connector, pooled, err := p.connect(ctx, in.GetCtx())
+	if errors.Is(err, errNotApplicable) {
+		// No destination for this request: no tool, no resource, no prefetch,
+		// and no server contacted. The rest of the pipeline goes on without it.
+		return &proto.ListToolsOutput{}, nil
+	}
 	if errors.Is(err, ErrNotAuthorized) {
 		// The user has to authorize the server first: the only tool offered
 		// gives the link to do so.
 		return &proto.ListToolsOutput{
 			Tools: []*proto.ToolDescriptor{{
-				Name:            connectToolName,
+				Name:            exposedToolName(cfg.ToolPrefix, connectToolName),
 				Description:     "Donne le lien permettant à l'utilisateur d'autoriser l'accès au serveur MCP " + cfg.Endpoint + ". À appeler lorsque l'utilisateur demande une information que ce serveur pourrait fournir.",
 				InputSchemaJson: `{"type":"object","properties":{}}`,
 			}},
@@ -347,7 +420,7 @@ func (p *Plugin) ListTools(ctx context.Context, in *proto.ListToolsInput) (*prot
 		tools = make([]*proto.ToolDescriptor, 0, len(infos))
 		for _, info := range infos {
 			tools = append(tools, &proto.ToolDescriptor{
-				Name:            info.Name,
+				Name:            exposedToolName(cfg.ToolPrefix, info.Name),
 				Description:     info.Description,
 				InputSchemaJson: info.InputSchemaJSON,
 			})
@@ -433,14 +506,19 @@ func readResources(ctx context.Context, session *mcp.ClientSession, refs []strin
 // the model's first call, when the configuration names one. The declaration is
 // dropped when the tool is not in the allowed list: the filter is what an
 // administrator authorized, and a prefetch is no way around it.
+//
+// The configuration names the tool as the server does, while the descriptors
+// carry the names the model sees: the declaration has to be the exposed one,
+// since the host routes the call by that name.
 func conversationTools(cfg Config, tools []*proto.ToolDescriptor) []*proto.ToolConversation {
 	name := strings.TrimSpace(cfg.PrefetchTool)
 	if name == "" {
 		return nil
 	}
+	exposed := exposedToolName(cfg.ToolPrefix, name)
 	var declared *proto.ToolDescriptor
 	for _, td := range tools {
-		if td.GetName() == name {
+		if td.GetName() == exposed {
 			declared = td
 			break
 		}
@@ -464,10 +542,30 @@ func conversationTools(cfg Config, tools []*proto.ToolDescriptor) []*proto.ToolC
 }
 
 func (p *Plugin) CallTool(ctx context.Context, in *proto.CallToolInput) (*proto.CallToolOutput, error) {
+	// The prefix is checked before anything is resolved: a call that does not
+	// carry it names no tool of this node, and must not reach the server.
+	prefixCfg, err := parseConfig(in.GetCtx().GetConfigJson())
+	if err != nil {
+		return nil, errors.Wrap(err, "parse config")
+	}
+	name, ok := serverToolName(prefixCfg.ToolPrefix, in.GetName())
+	if !ok {
+		return &proto.CallToolOutput{
+			ResultText: "Outil inconnu : " + in.GetName() + ". Les outils de ce serveur MCP sont nommés " + exposedToolName(prefixCfg.ToolPrefix, "<outil>") + ".",
+			IsError:    true,
+		}, nil
+	}
+
 	cfg, connector, pooled, err := p.connect(ctx, in.GetCtx())
+	if errors.Is(err, errNotApplicable) {
+		return &proto.CallToolOutput{
+			ResultText: "Le serveur MCP de cet outil n'est pas disponible pour cette requête.",
+			IsError:    true,
+		}, nil
+	}
 	if errors.Is(err, ErrNotAuthorized) {
 		text := "L'utilisateur doit d'abord autoriser l'accès au serveur MCP, mais aucun lien d'autorisation n'a pu être créé : il doit renouveler sa demande plus tard."
-		link, offerErr := offerConnect(ctx, p.getHostClient(), "mcp-bridge", in.GetCtx().GetNodeId(), in.GetCtx().GetUserId(), cfg)
+		link, offerErr := p.oauthClient().offerConnect(ctx, p.getHostClient(), "mcp-bridge", in.GetCtx().GetNodeId(), in.GetCtx().GetUserId(), cfg)
 		if offerErr == nil {
 			text = "L'utilisateur doit d'abord autoriser l'accès au serveur MCP en ouvrant ce lien, puis renouveler sa demande : " + link
 		} else {
@@ -475,7 +573,7 @@ func (p *Plugin) CallTool(ctx context.Context, in *proto.CallToolInput) (*proto.
 		}
 		return &proto.CallToolOutput{
 			ResultText: text,
-			IsError:    in.Name != connectToolName,
+			IsError:    name != connectToolName,
 		}, nil
 	}
 	if err != nil {
@@ -485,7 +583,7 @@ func (p *Plugin) CallTool(ctx context.Context, in *proto.CallToolInput) (*proto.
 	var isError bool
 	err = p.doWithRebuild(ctx, in.GetCtx(), connector, pooled, func(session *mcp.ClientSession) error {
 		var callErr error
-		text, isError, callErr = mcpclient.CallToolText(ctx, session, in.Name, in.ArgumentsJson)
+		text, isError, callErr = mcpclient.CallToolText(ctx, session, name, in.ArgumentsJson)
 		return callErr
 	})
 	if err != nil {

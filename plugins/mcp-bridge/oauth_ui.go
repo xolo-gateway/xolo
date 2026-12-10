@@ -83,7 +83,7 @@ func (o *oauthClient) resolveConnect(w http.ResponseWriter, r *http.Request, nod
 	pd := connectPageData{BasePath: basePath(r), NodeID: nodeID}
 
 	host, pluginName := o.host(ctx)
-	raw, endpoint, err := connectEndpoint(ctx, host, pluginName, nodeID, userID)
+	raw, endpoint, err := o.connectEndpoint(ctx, host, pluginName, nodeID, userID)
 	if err != nil {
 		status, message := http.StatusInternalServerError, "plugin.mcp_bridge.connect.failed"
 		if errors.Is(err, ErrUnknownConnect) {
