@@ -187,6 +187,17 @@ func offerLink(t *testing.T, p *Plugin, userID, nodeID, endpoint string) string 
 // authorize runs the whole authorization of the user through the plugin UI.
 func authorize(t *testing.T, p *Plugin, ui http.Handler, userID, nodeID, endpoint string) {
 	t.Helper()
+	callback := authorizeUntilCallback(t, p, ui, userID, nodeID, endpoint)
+	if rec := uiRequest(t, ui, http.MethodGet, callback, userID, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "désormais") {
+		t.Fatalf("callback: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// authorizeUntilCallback runs the authorization of the user up to the
+// authorization server's redirect, and returns the callback path it gives,
+// relative to the plugin UI.
+func authorizeUntilCallback(t *testing.T, p *Plugin, ui http.Handler, userID, nodeID, endpoint string) string {
+	t.Helper()
 
 	connect := offerLink(t, p, userID, nodeID, endpoint)
 	if rec := uiRequest(t, ui, http.MethodGet, connect, userID, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Autoriser") {
@@ -208,10 +219,7 @@ func authorize(t *testing.T, p *Plugin, ui http.Handler, userID, nodeID, endpoin
 	if !strings.HasPrefix(callback.String(), "https://xolo.example.net/profile/plugins/mcp-bridge/ui/callback?") {
 		t.Fatalf("unexpected redirect uri %s", callback)
 	}
-
-	if rec := uiRequest(t, ui, http.MethodGet, "/callback?"+callback.RawQuery, userID, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "désormais") {
-		t.Fatalf("callback: %d %s", rec.Code, rec.Body.String())
-	}
+	return "/callback?" + callback.RawQuery
 }
 
 func newOAuthPlugin(t *testing.T) (*Plugin, http.Handler, *fakeHostClient) {
@@ -709,5 +717,81 @@ func TestPlugin_OAuth_ExpiredOfferKeepsFreshOne(t *testing.T) {
 	}
 	if got, found, _ := hc.GetSecret(t.Context(), key[0], key[1], key[2], key[3]); !found || got != string(fresh) {
 		t.Errorf("expected the fresh offer kept, got %q (found %v)", got, found)
+	}
+}
+
+// The callback discards the offer it used under the offer's lock, and keeps an
+// offer of another endpoint written by a tool call meanwhile: its link was
+// already handed to the user.
+func TestPlugin_OAuth_CallbackKeepsAnotherEndpointsOffer(t *testing.T) {
+	as := newFakeAuthServer(t)
+	endpoint := as.URL + "/mcp"
+	p, ui, hc := newOAuthPlugin(t)
+	c := p.oauthClient()
+	key := [4]string{"~:user-1", "mcp-bridge", "node-1", oauthEndpointKey("user-1")}
+	callback := authorizeUntilCallback(t, p, ui, "user-1", "node-1", endpoint)
+
+	// Hold the offer's lock, as a tool call writing a new offer would.
+	unlock := c.lock(offerLock("mcp-bridge", "node-1", "user-1"))
+	done := make(chan *httptest.ResponseRecorder)
+	go func() {
+		done <- uiRequest(t, ui, http.MethodGet, callback, "user-1", nil)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for waiting := false; !waiting; {
+		if time.Now().After(deadline) {
+			unlock()
+			t.Fatal("expected the callback to wait for the offer's lock")
+		}
+		c.mu.Lock()
+		waiting = c.locks[offerLock("mcp-bridge", "node-1", "user-1")].holders == 2
+		c.mu.Unlock()
+		runtime.Gosched()
+	}
+	// Older than the authorization: only its endpoint keeps it.
+	other, _ := json.Marshal(connectOffer{Endpoint: as.URL + "/mcp/other", OfferedAt: time.Now().Add(-time.Minute)})
+	if err := hc.SetSecret(t.Context(), key[0], key[1], key[2], key[3], string(other)); err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+
+	if rec := <-done; rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "désormais") {
+		t.Fatalf("callback: %d %s", rec.Code, rec.Body.String())
+	}
+	if got, found, _ := hc.GetSecret(t.Context(), key[0], key[1], key[2], key[3]); !found || got != string(other) {
+		t.Errorf("expected the offer of the other endpoint kept, got %q (found %v)", got, found)
+	}
+	if _, found := hc.secrets[[4]string{"~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint)}]; !found {
+		t.Error("expected the authorization stored")
+	}
+}
+
+// An offer of the authorized endpoint written once the authorization started
+// is kept too: its link was handed to the user after the one being completed.
+func TestPlugin_OAuth_CallbackKeepsAnOfferWrittenSinceItStarted(t *testing.T) {
+	as := newFakeAuthServer(t)
+	endpoint := as.URL + "/mcp"
+	p, ui, hc := newOAuthPlugin(t)
+	key := [4]string{"~:user-1", "mcp-bridge", "node-1", oauthEndpointKey("user-1")}
+	callback := authorizeUntilCallback(t, p, ui, "user-1", "node-1", endpoint)
+
+	// A tool call rewrites an offer past half its life: age the one the
+	// authorization was built from, then let a tool call offer again.
+	aged, _ := json.Marshal(connectOffer{Endpoint: endpoint, OfferedAt: time.Now().Add(-connectOfferTTL/2 - time.Minute)})
+	hc.secrets[key] = string(aged)
+	offerLink(t, p, "user-1", "node-1", endpoint)
+	rewritten := hc.secrets[key]
+	if rewritten == string(aged) {
+		t.Fatal("expected the tool call to rewrite the offer")
+	}
+
+	if rec := uiRequest(t, ui, http.MethodGet, callback, "user-1", nil); rec.Code != http.StatusOK {
+		t.Fatalf("callback: %d %s", rec.Code, rec.Body.String())
+	}
+	if got, found := hc.secrets[key]; !found || got != rewritten {
+		t.Errorf("expected the offer written since the authorization started kept, got %q (found %v)", got, found)
+	}
+	if _, found := hc.secrets[[4]string{"~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint)}]; !found {
+		t.Error("expected the authorization stored")
 	}
 }

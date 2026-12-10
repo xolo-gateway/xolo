@@ -67,12 +67,14 @@ func (p *Plugin) endpointTemplate(nodeID, raw string) (*endpointTemplate, error)
 	return tpl, nil
 }
 
-// checkToolPrefix validates the tool prefix of the node on first use only.
+// checkToolPrefix validates the characters of the tool prefix of the node on
+// first use only. Its length is checked when the node is saved: a stored
+// prefix too long only gets the tools it makes too long left out.
 func (p *Plugin) checkToolPrefix(nodeID, prefix string) error {
 	if cached, ok := p.prefixes.Load(nodeID); ok && cached.(string) == prefix {
 		return nil
 	}
-	if err := validateToolPrefix(prefix); err != nil {
+	if err := validateToolPrefixChars(prefix); err != nil {
 		return err
 	}
 	p.prefixes.Store(nodeID, prefix)
@@ -388,6 +390,20 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	}, nil
 }
 
+// offerableTool reports whether the tool can be offered to the model under its
+// prefixed name. One tool too long fails the whole completion request at the
+// provider: it is left out and logged, the node's others stay offered.
+func offerableTool(ctx context.Context, nodeID, prefix, serverName string) bool {
+	if exposableToolName(prefix, serverName) {
+		return true
+	}
+	slog.WarnContext(ctx, "mcp-bridge: tool left out, its prefixed name exceeds the providers' limit",
+		slog.String("node", nodeID),
+		slog.String("tool", serverName),
+		slog.Int("max_length", maxToolNameLength))
+	return false
+}
+
 func (p *Plugin) ListTools(ctx context.Context, in *proto.ListToolsInput) (*proto.ListToolsOutput, error) {
 	cfg, connector, pooled, err := p.connect(ctx, in.GetCtx())
 	if errors.Is(err, errNotApplicable) {
@@ -398,6 +414,9 @@ func (p *Plugin) ListTools(ctx context.Context, in *proto.ListToolsInput) (*prot
 	if errors.Is(err, ErrNotAuthorized) {
 		// The user has to authorize the server first: the only tool offered
 		// gives the link to do so.
+		if !offerableTool(ctx, in.GetCtx().GetNodeId(), cfg.ToolPrefix, connectToolName) {
+			return &proto.ListToolsOutput{}, nil
+		}
 		return &proto.ListToolsOutput{
 			Tools: []*proto.ToolDescriptor{{
 				Name:            exposedToolName(cfg.ToolPrefix, connectToolName),
@@ -419,6 +438,9 @@ func (p *Plugin) ListTools(ctx context.Context, in *proto.ListToolsInput) (*prot
 		}
 		tools = make([]*proto.ToolDescriptor, 0, len(infos))
 		for _, info := range infos {
+			if !offerableTool(ctx, in.GetCtx().GetNodeId(), cfg.ToolPrefix, info.Name) {
+				continue
+			}
 			tools = append(tools, &proto.ToolDescriptor{
 				Name:            exposedToolName(cfg.ToolPrefix, info.Name),
 				Description:     info.Description,

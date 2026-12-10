@@ -547,7 +547,7 @@ func page(pd uiPageData) templ.Component {
 					Name:        "tool_prefix",
 					Value:       pd.Config.ToolPrefix,
 					Placeholder: i18n.T(ctx, "plugin.mcp_bridge.tool_prefix.placeholder"),
-					Attributes:  templ.Attributes{"pattern": "[A-Za-z0-9_\\-]*"},
+					Attributes:  templ.Attributes{"pattern": "[A-Za-z0-9_\\-]*", "maxlength": maxToolPrefixLength},
 				}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

@@ -16,13 +16,46 @@ const toolPrefixSeparator = "_"
 // tool of the node refused by the model's provider, not by Xolo.
 var toolPrefixPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// validateToolPrefix reports a prefix the providers would refuse. An empty
-// prefix is valid: the tools keep their server names.
+// maxToolNameLength is the longest tool name OpenAI, among other providers,
+// accepts: a longer one fails the whole completion request.
+const maxToolNameLength = 64
+
+// maxToolPrefixLength bounds the prefix so that, with its separator, it leaves
+// half of a tool name to the server's own name.
+const maxToolPrefixLength = maxToolNameLength/2 - len(toolPrefixSeparator)
+
+// validateToolPrefix reports, when the node is saved, a prefix the providers
+// would refuse or one too long to leave room for the server's tool names. An
+// empty prefix is valid: the tools keep their server names.
 func validateToolPrefix(prefix string) error {
+	if err := validateToolPrefixChars(prefix); err != nil {
+		return err
+	}
+	// The pattern is ASCII: its length in bytes is its length in characters.
+	if len(prefix) > maxToolPrefixLength {
+		return errors.Errorf("mcp-bridge: invalid tool prefix %q: at most %d characters are allowed", prefix, maxToolPrefixLength)
+	}
+	return nil
+}
+
+// validateToolPrefixChars reports a prefix the providers would refuse. It is
+// what a stored configuration is checked against on first use: a prefix saved
+// longer than maxToolPrefixLength before the bound existed keeps its node
+// working, exposableToolName leaving out the tools it makes too long.
+func validateToolPrefixChars(prefix string) error {
 	if prefix == "" || toolPrefixPattern.MatchString(prefix) {
 		return nil
 	}
 	return errors.Errorf("mcp-bridge: invalid tool prefix %q: only letters, digits, '_' and '-' are allowed", prefix)
+}
+
+// exposableToolName reports whether a prefixed name the model would see fits
+// the providers' limit. Without a prefix the server's names are passed as they
+// are, and a name too long is left to the provider, as before prefixes. The
+// providers only accept ASCII tool names: the length in bytes is the length in
+// characters of any name they would take.
+func exposableToolName(prefix, serverName string) bool {
+	return prefix == "" || len(exposedToolName(prefix, serverName)) <= maxToolNameLength
 }
 
 // exposedToolName is the name the model sees for a server tool.

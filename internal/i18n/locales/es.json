@@ -1614,7 +1614,7 @@
   "plugin.mcp_bridge.title": "Servidor MCP (Streamable HTTP)",
   "plugin.mcp_bridge.tool_filter.label": "Tools permitidos (separados por comas)",
   "plugin.mcp_bridge.tool_filter.placeholder": "vacío = todos los tools expuestos",
-  "plugin.mcp_bridge.tool_prefix.help": "Los tools se ofrecen al modelo con el nombre <prefijo>_<tool>: con el prefijo proyecto, el tool recall del servidor pasa a ser proyecto_recall. Permite reunir en un mismo pipeline varios servidores MCP que exponen tools con el mismo nombre. Los tools permitidos y el tool prellamado conservan los nombres del servidor. Solo letras, cifras, _ y -.",
+  "plugin.mcp_bridge.tool_prefix.help": "Los tools se ofrecen al modelo con el nombre <prefijo>_<tool>: con el prefijo proyecto, el tool recall del servidor pasa a ser proyecto_recall. Permite reunir en un mismo pipeline varios servidores MCP que exponen tools con el mismo nombre. Los tools permitidos y el tool prellamado conservan los nombres del servidor. Solo letras, cifras, _ y -, 31 caracteres como máximo. Un tool cuyo nombre con prefijo superaría los 64 caracteres, el límite de OpenAI entre otros, no se ofrece al modelo.",
   "plugin.mcp_bridge.tool_prefix.label": "Prefijo de los tools",
   "plugin.mcp_bridge.tool_prefix.placeholder": "vacío = nombres del servidor",
   "plugin.pseudonymizer.advanced.filters_help": "Descartan los pasajes poco seguros, demasiado largos o demasiado cortos. 0 = sin límite.",
