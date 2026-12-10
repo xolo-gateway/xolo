@@ -404,3 +404,75 @@ func TestPlugin_NotApplicableIsLogged(t *testing.T) {
 		t.Errorf("expected no request value in the log, got %s", logged)
 	}
 }
+
+func countEntries(m *sync.Map) int {
+	n := 0
+	m.Range(func(any, any) bool { n++; return true })
+	return n
+}
+
+// TestPlugin_EndpointParsedOnce checks the endpoint and the prefix of a node are
+// parsed on first use, then reused by the following requests, and parsed again
+// once the node is saved with another value, which replaces the node's entry.
+func TestPlugin_EndpointParsedOnce(t *testing.T) {
+	srv, _ := newProjectMCPServer(t)
+	p := newTestPlugin(t)
+	raw := srv.URL + "/mcp/{{org_id}}/{{header:X-Xolo-Project}}"
+	for range 3 {
+		rc := requestContext(raw, `,"toolPrefix":"projet"`)
+		rc.HeadersJson = `{"X-Xolo-Project":"alpha"}`
+		if _, err := p.ListTools(context.Background(), &proto.ListToolsInput{Ctx: rc}); err != nil {
+			t.Fatalf("ListTools: %v", err)
+		}
+	}
+	if n := countEntries(&p.templates); n != 1 {
+		t.Errorf("expected one parsed endpoint for repeated requests, got %d", n)
+	}
+	if n := countEntries(&p.prefixes); n != 1 {
+		t.Errorf("expected one validated prefix for repeated requests, got %d", n)
+	}
+
+	first, err := p.endpointTemplate("node-1", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := p.endpointTemplate("node-1", raw); again != first {
+		t.Error("expected the parsed endpoint reused")
+	}
+	edited, err := p.endpointTemplate("node-1", raw+"/v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edited == first {
+		t.Error("expected an edited endpoint parsed again")
+	}
+	if again, _ := p.endpointTemplate("node-1", raw+"/v2"); again != edited {
+		t.Error("expected the edited endpoint reused")
+	}
+	if err := p.checkToolPrefix("node-1", "autre"); err != nil {
+		t.Fatal(err)
+	}
+	if n, m := countEntries(&p.templates), countEntries(&p.prefixes); n != 1 || m != 1 {
+		t.Errorf("expected an edit to replace the node's entry, got %d templates and %d prefixes", n, m)
+	}
+	if other, _ := p.endpointTemplate("node-2", raw); other == first || other == edited {
+		t.Error("expected each node to hold its own entry")
+	}
+}
+
+// TestPlugin_InvalidConfigNotCached checks a configuration error is reported
+// on every request, not remembered as valid.
+func TestPlugin_InvalidConfigNotCached(t *testing.T) {
+	p := newTestPlugin(t)
+	for range 2 {
+		if _, err := p.endpointTemplate("node-1", "https://{{header:X-Host}}/mcp"); err == nil {
+			t.Fatal("expected a variable in the host refused")
+		}
+		if err := p.checkToolPrefix("node-1", "pro jet"); err == nil {
+			t.Fatal("expected an invalid prefix refused")
+		}
+	}
+	if n, m := countEntries(&p.templates), countEntries(&p.prefixes); n != 0 || m != 0 {
+		t.Errorf("expected no error cached, got %d templates and %d prefixes", n, m)
+	}
+}

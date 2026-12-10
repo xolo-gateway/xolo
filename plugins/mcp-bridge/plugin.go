@@ -36,6 +36,47 @@ type Plugin struct {
 	// keys is the reverse index, so a connector's expiry can clear its own
 	// entry without any caller having to rebuild the key.
 	keys map[*mcpclient.Connector]string
+	// templates holds the parsed endpoint of each node and prefixes its last
+	// validated tool prefix, both keyed by node id: they only change when the
+	// node is saved, so the hot path does not parse them again, and a saved
+	// change replaces the node's entry instead of adding one.
+	templates sync.Map // node id -> *parsedEndpoint
+	prefixes  sync.Map // node id -> string
+}
+
+// parsedEndpoint keeps the raw endpoint next to its parsed form, so a node
+// saved with another endpoint is never served a stale template.
+type parsedEndpoint struct {
+	raw string
+	tpl *endpointTemplate
+}
+
+// endpointTemplate returns the parsed endpoint of the node, parsed on first use
+// only. A configuration error is not cached: it is reported again on every
+// request until the node is fixed.
+func (p *Plugin) endpointTemplate(nodeID, raw string) (*endpointTemplate, error) {
+	if cached, ok := p.templates.Load(nodeID); ok && cached.(*parsedEndpoint).raw == raw {
+		return cached.(*parsedEndpoint).tpl, nil
+	}
+	tpl, err := parseEndpointTemplate(raw)
+	if err != nil {
+		return nil, err
+	}
+	// resolve only reads the template, so concurrent requests share it.
+	p.templates.Store(nodeID, &parsedEndpoint{raw: raw, tpl: tpl})
+	return tpl, nil
+}
+
+// checkToolPrefix validates the tool prefix of the node on first use only.
+func (p *Plugin) checkToolPrefix(nodeID, prefix string) error {
+	if cached, ok := p.prefixes.Load(nodeID); ok && cached.(string) == prefix {
+		return nil
+	}
+	if err := validateToolPrefix(prefix); err != nil {
+		return err
+	}
+	p.prefixes.Store(nodeID, prefix)
+	return nil
 }
 
 // oauthClient returns the client shared by the tool calls and the UI.
@@ -245,14 +286,14 @@ func (p *Plugin) connect(ctx context.Context, reqCtx *proto.RequestContext) (cfg
 	if cfg.Endpoint == "" {
 		return Config{}, nil, false, errors.New("mcp-bridge: endpoint not configured")
 	}
-	if err := validateToolPrefix(cfg.ToolPrefix); err != nil {
+	if err := p.checkToolPrefix(reqCtx.GetNodeId(), cfg.ToolPrefix); err != nil {
 		return Config{}, nil, false, err
 	}
 
 	// The endpoint is resolved before anything else uses it: the session pool,
 	// the OAuth token and the connect link all belong to the destination of this
 	// request, not to the configured template.
-	tpl, err := parseEndpointTemplate(cfg.Endpoint)
+	tpl, err := p.endpointTemplate(reqCtx.GetNodeId(), cfg.Endpoint)
 	if err != nil {
 		return Config{}, nil, false, err
 	}
