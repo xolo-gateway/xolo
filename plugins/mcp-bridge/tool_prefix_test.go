@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -78,7 +79,15 @@ func TestToolPrefix_Validation(t *testing.T) {
 			t.Errorf("%q: unexpected error %v", valid, err)
 		}
 	}
-	for _, invalid := range []string{"mon projet", "projet.x", "projet/x", "é"} {
+	// The longest prefix leaves half of a tool name to the server's own name.
+	longest := strings.Repeat("p", maxToolPrefixLength)
+	if len(exposedToolName(longest, strings.Repeat("t", maxToolNameLength/2))) != maxToolNameLength {
+		t.Fatalf("the longest prefix must leave %d characters to the server's name", maxToolNameLength/2)
+	}
+	if err := validateToolPrefix(longest); err != nil {
+		t.Errorf("a prefix of %d characters: unexpected error %v", maxToolPrefixLength, err)
+	}
+	for _, invalid := range []string{"mon projet", "projet.x", "projet/x", "é", longest + "p"} {
 		if err := validateToolPrefix(invalid); err == nil {
 			t.Errorf("%q: expected an error", invalid)
 		}
@@ -210,12 +219,78 @@ func TestUI_SaveConfig_ToolPrefix(t *testing.T) {
 		t.Fatalf("expected the trimmed prefix saved, got %+v %v", cfg, err)
 	}
 
-	hc.saved = ""
-	if rec := save("mon projet"); rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected an invalid prefix refused, got %d", rec.Code)
+	for _, invalid := range []string{"mon projet", strings.Repeat("p", maxToolPrefixLength+1)} {
+		hc.saved = ""
+		if rec := save(invalid); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%q: expected an invalid prefix refused, got %d", invalid, rec.Code)
+		}
+		if hc.saved != "" {
+			t.Errorf("%q: expected nothing saved, got %s", invalid, hc.saved)
+		}
 	}
-	if hc.saved != "" {
-		t.Errorf("expected nothing saved, got %s", hc.saved)
+}
+
+// The configuration schema bounds the prefix like the plugin does.
+func TestToolPrefix_SchemaMaxLength(t *testing.T) {
+	var schema struct {
+		Properties map[string]struct {
+			MaxLength int `json:"maxLength"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal([]byte(configSchemaJSON), &schema); err != nil {
+		t.Fatal(err)
+	}
+	if got := schema.Properties["toolPrefix"].MaxLength; got != maxToolPrefixLength {
+		t.Errorf("schema maxLength %d, want %d", got, maxToolPrefixLength)
+	}
+}
+
+func TestToolPrefix_Exposable(t *testing.T) {
+	prefix := strings.Repeat("p", maxToolPrefixLength)
+	fits := strings.Repeat("t", maxToolNameLength-len(prefix)-1)
+	cases := []struct {
+		prefix, name string
+		want         bool
+	}{
+		{"", strings.Repeat("t", maxToolNameLength+10), true},
+		{prefix, fits, true},
+		{prefix, fits + "t", false},
+		// A server name already over the limit is the server's: left to the
+		// provider, as without a prefix.
+		{prefix, strings.Repeat("t", maxToolNameLength+1), true},
+	}
+	for _, tc := range cases {
+		if got := exposableToolName(tc.prefix, tc.name); got != tc.want {
+			t.Errorf("%q + %q (%d): got %v, want %v", tc.prefix, tc.name, len(exposedToolName(tc.prefix, tc.name)), got, tc.want)
+		}
+	}
+}
+
+// A tool whose prefixed name exceeds the providers' limit is left out; the
+// node's other tools are still offered.
+func TestPlugin_ToolPrefix_TooLongToolLeftOut(t *testing.T) {
+	long := strings.Repeat("t", 40)
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "v1"}, nil)
+	mcp.AddTool(server, &mcp.Tool{Name: "echo", Description: "echoes text"}, echo)
+	mcp.AddTool(server, &mcp.Tool{Name: long, Description: "a tool with a long name"}, echo)
+	srv := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
+	t.Cleanup(func() {
+		srv.CloseClientConnections()
+		srv.Close()
+	})
+
+	p := newTestPlugin(t)
+	prefix := strings.Repeat("p", maxToolPrefixLength)
+	out, err := p.ListTools(context.Background(), &proto.ListToolsInput{Ctx: requestContext(srv.URL, `,"toolPrefix":"`+prefix+`"`)})
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	if len(out.Tools) != 1 || out.Tools[0].GetName() != prefix+"_echo" {
+		var names []string
+		for _, tool := range out.Tools {
+			names = append(names, tool.GetName())
+		}
+		t.Fatalf("expected only the prefixed echo tool, got %v", names)
 	}
 }
 

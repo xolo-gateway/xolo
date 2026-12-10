@@ -42,7 +42,8 @@ const configSchemaJSON = `{
       "type": "string",
       "title": "Préfixe des tools",
       "pattern": "^[A-Za-z0-9_-]*$",
-      "description": "Les tools sont présentés au modèle sous le nom <prefixe>_<tool>, ex: projet_recall. Le filtre et le tool pré-appelé gardent les noms du serveur. Vide = noms du serveur."
+      "maxLength": 31,
+      "description": "Les tools sont présentés au modèle sous le nom <prefixe>_<tool>, ex: projet_recall. Le filtre et le tool pré-appelé gardent les noms du serveur. Vide = noms du serveur. 31 caractères au plus ; un tool dont le nom préfixé dépasserait 64 caractères n'est pas proposé au modèle."
     },
     "resources": {
       "type": "array",

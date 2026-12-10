@@ -1614,7 +1614,7 @@
   "plugin.mcp_bridge.title": "MCP server (Streamable HTTP)",
   "plugin.mcp_bridge.tool_filter.label": "Allowed tools (comma-separated)",
   "plugin.mcp_bridge.tool_filter.placeholder": "empty = all exposed tools",
-  "plugin.mcp_bridge.tool_prefix.help": "Tools are offered to the model as <prefix>_<tool>: with the prefix project, the server tool recall becomes project_recall. Lets several MCP servers exposing tools of the same name share one pipeline. The allowed tools and the prefetched tool keep the server names. Letters, digits, _ and - only.",
+  "plugin.mcp_bridge.tool_prefix.help": "Tools are offered to the model as <prefix>_<tool>: with the prefix project, the server tool recall becomes project_recall. Lets several MCP servers exposing tools of the same name share one pipeline. The allowed tools and the prefetched tool keep the server names. Letters, digits, _ and - only, 31 characters at most. A tool whose prefixed name would exceed 64 characters, the limit of OpenAI among others, is not offered to the model.",
   "plugin.mcp_bridge.tool_prefix.label": "Tool name prefix",
   "plugin.mcp_bridge.tool_prefix.placeholder": "empty = server names",
   "plugin.pseudonymizer.advanced.filters_help": "Drop the passages that are unsure, too long or too short. 0 = no limit.",

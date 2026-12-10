@@ -108,7 +108,7 @@ templ page(pd uiPageData) {
 									Name:        "tool_prefix",
 									Value:       pd.Config.ToolPrefix,
 									Placeholder: i18n.T(ctx, "plugin.mcp_bridge.tool_prefix.placeholder"),
-									Attributes:  templ.Attributes{"pattern": "[A-Za-z0-9_\\-]*"},
+									Attributes:  templ.Attributes{"pattern": "[A-Za-z0-9_\\-]*", "maxlength": maxToolPrefixLength},
 								})
 								<p class="text-xs text-muted-foreground">
 									{ i18n.T(ctx, "plugin.mcp_bridge.tool_prefix.help") }

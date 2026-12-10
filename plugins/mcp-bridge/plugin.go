@@ -419,6 +419,15 @@ func (p *Plugin) ListTools(ctx context.Context, in *proto.ListToolsInput) (*prot
 		}
 		tools = make([]*proto.ToolDescriptor, 0, len(infos))
 		for _, info := range infos {
+			if !exposableToolName(cfg.ToolPrefix, info.Name) {
+				// One tool too long fails the whole completion request at
+				// the provider: it is left out, the others stay offered.
+				slog.WarnContext(ctx, "mcp-bridge: tool left out, its prefixed name exceeds the providers' limit",
+					slog.String("node", in.GetCtx().GetNodeId()),
+					slog.String("tool", info.Name),
+					slog.Int("max_length", maxToolNameLength))
+				continue
+			}
 			tools = append(tools, &proto.ToolDescriptor{
 				Name:            exposedToolName(cfg.ToolPrefix, info.Name),
 				Description:     info.Description,
