@@ -197,6 +197,20 @@ func TestPlugin_ToolPrefix_ConnectTool(t *testing.T) {
 	}
 }
 
+// A stored prefix too long for the connect tool leaves it out: the request
+// goes on without the node rather than failing at the provider.
+func TestPlugin_ToolPrefix_ConnectToolTooLongLeftOut(t *testing.T) {
+	as := newFakeAuthServer(t)
+	p, _, _ := newOAuthPlugin(t)
+	reqCtx := oauthRequestContext(as.URL+"/mcp", "user-1")
+	prefix := strings.Repeat("p", maxToolNameLength-len(toolPrefixSeparator)-len(connectToolName)+1)
+	reqCtx.ConfigJson = strings.TrimSuffix(reqCtx.ConfigJson, "}") + `,"toolPrefix":"` + prefix + `"}`
+
+	if names := toolNames(t, p, reqCtx); len(names) != 0 {
+		t.Fatalf("expected no tool, got %v", names)
+	}
+}
+
 func TestUI_SaveConfig_ToolPrefix(t *testing.T) {
 	hc := &savingHostClient{fakeHostClient: newFakeHostClient()}
 

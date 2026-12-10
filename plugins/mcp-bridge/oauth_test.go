@@ -774,12 +774,23 @@ func TestPlugin_OAuth_CallbackKeepsAnOfferWrittenSinceItStarted(t *testing.T) {
 	key := [4]string{"~:user-1", "mcp-bridge", "node-1", oauthEndpointKey("user-1")}
 	callback := authorizeUntilCallback(t, p, ui, "user-1", "node-1", endpoint)
 
-	rewritten, _ := json.Marshal(connectOffer{Endpoint: endpoint, OfferedAt: time.Now().Add(time.Second)})
-	hc.secrets[key] = string(rewritten)
+	// A tool call rewrites an offer past half its life: age the one the
+	// authorization was built from, then let a tool call offer again.
+	aged, _ := json.Marshal(connectOffer{Endpoint: endpoint, OfferedAt: time.Now().Add(-connectOfferTTL/2 - time.Minute)})
+	hc.secrets[key] = string(aged)
+	offerLink(t, p, "user-1", "node-1", endpoint)
+	rewritten := hc.secrets[key]
+	if rewritten == string(aged) {
+		t.Fatal("expected the tool call to rewrite the offer")
+	}
+
 	if rec := uiRequest(t, ui, http.MethodGet, callback, "user-1", nil); rec.Code != http.StatusOK {
 		t.Fatalf("callback: %d %s", rec.Code, rec.Body.String())
 	}
-	if got, found := hc.secrets[key]; !found || got != string(rewritten) {
+	if got, found := hc.secrets[key]; !found || got != rewritten {
 		t.Errorf("expected the offer written since the authorization started kept, got %q (found %v)", got, found)
+	}
+	if _, found := hc.secrets[[4]string{"~:user-1", "mcp-bridge", "node-1", oauthSecretKey("user-1", endpoint)}]; !found {
+		t.Error("expected the authorization stored")
 	}
 }
