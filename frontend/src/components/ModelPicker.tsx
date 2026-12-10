@@ -97,8 +97,8 @@ export function ModelPicker({ value, disabled, onChange }: ModelPickerProps) {
         }}
       >
         <option value="">{t('picker.placeholder')}</option>
-        {groups.map(([group, items]) => (
-          <optgroup key={group} label={group}>
+        {groups.map(([key, label, items]) => (
+          <optgroup key={key} label={label}>
             {items.map(o => (
               <option key={o.proxyName} value={o.proxyName}>
                 {o.proxyName}
@@ -130,13 +130,33 @@ export function ModelPicker({ value, disabled, onChange }: ModelPickerProps) {
   )
 }
 
-function groupBy(options: PipelineModelOption[]): Array<[string, PipelineModelOption[]]> {
-  const map = new Map<string, PipelineModelOption[]>()
-  for (const o of options) {
-    const key = o.group ?? ''
-    const list = map.get(key)
-    if (list) list.push(o)
-    else map.set(key, [o])
+/**
+ * groupLabel names the optgroup of an option. The catalog sends the provider
+ * or organization name as data; the label around it is copy, written here in
+ * the page language.
+ */
+function groupLabel(o: PipelineModelOption): string {
+  switch (o.kind) {
+    case 'virtual':
+      return t('picker.group.virtual', { org: o.group ?? '' })
+    case 'personal':
+      return t('picker.group.personal')
+    default:
+      return o.group ?? ''
   }
-  return [...map.entries()]
+}
+
+/**
+ * groupBy keys the groups by kind and name: an organization's models whose
+ * provider is unknown are grouped under its name, like its virtual models.
+ */
+function groupBy(options: PipelineModelOption[]): Array<[string, string, PipelineModelOption[]]> {
+  const map = new Map<string, [string, PipelineModelOption[]]>()
+  for (const o of options) {
+    const key = `${o.kind}:${o.group ?? ''}`
+    const entry = map.get(key)
+    if (entry) entry[1].push(o)
+    else map.set(key, [groupLabel(o), [o]])
+  }
+  return [...map.entries()].map(([key, [label, items]]) => [key, label, items])
 }

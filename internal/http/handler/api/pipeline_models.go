@@ -21,7 +21,10 @@ type pipelineModelOption struct {
 	Kind string `json:"kind"`
 	// Description helps the user tell models apart; may be empty.
 	Description string `json:"description,omitempty"`
-	// Provider or owner, for grouping.
+	// Group is the provider name of a model and the organization name of a
+	// virtual model, empty for a personal one. It is data, not copy: the
+	// picker labels each group by kind in the page language, which the API
+	// does not resolve.
 	Group string `json:"group,omitempty"`
 }
 
@@ -100,7 +103,6 @@ func (h *Handler) handlePersonalPipelineModels(w http.ResponseWriter, r *http.Re
 				ProxyName:   "~/" + vm.Name(),
 				Kind:        "personal",
 				Description: vm.Description(),
-				Group:       "Mes modèles",
 			})
 		}
 	}
@@ -192,7 +194,7 @@ func (h *Handler) orgModelOptionsWhere(r *http.Request, org model.Organization, 
 			ProxyName:   prefix + vm.Name(),
 			Kind:        "virtual",
 			Description: vm.Description(),
-			Group:       org.Name() + " · modèles virtuels",
+			Group:       org.Name(),
 		})
 	}
 

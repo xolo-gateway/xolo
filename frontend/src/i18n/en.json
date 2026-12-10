@@ -65,6 +65,8 @@
   "picker.kind.model": "model",
   "picker.kind.virtual": "virtual",
   "picker.kind.personal": "personal",
+  "picker.group.virtual": "{org} · virtual models",
+  "picker.group.personal": "My models",
   "schema.raw": "Raw JSON",
   "schema.add": "+ Add",
   "palette.builtins": "Built-in nodes",
