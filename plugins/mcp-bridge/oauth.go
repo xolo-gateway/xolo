@@ -468,7 +468,15 @@ func connectEndpoint(ctx context.Context, host pluginsdk.HostClient, pluginName,
 	if err != nil {
 		return "", nil, err
 	}
-	if offer == nil || time.Since(offer.OfferedAt) > connectOfferTTL {
+	if offer == nil {
+		return "", nil, errors.WithStack(ErrUnknownConnect)
+	}
+	if time.Since(offer.OfferedAt) > connectOfferTTL {
+		// Expired: discarded now, or it would stay stored until a new offer
+		// replaces it.
+		if err := host.DeleteSecret(ctx, "~:"+userID, pluginName, nodeID, oauthEndpointKey(userID)); err != nil {
+			slog.WarnContext(ctx, "mcp-bridge: could not discard the expired connect offer", slog.Any("error", err))
+		}
 		return "", nil, errors.WithStack(ErrUnknownConnect)
 	}
 	endpoint, err := parseEndpoint(offer.Endpoint)

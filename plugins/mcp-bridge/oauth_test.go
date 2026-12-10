@@ -651,3 +651,20 @@ func TestOAuth_LockExcludesWhileWaited(t *testing.T) {
 		t.Errorf("expected the lock dropped after the last holder, %d left", len(c.locks))
 	}
 }
+
+// TestPlugin_OAuth_ExpiredOfferDiscarded checks an expired offer is deleted
+// when it is read, instead of staying stored until a new one replaces it.
+func TestPlugin_OAuth_ExpiredOfferDiscarded(t *testing.T) {
+	as := newFakeAuthServer(t)
+	_, ui, hc := newOAuthPlugin(t)
+	key := [4]string{"~:user-1", "mcp-bridge", "node-1", oauthEndpointKey("user-1")}
+	data, _ := json.Marshal(connectOffer{Endpoint: as.URL + "/mcp", OfferedAt: time.Now().Add(-connectOfferTTL - time.Minute)})
+	hc.secrets[key] = string(data)
+
+	if rec := uiRequest(t, ui, http.MethodGet, "/connect?nodeId=node-1", "user-1", nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected the expired offer refused, got %d", rec.Code)
+	}
+	if _, found := hc.secrets[key]; found {
+		t.Error("expected the expired offer deleted")
+	}
+}
