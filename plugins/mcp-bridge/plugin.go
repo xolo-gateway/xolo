@@ -565,7 +565,7 @@ func (p *Plugin) CallTool(ctx context.Context, in *proto.CallToolInput) (*proto.
 	}
 	if errors.Is(err, ErrNotAuthorized) {
 		text := "L'utilisateur doit d'abord autoriser l'accès au serveur MCP, mais aucun lien d'autorisation n'a pu être créé : il doit renouveler sa demande plus tard."
-		link, offerErr := offerConnect(ctx, p.getHostClient(), "mcp-bridge", in.GetCtx().GetNodeId(), in.GetCtx().GetUserId(), cfg)
+		link, offerErr := p.oauthClient().offerConnect(ctx, p.getHostClient(), "mcp-bridge", in.GetCtx().GetNodeId(), in.GetCtx().GetUserId(), cfg)
 		if offerErr == nil {
 			text = "L'utilisateur doit d'abord autoriser l'accès au serveur MCP en ouvrant ce lien, puis renouveler sa demande : " + link
 		} else {

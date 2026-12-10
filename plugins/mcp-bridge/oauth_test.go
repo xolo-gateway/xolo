@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -666,5 +667,47 @@ func TestPlugin_OAuth_ExpiredOfferDiscarded(t *testing.T) {
 	}
 	if _, found := hc.secrets[key]; found {
 		t.Error("expected the expired offer deleted")
+	}
+}
+
+// TestPlugin_OAuth_ExpiredOfferKeepsFreshOne checks discarding an expired
+// offer never deletes a fresh one written by a concurrent tool call: the
+// read and the deletion happen under the offer's lock.
+func TestPlugin_OAuth_ExpiredOfferKeepsFreshOne(t *testing.T) {
+	as := newFakeAuthServer(t)
+	p, ui, hc := newOAuthPlugin(t)
+	c := p.oauthClient()
+	key := [4]string{"~:user-1", "mcp-bridge", "node-1", oauthEndpointKey("user-1")}
+	expired, _ := json.Marshal(connectOffer{Endpoint: as.URL + "/mcp", OfferedAt: time.Now().Add(-connectOfferTTL - time.Minute)})
+	hc.secrets[key] = string(expired)
+
+	// Hold the offer's lock, as a tool call writing a new offer would.
+	unlock := c.lock(offerLock("mcp-bridge", "node-1", "user-1"))
+	done := make(chan int)
+	go func() {
+		done <- uiRequest(t, ui, http.MethodGet, "/connect?nodeId=node-1", "user-1", nil).Code
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for waiting := false; !waiting; {
+		if time.Now().After(deadline) {
+			unlock()
+			t.Fatal("expected /connect to wait for the offer's lock")
+		}
+		c.mu.Lock()
+		waiting = c.locks[offerLock("mcp-bridge", "node-1", "user-1")].holders == 2
+		c.mu.Unlock()
+		runtime.Gosched()
+	}
+	fresh, _ := json.Marshal(connectOffer{Endpoint: as.URL + "/mcp", OfferedAt: time.Now()})
+	if err := hc.SetSecret(t.Context(), key[0], key[1], key[2], key[3], string(fresh)); err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+
+	if code := <-done; code == http.StatusBadRequest {
+		t.Errorf("expected the fresh offer used, got %d", code)
+	}
+	if got, found, _ := hc.GetSecret(t.Context(), key[0], key[1], key[2], key[3]); !found || got != string(fresh) {
+		t.Errorf("expected the fresh offer kept, got %q (found %v)", got, found)
 	}
 }

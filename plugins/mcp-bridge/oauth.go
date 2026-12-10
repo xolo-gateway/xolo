@@ -412,14 +412,23 @@ type connectOffer struct {
 // host, no user or no node to record it for.
 var ErrConnectUnavailable = errors.New("no authorization link can be offered")
 
+// offerLock is the lock key of the connect offer of the user for the node:
+// offerConnect and connectEndpoint read and change the offer under it, so an
+// expired offer being discarded never deletes a fresh one written meanwhile.
+func offerLock(pluginName, nodeID, userID string) [4]string {
+	return [4]string{"~:" + userID, pluginName, nodeID, oauthEndpointKey(userID)}
+}
+
 // offerConnect records the endpoint of the node the user is asked to
 // authorize, and returns the link to do so. An offer of the same endpoint
 // still fresh is kept as is.
-func offerConnect(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string, cfg Config) (string, error) {
+func (c *oauthClient) offerConnect(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string, cfg Config) (string, error) {
 	if host == nil || strings.TrimSpace(userID) == "" || strings.TrimSpace(nodeID) == "" {
 		return "", errors.WithStack(ErrConnectUnavailable)
 	}
 	key := oauthEndpointKey(userID)
+	unlock := c.lock(offerLock(pluginName, nodeID, userID))
+	defer unlock()
 	if offer, err := readOffer(ctx, host, pluginName, nodeID, userID); err == nil && offer != nil &&
 		offer.Endpoint == cfg.Endpoint && time.Since(offer.OfferedAt) < connectOfferTTL/2 {
 		return connectURL(cfg, nodeID), nil
@@ -457,13 +466,15 @@ var ErrUnknownConnect = errors.New("no authorization was offered for this node")
 
 // connectEndpoint returns the endpoint recorded by offerConnect for the user
 // and the node, as configured, and its parsed form.
-func connectEndpoint(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string) (string, *url.URL, error) {
+func (c *oauthClient) connectEndpoint(ctx context.Context, host pluginsdk.HostClient, pluginName, nodeID, userID string) (string, *url.URL, error) {
 	if host == nil {
 		return "", nil, errors.New("missing host context")
 	}
 	if strings.TrimSpace(userID) == "" || strings.TrimSpace(nodeID) == "" {
 		return "", nil, errors.WithStack(ErrUnknownConnect)
 	}
+	unlock := c.lock(offerLock(pluginName, nodeID, userID))
+	defer unlock()
 	offer, err := readOffer(ctx, host, pluginName, nodeID, userID)
 	if err != nil {
 		return "", nil, err
@@ -473,7 +484,8 @@ func connectEndpoint(ctx context.Context, host pluginsdk.HostClient, pluginName,
 	}
 	if time.Since(offer.OfferedAt) > connectOfferTTL {
 		// Expired: discarded now, or it would stay stored until a new offer
-		// replaces it.
+		// replaces it. The lock keeps a fresh offer from being written between
+		// the read above and this deletion.
 		if err := host.DeleteSecret(ctx, "~:"+userID, pluginName, nodeID, oauthEndpointKey(userID)); err != nil {
 			slog.WarnContext(ctx, "mcp-bridge: could not discard the expired connect offer", slog.Any("error", err))
 		}
