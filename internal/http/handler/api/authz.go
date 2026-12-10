@@ -20,6 +20,12 @@ import (
 // members (via their membership) and applications (via the roles assigned to
 // the application itself).
 func (h *Handler) hasPermission(r *http.Request, orgID model.OrgID, perm rbac.Permission) (bool, error) {
+	return h.hasAnyPermission(r, orgID, perm)
+}
+
+// hasAnyPermission is hasPermission for a caller that needs at least one of
+// perms: the organization and the permission set are resolved once.
+func (h *Handler) hasAnyPermission(r *http.Request, orgID model.OrgID, perms ...rbac.Permission) (bool, error) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil {
@@ -50,5 +56,5 @@ func (h *Handler) hasPermission(r *http.Request, orgID model.OrgID, perm rbac.Pe
 		return false, errors.WithStack(err)
 	}
 
-	return set.IsOwner() || set.Has(perm), nil
+	return set.IsOwner() || slices.ContainsFunc(perms, set.Has), nil
 }

@@ -147,17 +147,24 @@ func NewHandler(
 		}
 	}
 
-	// assertAnyPerm gates a route on holding at least one of the given permissions.
+	// assertAnyPerm gates a route on holding at least one of the given
+	// permissions. Like assertPerm, an unknown or foreign organization answers
+	// 404, a technical error 500.
 	assertAnyPerm := func(perms ...rbac.Permission) func(http.Handler) http.Handler {
 		return func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				orgSlug := r.PathValue("orgSlug")
-				authz.Middleware(
-					http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-						http.Error(w, "Forbidden", http.StatusForbidden)
-					}),
-					h.hasAnyPermission(orgSlug, perms...),
-				)(next).ServeHTTP(w, r)
+				ctx := r.Context()
+				allowed, err := authz.Assert(ctx, httpCtx.User(ctx), h.hasAnyPermission(orgSlug, perms...))
+				if err != nil {
+					writeResourceLookupError(ctx, w, err)
+					return
+				}
+				if !allowed {
+					http.Error(w, "Forbidden", http.StatusForbidden)
+					return
+				}
+				next.ServeHTTP(w, r)
 			})
 		}
 	}
@@ -286,7 +293,7 @@ func NewHandler(
 	h.mux.Handle("POST /{orgSlug}/admin/applications/{appID}/quota", assertPerm(rbac.PermQuotaWrite)(http.HandlerFunc(h.saveApplicationQuota)))
 
 	// Plugin HTTP UI proxy — tied to virtual model / pipeline administration.
-	h.mux.Handle("/{orgSlug}/plugins/{pluginName}/ui/{uiPath...}", assertPerm(rbac.PermVirtualModelsWrite)(http.HandlerFunc(h.servePluginUI)))
+	h.mux.Handle("/{orgSlug}/plugins/{pluginName}/ui/{uiPath...}", assertAnyPerm(rbac.PluginUIPermissions()...)(http.HandlerFunc(h.servePluginUI)))
 
 	// Events explorer — accessible to any org member (own events by default).
 	h.mux.Handle("GET /{orgSlug}/events", assertOrgMember(http.HandlerFunc(h.getEventsExplorerPage)))

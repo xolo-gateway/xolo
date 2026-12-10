@@ -91,6 +91,11 @@ Les permissions sont organisées par catégorie :
 | Consulter les middlewares | Voir les middlewares configurés            |
 | Gérer les middlewares     | Créer, modifier, supprimer des middlewares |
 
+L'interface de configuration d'un plugin, ouverte depuis un nœud de l'éditeur
+de pipeline, demande « Gérer les modèles virtuels » ou « Gérer les
+middlewares ». Elle ne sait pas quel pipeline elle configure, et elle n'échange
+que la configuration du nœud, déjà présente dans le graphe.
+
 ### Budget
 
 | Permission          | Description              |

@@ -63,6 +63,17 @@ const (
 	PermPersonalVMCreate Permission = "personal-vm:create"
 )
 
+// PluginUIPermissions returns the permissions that each open an
+// organization's plugin UI and its config handoff: the write permission of
+// either pipeline editor that embeds it. The plugin UI does not know which
+// pipeline it serves, and the config it exchanges is a node config already in
+// the graph the member edits. The iframe route and the handoff endpoints must
+// both check this list, so that a frame never opens on a config it cannot
+// read back.
+func PluginUIPermissions() []Permission {
+	return []Permission{PermVirtualModelsWrite, PermMiddlewaresWrite}
+}
+
 // Model grant kinds, used by resource-scoped model access.
 const (
 	ModelKindLLM     = "llm"

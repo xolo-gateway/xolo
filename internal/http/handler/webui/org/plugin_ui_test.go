@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 	"github.com/xolo-gateway/xolo/internal/plugin"
@@ -108,4 +109,53 @@ func TestPluginUITrustedContext(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.servePluginUI(rec, req.WithContext(ctx))
 	require.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+// TestPluginUIRouteAcceptsEitherPipelineEditor pins the permission of the
+// iframe route to the one of its config handoff (rbac.PluginUIPermissions):
+// the editor of either pipeline kind opens it, a reader does not.
+func TestPluginUIRouteAcceptsEitherPipelineEditor(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer upstream.Close()
+	_, portString, err := net.SplitHostPort(upstream.Listener.Addr().String())
+	require.NoError(t, err)
+	portNum, err := strconv.Atoi(portString)
+	require.NoError(t, err)
+
+	tenant := model.NewTenant("tenant", "Tenant", "")
+	user := model.NewUser(tenant.ID(), "test", "member", "m@test", "Member", true, "user")
+	organization := model.NewOrganization(tenant.ID(), "org", "Org", "")
+	var grants []plugin.ScopeGrant
+	h := NewHandler(pluginUIOrgStore{org: organization}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, "",
+		pluginUIPorts{port: uint32(portNum), grants: &grants}, nil, nil, nil, nil, nil, 0, 0)
+
+	for _, tc := range []struct {
+		perm   rbac.Permission
+		status int
+	}{
+		{rbac.PermVirtualModelsWrite, http.StatusOK},
+		{rbac.PermMiddlewaresWrite, http.StatusOK},
+		{rbac.PermVirtualModelsRead, http.StatusForbidden},
+		{rbac.PermMiddlewaresRead, http.StatusForbidden},
+	} {
+		t.Run(string(tc.perm), func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/org/plugins/pseudonymizer/ui/config", nil)
+			ctx := httpCtx.SetBaseURL(httpCtx.SetUser(httpCtx.SetTenant(req.Context(), tenant), user), "https://tenant.example.test")
+			ctx = httpCtx.SetPermissionResolver(ctx, func(context.Context, model.OrgID) (rbac.PermissionSet, error) {
+				return rbac.NewPermissionSet([]string{string(tc.perm)}, nil), nil
+			})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req.WithContext(ctx))
+			require.Equal(t, tc.status, rec.Code, rec.Body.String())
+		})
+	}
+
+	// An unknown organization answers 404, as the other organization routes.
+	t.Run("unknown organization", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/missing/plugins/pseudonymizer/ui/config", nil)
+		ctx := httpCtx.SetUser(httpCtx.SetTenant(req.Context(), tenant), user)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req.WithContext(ctx))
+		require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+	})
 }
