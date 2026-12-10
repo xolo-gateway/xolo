@@ -539,6 +539,10 @@ aucune lecture ne cherche dans un autre périmètre. Les identifiants vides ou
 composés uniquement d'espaces sont refusés (`InvalidArgument`), sans normalisation.
 Une valeur secrète vide reste autorisée.
 
+Un plugin n'atteint que ses propres secrets, et seulement ceux des périmètres de
+l'appel qu'il sert : voir
+[Protocole version 4](#protocole-version-4-appels-au-service-hote-lies-a-lappel-en-cours).
+
 Pour la configuration d'un nœud, utiliser `RequestContext.SecretScopeId`, qui suit
 le propriétaire du graphe lors des appels imbriqués, et `RequestContext.NodeId`.
 `OrgId` reste le contexte de résolution des modèles, des quotas et des événements.
@@ -570,8 +574,57 @@ Avant cette mise à niveau :
 Les secrets historiquement écrasés ne sont pas récupérables par cette migration.
 Les autorisations OAuth qui avaient été enregistrées sous un périmètre
 d'organisation doivent être renouvelées depuis le profil : aucun repli de lecture
-ne les récupère. Les plugins installés restent des composants de confiance ; ce
-correctif ne constitue pas une autorisation des RPC face à un binaire malveillant.
+ne les récupère.
+
+## Protocole version 4 : appels au service hôte liés à l'appel en cours
+
+Le service hôte ne répond à un plugin que pour l'appel qu'il sert, et dans les
+périmètres de cet appel. Un appel hors de ces limites est refusé
+(`PermissionDenied`) et journalisé côté serveur.
+
+**Le plugin appelant.** Chaque plugin joint le service hôte par sa propre
+connexion, liée au nom qu'il a déclaré dans `Describe`. Un appel à `GetSecret`,
+`SetSecret`, `DeleteSecret`, `GetConfig` ou `SaveConfig` dont le `plugin_name`
+n'est pas ce nom est refusé. `EmitEvent` n'est pas refusé pour autant : la source
+de l'événement et le préfixe de son type sont forcés au nom du plugin appelant.
+Passer à ces méthodes le nom déclaré dans `Describe`, le même que celui donné à
+`pluginsdk.ServeWithUI`.
+
+**L'appel servi.** Chaque appel du serveur au plugin (`PreRequest`,
+`PostResponse`, `ResolveModel`, `ListModels`, `ListTools`, `CallTool`,
+`InspectToolResult`) et chaque requête relayée vers son interface transporte une
+capacité, que le SDK renvoie au serveur à chaque appel au service hôte. Elle
+désigne les périmètres que le plugin peut atteindre :
+
+| Appel servi | Secrets (`scope_id`) | Configuration (`GetConfig`, `SaveConfig`) | Organisation (`ListModels`, `ChatCompletion`, `EmitEvent`) | Utilisateur (`ChatCompletion`, `EmitEvent`) |
+| --- | --- | --- | --- | --- |
+| Appel de pipeline | `SecretScopeId` et `~:<UserId>` | aucune | `OrgId` | `UserId` |
+| Interface d'organisation | l'organisation et `~:<userID>` | l'organisation | l'organisation | l'utilisateur connecté |
+| Interface personnelle | `~:<userID>` | `~:<userID>` | aucune | l'utilisateur connecté |
+
+Un `user_id` vide passé à `ChatCompletion` ou `EmitEvent` prend l'utilisateur de
+l'appel, et un `org_id` vide passé à `EmitEvent` prend son organisation : un plugin
+ne peut pas effacer l'attribution de ce qu'il dépense ou signale. Un événement
+n'est global à la plateforme que si l'appel servi n'a pas d'organisation
+(interface personnelle).
+Un appel au service hôte sans capacité valide est refusé : un plugin ne peut plus
+interroger le serveur hors de tout appel, au démarrage par exemple.
+
+**Garder le contexte de l'appel.** Le SDK renvoie la capacité tant que le plugin
+appelle le service hôte avec le contexte qu'il a reçu, ou un contexte qui en
+dérive. Un travail qui survit à l'appel, comme un événement émis dans une
+goroutine, doit conserver les valeurs de ce contexte avec
+`context.WithoutCancel(ctx)`, jamais `context.Background()`. La capacité reste
+valide 30 secondes après la fin de l'appel, le temps que ce travail se termine.
+
+Les plugins restent des composants de confiance : ces contrôles empêchent un
+plugin d'atteindre les données d'un autre plugin ou d'un autre périmètre, pas de
+mal se comporter dans ceux qui lui sont confiés.
+
+Reconstruire et livrer ensemble le serveur et tous les plugins, y compris les
+plugins tiers : les binaires du protocole 3 sont refusés au démarrage. Un plugin
+qui appelle le service hôte avec `context.Background()` doit être corrigé avant
+d'être reconstruit, faute de quoi ses appels sont refusés.
 
 ## Protocole version 3 : corps de requête transmis une seule fois
 
@@ -634,15 +687,16 @@ func (p *Plugin) getHostClient() pluginsdk.HostClient {
 ### Emitting an event
 
 ```go
-func (p *Plugin) emitEvent(evt pluginsdk.Event) {
+func (p *Plugin) emitEvent(ctx context.Context, evt pluginsdk.Event) {
     hc := p.getHostClient()
     if hc == nil {
         return // host not connected (e.g. running standalone in tests)
     }
     // Emit off the request path: a synchronous gRPC round-trip must never slow
-    // down request processing.
+    // down request processing. Keep the call's values: the host only answers
+    // with the capability of the call being served (see protocol version 4).
     go func() {
-        ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+        ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
         defer cancel()
         if err := hc.EmitEvent(ctx, evt); err != nil {
             slog.Warn("could not emit event", slog.Any("error", err))
@@ -652,10 +706,10 @@ func (p *Plugin) emitEvent(evt pluginsdk.Event) {
 
 func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
     // …when something noteworthy happens:
-    p.emitEvent(pluginsdk.Event{
+    p.emitEvent(ctx, pluginsdk.Event{
         PluginName: "my-plugin",
-        OrgID:      in.GetCtx().GetOrgId(),  // may be empty for platform-global events
-        UserID:     in.GetCtx().GetUserId(), // may be empty when not tied to a user
+        OrgID:      in.GetCtx().GetOrgId(),  // the call's organization (empty takes it too)
+        UserID:     in.GetCtx().GetUserId(), // the call's user (empty takes it too)
         Type:       "something.happened",
         Severity:   "warning",              // "info" (default) | "warning" | "error"
         Message:    "Human-readable summary",
@@ -673,8 +727,8 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 | Field        | Description                                                                    |
 | ------------ | ------------------------------------------------------------------------------ |
 | `PluginName` | Your plugin's name. Used to derive the event source and type namespace.        |
-| `OrgID`      | Organisation the event belongs to; empty = platform-global event.              |
-| `UserID`     | User the event concerns; empty = not tied to a user.                           |
+| `OrgID`      | Organisation the event belongs to; empty = the call's, platform-global outside any organisation. |
+| `UserID`     | User the event concerns; empty = the call's user, if any.                      |
 | `Type`       | Short dotted type, e.g. `sensitive-data.detected`.                             |
 | `Severity`   | `info` (default), `warning`, or `error`.                                       |
 | `Message`    | Human-readable message (queryable with line filters `\|=`, `\|~`).             |

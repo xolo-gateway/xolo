@@ -1,0 +1,192 @@
+package plugin
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
+	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
+)
+
+// capabilityGrace is how long a capability stays valid after the call it was
+// issued for has returned, so that the work the plugin started for that call
+// (an event emitted in a goroutine, say) can still reach the host.
+const capabilityGrace = 30 * time.Second
+
+// capabilitySweepInterval bounds how often expired capabilities are dropped.
+const capabilitySweepInterval = 10 * time.Second
+
+// ScopeGrant is what a plugin may reach on the host while it serves one call
+// of the host: the scopes of that call, and nothing else.
+type ScopeGrant struct {
+	// OrgID is the organization of the call: the one whose models the plugin
+	// may list and call, and in which it may emit events. Empty for a call
+	// outside any organization (a personal plugin UI).
+	OrgID string
+	// UserID is the user the call acts for, empty for none.
+	UserID string
+	// SecretScopes are the scope IDs whose secrets the plugin may read and
+	// write: the owner of the graph and the personal scope of the user.
+	SecretScopes []string
+	// ConfigScopes are the scope IDs whose plugin UI config the plugin may
+	// read and write. Empty outside a plugin UI request.
+	ConfigScopes []string
+}
+
+// requestGrant is the grant of a pipeline call: the organization and the
+// user of the request, the secrets of the graph owner and of the user. A
+// pipeline call has no UI config to read: the node config travels with it.
+func requestGrant(rc *proto.RequestContext) ScopeGrant {
+	grant := ScopeGrant{OrgID: rc.GetOrgId(), UserID: rc.GetUserId()}
+	if scope := rc.GetSecretScopeId(); scope != "" {
+		grant.SecretScopes = append(grant.SecretScopes, scope)
+	}
+	if user := rc.GetUserId(); user != "" && !slices.Contains(grant.SecretScopes, PersonalScope(user)) {
+		grant.SecretScopes = append(grant.SecretScopes, PersonalScope(user))
+	}
+	return grant
+}
+
+// PersonalScope is the scope ID of a user's personal graphs and secrets.
+func PersonalScope(userID string) string {
+	return "~:" + userID
+}
+
+func (g ScopeGrant) allowsSecretScope(scope string) bool {
+	return scope != "" && slices.Contains(g.SecretScopes, scope)
+}
+
+func (g ScopeGrant) allowsConfigScope(scope string) bool {
+	return scope != "" && slices.Contains(g.ConfigScopes, scope)
+}
+
+// allowsOrg reports whether the call's organization is orgID.
+func (g ScopeGrant) allowsOrg(orgID string) bool {
+	return orgID != "" && orgID == g.OrgID
+}
+
+// allowsUser reports whether userID is the call's user, or empty: the host then
+// attributes the request to the call's user.
+func (g ScopeGrant) allowsUser(userID string) bool {
+	return userID == "" || userID == g.UserID
+}
+
+type capability struct {
+	grant     ScopeGrant
+	inFlight  int
+	expiresAt time.Time
+}
+
+// capabilities holds the capabilities issued to one loaded plugin. A
+// capability is only valid on the host connection of that plugin: another
+// plugin cannot use one it has learned.
+type capabilities struct {
+	mu        sync.Mutex
+	entries   map[string]*capability
+	lastSweep time.Time
+	now       func() time.Time
+}
+
+func newCapabilities() *capabilities {
+	return &capabilities{entries: map[string]*capability{}, now: time.Now}
+}
+
+// issue returns a new capability for grant, valid until release is called
+// and capabilityGrace after that.
+func (c *capabilities) issue(grant ScopeGrant) (string, func()) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		// crypto/rand never fails on the supported platforms.
+		panic(err)
+	}
+	token := hex.EncodeToString(raw)
+
+	c.mu.Lock()
+	c.sweepLocked()
+	entry := &capability{grant: grant, inFlight: 1}
+	c.entries[token] = entry
+	c.mu.Unlock()
+
+	var once sync.Once
+	return token, func() {
+		once.Do(func() {
+			c.mu.Lock()
+			entry.inFlight--
+			entry.expiresAt = c.now().Add(capabilityGrace)
+			c.mu.Unlock()
+		})
+	}
+}
+
+// lookup returns the grant of a valid capability.
+func (c *capabilities) lookup(token string) (ScopeGrant, bool) {
+	if token == "" {
+		return ScopeGrant{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[token]
+	if !ok || (entry.inFlight == 0 && !c.now().Before(entry.expiresAt)) {
+		return ScopeGrant{}, false
+	}
+	return entry.grant, true
+}
+
+func (c *capabilities) sweepLocked() {
+	now := c.now()
+	if now.Sub(c.lastSweep) < capabilitySweepInterval {
+		return
+	}
+	c.lastSweep = now
+	for token, entry := range c.entries {
+		if entry.inFlight == 0 && !now.Before(entry.expiresAt) {
+			delete(c.entries, token)
+		}
+	}
+}
+
+// grantFromIncoming returns the grant of the capability a call to the host
+// carries.
+func (c *capabilities) grantFromIncoming(ctx context.Context) (ScopeGrant, bool) {
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return ScopeGrant{}, false
+	}
+	values := md.Get(pluginsdk.CapabilityMetadataKey)
+	if len(values) != 1 {
+		return ScopeGrant{}, false
+	}
+	return c.lookup(values[0])
+}
+
+// requestContextHolder is implemented by every input of a pipeline call.
+type requestContextHolder interface {
+	GetCtx() *proto.RequestContext
+}
+
+// interceptor issues a capability to every call of the host to the plugin
+// that carries a request context, scoped to that request.
+func (c *capabilities) interceptor(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+	holder, ok := req.(requestContextHolder)
+	if !ok || holder.GetCtx() == nil {
+		return invoker(ctx, method, req, reply, cc, opts...)
+	}
+	token, release := c.issue(requestGrant(holder.GetCtx()))
+	defer release()
+	return invoker(withOutgoingCapability(ctx, token), method, req, reply, cc, opts...)
+}
+
+// withOutgoingCapability sets token as the only capability of the call,
+// replacing any the context already carried.
+func withOutgoingCapability(ctx context.Context, token string) context.Context {
+	md, _ := metadata.FromOutgoingContext(ctx)
+	md = md.Copy()
+	md.Set(pluginsdk.CapabilityMetadataKey, token)
+	return metadata.NewOutgoingContext(ctx, md)
+}

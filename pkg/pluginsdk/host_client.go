@@ -12,6 +12,14 @@ import (
 )
 
 // HostClient is the interface plugins use to interact with Xolo's XoloHostService gRPC.
+//
+// The host binds each plugin's connection to the name the plugin returned from
+// Describe: the pluginName given to GetConfig, SaveConfig and the secret
+// methods must be that name. It also answers only for the call the plugin is
+// serving, within its scopes: pass the context of that call, or one derived
+// from it with context.WithoutCancel for work that outlives it (see
+// CapabilityMetadataKey). Otherwise the host refuses the call with
+// codes.PermissionDenied.
 type HostClient interface {
 	GetConfig(ctx context.Context, orgID, pluginName string) (string, error)
 	SaveConfig(ctx context.Context, orgID, pluginName, configJSON string) error
@@ -26,7 +34,8 @@ type HostClient interface {
 	DeleteSecret(ctx context.Context, scopeID, pluginName, nodeID, key string) error
 	// EmitEvent records an event in Xolo's event system. The host forces the
 	// event source to the plugin name and namespaces the type under
-	// "plugin.<name>.". orgID/userID may be empty for platform-global events.
+	// "plugin.<name>.". An empty OrgID or UserID takes those of the call being
+	// served: an event is platform-wide only outside any organization.
 	EmitEvent(ctx context.Context, event Event) error
 	// ChatCompletion calls a model of the org through the gateway (real or
 	// virtual, resolved like any request) and returns the answer.

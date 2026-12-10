@@ -20,6 +20,7 @@ import (
 type pluginManagerIface interface {
 	List() []*proto.PluginDescriptor
 	HTTPPort(pluginName string) uint32
+	GrantUI(pluginName string, grant plugin.ScopeGrant) (uint32, string, func())
 }
 
 type Handler struct {

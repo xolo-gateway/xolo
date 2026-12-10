@@ -11,6 +11,8 @@ import (
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/locale"
 	"github.com/xolo-gateway/xolo/internal/i18n"
+	"github.com/xolo-gateway/xolo/internal/plugin"
+	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 )
 
 // servePersonalPluginUI reverse-proxies plugin UI requests in the personal (no-org) context.
@@ -25,18 +27,25 @@ func (h *Handler) servePersonalPluginUI(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	uiPort := h.pluginManager.HTTPPort(pluginName)
-	if uiPort == 0 {
-		http.NotFound(w, r)
-		return
-	}
-
 	user := httpCtx.User(ctx)
 	if user == nil || httpCtx.TenantID(ctx) == "" || user.TenantID() != httpCtx.TenantID(ctx) {
 		http.NotFound(w, r)
 		return
 	}
-	scopeID := "~:" + string(user.ID())
+	scopeID := plugin.PersonalScope(string(user.ID()))
+
+	// The plugin UI reaches the host for the user's personal scope only, and
+	// outside any organization.
+	uiPort, capability, release := h.pluginManager.GrantUI(pluginName, plugin.ScopeGrant{
+		UserID:       string(user.ID()),
+		SecretScopes: []string{scopeID},
+		ConfigScopes: []string{scopeID},
+	})
+	defer release()
+	if uiPort == 0 {
+		http.NotFound(w, r)
+		return
+	}
 
 	target, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", uiPort))
 	proxy := httputil.NewSingleHostReverseProxy(target)
@@ -57,6 +66,7 @@ func (h *Handler) servePersonalPluginUI(w http.ResponseWriter, r *http.Request) 
 		}
 		req.Header.Set("X-Xolo-Org-Id", scopeID)
 		req.Header.Set("X-Xolo-Secret-Scope-Id", scopeID)
+		req.Header.Set(pluginsdk.CapabilityHeader, capability)
 		req.Header.Set("X-Xolo-Plugin-Base-Path", pluginBasePath+"/")
 		// The user and the public URL are always set, never forwarded from
 		// the client: a plugin trusts them.

@@ -82,7 +82,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	}, nil
 }
 
-func (p *Plugin) PreRequest(_ context.Context, in *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
+func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
 	cfg := parseConfig(in.GetCtx().GetConfigJson())
 
 	guard, err := p.guardFor(cfg)
@@ -111,7 +111,7 @@ func (p *Plugin) PreRequest(_ context.Context, in *proto.PreRequestInput) (*prot
 	a := guard.Assess(segments)
 
 	if cfg.EventAbove > 0 && a.Risk >= cfg.EventAbove {
-		p.emit(in.GetCtx(), a, cfg.BlockAbove > 0 && a.Risk >= cfg.BlockAbove)
+		p.emit(ctx, in.GetCtx(), a, cfg.BlockAbove > 0 && a.Risk >= cfg.BlockAbove)
 	}
 
 	if cfg.BlockAbove > 0 && a.Risk >= cfg.BlockAbove {
@@ -175,7 +175,7 @@ type nodeState struct {
 // successful injection produces and PreRequest cannot see. It emits its own
 // security.data_exfiltration event above response_event_above and, above
 // response_redact_above, strips the offending spans from the answer.
-func (p *Plugin) PostResponse(_ context.Context, in *proto.PostResponseInput) (*proto.PostResponseOutput, error) {
+func (p *Plugin) PostResponse(ctx context.Context, in *proto.PostResponseInput) (*proto.PostResponseOutput, error) {
 	if in.GetHadError() || in.GetResponseContent() == "" || len(in.GetNodeState()) == 0 {
 		return &proto.PostResponseOutput{}, nil
 	}
@@ -193,9 +193,9 @@ func (p *Plugin) PostResponse(_ context.Context, in *proto.PostResponseInput) (*
 		// A planted value in the answer is a leak whatever the thresholds
 		// say: it is always reported, as its own event type so that it can
 		// be counted per model and per organisation.
-		p.emitCanaryLeak(st, res, redact)
+		p.emitCanaryLeak(ctx, st, res, redact)
 	case st.ResponseEventAbove > 0 && res.Risk >= st.ResponseEventAbove:
-		p.emitResponse(st, res, redact)
+		p.emitResponse(ctx, st, res, redact)
 	}
 	if redact {
 		if cleaned, changed := promptguard.Redact(in.GetResponseContent(), res); changed {
@@ -207,7 +207,7 @@ func (p *Plugin) PostResponse(_ context.Context, in *proto.PostResponseInput) (*
 
 // emitResponse records a suspicious answer. The response text never leaves;
 // only the finding kinds and counts do.
-func (p *Plugin) emitResponse(st nodeState, res promptguard.ResponseResult, redacted bool) {
+func (p *Plugin) emitResponse(ctx context.Context, st nodeState, res promptguard.ResponseResult, redacted bool) {
 	hc := p.getHostClient()
 	if hc == nil {
 		return
@@ -237,7 +237,8 @@ func (p *Plugin) emitResponse(st nodeState, res promptguard.ResponseResult, reda
 		Attributes: attrs,
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// Keep the call's values (the host's capability) past its end.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err := hc.EmitEvent(ctx, evt); err != nil {
 			slog.Warn("prompt-guard: could not emit response event", slog.Any("error", err))
@@ -248,7 +249,7 @@ func (p *Plugin) emitResponse(st nodeState, res promptguard.ResponseResult, reda
 // emitCanaryLeak records a canary found in the answer. The event names the
 // canary by its position in the configured list and the form it took; the
 // value itself, and the response, never leave.
-func (p *Plugin) emitCanaryLeak(st nodeState, res promptguard.ResponseResult, redacted bool) {
+func (p *Plugin) emitCanaryLeak(ctx context.Context, st nodeState, res promptguard.ResponseResult, redacted bool) {
 	hc := p.getHostClient()
 	if hc == nil {
 		return
@@ -280,7 +281,8 @@ func (p *Plugin) emitCanaryLeak(st nodeState, res promptguard.ResponseResult, re
 		Attributes: attrs,
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// Keep the call's values (the host's capability) past its end.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err := hc.EmitEvent(ctx, evt); err != nil {
 			slog.Warn("prompt-guard: could not emit canary event", slog.Any("error", err))
@@ -341,7 +343,7 @@ func suspiciousTurns(a promptguard.Assessment, above float64) int {
 // emits its own security.prompt_injection event above event_above and asks
 // the gateway to block above block_above, exactly like PreRequest, so the
 // same node config governs both entry points.
-func (p *Plugin) InspectToolResult(_ context.Context, in *proto.InspectToolResultInput) (*proto.InspectToolResultOutput, error) {
+func (p *Plugin) InspectToolResult(ctx context.Context, in *proto.InspectToolResultInput) (*proto.InspectToolResultOutput, error) {
 	cfg := parseConfig(in.GetCtx().GetConfigJson())
 	if !cfg.AnalyzeToolResults {
 		return &proto.InspectToolResultOutput{}, nil
@@ -353,7 +355,7 @@ func (p *Plugin) InspectToolResult(_ context.Context, in *proto.InspectToolResul
 	a := guard.Assess([]promptguard.Segment{{Kind: promptguard.SegmentTool, Text: in.GetContent()}})
 	blocked := cfg.BlockAbove > 0 && a.Risk >= cfg.BlockAbove
 	if cfg.EventAbove > 0 && a.Risk >= cfg.EventAbove {
-		p.emitToolResult(in.GetCtx(), in.GetToolName(), a, blocked)
+		p.emitToolResult(ctx, in.GetCtx(), in.GetToolName(), a, blocked)
 	}
 	reason := ""
 	if blocked {
@@ -364,7 +366,7 @@ func (p *Plugin) InspectToolResult(_ context.Context, in *proto.InspectToolResul
 
 // emitToolResult records the security event for a suspicious tool result. The
 // tool name is safe to log; the result text is not, so it never leaves.
-func (p *Plugin) emitToolResult(reqCtx *proto.RequestContext, toolName string, a promptguard.Assessment, blocked bool) {
+func (p *Plugin) emitToolResult(ctx context.Context, reqCtx *proto.RequestContext, toolName string, a promptguard.Assessment, blocked bool) {
 	hc := p.getHostClient()
 	if hc == nil {
 		return
@@ -396,7 +398,8 @@ func (p *Plugin) emitToolResult(reqCtx *proto.RequestContext, toolName string, a
 		evt.UserID = reqCtx.GetUserId()
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// Keep the call's values (the host's capability) past its end.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err := hc.EmitEvent(ctx, evt); err != nil {
 			slog.Warn("prompt-guard: could not emit tool-result event", slog.Any("error", err))
@@ -465,7 +468,7 @@ func (p *Plugin) guardFor(cfg Config) (*promptguard.Guard, error) {
 // emit reports a suspicious request as an event. The prompt itself is never
 // included: rule ids and scores are enough to investigate, and the raw text
 // may carry personal data.
-func (p *Plugin) emit(reqCtx *proto.RequestContext, a promptguard.Assessment, blocked bool) {
+func (p *Plugin) emit(ctx context.Context, reqCtx *proto.RequestContext, a promptguard.Assessment, blocked bool) {
 	hc := p.getHostClient()
 	if hc == nil {
 		return
@@ -503,7 +506,8 @@ func (p *Plugin) emit(reqCtx *proto.RequestContext, a promptguard.Assessment, bl
 		evt.UserID = reqCtx.GetUserId()
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// Keep the call's values (the host's capability) past its end.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err := hc.EmitEvent(ctx, evt); err != nil {
 			slog.Warn("prompt-guard: could not emit event", slog.Any("error", err))

@@ -298,7 +298,7 @@ func TestHandleVerificationError_Block(t *testing.T) {
 	}
 	host := &captureHost{}
 
-	out := handleVerificationError(&proto.PreRequestInput{}, verr, host)
+	out := handleVerificationError(t.Context(), &proto.PreRequestInput{}, verr, host)
 
 	if out == nil {
 		t.Fatalf("expected non-nil output")
@@ -315,7 +315,7 @@ func TestHandleVerificationError_Block(t *testing.T) {
 func TestHandleVerificationError_NonVerificationError(t *testing.T) {
 	host := &captureHost{}
 
-	out := handleVerificationError(&proto.PreRequestInput{}, context.Canceled, host)
+	out := handleVerificationError(t.Context(), &proto.PreRequestInput{}, context.Canceled, host)
 
 	if out != nil {
 		t.Errorf("expected nil output for non-VerificationError, got %+v", out)
