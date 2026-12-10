@@ -748,7 +748,8 @@ func TestPlugin_OAuth_CallbackKeepsAnotherEndpointsOffer(t *testing.T) {
 		c.mu.Unlock()
 		runtime.Gosched()
 	}
-	other, _ := json.Marshal(connectOffer{Endpoint: as.URL + "/mcp/other", OfferedAt: time.Now()})
+	// Older than the authorization: only its endpoint keeps it.
+	other, _ := json.Marshal(connectOffer{Endpoint: as.URL + "/mcp/other", OfferedAt: time.Now().Add(-time.Minute)})
 	if err := hc.SetSecret(t.Context(), key[0], key[1], key[2], key[3], string(other)); err != nil {
 		t.Fatal(err)
 	}
