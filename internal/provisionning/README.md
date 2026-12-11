@@ -756,7 +756,8 @@ their `PUT` or node by node:
   organization are searched, and they are locked before their targets are
   rewritten. A write that adds a reference while the pipeline is being
   deleted, having checked it before the deletion committed, can still leave
-  one behind: like the former leftovers, it matches nothing at runtime.
+  one behind: like the former leftovers, it matches nothing at runtime
+  (#305).
   Migration `202612110001` removes the references deleted pipelines left
   before, and publishes the same events.
 - Known limits: the web UI import gives a bundle's plugin nodes new IDs when
