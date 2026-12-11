@@ -65,8 +65,9 @@ var mutationColumns = map[string]string{
 	// The evaluation state (state, pending_since, last_evaluated_at) is left
 	// out: the evaluator rewrites it on every tick, outside the recorder.
 	"alert": "id, org_id, owner_id, scope, name, description, query, aggregation, window_seconds, comparator, threshold, for_seconds, enabled",
-	// api_key is replaced by its fingerprint before leaving the snapshot.
-	"provider": "id, org_id, name, type, base_url, api_key, active, currency, cloud_tier, billing_mode, subscription_plan, retry_config, rate_limit_config, request_headers",
+	// api_key and api_keys are replaced by their fingerprints before leaving
+	// the snapshot.
+	"provider": "id, org_id, name, type, base_url, api_key, api_keys, active, currency, cloud_tier, billing_mode, subscription_plan, retry_config, rate_limit_config, request_headers",
 	// Only what designates a model: its routing (real model, base URL, extra
 	// body), pricing and catalog are configuration the API does not expose.
 	"llm_model": "id, org_id, provider_id, proxy_name, kind, enabled",

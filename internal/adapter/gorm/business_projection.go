@@ -33,6 +33,16 @@ func businessSnapshot(db *gorm.DB, key mutationKey, row map[string]any) error {
 		}
 		delete(row, "api_key")
 		row["api_key_fingerprint"] = fingerprint
+		// The other keys of the pool are secrets too.
+		if raw, present := row["api_keys"]; present {
+			delete(row, "api_keys")
+			pool := ""
+			if text, _ := raw.(string); text != "" && text != "null" && text != "[]" {
+				sum := sha256.Sum256([]byte(text))
+				pool = hex.EncodeToString(sum[:8])
+			}
+			row["api_keys_fingerprint"] = pool
+		}
 		for _, column := range []string{"subscription_plan", "retry_config", "rate_limit_config", "request_headers"} {
 			raw, _ := row[column].(string)
 			if raw == "" || raw == "null" {

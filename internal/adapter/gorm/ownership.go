@@ -226,3 +226,59 @@ func equalButLocale(a, b map[string]json.RawMessage) bool {
 	delete(b, "locale")
 	return maps.EqualFunc(a, b, func(x, y json.RawMessage) bool { return bytes.Equal(x, y) })
 }
+
+// secretFingerprints lists, per resource kind, the family it belongs to and
+// the snapshot fields holding a fingerprint of secrets its representation
+// leaves out. Personal virtual models are left out: their family is outside
+// the ownership policy.
+var secretFingerprints = map[string]struct {
+	family string
+	fields []string
+}{
+	"provider":      {model.FamilyProvider, []string{"api_key_fingerprint", "api_keys_fingerprint"}},
+	"virtual_model": {model.FamilyVirtualModel, []string{"secrets_fingerprint"}},
+	"middleware":    {model.FamilyMiddleware, []string{"secrets_fingerprint"}},
+}
+
+// authorizeSecrets checks the write authority of the resources whose secrets
+// a transaction changes. A change of secret alone, such as the rotation of a
+// provider key, changes no projection, so authorizeProjections never sees
+// it; it is a write to the family all the same (#170). A resource created or
+// removed changes its projection, and is checked there. Only a write the
+// policy would refuse reads the resource again.
+func authorizeSecrets(ctx context.Context, db *gorm.DB, ownership model.OwnershipPolicy, before map[mutationKey][]byte, keys []mutationKey) error {
+	if ownership == nil {
+		return nil
+	}
+	authority := model.WriteAuthority(ctx)
+	for _, key := range keys {
+		secrets, ok := secretFingerprints[key.kind]
+		if !ok || ownership.Allows(secrets.family, authority) {
+			continue
+		}
+		old, err := decodeSnapshot(before[key])
+		if err != nil {
+			return err
+		}
+		if old == nil {
+			continue
+		}
+		raw, err := mutationSnapshot(db, key)
+		if err != nil {
+			return err
+		}
+		current, err := decodeSnapshot(raw)
+		if err != nil {
+			return err
+		}
+		if current == nil {
+			continue
+		}
+		for _, field := range secrets.fields {
+			if old.str(field) != current.str(field) {
+				return errors.Wrapf(port.ErrOwnershipDenied, "%s", secrets.family)
+			}
+		}
+	}
+	return nil
+}
