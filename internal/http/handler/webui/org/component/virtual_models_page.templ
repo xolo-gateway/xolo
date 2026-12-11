@@ -142,6 +142,8 @@ templ virtualModelDetail(vmodel VirtualModelsPageVModel) {
 							Href:    common.BaseURLString(ctx, common.WithPath("/api/orgs/", vmodel.Org.Slug(), "/virtual-models/", string(vm.ID()), "/export")),
 							Variant: button.VariantOutline,
 							Size:    button.SizeSm,
+							// A download: a boosted link would swap the page with the file.
+							Attributes: templ.Attributes{"download": "", "hx-boost": "false"},
 						}) {
 							{ i18n.T(ctx, "org.virtual_models.export") }
 						}

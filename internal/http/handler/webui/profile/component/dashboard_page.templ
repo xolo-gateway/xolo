@@ -87,6 +87,8 @@ templ DashboardPage(vmodel DashboardPageVModel) {
 					Size:    button.SizeSm,
 					Class:   "gap-1.5",
 					Href:    common.BaseURLString(ctx, common.WithPath("/usage"), common.WithValues("range", vmodel.Range, "format", "csv")),
+					// A download: a boosted link would swap the page with the file.
+					Attributes: templ.Attributes{"download": "", "hx-boost": "false"},
 				}) {
 					@icon.Download(icon.Props{Class: "size-3.5"})
 					CSV
