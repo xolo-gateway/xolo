@@ -175,6 +175,14 @@ func (h *Handler) handleUpdateMiddlewareSettings(w http.ResponseWriter, r *http.
 		if rejectLocked(w, err) {
 			return
 		}
+		switch {
+		case errors.Is(err, port.ErrNotFound):
+			http.Error(w, "middleware not found", http.StatusNotFound)
+			return
+		case errors.Is(err, port.ErrParentNotFound):
+			http.Error(w, "a target virtual model was not found", http.StatusUnprocessableEntity)
+			return
+		}
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}

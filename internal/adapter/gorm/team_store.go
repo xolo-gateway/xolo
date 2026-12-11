@@ -60,6 +60,10 @@ func (s *Store) CreateTeam(ctx context.Context, team model.Team) error {
 func (s *Store) SaveTeam(ctx context.Context, team model.Team) error {
 	return s.recorded(ctx, trackingTeam(team.ID()), func(ctx context.Context, db *gorm.DB) error {
 		row := fromTeam(team)
+		// The wanted middlewares are locked FOR KEY SHARE, then the attached
+		// ones FOR NO KEY UPDATE, each set in id order: KEY SHARE conflicts
+		// with neither, and two saves of the team lock the attached ones
+		// in the same order.
 		if err := lockTeamReferences(db, row); err != nil {
 			return err
 		}

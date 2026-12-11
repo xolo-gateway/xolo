@@ -513,6 +513,12 @@ func (h *Handler) updateTeam(w http.ResponseWriter, r *http.Request) {
 			h.renderTeamPage(w, r, scope, "", i18n.T(r.Context(), "org.errors.teams.middlewares_orphaned_update"))
 			return
 		}
+		// A virtual model or middleware checked in the form was deleted
+		// since the page was rendered.
+		if errors.Is(err, port.ErrParentNotFound) {
+			h.renderTeamPage(w, r, scope, "", i18n.T(r.Context(), "org.errors.teams.pipeline_gone"))
+			return
+		}
 		slog.ErrorContext(ctx, "could not save team", slogx.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return

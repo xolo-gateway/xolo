@@ -663,3 +663,38 @@ func TestPipelineReferenceWritersRefuseMissing(t *testing.T) {
 		require.NoError(t, store.SaveMiddleware(ctx, got))
 	})
 }
+
+// TestSaveMiddlewareAfterDeletion refuses the update of a middleware deleted
+// meanwhile instead of inserting it again, whether the deletion committed
+// before the update started or while it waited for it.
+func TestSaveMiddlewareAfterDeletion(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, store)
+
+		mw := model.NewMiddleware(fixture.org, "guard", "")
+		require.NoError(t, store.CreateMiddleware(ctx, mw))
+		require.NoError(t, store.DeleteMiddleware(ctx, mw.ID()))
+		mw.SetEnabled(true)
+		require.ErrorIs(t, store.SaveMiddleware(ctx, mw), port.ErrNotFound)
+		_, err := store.GetMiddlewareByID(ctx, mw.ID())
+		require.ErrorIs(t, err, port.ErrNotFound, "the update did not bring it back")
+
+		raced := model.NewMiddleware(fixture.org, "raced", "")
+		require.NoError(t, store.CreateMiddleware(ctx, raced))
+		deleteErr, saveErr := race(t, db, "delete", "team_middlewares",
+			func(ctx context.Context) error { return store.DeleteMiddleware(ctx, raced.ID()) },
+			func(ctx context.Context) error {
+				updated := *raced
+				updated.SetEnabled(true)
+				return store.SaveMiddleware(ctx, &updated)
+			})
+		require.NoError(t, deleteErr)
+		if db.Name() == "postgres" || saveErr != nil {
+			require.ErrorIs(t, saveErr, port.ErrNotFound, "the update waits for the deletion")
+		}
+		_, err = store.GetMiddlewareByID(ctx, raced.ID())
+		require.ErrorIs(t, err, port.ErrNotFound, "the update did not bring it back")
+	})
+}

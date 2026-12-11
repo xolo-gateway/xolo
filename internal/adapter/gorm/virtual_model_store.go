@@ -102,6 +102,8 @@ func (s *Store) SaveVirtualModel(ctx context.Context, vm model.VirtualModel) err
 
 func (s *Store) DeleteVirtualModel(ctx context.Context, id model.VirtualModelID) error {
 	return s.recorded(ctx, trackingPipelineDeletion("virtual_model", string(id)), func(ctx context.Context, db *gorm.DB) error {
+		// Already locked by the tracking step, which a transaction-bound
+		// store without a recorder skips: locking twice is free.
 		if err := lockForDeletion(db, "virtual_models", string(id)); err != nil {
 			return err
 		}

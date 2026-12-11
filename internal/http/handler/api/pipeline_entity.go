@@ -148,6 +148,11 @@ func (h *Handler) serveUpdateEntity(w http.ResponseWriter, r *http.Request, res 
 		if rejectLocked(w, err) {
 			return
 		}
+		// Deleted since it was read.
+		if errors.Is(err, port.ErrNotFound) {
+			http.Error(w, res.notFound, http.StatusNotFound)
+			return
+		}
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}

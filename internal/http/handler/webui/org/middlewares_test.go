@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/pkg/errors"
+
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 )
@@ -133,5 +135,20 @@ func TestMiddlewareHandlers_RejectCrossOrgAccess(t *testing.T) {
 				t.Fatalf("DeleteMiddleware called on a foreign middleware: %v", mwStore.deleteCalls)
 			}
 		})
+	}
+}
+
+// A save refused because the middleware, or a virtual model it targets, was
+// deleted since the page was rendered is told to the user, not answered 500.
+func TestMiddlewareSaveError(t *testing.T) {
+	cases := map[error]string{
+		errors.Wrap(port.ErrNotFound, "middleware gone"):   "middleware_gone",
+		errors.Wrap(port.ErrParentNotFound, "target gone"): "target_gone",
+		errors.New("database unreachable"):                 "",
+	}
+	for err, want := range cases {
+		if got := middlewareSaveError(err); got != want {
+			t.Errorf("%v: got %q, want %q", err, got, want)
+		}
 	}
 }

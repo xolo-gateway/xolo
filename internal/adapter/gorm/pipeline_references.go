@@ -3,6 +3,7 @@ package gorm
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -258,26 +259,56 @@ func virtualTargets(targets []model.ModelRef) []string {
 	return ids
 }
 
-// lockMiddlewareTargets locks the virtual models the middleware targets and
-// refuses a target added that is not a virtual model of its organization.
-func lockMiddlewareTargets(db *gorm.DB, row *Middleware, targets []model.ModelRef) error {
+// lockMiddlewareWrite locks the virtual models the middleware targets, then,
+// for an update, the middleware's own row, and refuses a target added that is
+// not a virtual model of its organization.
+//
+// An update of a middleware deleted meanwhile is refused with
+// port.ErrNotFound rather than inserting it again: the upsert would otherwise
+// bring it back without its team attachments, running for the whole
+// organization, after its deletion was published.
+func lockMiddlewareWrite(db *gorm.DB, row *Middleware, targets []model.ModelRef, update bool) error {
 	wanted := virtualTargets(targets)
-	if len(wanted) == 0 {
-		return nil
-	}
 	found, err := lockReferenced(db, "virtual_models", row.OrgID, wanted)
 	if err != nil {
 		return err
 	}
-	var current []Middleware
-	if err := db.Model(&Middleware{}).Select("targets_json").Where("id = ?", row.ID).Find(&current).Error; err != nil {
-		return errors.WithStack(err)
+	var held []string
+	if update {
+		query := db.Model(&Middleware{}).Select("targets_json").Where("id = ?", row.ID)
+		if isPostgres(db) {
+			query = query.Clauses(clause.Locking{Strength: "NO KEY UPDATE"})
+		}
+		var current []Middleware
+		if err := query.Find(&current).Error; err != nil {
+			return errors.WithStack(err)
+		}
+		if len(current) == 0 {
+			return errors.Wrapf(port.ErrNotFound, "middleware %q not found", row.ID)
+		}
+		held = heldVirtualTargets(current[0].TargetsJSON, wanted)
 	}
-	var held []model.ModelRef
-	if len(current) > 0 {
-		_ = json.Unmarshal([]byte(current[0].TargetsJSON), &held)
+	return refuseMissing("virtual model", addedTo(wanted, held), found)
+}
+
+// heldVirtualTargets returns the virtual models the stored targets name. A
+// value that does not decode, which the runtime ignores, holds the ids of
+// wanted it mentions: refusing them would make the middleware unwritable.
+func heldVirtualTargets(raw string, wanted []string) []string {
+	var targets []model.ModelRef
+	if raw == "" {
+		return nil
 	}
-	return refuseMissing("virtual model", addedTo(wanted, virtualTargets(held)), found)
+	if json.Unmarshal([]byte(raw), &targets) == nil {
+		return virtualTargets(targets)
+	}
+	var held []string
+	for _, id := range wanted {
+		if strings.Contains(raw, id) {
+			held = append(held, id)
+		}
+	}
+	return held
 }
 
 // lockTeamReferences locks the virtual models the team grants and the
@@ -300,6 +331,9 @@ func lockTeamReferences(db *gorm.DB, row *Team) error {
 	middlewares, err := lockReferenced(db, "middlewares", row.OrgID, wantedMiddlewares)
 	if err != nil {
 		return err
+	}
+	if len(wantedModels) == 0 && len(wantedMiddlewares) == 0 {
+		return nil
 	}
 	var heldModels, heldMiddlewares []string
 	if err := db.Model(&TeamModelGrant{}).Where("team_id = ? AND model_kind = ?", row.ID, rbac.ModelKindVirtual).

@@ -13,7 +13,7 @@ import (
 func (s *Store) CreateMiddleware(ctx context.Context, mw model.Middleware) error {
 	return s.recorded(ctx, tracking("middleware", string(mw.ID())), func(ctx context.Context, db *gorm.DB) error {
 		row := fromMiddleware(mw)
-		if err := lockMiddlewareTargets(db, row, mw.Targets()); err != nil {
+		if err := lockMiddlewareWrite(db, row, mw.Targets(), false); err != nil {
 			return err
 		}
 		if err := db.Create(row).Error; err != nil {
@@ -75,10 +75,12 @@ func (s *Store) queryMiddlewares(ctx context.Context, scope func(*gorm.DB) *gorm
 	return result, nil
 }
 
+// SaveMiddleware updates an existing middleware, port.ErrNotFound when it was
+// deleted.
 func (s *Store) SaveMiddleware(ctx context.Context, mw model.Middleware) error {
 	return s.recorded(ctx, tracking("middleware", string(mw.ID())), func(ctx context.Context, db *gorm.DB) error {
 		row := fromMiddleware(mw)
-		if err := lockMiddlewareTargets(db, row, mw.Targets()); err != nil {
+		if err := lockMiddlewareWrite(db, row, mw.Targets(), true); err != nil {
 			return err
 		}
 		return errors.WithStack(db.Clauses(clause.OnConflict{
@@ -90,6 +92,8 @@ func (s *Store) SaveMiddleware(ctx context.Context, mw model.Middleware) error {
 
 func (s *Store) DeleteMiddleware(ctx context.Context, id model.MiddlewareID) error {
 	return s.recorded(ctx, trackingPipelineDeletion("middleware", string(id)), func(ctx context.Context, db *gorm.DB) error {
+		// Already locked by the tracking step, which a transaction-bound
+		// store without a recorder skips: locking twice is free.
 		if err := lockForDeletion(db, "middlewares", string(id)); err != nil {
 			return err
 		}
