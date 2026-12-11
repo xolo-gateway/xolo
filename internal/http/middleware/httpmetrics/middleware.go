@@ -40,14 +40,19 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
-// Flush forwards to the wrapped writer: without it, the flushes of the
-// wrappers below are dropped and a streamed completion reaches the client
-// only once its buffers fill or the handler returns.
-func (r *statusRecorder) Flush() {
-	if f, ok := r.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
+// FlushError forwards the flush through http.ResponseController, so it
+// reaches a writer below that only exposes Unwrap, and reports
+// http.ErrNotSupported when none of them can flush: without it, the flushes
+// of the wrappers below are dropped and a streamed completion reaches the
+// client only once its buffers fill or the handler returns.
+// http.ResponseController prefers FlushError to Flush.
+func (r *statusRecorder) FlushError() error {
+	return http.NewResponseController(r.ResponseWriter).Flush()
 }
+
+// Flush serves the wrappers that assert http.Flusher instead of going
+// through http.ResponseController.
+func (r *statusRecorder) Flush() { _ = r.FlushError() }
 
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 

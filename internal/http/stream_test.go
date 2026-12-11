@@ -8,9 +8,10 @@ import (
 	"time"
 )
 
-// A streamed response reaches the client as it is flushed, through every
-// middleware the server wraps its routes with: the proxy streams completions
-// this way.
+// A streamed response reaches the client as it is flushed, through the
+// default chain the server wraps each route with: the proxy streams
+// completions this way. Neither the middlewares passed with WithMiddleware
+// nor those the proxy is mounted behind are part of this chain.
 func TestServerFlushesStreamedResponses(t *testing.T) {
 	release := make(chan struct{})
 	stream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
