@@ -1,0 +1,31 @@
+package component
+
+import (
+	"strings"
+
+	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/alert"
+	"github.com/xolo-gateway/xolo/internal/i18n"
+)
+
+// SharedPluginNodes reports the plugin nodes several pipelines of the page's
+// secret scope place (#303): they share the node's secrets, and removing the
+// node from one of them deletes the secrets the others use. Saves refuse new
+// ones; this lists those saved before. It renders nothing when there is none.
+templ SharedPluginNodes(shared []model.SharedPluginPlacement) {
+	if len(shared) > 0 {
+		@alert.Alert(alert.Props{Variant: alert.VariantDestructive, Attributes: templ.Attributes{"data-shared-plugin-nodes": ""}}) {
+			@alert.Title() {
+				{ i18n.T(ctx, "common.shared_plugin_nodes.title") }
+			}
+			@alert.Description() {
+				<p>{ i18n.T(ctx, "common.shared_plugin_nodes.description") }</p>
+				<ul class="mt-2 list-disc pl-5">
+					for _, s := range shared {
+						<li>{ i18n.T(ctx, "common.shared_plugin_nodes.item", s.Node, s.Plugin, strings.Join(s.Pipelines, ", ")) }</li>
+					}
+				</ul>
+			}
+		}
+	}
+}

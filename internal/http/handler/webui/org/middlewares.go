@@ -39,11 +39,12 @@ func (h *Handler) getMiddlewaresPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	vmodel := component.MiddlewaresPageVModel{
-		Org:         org,
-		Middlewares: mws,
-		Stats:       h.middlewareStats(ctx, org, mws),
-		Success:     r.URL.Query().Get("success"),
-		Error:       r.URL.Query().Get("error"),
+		Org:               org,
+		Middlewares:       mws,
+		Stats:             h.middlewareStats(ctx, org, mws),
+		SharedPluginNodes: h.sharedPluginNodes(ctx, org.ID(), nil, mws),
+		Success:           r.URL.Query().Get("success"),
+		Error:             r.URL.Query().Get("error"),
 		AppLayoutVModel: common.AppLayoutVModel{
 			User:         user,
 			SelectedItem: "org-" + orgSlug + "-middlewares",

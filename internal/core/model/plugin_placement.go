@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // NamedGraph is the graph of a pipeline sharing a secret scope with the one
@@ -111,4 +112,49 @@ func ReassignConflictingPluginNodes(graph *PipelineGraph, others []NamedGraph, n
 		}
 	}
 	return out
+}
+
+// SharedPluginPlacement is a plugin node that several pipelines of one
+// secret scope place: they share its secrets, and removing the node from one
+// of them deletes the secrets the others still use (#303). Saves refuse new
+// ones since #165; those written before are tolerated and reported.
+type SharedPluginPlacement struct {
+	PluginPlacement
+	// Pipelines are the names of the pipelines placing the node, sorted.
+	Pipelines []string
+}
+
+// SharedPluginPlacements reports the plugin nodes several of graphs place,
+// graphs being every pipeline of one secret scope. It is sorted by plugin,
+// then node.
+func SharedPluginPlacements(graphs []NamedGraph) []SharedPluginPlacement {
+	// A virtual model and a middleware may bear the same name: the pipelines
+	// are told apart by their place in graphs, not by name.
+	holders := map[PluginPlacement][]int{}
+	for i, g := range graphs {
+		for _, p := range PluginPlacements(g.Graph) {
+			if !slices.Contains(holders[p], i) {
+				holders[p] = append(holders[p], i)
+			}
+		}
+	}
+	var shared []SharedPluginPlacement
+	for p, held := range holders {
+		if len(held) < 2 {
+			continue
+		}
+		names := make([]string, 0, len(held))
+		for _, i := range held {
+			names = append(names, graphs[i].Name)
+		}
+		slices.Sort(names)
+		shared = append(shared, SharedPluginPlacement{PluginPlacement: p, Pipelines: names})
+	}
+	slices.SortFunc(shared, func(a, b SharedPluginPlacement) int {
+		if c := strings.Compare(a.Plugin, b.Plugin); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Node, b.Node)
+	})
+	return shared
 }

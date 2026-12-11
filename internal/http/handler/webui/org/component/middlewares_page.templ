@@ -36,6 +36,7 @@ templ MiddlewaresPage(vmodel MiddlewaresPageVModel) {
 		}
 		@common.FlashToast(vmodel.Success, i18n.T(ctx, "org.middlewares.flash_subject_success"))
 		@common.FlashError(vmodel.Error, i18n.T(ctx, "org.middlewares.flash_subject_error"))
+		@common.SharedPluginNodes(vmodel.SharedPluginNodes)
 		if len(vmodel.Middlewares) == 0 {
 			@common.EmptyState(common.EmptyStateProps{
 				Icon:        icon.Layers,

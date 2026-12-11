@@ -8,6 +8,9 @@ import (
 type PersonalModelsPageVModel struct {
 	common.AppLayoutVModel
 	VirtualModels []model.PersonalVirtualModel
+	// SharedPluginNodes are the plugin nodes several of the member's
+	// personal virtual models place (#303).
+	SharedPluginNodes []model.SharedPluginPlacement
 	// Selected is the model whose pipeline the right pane previews. It is the
 	// first of the list unless `?vm=` names another, exactly as on the
 	// organisation screen.
