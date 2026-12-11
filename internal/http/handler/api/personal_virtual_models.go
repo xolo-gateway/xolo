@@ -79,6 +79,11 @@ func (h *Handler) handleCreatePersonalVM(w http.ResponseWriter, r *http.Request)
 	if h.rejectGraph(w, r, req.Graph) {
 		return
 	}
+	if rejectPluginNodeConflict(w, req.Graph, nil, func() ([]model.NamedGraph, error) {
+		return h.personalPipelineGraphs(ctx, user.ID(), "")
+	}) {
+		return
+	}
 
 	vm := model.NewPersonalVirtualModel(user.ID(), req.Name, req.Description)
 	if req.Graph != nil {
@@ -182,11 +187,21 @@ func (h *Handler) handleUpdatePersonalVM(w http.ResponseWriter, r *http.Request)
 	if h.rejectGraph(w, r, req.Graph) {
 		return
 	}
+	if rejectPluginNodeConflict(w, req.Graph, vm.Graph(), func() ([]model.NamedGraph, error) {
+		return h.personalPipelineGraphs(ctx, user.ID(), string(vm.ID()))
+	}) {
+		return
+	}
 
 	oldGraph := vm.Graph()
 
 	if req.Description != "" {
 		m.SetDescription(req.Description)
+	}
+	// Like the description, a graph left out is kept: replacing it with
+	// nothing would prune every plugin secret of the old graph.
+	if req.Graph == nil {
+		req.Graph = oldGraph
 	}
 	m.SetGraph(req.Graph)
 	m.SetUpdatedAt(time.Now())
@@ -315,6 +330,16 @@ func (h *Handler) handleImportPersonalVM(w http.ResponseWriter, r *http.Request)
 	if h.rejectGraph(w, r, bundle.Graph) {
 		return
 	}
+	// A bundle exported by this member, or imported twice, names plugin nodes
+	// another of their pipelines already places: they get IDs of their own.
+	graph, err := ownPluginNodes(bundle.Graph, func() ([]model.NamedGraph, error) {
+		return h.personalPipelineGraphs(ctx, user.ID(), "")
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	bundle.Graph = graph
 
 	var vm *model.BasePersonalVirtualModel
 	baseName := bundle.Name

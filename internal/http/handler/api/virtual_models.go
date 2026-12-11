@@ -42,6 +42,9 @@ func (h *Handler) vmResource() pipelineResource {
 		save: func(ctx context.Context, e model.PipelineEntity) error {
 			return h.virtualModelStore.SaveVirtualModel(ctx, e.(model.VirtualModel))
 		},
+		others: func(ctx context.Context, e model.PipelineEntity) ([]model.NamedGraph, error) {
+			return h.orgPipelineGraphs(ctx, e.OrgID(), model.FamilyVirtualModel, e.EntityID())
+		},
 		readPerm:  rbac.PermVirtualModelsRead,
 		writePerm: rbac.PermVirtualModelsWrite,
 		notFound:  "virtual model not found",
@@ -133,6 +136,11 @@ func (h *Handler) handleCreateVirtualModel(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if h.rejectModelName(w, r, org.ID(), req.Name) || h.rejectGraph(w, r, req.Graph) {
+		return
+	}
+	if rejectPluginNodeConflict(w, req.Graph, nil, func() ([]model.NamedGraph, error) {
+		return h.orgPipelineGraphs(ctx, org.ID(), "", "")
+	}) {
 		return
 	}
 
@@ -479,6 +487,15 @@ func (h *Handler) handleImportVirtualModel(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if h.rejectModelName(w, r, org.ID(), bundle.Name) || h.rejectGraph(w, r, bundle.Graph) {
+		return
+	}
+	// A bundle exported from this organization, or imported twice, names
+	// plugin nodes another pipeline already places: they get IDs of their own.
+	bundle.Graph, err = ownPluginNodes(bundle.Graph, func() ([]model.NamedGraph, error) {
+		return h.orgPipelineGraphs(ctx, org.ID(), "", "")
+	})
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 

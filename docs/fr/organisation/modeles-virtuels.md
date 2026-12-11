@@ -81,6 +81,16 @@ Le modèle virtuel est exposé aux utilisateurs sous la forme `nom-de-l'organisa
 
 Pour l'utilisateur final, ce modèle fonctionne comme n'importe quel autre modèle. Il ne voit pas les traitements du pipeline.
 
+## Nœuds de plugin et secrets
+
+Les secrets d'un nœud de plugin, comme une clé d'API ou un jeton, sont enregistrés pour l'organisation, le plugin et l'identifiant du nœud. Les modèles virtuels et les middlewares d'une organisation ne peuvent donc pas contenir deux nœuds du même plugin portant le même identifiant : ils partageraient les mêmes secrets, et retirer le nœud de l'un les effacerait pour l'autre. Les modèles virtuels personnels d'un membre suivent la même règle entre eux.
+
+- **Importer un bundle** depuis la page Modèles virtuels donne un nouvel identifiant à chaque nœud de plugin déjà utilisé par un autre pipeline de l'organisation. C'est le cas quand on importe deux fois le même bundle, ou qu'on importe un bundle exporté de la même organisation.
+- **Importer** dans l'éditeur donne un nouvel identifiant à chaque nœud de plugin que le pipeline en cours d'édition ne contient pas déjà. Un nœud du pipeline lui-même garde son identifiant et ses secrets.
+- Un bundle ne contient aucun secret : après un import, saisissez de nouveau les secrets des nœuds de plugin.
+- L'enregistrement d'un pipeline auquel on ajoute un nœud de plugin déjà utilisé ailleurs est refusé, avec le nom de ce nœud et celui du pipeline qui l'utilise. Supprimez le nœud et ajoutez-le de nouveau depuis la palette pour lui donner un identifiant propre.
+- Deux pipelines qui partageaient déjà un nœud avant cette règle restent enregistrables, depuis l'interface comme par l'API de provisionnement. Attention : retirer ce nœud de l'un efface ses secrets pour les deux. Pour les séparer, ajoutez un nouveau nœud du même plugin à l'un des deux, saisissez ses secrets, puis retirez l'ancien nœud de ce pipeline et saisissez de nouveau les secrets de l'autre.
+
 ## Voir une requête sur le graphe
 
 Depuis le panneau de détails d'une requête du tableau de bord de l'organisation, la section

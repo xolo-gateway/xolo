@@ -48,8 +48,11 @@ type graphUpdateRequest struct {
 // graph HTTP handlers, so virtual models and middlewares share the exact same
 // GET/PUT logic (serialization, RBAC, secret cleanup).
 type pipelineResource struct {
-	get       func(ctx context.Context, id string) (model.PipelineEntity, error)
-	save      func(ctx context.Context, e model.PipelineEntity) error
+	get  func(ctx context.Context, id string) (model.PipelineEntity, error)
+	save func(ctx context.Context, e model.PipelineEntity) error
+	// others lists the graphs of the pipelines sharing the entity's secret
+	// scope, the entity left out.
+	others    func(ctx context.Context, e model.PipelineEntity) ([]model.NamedGraph, error)
 	readPerm  rbac.Permission
 	writePerm rbac.Permission
 	notFound  string
@@ -123,11 +126,20 @@ func (h *Handler) serveUpdateEntity(w http.ResponseWriter, r *http.Request, res 
 	if h.rejectGraph(w, r, req.Graph) {
 		return
 	}
+	if rejectPluginNodeConflict(w, req.Graph, e.Graph(), func() ([]model.NamedGraph, error) { return res.others(ctx, e) }) {
+		return
+	}
 
 	oldGraph := e.Graph()
 
 	if req.Description != "" {
 		e.SetDescription(req.Description)
+	}
+	// Like the description, a graph left out is kept: replacing it with
+	// nothing would prune every plugin secret of the old graph, which other
+	// pipelines of the scope may share.
+	if req.Graph == nil {
+		req.Graph = oldGraph
 	}
 	e.SetGraph(req.Graph)
 	e.SetUpdatedAt(time.Now())

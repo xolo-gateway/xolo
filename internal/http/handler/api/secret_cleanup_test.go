@@ -45,6 +45,19 @@ func (s *cleanupStore) GetMiddlewareByID(context.Context, model.MiddlewareID) (m
 func (s *cleanupStore) GetPersonalVirtualModelByID(context.Context, model.PersonalVirtualModelID) (model.PersonalVirtualModel, error) {
 	return s.pvm, s.lookupErr
 }
+
+// The fixture gives every pipeline the same plugin node: no other pipeline is
+// listed, or the conflict check would refuse every write (it has its own
+// tests in plugin_placement_test.go).
+func (s *cleanupStore) ListVirtualModels(context.Context, model.OrgID) ([]model.VirtualModel, error) {
+	return nil, nil
+}
+func (s *cleanupStore) ListMiddlewares(context.Context, model.OrgID) ([]model.Middleware, error) {
+	return nil, nil
+}
+func (s *cleanupStore) ListPersonalVirtualModels(context.Context, model.UserID) ([]model.PersonalVirtualModel, error) {
+	return nil, nil
+}
 func (s *cleanupStore) SaveVirtualModel(context.Context, model.VirtualModel) error {
 	s.effects = append(s.effects, "save")
 	return s.saveErr

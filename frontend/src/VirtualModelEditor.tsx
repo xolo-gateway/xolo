@@ -25,7 +25,7 @@ import { NodePalette } from './components/NodePalette'
 import { NodeInspector, readPluginConfig } from './components/NodeInspector'
 import { PORT_COLOR } from './nodes/PortRow'
 import { validateGraph } from './validate'
-import { fetchVirtualModel, fetchNodeTypes, updateVirtualModel, vmId, orgSlug, isReadonly, backLink } from './api'
+import { fetchVirtualModel, fetchNodeTypes, updateVirtualModel, vmId, orgSlug, isReadonly, backLink, pluginNodeConflict } from './api'
 import type { NodeTypeDescriptor, PipelineGraph, PipelineNode, PipelineEdge, PipelineBundle, PluginNodeData } from './types'
 import { ReadonlyContext } from './ReadonlyContext'
 import { OverlayContext, overlayBack, overlayEdges, readOverlay } from './overlay'
@@ -123,6 +123,35 @@ function graphToFlow(graph: PipelineGraph | undefined, descriptors: NodeTypeDesc
   }))
 
   return { nodes, edges }
+}
+
+/**
+ * ownPluginNodes gives a new ID to every plugin node of an imported graph that
+ * the pipeline being edited does not already hold under the same plugin, and
+ * rewrites the edges to follow. The secrets of a plugin node are stored by its
+ * ID across the organization: kept as is, a node exported from another
+ * pipeline would share that pipeline's secrets, and the server refuses to save
+ * it. A bundle carries no secret, so a renamed node loses nothing, while a node
+ * of the pipeline itself keeps its ID and its secrets.
+ */
+function ownPluginNodes(graph: PipelineGraph, current: Node[]): PipelineGraph {
+  const placement = (type: string | undefined, data: unknown, id: string) =>
+    type === 'plugin' ? `${(data as PluginNodeData | undefined)?.pluginName ?? ''}\u0000${id}` : null
+  const held = new Set(current.map(n => placement(n.type, n.data, n.id)).filter(p => p !== null))
+  const renamed = new Map<string, string>()
+  for (const n of graph.nodes) {
+    const p = placement(n.type, n.data, n.id)
+    if (p !== null && !held.has(p)) renamed.set(n.id, nextId())
+  }
+  if (renamed.size === 0) return graph
+  return {
+    nodes: graph.nodes.map(n => (renamed.has(n.id) ? { ...n, id: renamed.get(n.id)! } : n)),
+    edges: graph.edges.map(e => ({
+      ...e,
+      source: renamed.get(e.source) ?? e.source,
+      target: renamed.get(e.target) ?? e.target,
+    })),
+  }
 }
 
 function flowToGraph(nodes: Node[], edges: Edge[]): PipelineGraph {
@@ -245,7 +274,8 @@ export function VirtualModelEditor() {
       if (flushed !== nodes) setNodes(flushed)
       await updateVirtualModel(id, { graph: flowToGraph(flushed, edges) })
     } catch (err) {
-      setError(String(err))
+      const conflict = pluginNodeConflict(err)
+      setError(conflict ? t('editor.save.pluginNodeConflict', { ...conflict }) : String(err))
     } finally {
       setSaving(false)
     }
@@ -281,7 +311,7 @@ export function VirtualModelEditor() {
         setError(t('editor.import.noGraph'))
         return
       }
-      const { nodes: n, edges: ed } = graphToFlow(bundle.graph, descriptorsRef.current)
+      const { nodes: n, edges: ed } = graphToFlow(ownPluginNodes(bundle.graph, nodes), descriptorsRef.current)
       setNodes(n)
       setEdges(ed)
     } catch {

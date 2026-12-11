@@ -133,3 +133,28 @@ func TestPipelineNodesMiddleware(t *testing.T) {
 	body["graph"] = "not a graph"
 	assertStatus(t, call(t, env.handler, http.MethodPut, middlewares+"/"+uuid.NewString(), body), http.StatusBadRequest)
 }
+
+// A pipeline may not add a plugin node another pipeline of the organization
+// places, since both would share its secrets. A conflict the pipeline already
+// held, written before the rule, is tolerated: refusing it would leave the
+// pipeline unwritable, as in the web UI.
+func TestPipelinePluginNodeConflicts(t *testing.T) {
+	env := newEnv(t, service.WithSecretKey(testSecretKey))
+	orgID, _ := createOrganization(t, env.handler, env.tenantID, "acme", false)
+	models := env.xoloBase + "/organizations/" + orgID + "/virtual-models"
+	key := uuid.NewString()
+	assertStatus(t, call(t, env.handler, http.MethodPut, models+"/"+key, virtualModelBody(0.5)), http.StatusOK)
+
+	other := virtualModelBody(0.5)
+	other["name"] = "copy"
+	rec := call(t, env.handler, http.MethodPut, models+"/"+uuid.NewString(), other)
+	assertStatus(t, rec, http.StatusConflict)
+	require.Contains(t, rec.Body.String(), `plugin node \"guard\" of plugin \"guard\" is already used by \"router\"`)
+
+	// A middleware sharing the node, as the web UI could write before.
+	legacy := model.NewMiddleware(model.OrgID(orgID), "legacy", "")
+	legacy.SetGraph(&model.PipelineGraph{Nodes: []model.PipelineNode{{ID: "guard", Type: model.NodeTypePlugin, Data: []byte(`{"pluginName":"guard"}`)}}})
+	require.NoError(t, env.store.CreateMiddleware(t.Context(), legacy))
+
+	assertStatus(t, call(t, env.handler, http.MethodPut, models+"/"+key, virtualModelBody(0.9)), http.StatusOK)
+}
