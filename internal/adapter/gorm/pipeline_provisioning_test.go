@@ -424,3 +424,28 @@ func TestPipelineConcurrentDeletionTargets(t *testing.T) {
 		}
 	})
 }
+
+// TestPipelineReferencesMigrationFrozen leaves the references of an
+// organization whose deletion is recorded to its purge: the freeze triggers
+// would refuse their removal, and stop the startup.
+func TestPipelineReferencesMigrationFrozen(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := lifecycleStore(t, db)
+		fixture := newOwnershipFixture(t, store)
+		mw := model.NewMiddleware(fixture.org, "guard", "")
+		mw.SetTargets([]model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: "gone-vm"}})
+		require.NoError(t, store.CreateMiddleware(ctx, mw))
+		team := model.NewTeam(fixture.org, "support", "Support", "")
+		require.NoError(t, store.CreateTeam(ctx, team))
+		require.NoError(t, db.Create(&xologorm.TeamModelGrantRow{TeamID: string(team.ID()), ModelID: "gone-vm", ModelKind: rbac.ModelKindVirtual}).Error)
+		require.NoError(t, db.Create(&xologorm.TeamMiddlewareRow{TeamID: string(team.ID()), MiddlewareID: "gone-mw"}).Error)
+		_, err := store.FreezeResource(ctx, orgScope(testTenantID), string(fixture.org), model.MatchCondition{})
+		require.NoError(t, err)
+
+		require.NoError(t, db.Transaction(func(tx *gormpkg.DB) error { return xologorm.MigratePipelineReferences(tx) }))
+		got, err := store.GetMiddlewareByID(ctx, mw.ID())
+		require.NoError(t, err)
+		require.Len(t, got.Targets(), 1, "a frozen scope is left to its purge")
+	})
+}

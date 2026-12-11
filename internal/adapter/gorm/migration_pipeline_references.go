@@ -33,11 +33,20 @@ func migratePipelineReferences(tx *gorm.DB) error {
 		return nil
 	}
 
+	// The rows of a scope whose deletion is recorded are left to its purge:
+	// the freeze triggers refuse their writes, and would stop the startup.
+	frozen := tx.Migrator().HasTable("resource_deletions")
+	outsideFrozen := func(query *gorm.DB, table string) *gorm.DB {
+		if frozen {
+			return query.Where(notFrozen(table, table))
+		}
+		return query
+	}
 	grants := func() *gorm.DB {
-		return tx.Model(&TeamModelGrant{}).Where("model_kind = ? AND model_id NOT IN (?)", rbac.ModelKindVirtual, tx.Model(&VirtualModel{}).Select("id"))
+		return outsideFrozen(tx.Model(&TeamModelGrant{}).Where("model_kind = ? AND model_id NOT IN (?)", rbac.ModelKindVirtual, tx.Model(&VirtualModel{}).Select("id")), "team_model_grants")
 	}
 	attachments := func() *gorm.DB {
-		return tx.Model(&TeamMiddleware{}).Where("middleware_id NOT IN (?)", tx.Model(&Middleware{}).Select("id"))
+		return outsideFrozen(tx.Model(&TeamMiddleware{}).Where("middleware_id NOT IN (?)", tx.Model(&Middleware{}).Select("id")), "team_middlewares")
 	}
 	var teams, attached []string
 	if err := grants().Distinct("team_id").Order("team_id").Pluck("team_id", &teams).Error; err != nil {
@@ -60,7 +69,7 @@ func migratePipelineReferences(tx *gorm.DB) error {
 	for _, id := range existing {
 		exists[id] = true
 	}
-	middlewares, err := middlewaresTargeting(tx.Model(&Middleware{}).Where("targets_json LIKE ?", "%"+rbac.ModelKindVirtual+"%"), func(id string) bool { return !exists[id] })
+	middlewares, err := middlewaresTargeting(outsideFrozen(tx.Model(&Middleware{}).Where("targets_json LIKE ?", "%"+rbac.ModelKindVirtual+"%"), "middlewares"), func(id string) bool { return !exists[id] })
 	if err != nil {
 		return err
 	}
