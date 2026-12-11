@@ -761,10 +761,13 @@ their `PUT` or node by node:
   whole (`403 ownership_denied`) rather than rewriting it: its owner removes
   the reference first. Only the middlewares of the virtual model's
   organization are searched, and they are locked before their targets are
-  rewritten. A write that adds a reference while the pipeline is being
-  deleted, having checked it before the deletion committed, can still leave
-  one behind: like the former leftovers, it matches nothing at runtime
-  (#305).
+  rewritten. A write that adds a reference, team settings or a middleware's
+  `targets`, here or in the web UI, locks the pipelines it names (`FOR KEY
+  SHARE`) and the deletion locks the pipeline's row before anything else
+  (#305): either the deletion waits for the write and removes the reference
+  it committed, or the write waits for the deletion and is refused
+  (`404 parent_not_found`). A reference the resource already holds to a
+  pipeline deleted before #164 does not refuse its writes.
   Migration `202612110001` removes the references deleted pipelines left
   before, and publishes the same events.
 - Known limits: the web UI import gives a bundle's plugin nodes new IDs when

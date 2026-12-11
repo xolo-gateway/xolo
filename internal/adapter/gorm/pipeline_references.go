@@ -6,6 +6,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -165,4 +166,151 @@ func removeVirtualModelReferences(db *gorm.DB, id string) error {
 // removeMiddlewareReferences deletes the team attachments of the middleware.
 func removeMiddlewareReferences(db *gorm.DB, id string) error {
 	return errors.WithStack(db.Where("middleware_id = ?", id).Delete(&TeamMiddleware{}).Error)
+}
+
+// The writers adding a reference lock the pipelines it names (#305): a
+// deletion locks its row before it reads the referrers it removes, so either
+// the writer waits and sees the pipeline gone, or the deletion waits and
+// removes the reference the writer committed. Every writer locks the virtual
+// models before the middlewares, as a deletion of a virtual model locks its
+// row before the middlewares targeting it, so that they never wait on each
+// other in opposite orders.
+
+// lockForDeletion locks, on PostgreSQL, the row of a virtual model or a
+// middleware about to be deleted, before its referrers are read. SQLite needs
+// no lock, as for lockTeamMiddlewares.
+func lockForDeletion(db *gorm.DB, table, id string) error {
+	if !isPostgres(db) {
+		return nil
+	}
+	var ids []string
+	err := db.Table(table).Where("id = ?", id).Clauses(clause.Locking{Strength: "UPDATE"}).Pluck("id", &ids).Error
+	return errors.WithStack(err)
+}
+
+// trackingPipelineDeletion designates a virtual model or a middleware and
+// everything removed with it, its row locked first.
+func trackingPipelineDeletion(kind, id string) func(*mutationRecorder) error {
+	return func(r *mutationRecorder) error {
+		if err := lockForDeletion(r.db, resourceTables[kind], id); err != nil {
+			return err
+		}
+		return trackingTree(kind, id)(r)
+	}
+}
+
+// lockReferenced locks, on PostgreSQL, the rows of table the ids name in the
+// organization, FOR KEY SHARE in id order, and returns those found: a
+// deletion waits for the writer, or the writer finds the row gone.
+func lockReferenced(db *gorm.DB, table, orgID string, ids []string) (map[string]bool, error) {
+	found := map[string]bool{}
+	if len(ids) == 0 {
+		return found, nil
+	}
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	query := db.Table(table).Where("org_id = ? AND id IN ?", orgID, slices.Compact(ids)).Order("id")
+	if isPostgres(db) {
+		query = query.Clauses(clause.Locking{Strength: "KEY SHARE"})
+	}
+	var rows []string
+	if err := query.Pluck("id", &rows).Error; err != nil {
+		return nil, errors.WithStack(err)
+	}
+	for _, id := range rows {
+		found[id] = true
+	}
+	return found, nil
+}
+
+// refuseMissing returns port.ErrParentNotFound for the first of the added
+// references not found. A reference the referrer already holds is left
+// alone: it matches nothing at run time, and refusing it would make the
+// referrer unwritable.
+func refuseMissing(what string, added []string, found map[string]bool) error {
+	for _, id := range added {
+		if !found[id] {
+			return errors.Wrapf(port.ErrParentNotFound, "%s %q not found", what, id)
+		}
+	}
+	return nil
+}
+
+// addedTo returns the ids of wanted that held lacks.
+func addedTo(wanted, held []string) []string {
+	var added []string
+	for _, id := range wanted {
+		if !slices.Contains(held, id) {
+			added = append(added, id)
+		}
+	}
+	return added
+}
+
+// virtualTargets returns the virtual models the targets name.
+func virtualTargets(targets []model.ModelRef) []string {
+	var ids []string
+	for _, ref := range targets {
+		if ref.Kind == model.ModelRefKindVirtual {
+			ids = append(ids, ref.ID)
+		}
+	}
+	return ids
+}
+
+// lockMiddlewareTargets locks the virtual models the middleware targets and
+// refuses a target added that is not a virtual model of its organization.
+func lockMiddlewareTargets(db *gorm.DB, row *Middleware, targets []model.ModelRef) error {
+	wanted := virtualTargets(targets)
+	if len(wanted) == 0 {
+		return nil
+	}
+	found, err := lockReferenced(db, "virtual_models", row.OrgID, wanted)
+	if err != nil {
+		return err
+	}
+	var current []Middleware
+	if err := db.Model(&Middleware{}).Select("targets_json").Where("id = ?", row.ID).Find(&current).Error; err != nil {
+		return errors.WithStack(err)
+	}
+	var held []model.ModelRef
+	if len(current) > 0 {
+		_ = json.Unmarshal([]byte(current[0].TargetsJSON), &held)
+	}
+	return refuseMissing("virtual model", addedTo(wanted, virtualTargets(held)), found)
+}
+
+// lockTeamReferences locks the virtual models the team grants and the
+// middlewares attached to it, and refuses a reference added that is not one
+// of its organization.
+func lockTeamReferences(db *gorm.DB, row *Team) error {
+	var wantedModels, wantedMiddlewares []string
+	for _, g := range row.ModelGrants {
+		if g.ModelKind == rbac.ModelKindVirtual {
+			wantedModels = append(wantedModels, g.ModelID)
+		}
+	}
+	for _, m := range row.Middlewares {
+		wantedMiddlewares = append(wantedMiddlewares, m.MiddlewareID)
+	}
+	models, err := lockReferenced(db, "virtual_models", row.OrgID, wantedModels)
+	if err != nil {
+		return err
+	}
+	middlewares, err := lockReferenced(db, "middlewares", row.OrgID, wantedMiddlewares)
+	if err != nil {
+		return err
+	}
+	var heldModels, heldMiddlewares []string
+	if err := db.Model(&TeamModelGrant{}).Where("team_id = ? AND model_kind = ?", row.ID, rbac.ModelKindVirtual).
+		Pluck("model_id", &heldModels).Error; err != nil {
+		return errors.WithStack(err)
+	}
+	if err := db.Model(&TeamMiddleware{}).Where("team_id = ?", row.ID).Pluck("middleware_id", &heldMiddlewares).Error; err != nil {
+		return errors.WithStack(err)
+	}
+	if err := refuseMissing("virtual model", addedTo(wantedModels, heldModels), models); err != nil {
+		return err
+	}
+	return refuseMissing("middleware", addedTo(wantedMiddlewares, heldMiddlewares), middlewares)
 }

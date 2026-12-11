@@ -12,7 +12,11 @@ import (
 
 func (s *Store) CreateMiddleware(ctx context.Context, mw model.Middleware) error {
 	return s.recorded(ctx, tracking("middleware", string(mw.ID())), func(ctx context.Context, db *gorm.DB) error {
-		if err := db.Create(fromMiddleware(mw)).Error; err != nil {
+		row := fromMiddleware(mw)
+		if err := lockMiddlewareTargets(db, row, mw.Targets()); err != nil {
+			return err
+		}
+		if err := db.Create(row).Error; err != nil {
 			// gorm.ErrDuplicatedKey is only produced when
 			// db.Config.TranslateError is true, which we do not set;
 			// inspect the driver error directly via the local
@@ -73,15 +77,22 @@ func (s *Store) queryMiddlewares(ctx context.Context, scope func(*gorm.DB) *gorm
 
 func (s *Store) SaveMiddleware(ctx context.Context, mw model.Middleware) error {
 	return s.recorded(ctx, tracking("middleware", string(mw.ID())), func(ctx context.Context, db *gorm.DB) error {
+		row := fromMiddleware(mw)
+		if err := lockMiddlewareTargets(db, row, mw.Targets()); err != nil {
+			return err
+		}
 		return errors.WithStack(db.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "id"}},
 			UpdateAll: true,
-		}).Create(fromMiddleware(mw)).Error)
+		}).Create(row).Error)
 	})
 }
 
 func (s *Store) DeleteMiddleware(ctx context.Context, id model.MiddlewareID) error {
-	return s.recorded(ctx, trackingTree("middleware", string(id)), func(ctx context.Context, db *gorm.DB) error {
+	return s.recorded(ctx, trackingPipelineDeletion("middleware", string(id)), func(ctx context.Context, db *gorm.DB) error {
+		if err := lockForDeletion(db, "middlewares", string(id)); err != nil {
+			return err
+		}
 		if err := removeMiddlewareReferences(db, string(id)); err != nil {
 			return err
 		}
