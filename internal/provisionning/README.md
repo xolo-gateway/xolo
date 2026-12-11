@@ -706,10 +706,13 @@ their `PUT` or node by node:
   virtual model name whose first `/` segment is the slug of a team is refused
   (`409`).
 - **Plugin nodes.** Their secrets are stored per organization, plugin and node
-  ID: two pipelines of an organization can not hold a plugin node with the
-  same plugin and ID (`409 conflict`). A `PUT` that removes a plugin node, or
-  changes its plugin, removes its secrets; deleting the pipeline removes all
-  of them.
+  ID: a pipeline can not add a plugin node with the plugin and ID of a node
+  another pipeline of the organization holds (`409 conflict`), here as in the
+  web UI. A conflict the pipeline already held, written before the web UI
+  checked it, is tolerated: refusing it would leave the pipeline unwritable,
+  and removing the node prunes the secrets the other pipeline still uses. A
+  `PUT` that removes a plugin node, or changes its plugin, removes its
+  secrets; deleting the pipeline removes all of them.
 - **Targets** of a middleware are `{"kind":"llm"|"virtual","id"}`, models or
   virtual models of the organization (`404 parent_not_found`), sorted and
   deduplicated; they are kept, but ignored, when `applies_to_all` is set. An
@@ -740,9 +743,9 @@ their `PUT` or node by node:
   middlewares without publishing any event; like the previous ones, it
   requires every server to be stopped.
 - Known limits: deleting a virtual model or a middleware, here as in the web
-  UI, leaves the team grants and attachments that designate it (#164); the
-  web UI import keeps the node IDs of a bundle and does not check plugin
-  placements (#165). A `graph` that does not decode answers `400` here as on
+  UI, leaves the team grants and attachments that designate it (#164). The
+  web UI import gives a bundle's plugin nodes new IDs when another pipeline
+  holds theirs (#165). A `graph` that does not decode answers `400` here as on
   the internal API, a graph that decodes but is refused answers `422` on
   both.
 

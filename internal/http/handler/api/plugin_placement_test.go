@@ -349,3 +349,31 @@ func TestPluginNodeConflict_NoAddedPluginNodeListsNothing(t *testing.T) {
 		t.Errorf("import without plugin node: expected 201 without listing, got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// A write without a graph keeps the stored one, like the description: storing
+// nothing would prune every plugin secret of the graph, which other pipelines
+// of the scope may share.
+func TestPipelineUpdateWithoutGraphKeepsIt(t *testing.T) {
+	f := newPlacementFixture()
+	vm := model.NewVirtualModel(f.store.org.ID(), "vm", "")
+	vm.SetGraph(guardGraph())
+	f.store.vms = []model.VirtualModel{vm}
+	pvm := model.NewPersonalVirtualModel(f.user.ID(), "pvm", "")
+	pvm.SetGraph(guardGraph())
+	f.store.pvms = []model.PersonalVirtualModel{pvm}
+
+	for path, graph := range map[string]func() *model.PipelineGraph{
+		"/api/orgs/org/virtual-models/" + string(vm.ID()): vm.Graph,
+		"/api/personal-models/" + string(pvm.ID()):        pvm.Graph,
+	} {
+		if rec := f.do(t, http.MethodPut, path, `{"description":"edited"}`); rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body.String())
+		}
+		if g := graph(); g == nil || len(g.Nodes) != 2 {
+			t.Errorf("%s: expected the graph kept, got %+v", path, g)
+		}
+	}
+	if len(f.store.pruned) != 0 {
+		t.Errorf("expected nothing pruned, got %v", f.store.pruned)
+	}
+}

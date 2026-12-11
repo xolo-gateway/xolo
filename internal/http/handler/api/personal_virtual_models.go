@@ -198,6 +198,11 @@ func (h *Handler) handleUpdatePersonalVM(w http.ResponseWriter, r *http.Request)
 	if req.Description != "" {
 		m.SetDescription(req.Description)
 	}
+	// Like the description, a graph left out is kept: replacing it with
+	// nothing would prune every plugin secret of the old graph.
+	if req.Graph == nil {
+		req.Graph = oldGraph
+	}
 	m.SetGraph(req.Graph)
 	m.SetUpdatedAt(time.Now())
 

@@ -135,6 +135,12 @@ func (h *Handler) serveUpdateEntity(w http.ResponseWriter, r *http.Request, res 
 	if req.Description != "" {
 		e.SetDescription(req.Description)
 	}
+	// Like the description, a graph left out is kept: replacing it with
+	// nothing would prune every plugin secret of the old graph, which other
+	// pipelines of the scope may share.
+	if req.Graph == nil {
+		req.Graph = oldGraph
+	}
 	e.SetGraph(req.Graph)
 	e.SetUpdatedAt(time.Now())
 

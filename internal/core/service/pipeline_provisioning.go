@@ -194,10 +194,14 @@ func (tx *ProvisioningService) checkPipeline(ctx context.Context, tenantID model
 		return errors.WithStack(err)
 	}
 	others := make([]model.NamedGraph, 0, len(vms)+len(mws))
+	// previous is the stored graph of the pipeline under write, nil when it is
+	// created: a conflict it already holds is tolerated, as in the web UI.
+	var previous *model.PipelineGraph
 	for _, vm := range vms {
 		// A virtual model and a middleware may share a client-chosen key:
 		// only the pipeline under write is skipped.
 		if family == model.FamilyVirtualModel && string(vm.ID()) == key {
+			previous = vm.Graph()
 			continue
 		}
 		if family == model.FamilyVirtualModel && vm.Name() == name {
@@ -207,6 +211,7 @@ func (tx *ProvisioningService) checkPipeline(ctx context.Context, tenantID model
 	}
 	for _, mw := range mws {
 		if family == model.FamilyMiddleware && string(mw.ID()) == key {
+			previous = mw.Graph()
 			continue
 		}
 		if family == model.FamilyMiddleware && mw.Name() == name {
@@ -214,7 +219,7 @@ func (tx *ProvisioningService) checkPipeline(ctx context.Context, tenantID model
 		}
 		others = append(others, model.NamedGraph{Name: mw.Name(), Graph: mw.Graph()})
 	}
-	if conflict := model.FindPluginPlacementConflict(graph, others); conflict != nil {
+	if conflict := model.FindAddedPluginPlacementConflict(graph, previous, others); conflict != nil {
 		return errors.Wrap(port.ErrAlreadyExists, conflict.Error())
 	}
 	return nil
