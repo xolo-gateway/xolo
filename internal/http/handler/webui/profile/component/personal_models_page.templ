@@ -135,6 +135,8 @@ templ personalModelDetail(vmodel PersonalModelsPageVModel) {
 						Href:    common.BaseURLString(ctx, common.WithPath("/api/personal-models/", string(vm.ID()), "/export")),
 						Variant: button.VariantOutline,
 						Size:    button.SizeSm,
+						// A download: a boosted link would swap the page with the file.
+						Attributes: templ.Attributes{"download": "", "hx-boost": "false"},
 					}) {
 						{ i18n.T(ctx, "profile.personal_models.export") }
 					}

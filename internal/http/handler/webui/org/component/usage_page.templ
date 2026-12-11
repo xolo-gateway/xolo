@@ -39,6 +39,8 @@ templ OrgUsagePage(vmodel OrgUsagePageVModel) {
 					Size:    button.SizeSm,
 					Class:   "gap-1.5",
 					Href:    common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/usage"), common.WithValues("range", vmodel.Range, "owner", strings.Join(vmodel.OwnerFilter, ","), "team", string(vmodel.TeamFilter), "format", "csv")),
+					// A download: a boosted link would swap the page with the file.
+					Attributes: templ.Attributes{"download": "", "hx-boost": "false"},
 				}) {
 					@icon.Download(icon.Props{Class: "size-3.5"})
 					CSV
