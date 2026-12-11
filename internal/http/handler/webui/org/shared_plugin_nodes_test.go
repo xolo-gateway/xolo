@@ -92,6 +92,18 @@ func TestSharedPluginNodesAcrossVirtualModelsAndMiddlewares(t *testing.T) {
 	if len(shared) != 1 || shared[0].Pipelines[0] != "guard (modèle virtuel)" || shared[0].Pipelines[1] != "un middleware" {
 		t.Errorf("expected the middleware named by its kind alone, got %+v", shared)
 	}
+
+	// A conflict between middlewares only is left out for that member: they
+	// could act on none of them.
+	second := model.NewMiddleware(org.ID(), "audit-2", "")
+	second.SetGraph(pluginGraph(t, "deviance-guard", "memory"))
+	h.middlewareStore = listingMiddlewareStore{mws: []model.Middleware{other, second}}
+	if shared := h.sharedPluginNodesWithVirtualModels(withPermissions(rbac.PermVirtualModelsRead), org.ID(), nil); len(shared) != 0 {
+		t.Errorf("expected no conflict the member can act on, got %+v", shared)
+	}
+	if shared := h.sharedPluginNodesWithVirtualModels(ctx, org.ID(), nil); len(shared) != 1 {
+		t.Errorf("expected the conflict reported to a member who may read the middlewares, got %+v", shared)
+	}
 }
 
 // The family the page did not list failing to list, the report still covers

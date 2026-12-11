@@ -3,6 +3,7 @@ package org
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
@@ -49,20 +50,27 @@ func (h *Handler) sharedPluginNodesWithMiddlewares(ctx context.Context, orgID mo
 func sharedPluginNodes(ctx context.Context, orgID model.OrgID, vms []model.VirtualModel, mws []model.Middleware) []model.SharedPluginPlacement {
 	readVMs := common.HasPermission(ctx, orgID, rbac.PermVirtualModelsRead)
 	readMWs := common.HasPermission(ctx, orgID, rbac.PermMiddlewaresRead)
+	hiddenVM := i18n.T(ctx, "common.shared_plugin_nodes.hidden_virtual_model")
+	hiddenMW := i18n.T(ctx, "common.shared_plugin_nodes.hidden_middleware")
 	graphs := make([]model.NamedGraph, 0, len(vms)+len(mws))
 	for _, vm := range vms {
-		name := i18n.T(ctx, "common.shared_plugin_nodes.hidden_virtual_model")
+		name := hiddenVM
 		if readVMs {
 			name = i18n.T(ctx, "common.shared_plugin_nodes.virtual_model", vm.Name())
 		}
 		graphs = append(graphs, model.NamedGraph{Name: name, Graph: vm.Graph()})
 	}
 	for _, mw := range mws {
-		name := i18n.T(ctx, "common.shared_plugin_nodes.hidden_middleware")
+		name := hiddenMW
 		if readMWs {
 			name = i18n.T(ctx, "common.shared_plugin_nodes.middleware", mw.Name())
 		}
 		graphs = append(graphs, model.NamedGraph{Name: name, Graph: mw.Graph()})
 	}
-	return model.SharedPluginPlacements(graphs)
+	// A conflict between pipelines the member may read none of is left out:
+	// they can neither tell them apart nor follow the procedure the report
+	// gives.
+	return slices.DeleteFunc(model.SharedPluginPlacements(graphs), func(s model.SharedPluginPlacement) bool {
+		return !slices.ContainsFunc(s.Pipelines, func(name string) bool { return name != hiddenVM && name != hiddenMW })
+	})
 }
