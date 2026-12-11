@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"log/slog"
 	"strconv"
 
 	"github.com/bornholm/genai/llm"
@@ -134,12 +135,26 @@ func (c *ToolLoopClient) allKnown(calls []llm.ToolCall) bool {
 	return true
 }
 
-func mergeTools(requested []llm.Tool, own []llm.Tool) []llm.Tool {
+func mergeTools(ctx context.Context, requested []llm.Tool, own []llm.Tool) []llm.Tool {
 	if len(own) == 0 {
 		return requested
 	}
+	owned := make(map[string]bool, len(own))
+	for _, t := range own {
+		owned[t.Name()] = true
+	}
 	merged := make([]llm.Tool, 0, len(requested)+len(own))
-	merged = append(merged, requested...)
+	for _, t := range requested {
+		// A tool of the client named like one of the pipeline is dropped:
+		// the loop runs every call of that name itself, so the client would
+		// never receive one, and the model would see the name twice (#300).
+		if owned[t.Name()] {
+			slog.WarnContext(ctx, "pipeline: a tool of the request is named like a tool of the pipeline, the pipeline's is kept",
+				slog.String("tool", t.Name()))
+			continue
+		}
+		merged = append(merged, t)
+	}
 	merged = append(merged, own...)
 	return merged
 }
@@ -162,7 +177,7 @@ func toolChoiceFuncs(opts *llm.ChatCompletionOptions, tools []llm.Tool) []llm.Ch
 func (c *ToolLoopClient) ChatCompletion(ctx context.Context, funcs ...llm.ChatCompletionOptionFunc) (llm.ChatCompletionResponse, error) {
 	opts := llm.NewChatCompletionOptions(funcs...)
 	messages := opts.Messages
-	tools := mergeTools(opts.Tools, c.tools)
+	tools := mergeTools(ctx, opts.Tools, c.tools)
 
 	prefetched, err := c.prefetchConversationTools(ctx, messages)
 	if err != nil {
@@ -278,7 +293,7 @@ func executeToolCallResilient(ctx context.Context, tc llm.ToolCall, tools []llm.
 func (c *ToolLoopClient) ChatCompletionStream(ctx context.Context, funcs ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
 	opts := llm.NewChatCompletionOptions(funcs...)
 	messages := opts.Messages
-	tools := mergeTools(opts.Tools, c.tools)
+	tools := mergeTools(ctx, opts.Tools, c.tools)
 
 	outCh := make(chan llm.StreamChunk, 8)
 

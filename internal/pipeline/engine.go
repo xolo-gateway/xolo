@@ -78,6 +78,7 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 	vc := newValueContext()
 	var executed []ExecutedNode
 	var tools []llm.Tool
+	toolNodes := map[string]string{}
 	var decorators []func(llm.Client) llm.Client
 	currentMessagesJSON := ec.MessagesJSON
 
@@ -136,6 +137,11 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 			currentMessagesJSON = msgs
 		}
 
+		for _, tool := range result.Tools {
+			if err := addTool(toolNodes, tool.Name(), node.ID); err != nil {
+				return nil, err
+			}
+		}
 		if len(result.Tools) > 0 {
 			tools = append(tools, result.Tools...)
 		}
@@ -170,6 +176,24 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 	}
 
 	return nil, errors.New("pipeline graph has no terminal model node")
+}
+
+// addTool records that node exposes the tool name, and refuses a name a
+// node of the graph already exposes (#300): the model would receive the
+// definition twice, which some providers refuse, and its calls would run
+// whichever tool the loop finds first. The error names the nodes, so that
+// the operator sees on the first request which tool providers to rename, the
+// toolPrefix of an MCP Bridge node for instance.
+func addTool(toolNodes map[string]string, name, node string) error {
+	other, taken := toolNodes[name]
+	if !taken {
+		toolNodes[name] = node
+		return nil
+	}
+	if other == node {
+		return errors.Errorf("node %s exposes the tool %q twice; tool names must be unique in a pipeline", node, name)
+	}
+	return errors.Errorf("nodes %s and %s both expose the tool %q; tool names must be unique in a pipeline, give the tools of one of them other names (the toolPrefix of an MCP Bridge node)", other, node, name)
 }
 
 // pendingBlockNode returns the ID of the first block node among the nodes
