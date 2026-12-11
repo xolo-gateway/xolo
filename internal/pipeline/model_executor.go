@@ -203,9 +203,8 @@ func (e *ModelExecutor) Backward(ctx context.Context, in BackwardInput) (*Backwa
 // picks them up as the running messages) and its executed nodes (so their
 // backward/post-response pass runs as part of the parent execution), and the
 // names of the tools it exposes (so the parent refuses a name both expose).
-// Without
-// this, message-modifying plugins (e.g. pseudonymization) buried in a wrapped
-// virtual model would be silently dropped.
+// Without the messages, message-modifying plugins (e.g. pseudonymization)
+// buried in a wrapped virtual model would be silently dropped.
 func nestedForwardResult(sub *ForwardExecution) *ForwardResult {
 	out := map[string]interface{}{"response": ""}
 	if sub.FinalMessagesJSON != "" {
