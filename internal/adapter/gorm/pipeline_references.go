@@ -226,7 +226,8 @@ func trackingPipelineDeletion(kind, id string) func(*mutationRecorder) error {
 // organization, FOR KEY SHARE, and returns those found: a deletion waits for
 // the writer, or the writer finds the row gone. The rows are locked one by
 // one in id order: a single statement locks them in the order of its scan,
-// whatever its ORDER BY.
+// whatever its ORDER BY. That is one statement per pipeline the write names,
+// bounded by what one team or middleware references.
 func lockReferenced(db *gorm.DB, table, orgID string, ids []string) (map[string]bool, error) {
 	found := map[string]bool{}
 	if len(ids) == 0 {
@@ -339,7 +340,8 @@ func heldVirtualTargets(raw string, wanted []string) []string {
 	}
 	var held []string
 	for _, id := range wanted {
-		if strings.Contains(raw, id) {
+		// The id as a JSON string, so that "vm-1" does not hold "vm-10".
+		if strings.Contains(raw, `"`+id+`"`) {
 			held = append(held, id)
 		}
 	}

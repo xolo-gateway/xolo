@@ -60,10 +60,10 @@ func (s *Store) CreateTeam(ctx context.Context, team model.Team) error {
 func (s *Store) SaveTeam(ctx context.Context, team model.Team) error {
 	return s.recorded(ctx, trackingTeam(team.ID()), func(ctx context.Context, db *gorm.DB) error {
 		row := fromTeam(team)
-		// The wanted middlewares are locked FOR KEY SHARE, then the attached
-		// ones FOR NO KEY UPDATE, each set in id order: KEY SHARE conflicts
-		// with neither, and two saves of the team lock the attached ones
-		// in the same order.
+		// The wanted middlewares are locked FOR KEY SHARE, one by one in id
+		// order, then the attached ones FOR NO KEY UPDATE: KEY SHARE
+		// conflicts with neither, and two saves of the team serialize on its
+		// row, a deadlock between their multi-row locks being replayed.
 		if err := lockTeamReferences(db, row); err != nil {
 			return err
 		}
@@ -171,8 +171,10 @@ func refuseSoleHeldMiddlewares(db *gorm.DB, teamID string, ids []string) error {
 	return nil
 }
 
-// lockTeamMiddlewares locks the middlewares attached to the team, in id order,
-// until the end of the transaction. Every write that detaches a middleware
+// lockTeamMiddlewares locks the middlewares attached to the team until the
+// end of the transaction, in one statement whose acquisitions follow its scan
+// rather than its ORDER BY: a deadlock with another multi-row lock is
+// detected by PostgreSQL and replayed (40P01 is retryable). Every write that detaches a middleware
 // from a team takes it first, so that refuseSoleHeldMiddlewares sees the
 // attachments a concurrent detach removed: without it, two teams sharing a
 // middleware detaching it at once would both pass, and leave it running for the
