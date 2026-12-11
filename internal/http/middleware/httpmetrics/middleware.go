@@ -40,6 +40,17 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
+// Flush forwards to the wrapped writer: without it, the flushes of the
+// wrappers below are dropped and a streamed completion reaches the client
+// only once its buffers fill or the handler returns.
+func (r *statusRecorder) Flush() {
+	if f, ok := r.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
 // Middleware enregistre les métriques HTTP (total, durée, in-flight) pour chaque requête.
 func Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
