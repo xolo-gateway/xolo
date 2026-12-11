@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"reflect"
 	"sync"
 	"time"
@@ -123,36 +124,37 @@ func (r *OrgModelRouter) ResolveModel(ctx context.Context, req *genaiProxy.Proxy
 
 	tokenOrgID := OrgIDFromMeta(req.Metadata)
 	if tokenOrgID == "" {
-		return nil, "", errors.New("no org ID in request context; use an API key scoped to an organization")
+		return nil, "", &genaiProxy.APIError{StatusCode: http.StatusForbidden, Type: "permission_error",
+			Message: "This API key is not scoped to an organization: use a key of the organization the model belongs to.", Code: "organization_required"}
 	}
 
 	orgSlug, proxyName, err := parseQualifiedModelName(req.Model)
 	if err != nil {
-		return nil, "", errors.Errorf("invalid model name %q: expected format \"<org-slug>/<model-name>\"", req.Model)
+		return nil, "", genaiProxy.NewBadRequestError(fmt.Sprintf("invalid model name %q: expected format \"<org-slug>/<model-name>\"", req.Model))
 	}
 
 	org, err := r.orgStore.GetOrgBySlug(ctx, httpCtx.TenantID(ctx), orgSlug)
 	if err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			return nil, "", errors.Errorf("model '%s' not available in your organization", req.Model)
+			return nil, "", modelNotFound(req.Model)
 		}
 		return nil, "", errors.WithStack(err)
 	}
 	// A suspended or deleted organization serves nothing, platform admins
 	// included.
 	if !org.Active() {
-		return nil, "", errors.Errorf("model '%s' not available in your organization", req.Model)
+		return nil, "", modelNotFound(req.Model)
 	}
 
 	// The token must be scoped to the same organization as the requested model.
 	if org.ID() != tokenOrgID {
-		return nil, "", errors.Errorf("model '%s' not available in your organization", req.Model)
+		return nil, "", modelNotFound(req.Model)
 	}
 
 	llmModel, err := r.providerStore.GetLLMModelByProxyName(ctx, org.ID(), proxyName)
 	if err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			return nil, "", errors.Errorf("model '%s' not available in your organization", req.Model)
+			return nil, "", modelNotFound(req.Model)
 		}
 		return nil, "", errors.WithStack(err)
 	}
@@ -165,7 +167,7 @@ func (r *OrgModelRouter) ResolveModel(ctx context.Context, req *genaiProxy.Proxy
 		return nil, "", errors.WithStack(err)
 	}
 	if !perms.CanUseModel(string(TeamIDFromMeta(req.Metadata)), string(llmModel.ID()), rbac.ModelKindLLM) {
-		return nil, "", errors.Errorf("model '%s' not available in your organization", req.Model)
+		return nil, "", modelNotFound(req.Model)
 	}
 
 	p, err := r.providerStore.GetProviderByID(ctx, llmModel.ProviderID())

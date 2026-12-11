@@ -75,3 +75,34 @@ func TestApplicationToken_ListsOrgModels(t *testing.T) {
 		t.Fatalf("expected at least one 'acme/...' model in the catalogue, got %v", body.Data)
 	}
 }
+
+// TestUnusableModelIsNotFound is the regression test for #277: a model the
+// caller can not use, whether unknown or of another organization, answered
+// 500 "could not resolve the model", which clients retry as a gateway
+// failure. It answers one and the same 404 in the OpenAI shape, and a
+// malformed name a 400.
+func TestUnusableModelIsNotFound(t *testing.T) {
+	for _, name := range []string{"acme/e2e-nosuch", "globex/claude-sonnet"} {
+		res := chat(t, tokenAlice, name, "hi")
+		if res.Status != http.StatusNotFound {
+			t.Fatalf("%s: status = %d, want 404; body = %s", name, res.Status, res.Body)
+		}
+		var body struct {
+			Error struct {
+				Type    string `json:"type"`
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(res.Body), &body); err != nil {
+			t.Fatalf("%s: decode %s: %v", name, res.Body, err)
+		}
+		if body.Error.Type != "invalid_request_error" || body.Error.Code != "model_not_found" ||
+			body.Error.Message != "The model `"+name+"` does not exist or you do not have access to it." {
+			t.Errorf("%s: error = %+v", name, body.Error)
+		}
+	}
+	if res := chat(t, tokenAlice, "e2e-fast", "hi"); res.Status != http.StatusBadRequest {
+		t.Errorf("malformed name: status = %d, want 400; body = %s", res.Status, res.Body)
+	}
+}

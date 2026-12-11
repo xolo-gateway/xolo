@@ -536,7 +536,7 @@ func (a *PipelineHookAdapter) assertTargetAccess(ctx context.Context, req *genai
 	if perms.CanUseModel(string(TeamIDFromMeta(req.Metadata)), ref.ID, rbac.ModelKindLLM) {
 		return nil
 	}
-	return virtualModelForbidden(req.Model)
+	return modelNotFoundResult(req.Model)
 }
 
 // buildMiddlewareEC constructs the ExecutionContext for a middleware chain run.
@@ -663,7 +663,7 @@ func (a *PipelineHookAdapter) ListModels(ctx context.Context) ([]genaiProxy.Mode
 }
 
 // assertVirtualModelAccess enforces RBAC for virtual model usage. It returns a
-// 403 HookResult when access is denied, or nil when allowed. org is nil for
+// 404 HookResult when access is denied, as for an unknown model, or nil when allowed. org is nil for
 // personal virtual models, in which case the token's org scope is used.
 func (a *PipelineHookAdapter) assertVirtualModelAccess(ctx context.Context, req *genaiProxy.ProxyRequest, org model.Organization, vm model.VirtualModel) *genaiProxy.HookResult {
 	isPersonal := org == nil
@@ -679,7 +679,7 @@ func (a *PipelineHookAdapter) assertVirtualModelAccess(ctx context.Context, req 
 	}
 
 	if permOrgID == "" {
-		return virtualModelForbidden(req.Model)
+		return modelNotFoundResult(req.Model)
 	}
 
 	perms, err := httpCtx.ResolvePermissions(ctx, permOrgID)
@@ -707,21 +707,7 @@ func (a *PipelineHookAdapter) assertVirtualModelAccess(ctx context.Context, req 
 		return nil
 	}
 
-	return virtualModelForbidden(req.Model)
-}
-
-// virtualModelForbidden builds a 403 response that does not leak model existence.
-func virtualModelForbidden(modelName string) *genaiProxy.HookResult {
-	return &genaiProxy.HookResult{
-		Response: &genaiProxy.ProxyResponse{
-			StatusCode: http.StatusForbidden,
-			Body: map[string]any{"error": map[string]any{
-				"type":    "permission_error",
-				"message": "model '" + modelName + "' not available in your organization",
-				"code":    "model_forbidden",
-			}},
-		},
-	}
+	return modelNotFoundResult(req.Model)
 }
 
 // lookupVirtualModel resolves the org and virtual model from a qualified model name.

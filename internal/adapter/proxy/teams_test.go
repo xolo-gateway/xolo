@@ -214,6 +214,9 @@ func (s teamsPVMStore) ListPersonalVirtualModels(context.Context, model.UserID) 
 func errorCode(t *testing.T, result *genaiProxy.HookResult) string {
 	t.Helper()
 	require.NotNil(t, result, "expected the request to be refused")
+	if body, ok := result.Response.Body.(genaiProxy.ErrorResponse); ok {
+		return body.Error.Code
+	}
 	body, _ := result.Response.Body.(map[string]any)
 	payload, _ := body["error"].(map[string]any)
 	code, _ := payload["code"].(string)
@@ -282,7 +285,9 @@ func TestTeamScopeRefusesAModelTheTeamDoesNotGrant(t *testing.T) {
 
 	result, err := w.hook().PreRequest(w.ctx(nil, []model.Team{legal}, nil), w.request("acme/legal/mistral"))
 	require.NoError(t, err)
-	require.Equal(t, "model_forbidden", errorCode(t, result))
+	// The same answer as an unknown model: nothing says the model exists.
+	require.Equal(t, "model_not_found", errorCode(t, result))
+	require.Equal(t, http.StatusNotFound, result.Response.StatusCode)
 }
 
 func TestTeamScopeShortNameWithASinglePath(t *testing.T) {
@@ -845,4 +850,32 @@ func TestPipelineRejectionIsRecordedWithItsGraph(t *testing.T) {
 	require.Equal(t, model.TraceSpanRejected, block.Status)
 	want := model.PipelineGraphRef{Kind: model.PipelineGraphPersonalVM, ID: string(pvm.ID())}
 	require.Equal(t, want.String(), block.Attributes[model.TraceAttributeGraph])
+}
+
+// TestRouterRefusesAsClientErrors answers the models the router refuses with
+// client errors genai passes through, instead of a 500 (#277): an unusable
+// model, whether unknown, of another organization or not granted, gets one
+// and the same 404, a malformed name a 400.
+func TestRouterRefusesAsClientErrors(t *testing.T) {
+	w := newTeamsWorld(t)
+	w.addTeam("legal", "gpt")
+	router := NewOrgModelRouter(teamsProviderStore{w: w}, teamsOrgStore{w: w}, teamsTestSecretKey)
+
+	refusal := func(ctx context.Context, name string) *genaiProxy.APIError {
+		t.Helper()
+		_, _, err := router.ResolveModel(ctx, w.request(name))
+		var apiErr *genaiProxy.APIError
+		require.ErrorAs(t, err, &apiErr, name)
+		return apiErr
+	}
+	notGranted := w.ctx(nil, nil, nil)
+	for _, name := range []string{"acme/nosuch", "other/gpt", "acme/gpt"} {
+		got := refusal(notGranted, name)
+		require.Equal(t, http.StatusNotFound, got.StatusCode, name)
+		require.Equal(t, "model_not_found", got.Code, name)
+		require.Equal(t, "The model `"+name+"` does not exist or you do not have access to it.", got.Message, name)
+	}
+	got := refusal(notGranted, "gpt")
+	require.Equal(t, http.StatusBadRequest, got.StatusCode)
+	require.Equal(t, "invalid_request_error", got.Type)
 }
