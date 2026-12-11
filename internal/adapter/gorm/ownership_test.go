@@ -317,3 +317,46 @@ func TestOwnershipProviderKeys(t *testing.T) {
 		require.Len(t, stored.ExtraAPIKeys(), 1)
 	})
 }
+
+// TestOwnershipPipelineSecrets refuses, in the store itself, a change of the
+// plugin node secrets of a virtual model or a middleware alone to an
+// authority that does not own its family, though no projection changes.
+func TestOwnershipPipelineSecrets(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		base := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, base)
+		graph := &model.PipelineGraph{Nodes: []model.PipelineNode{{ID: "guard", Type: model.NodeTypePlugin, Data: []byte(`{"pluginName":"guard"}`)}}}
+		vm := model.NewVirtualModel(fixture.org, "router", "")
+		vm.SetGraph(graph)
+		require.NoError(t, base.CreateVirtualModel(ctx, vm))
+		mw := model.NewMiddleware(fixture.org, "filter", "")
+		mw.SetGraph(&model.PipelineGraph{Nodes: []model.PipelineNode{{ID: "filter", Type: model.NodeTypePlugin, Data: []byte(`{"pluginName":"guard"}`)}}})
+		require.NoError(t, base.CreateMiddleware(ctx, mw))
+
+		for name, tc := range map[string]struct {
+			family string
+			node   string
+			save   func(port.ProvisioningTx) error
+		}{
+			"virtual model": {model.FamilyVirtualModel, "guard", func(tx port.ProvisioningTx) error { return tx.SaveVirtualModel(ctx, vm) }},
+			"middleware":    {model.FamilyMiddleware, "filter", func(tx port.ProvisioningTx) error { return tx.SaveMiddleware(ctx, mw) }},
+		} {
+			store := ownedStore(t, db, model.OwnershipPolicy{tc.family: model.OwnerControlPlane})
+			rotate := func(ctx context.Context, value string) error {
+				return store.WithProvisioningTransaction(ctx, func(tx port.ProvisioningTx) error {
+					if err := tc.save(tx); err != nil {
+						return err
+					}
+					return tx.SetSecret(ctx, string(fixture.org), "guard", tc.node, "token", value)
+				})
+			}
+			require.ErrorIs(t, rotate(ctx, "rotated"), port.ErrOwnershipDenied, name)
+			_, found, err := store.GetSecret(ctx, string(fixture.org), "guard", tc.node, "token")
+			require.NoError(t, err)
+			require.False(t, found, "%s: a refused write leaves no secret", name)
+			require.NoError(t, rotate(controlPlane(ctx), "rotated"), "%s: the owner writes the secret", name)
+			require.NoError(t, rotate(ctx, "rotated"), "%s: a replay changes nothing", name)
+		}
+	})
+}

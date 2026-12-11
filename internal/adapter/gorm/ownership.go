@@ -227,28 +227,33 @@ func equalButLocale(a, b map[string]json.RawMessage) bool {
 	return maps.EqualFunc(a, b, func(x, y json.RawMessage) bool { return bytes.Equal(x, y) })
 }
 
-// secretFingerprints lists, per resource kind, the snapshot fields holding a
-// fingerprint of secrets the representation leaves out.
-var secretFingerprints = map[string][]string{
-	"provider":               {"api_key_fingerprint", "api_keys_fingerprint"},
-	"virtual_model":          {"secrets_fingerprint"},
-	"middleware":             {"secrets_fingerprint"},
-	"personal_virtual_model": {"secrets_fingerprint"},
+// secretFingerprints lists, per resource kind, the family it belongs to and
+// the snapshot fields holding a fingerprint of secrets its representation
+// leaves out. Personal virtual models are left out: their family is outside
+// the ownership policy.
+var secretFingerprints = map[string]struct {
+	family string
+	fields []string
+}{
+	"provider":      {model.FamilyProvider, []string{"api_key_fingerprint", "api_keys_fingerprint"}},
+	"virtual_model": {model.FamilyVirtualModel, []string{"secrets_fingerprint"}},
+	"middleware":    {model.FamilyMiddleware, []string{"secrets_fingerprint"}},
 }
 
 // authorizeSecrets checks the write authority of the resources whose secrets
 // a transaction changes. A change of secret alone, such as the rotation of a
 // provider key, changes no projection, so authorizeProjections never sees
 // it; it is a write to the family all the same (#170). A resource created or
-// removed changes its projection, and is checked there.
+// removed changes its projection, and is checked there. Only a write the
+// policy would refuse reads the resource again.
 func authorizeSecrets(ctx context.Context, db *gorm.DB, ownership model.OwnershipPolicy, before map[mutationKey][]byte, keys []mutationKey) error {
 	if ownership == nil {
 		return nil
 	}
 	authority := model.WriteAuthority(ctx)
 	for _, key := range keys {
-		fields, ok := secretFingerprints[key.kind]
-		if !ok {
+		secrets, ok := secretFingerprints[key.kind]
+		if !ok || ownership.Allows(secrets.family, authority) {
 			continue
 		}
 		old, err := decodeSnapshot(before[key])
@@ -269,18 +274,11 @@ func authorizeSecrets(ctx context.Context, db *gorm.DB, ownership model.Ownershi
 		if current == nil {
 			continue
 		}
-		changed := false
-		for _, field := range fields {
-			changed = changed || old.str(field) != current.str(field)
+		for _, field := range secrets.fields {
+			if old.str(field) != current.str(field) {
+				return errors.Wrapf(port.ErrOwnershipDenied, "%s", secrets.family)
+			}
 		}
-		if !changed {
-			continue
-		}
-		id, ok := projectionIdentity(key, current)
-		if !ok || ownership.Allows(id.family, authority) {
-			continue
-		}
-		return errors.Wrapf(port.ErrOwnershipDenied, "%s", id.family)
 	}
 	return nil
 }

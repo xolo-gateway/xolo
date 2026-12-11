@@ -397,8 +397,9 @@ func (s *ProvisioningService) PutPipelineNode(ctx context.Context, scope model.C
 		if err != nil {
 			return err
 		}
-		// A change of secret alone changes no projection, so the store does
-		// not check the write authority of the family: it is checked here.
+		// A change of secret alone changes no projection: the store checks
+		// the write authority of the family on the fingerprint of the
+		// secrets (#170), and it is checked here too, before any write.
 		if len(writes) > 0 && !tx.OwnershipPolicy().Allows(scope.Family, model.WriteAuthority(ctx)) {
 			return errors.Wrapf(port.ErrOwnershipDenied, "%s", scope.Family)
 		}

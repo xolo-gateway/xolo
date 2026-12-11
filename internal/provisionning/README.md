@@ -651,8 +651,10 @@ only where shown.
   same: an authority that does not own providers (`XOLO_OWNERSHIP`) can not
   rotate a key, here nor in the web UI, the provider's own or one of the
   other keys the web UI holds for it (`403 ownership_denied`); writing the
-  same key again stays accepted. The same check applies to the plugin node
-  secrets of a pipeline its write changes.
+  same key again stays accepted. The same check applies when a write of a
+  virtual model or a middleware changes the secrets of its plugin nodes; the
+  secrets a plugin stores itself at runtime, through the host service, are
+  not checked.
 - **Deletions are immediate**: `DELETE …/{key}` answers `204`, with an
   optional `If-Match`, and publishes `<family>.deleted.v1`. Deleting a missing
   resource, or one of another organization, changes nothing, unless `If-Match`
