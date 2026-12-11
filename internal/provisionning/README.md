@@ -752,8 +752,13 @@ their `PUT` or node by node:
   `middleware.updated.v1` in the same commit. When one of them belongs to
   another write authority (`XOLO_OWNERSHIP`), the deletion is refused as a
   whole (`403 ownership_denied`) rather than rewriting it: its owner removes
-  the reference first. Migration `202612110001` removes the references
-  deleted pipelines left before, and publishes the same events.
+  the reference first. Only the middlewares of the virtual model's
+  organization are searched, and they are locked before their targets are
+  rewritten. A write that adds a reference while the pipeline is being
+  deleted, having checked it before the deletion committed, can still leave
+  one behind: like the former leftovers, it matches nothing at runtime.
+  Migration `202612110001` removes the references deleted pipelines left
+  before, and publishes the same events.
 - Known limits: the web UI import gives a bundle's plugin nodes new IDs when
   another pipeline holds theirs (#165). A `graph` that does not decode answers
   `400` here as on the internal API, a graph that decodes but is refused

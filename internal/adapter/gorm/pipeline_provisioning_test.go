@@ -1,8 +1,11 @@
 package gorm_test
 
 import (
+	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -390,5 +393,34 @@ func TestPipelineReferencesMigration(t *testing.T) {
 		require.NoError(t, db.Transaction(func(tx *gormpkg.DB) error { return xologorm.MigratePipelineReferences(tx) }))
 		events, _ = feedSince(t, store, cursor)
 		require.Len(t, events, 2)
+	})
+}
+
+// TestPipelineConcurrentDeletionTargets deletes two virtual models a
+// middleware targets at once: neither rewrite of its targets restores the
+// other's.
+func TestPipelineConcurrentDeletionTargets(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, store)
+		for i := range 10 {
+			first := model.NewVirtualModel(fixture.org, "first-"+strconv.Itoa(i), "")
+			second := model.NewVirtualModel(fixture.org, "second-"+strconv.Itoa(i), "")
+			require.NoError(t, store.CreateVirtualModel(ctx, first))
+			require.NoError(t, store.CreateVirtualModel(ctx, second))
+			mw := model.NewMiddleware(fixture.org, "guard-"+strconv.Itoa(i), "")
+			mw.SetTargets([]model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: string(first.ID())}, {Kind: model.ModelRefKindVirtual, ID: string(second.ID())}})
+			require.NoError(t, store.CreateMiddleware(ctx, mw))
+
+			var wg sync.WaitGroup
+			for _, vm := range []model.VirtualModel{first, second} {
+				wg.Go(func() { require.NoError(t, store.DeleteVirtualModel(context.Background(), vm.ID())) })
+			}
+			wg.Wait()
+			got, err := store.GetMiddlewareByID(ctx, mw.ID())
+			require.NoError(t, err)
+			require.Empty(t, got.Targets())
+		}
 	})
 }

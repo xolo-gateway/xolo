@@ -60,7 +60,7 @@ func migratePipelineReferences(tx *gorm.DB) error {
 	for _, id := range existing {
 		exists[id] = true
 	}
-	middlewares, err := middlewaresTargeting(tx, "%"+rbac.ModelKindVirtual+"%", func(id string) bool { return !exists[id] })
+	middlewares, err := middlewaresTargeting(tx.Model(&Middleware{}).Where("targets_json LIKE ?", "%"+rbac.ModelKindVirtual+"%"), func(id string) bool { return !exists[id] })
 	if err != nil {
 		return err
 	}

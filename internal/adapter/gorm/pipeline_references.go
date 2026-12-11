@@ -8,6 +8,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // The rows designating a virtual model or a middleware go with it (#164):
@@ -40,13 +41,14 @@ type targetingMiddleware struct {
 	kept []model.ModelRef
 }
 
-// middlewaresTargeting returns the middlewares whose targets name a virtual
-// model drop reports true for, with the targets left once those are removed.
-// Only the rows mentioning a virtual target are decoded; a row that does not
-// decode is left alone, as the runtime ignores it.
-func middlewaresTargeting(db *gorm.DB, like string, drop func(id string) bool) ([]targetingMiddleware, error) {
+// middlewaresTargeting returns the middlewares selected by query whose
+// targets name a virtual model drop reports true for, with the targets left
+// once those are removed. Only the rows mentioning a virtual target are
+// decoded; a row that does not decode is left alone, as the runtime ignores
+// it.
+func middlewaresTargeting(query *gorm.DB, drop func(id string) bool) ([]targetingMiddleware, error) {
 	var rows []Middleware
-	if err := db.Model(&Middleware{}).Select("id", "targets_json").Where("targets_json LIKE ?", like).Order("id").Find(&rows).Error; err != nil {
+	if err := query.Select("id", "targets_json").Order("id").Find(&rows).Error; err != nil {
 		return nil, errors.WithStack(err)
 	}
 	var found []targetingMiddleware
@@ -65,10 +67,29 @@ func middlewaresTargeting(db *gorm.DB, like string, drop func(id string) bool) (
 	return found, nil
 }
 
-// middlewaresTargetingVirtualModel returns the middlewares whose targets
-// name the virtual model.
+// middlewaresTargetingVirtualModel returns the middlewares of the virtual
+// model's organization whose targets name it, the only ones a target may
+// name.
+//
+// On PostgreSQL the rows are locked, in id order, until the end of the
+// transaction, before they are read: the targets are rewritten from what is
+// read here, and two deletions of virtual models a middleware targets would
+// otherwise both rewrite them from the same value, the second one restoring
+// the target the first one removed. SQLite needs no lock, as for
+// lockTeamMiddlewares.
 func middlewaresTargetingVirtualModel(db *gorm.DB, id string) ([]targetingMiddleware, error) {
-	return middlewaresTargeting(db, "%"+id+"%", func(target string) bool { return target == id })
+	var orgs []string
+	if err := db.Model(&VirtualModel{}).Where("id = ?", id).Pluck("org_id", &orgs).Error; err != nil {
+		return nil, errors.WithStack(err)
+	}
+	if len(orgs) == 0 {
+		return nil, nil
+	}
+	query := db.Model(&Middleware{}).Where("org_id = ? AND targets_json LIKE ?", orgs[0], "%"+id+"%")
+	if isPostgres(db) {
+		query = query.Clauses(clause.Locking{Strength: "NO KEY UPDATE"})
+	}
+	return middlewaresTargeting(query, func(target string) bool { return target == id })
 }
 
 // setMiddlewareTargets stores the targets a middleware keeps.
