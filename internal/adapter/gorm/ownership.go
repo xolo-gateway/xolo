@@ -226,3 +226,61 @@ func equalButLocale(a, b map[string]json.RawMessage) bool {
 	delete(b, "locale")
 	return maps.EqualFunc(a, b, func(x, y json.RawMessage) bool { return bytes.Equal(x, y) })
 }
+
+// secretFingerprints lists, per resource kind, the snapshot fields holding a
+// fingerprint of secrets the representation leaves out.
+var secretFingerprints = map[string][]string{
+	"provider":               {"api_key_fingerprint", "api_keys_fingerprint"},
+	"virtual_model":          {"secrets_fingerprint"},
+	"middleware":             {"secrets_fingerprint"},
+	"personal_virtual_model": {"secrets_fingerprint"},
+}
+
+// authorizeSecrets checks the write authority of the resources whose secrets
+// a transaction changes. A change of secret alone, such as the rotation of a
+// provider key, changes no projection, so authorizeProjections never sees
+// it; it is a write to the family all the same (#170). A resource created or
+// removed changes its projection, and is checked there.
+func authorizeSecrets(ctx context.Context, db *gorm.DB, ownership model.OwnershipPolicy, before map[mutationKey][]byte, keys []mutationKey) error {
+	if ownership == nil {
+		return nil
+	}
+	authority := model.WriteAuthority(ctx)
+	for _, key := range keys {
+		fields, ok := secretFingerprints[key.kind]
+		if !ok {
+			continue
+		}
+		old, err := decodeSnapshot(before[key])
+		if err != nil {
+			return err
+		}
+		if old == nil {
+			continue
+		}
+		raw, err := mutationSnapshot(db, key)
+		if err != nil {
+			return err
+		}
+		current, err := decodeSnapshot(raw)
+		if err != nil {
+			return err
+		}
+		if current == nil {
+			continue
+		}
+		changed := false
+		for _, field := range fields {
+			changed = changed || old.str(field) != current.str(field)
+		}
+		if !changed {
+			continue
+		}
+		id, ok := projectionIdentity(key, current)
+		if !ok || ownership.Allows(id.family, authority) {
+			continue
+		}
+		return errors.Wrapf(port.ErrOwnershipDenied, "%s", id.family)
+	}
+	return nil
+}

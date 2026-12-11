@@ -281,3 +281,39 @@ func TestManagedSignIn(t *testing.T) {
 		require.ErrorIs(t, store.SaveUser(model.WithSignInAccount(ctx, root.ID()), next), port.ErrOwnershipDenied)
 	})
 }
+
+// TestOwnershipProviderKeys refuses the rotation of a provider key, its own
+// or one of its pool, to an authority that does not own providers, though
+// the representation leaves the keys out (#170). Writing the same keys
+// again stays accepted, and the owner rotates them.
+func TestOwnershipProviderKeys(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		base := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, base)
+		provider := model.NewProvider(fixture.org, "OpenAI", "openai", "https://llm.example.test/v1", "ciphertext", "EUR")
+		require.NoError(t, base.CreateProvider(ctx, provider))
+		store := ownedStore(t, db, model.OwnershipPolicy{model.FamilyProvider: model.OwnerControlPlane})
+
+		withKey := func(key string, pool ...model.ProviderKey) *model.BaseProvider {
+			p := model.NewProvider(fixture.org, "OpenAI", "openai", "https://llm.example.test/v1", key, "EUR")
+			p.SetID(provider.ID())
+			p.SetExtraAPIKeys(pool)
+			return p
+		}
+		require.ErrorIs(t, store.SaveProvider(ctx, withKey("rotated")), port.ErrOwnershipDenied, "the provider's own key")
+		pool := []model.ProviderKey{{ID: "k1", Label: "spare", APIKey: "spare-ciphertext"}}
+		require.ErrorIs(t, store.SaveProvider(ctx, withKey("ciphertext", pool...)), port.ErrOwnershipDenied, "a key of its pool")
+		stored, err := store.GetProviderByID(ctx, provider.ID())
+		require.NoError(t, err)
+		require.Equal(t, "ciphertext", stored.APIKey())
+		require.Empty(t, stored.ExtraAPIKeys())
+
+		require.NoError(t, store.SaveProvider(ctx, withKey("ciphertext")), "a replay changes nothing")
+		require.NoError(t, store.SaveProvider(controlPlane(ctx), withKey("rotated", pool...)), "the owner rotates the keys")
+		stored, err = store.GetProviderByID(ctx, provider.ID())
+		require.NoError(t, err)
+		require.Equal(t, "rotated", stored.APIKey())
+		require.Len(t, stored.ExtraAPIKeys(), 1)
+	})
+}

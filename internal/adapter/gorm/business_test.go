@@ -316,10 +316,11 @@ func TestBusinessSecrets(t *testing.T) {
 			texts = append(texts, values...)
 		}
 		all := strings.Join(texts, "\n")
-		for _, secret := range []string{"sk-first-secret", "sk-second-secret", firstCiphertext, stored.APIKey(), "api_key\"", "encrypted-member-2", "api_keys"} {
+		for _, secret := range []string{"sk-first-secret", "sk-second-secret", firstCiphertext, stored.APIKey(), "api_key\"", "encrypted-member-2", "api_keys\""} {
 			require.NotContains(t, all, secret)
 		}
 		require.Contains(t, all, "api_key_fingerprint")
+		require.Contains(t, all, "api_keys_fingerprint", "a change of the pool is audited by its fingerprint")
 	})
 }
 

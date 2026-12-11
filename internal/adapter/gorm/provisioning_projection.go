@@ -363,6 +363,9 @@ func pendingProjections(db *gorm.DB, before map[mutationKey][]byte, keys []mutat
 // publishProjections publishes the projections of the tracked resources. A
 // transaction that changes no projection never takes the feed lock.
 func publishProjections(ctx context.Context, db *gorm.DB, ownership model.OwnershipPolicy, before map[mutationKey][]byte, keys []mutationKey) error {
+	if err := authorizeSecrets(ctx, db, ownership, before, keys); err != nil {
+		return err
+	}
 	changes, err := pendingProjections(db, before, keys)
 	if err != nil || len(changes) == 0 {
 		return err
