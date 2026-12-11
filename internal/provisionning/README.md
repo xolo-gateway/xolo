@@ -712,7 +712,10 @@ their `PUT` or node by node:
   checked it, is tolerated: refusing it would leave the pipeline unwritable,
   and removing the node prunes the secrets the other pipeline still uses. A
   `PUT` that removes a plugin node, or changes its plugin, removes its
-  secrets; deleting the pipeline removes all of them.
+  secrets; deleting the pipeline removes all of them. A `PUT` carries the
+  whole representation: a body without `graph` stores an empty graph and
+  removes the secrets of every plugin node, unlike the web UI's internal API,
+  which keeps a graph its request leaves out.
 - **Targets** of a middleware are `{"kind":"llm"|"virtual","id"}`, models or
   virtual models of the organization (`404 parent_not_found`), sorted and
   deduplicated; they are kept, but ignored, when `applies_to_all` is set. An
