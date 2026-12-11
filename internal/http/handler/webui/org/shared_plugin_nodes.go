@@ -3,7 +3,6 @@ package org
 import (
 	"context"
 	"log/slog"
-	"slices"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
@@ -69,8 +68,35 @@ func sharedPluginNodes(ctx context.Context, orgID model.OrgID, vms []model.Virtu
 	}
 	// A conflict between pipelines the member may read none of is left out:
 	// they can neither tell them apart nor follow the procedure the report
-	// gives.
-	return slices.DeleteFunc(model.SharedPluginPlacements(graphs), func(s model.SharedPluginPlacement) bool {
-		return !slices.ContainsFunc(s.Pipelines, func(name string) bool { return name != hiddenVM && name != hiddenMW })
-	})
+	// gives. In the others, the hidden pipelines of a kind are counted in one
+	// entry, which tells whether the conflict is resolved as they decrease.
+	var shared []model.SharedPluginPlacement
+	for _, s := range model.SharedPluginPlacements(graphs) {
+		var names []string
+		hidden := map[string]int{}
+		for _, name := range s.Pipelines {
+			if name == hiddenVM || name == hiddenMW {
+				hidden[name]++
+				continue
+			}
+			names = append(names, name)
+		}
+		if len(names) == 0 {
+			continue
+		}
+		for _, kind := range []struct{ label, plural string }{
+			{hiddenVM, "common.shared_plugin_nodes.hidden_virtual_models"},
+			{hiddenMW, "common.shared_plugin_nodes.hidden_middlewares"},
+		} {
+			switch n := hidden[kind.label]; {
+			case n == 1:
+				names = append(names, kind.label)
+			case n > 1:
+				names = append(names, i18n.T(ctx, kind.plural, n))
+			}
+		}
+		s.Pipelines = names
+		shared = append(shared, s)
+	}
+	return shared
 }

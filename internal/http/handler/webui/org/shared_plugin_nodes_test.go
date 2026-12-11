@@ -104,6 +104,14 @@ func TestSharedPluginNodesAcrossVirtualModelsAndMiddlewares(t *testing.T) {
 	if shared := h.sharedPluginNodesWithVirtualModels(ctx, org.ID(), nil); len(shared) != 1 {
 		t.Errorf("expected the conflict reported to a member who may read the middlewares, got %+v", shared)
 	}
+
+	// The hidden pipelines of a kind are counted in one entry.
+	auditVM := model.NewVirtualModel(org.ID(), "auditor", "")
+	auditVM.SetGraph(pluginGraph(t, "deviance-guard", "memory"))
+	shared = h.sharedPluginNodesWithVirtualModels(withPermissions(rbac.PermVirtualModelsRead), org.ID(), []model.VirtualModel{auditVM})
+	if len(shared) != 1 || len(shared[0].Pipelines) != 2 || shared[0].Pipelines[0] != "auditor (modèle virtuel)" || shared[0].Pipelines[1] != "2 middlewares" {
+		t.Errorf("expected the two hidden middlewares counted, got %+v", shared)
+	}
 }
 
 // The family the page did not list failing to list, the report still covers
