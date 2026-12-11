@@ -183,7 +183,10 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 // definition twice, which some providers refuse, and its calls would run
 // whichever tool the loop finds first. The error names the nodes, so that
 // the operator sees on the first request which tool providers to rename, the
-// toolPrefix of an MCP Bridge node for instance.
+// toolPrefix of an MCP Bridge node for instance. A model node resolving a
+// nested pipeline, a virtual model or a middleware chain, exposes the tools
+// of that pipeline: a name both expose would otherwise go to the nested loop,
+// the innermost, and the parent's tool would never run.
 func addTool(toolNodes map[string]string, name, node string) error {
 	other, taken := toolNodes[name]
 	if !taken {
