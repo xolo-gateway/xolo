@@ -141,6 +141,8 @@
   "common.shared_plugin_nodes.item": "Nodo %s del plugin %s: %s",
   "common.shared_plugin_nodes.virtual_model": "%s (modelo virtual)",
   "common.shared_plugin_nodes.middleware": "%s (middleware)",
+  "common.shared_plugin_nodes.hidden_virtual_model": "un modelo virtual",
+  "common.shared_plugin_nodes.hidden_middleware": "un middleware",
   "common.flash.error.name_required": "El nombre es obligatorio.",
   "common.flash.error.team_conflict": "Este nombre empieza por el identificador de un equipo seguido de \"/\": se interpretaría como un modelo de ese equipo. Elija otro nombre.",
   "common.flash.error.invalid_overrides": "La ventana de contexto y la salida máxima deben ser enteros positivos.",

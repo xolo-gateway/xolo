@@ -141,6 +141,8 @@
   "common.shared_plugin_nodes.item": "Node %s of plugin %s: %s",
   "common.shared_plugin_nodes.virtual_model": "%s (virtual model)",
   "common.shared_plugin_nodes.middleware": "%s (middleware)",
+  "common.shared_plugin_nodes.hidden_virtual_model": "a virtual model",
+  "common.shared_plugin_nodes.hidden_middleware": "a middleware",
   "common.flash.error.name_required": "The name is required.",
   "common.flash.error.team_conflict": "This name starts with a team identifier followed by \"/\": it would be read as a model of that team. Choose another name.",
   "common.flash.error.invalid_overrides": "The context window and the maximum output must be positive integers.",

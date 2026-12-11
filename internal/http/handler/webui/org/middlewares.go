@@ -42,7 +42,7 @@ func (h *Handler) getMiddlewaresPage(w http.ResponseWriter, r *http.Request) {
 		Org:               org,
 		Middlewares:       mws,
 		Stats:             h.middlewareStats(ctx, org, mws),
-		SharedPluginNodes: h.sharedPluginNodes(ctx, org.ID(), nil, mws),
+		SharedPluginNodes: h.sharedPluginNodesWithMiddlewares(ctx, org.ID(), mws),
 		Success:           r.URL.Query().Get("success"),
 		Error:             r.URL.Query().Get("error"),
 		AppLayoutVModel: common.AppLayoutVModel{

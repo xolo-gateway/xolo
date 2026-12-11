@@ -63,7 +63,7 @@ func (h *Handler) getVirtualModelsPage(w http.ResponseWriter, r *http.Request) {
 
 	vmodel := component.VirtualModelsPageVModel{
 		SelectedStats:     selectedStats,
-		SharedPluginNodes: h.sharedPluginNodes(ctx, org.ID(), vms, nil),
+		SharedPluginNodes: h.sharedPluginNodesWithVirtualModels(ctx, org.ID(), vms),
 		Org:               org,
 		VirtualModels:     vms,
 		Selected:          selected,
