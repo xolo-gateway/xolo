@@ -135,7 +135,10 @@ func (h *Handler) handlePersonalPipelineModels(w http.ResponseWriter, r *http.Re
 
 	for _, orgID := range orgIDs {
 		org, err := h.orgStore.GetOrgByID(ctx, orgID)
-		if err != nil {
+		// The memberships only hold active organizations; the token's is
+		// read by ID, active or not, and a user token is not refused when its
+		// organization is suspended. The proxy refuses an inactive one.
+		if err != nil || !org.Active() {
 			continue
 		}
 		perms, err := httpCtx.ResolvePermissions(ctx, org.ID())

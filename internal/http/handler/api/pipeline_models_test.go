@@ -147,6 +147,9 @@ func TestPersonalPipelineModelsFollowTheToken(t *testing.T) {
 	research := model.NewTeam(orgA.ID(), "research", "Research", "")
 	sales := model.NewTeam(orgA.ID(), "sales", "Sales", "")
 
+	suspended := model.UpdateOrganization(model.NewOrganization(testTenantID, "initech", "Initech", ""), model.WithOrgActive(false))
+	suspendedModel := model.NewLLMModel(model.NewProviderID(), suspended.ID(), "gpt-4o", "openai/gpt-4o", "", 100, 200)
+
 	app := model.NewUser(testTenantID, model.ApplicationProvider, "app-1", "", "CI", true, "user")
 	human := model.NewUser(testTenantID, "oidc", "human-1", "alice@example.com", "Alice", true, "user")
 
@@ -208,14 +211,25 @@ func TestPersonalPipelineModelsFollowTheToken(t *testing.T) {
 			vm:    string(chargesSales.ID()),
 			want:  []string{"model:acme/gpt-4o", "personal:~/sales-mine"},
 		},
+		{
+			// A user token is not refused when its organization is
+			// suspended, and an owner set (a platform admin) still resolves
+			// there: the picker skips it as the memberships did.
+			name:    "a token of a suspended organization is offered none of its models",
+			user:    human,
+			authn:   &authn.User{Provider: "oidc", Subject: "human-1", OrgID: string(suspended.ID())},
+			orgWide: true,
+			want:    []string{"personal:~/sales-mine"},
+		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			orgStore := &fakeOrgStoreForModels{
 				orgsByID: map[string]model.Organization{
-					string(orgA.ID()): orgA,
-					string(orgB.ID()): orgB,
+					string(orgA.ID()):      orgA,
+					string(orgB.ID()):      orgB,
+					string(suspended.ID()): suspended,
 				},
 				// The application has no membership, like its shadow user.
 				memberships: map[string][]model.Membership{
@@ -224,8 +238,9 @@ func TestPersonalPipelineModelsFollowTheToken(t *testing.T) {
 			}
 			providerStore := &fakeProviderStoreForPicker{fakeProviderStoreForModels{
 				enabledModels: map[string][]model.LLMModel{
-					string(orgA.ID()): {granted, ungranted},
-					string(orgB.ID()): {other},
+					string(orgA.ID()):      {granted, ungranted},
+					string(orgB.ID()):      {other},
+					string(suspended.ID()): {suspendedModel},
 				},
 			}}
 			h := api.NewHandler(providerStore, orgStore,
