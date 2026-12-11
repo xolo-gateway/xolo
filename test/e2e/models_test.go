@@ -75,3 +75,45 @@ func TestApplicationToken_ListsOrgModels(t *testing.T) {
 		t.Fatalf("expected at least one 'acme/...' model in the catalogue, got %v", body.Data)
 	}
 }
+
+// TestApplicationToken_ListsOrgModelsInPersonalPipelinePicker is the
+// regression test for https://github.com/xolo-gateway/xolo/issues/84, the
+// counterpart of TestApplicationToken_ListsOrgModels for the model picker of
+// the personal pipeline editor: it resolved its organizations from the
+// memberships alone, which an application's shadow user has none of, and
+// offered no model of the application's organization.
+func TestApplicationToken_ListsOrgModelsInPersonalPipelinePicker(t *testing.T) {
+	req, err := http.NewRequest(http.MethodGet, env.baseURL+"/api/personal-models/pipeline-models", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tokenAppAcmeCI)
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("GET /api/personal-models/pipeline-models: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+
+	var options []struct {
+		ProxyName string `json:"proxyName"`
+		Kind      string `json:"kind"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&options); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+
+	// The application's org is acme; as for the catalogue, no specific name
+	// is pinned, only the org prefix of a model of the organization.
+	for _, o := range options {
+		if o.Kind == "model" && strings.HasPrefix(o.ProxyName, "acme/") {
+			return
+		}
+	}
+	t.Fatalf("regression of #84: expected at least one 'acme/...' model in the personal pipeline picker of an application token, got %v", options)
+}
