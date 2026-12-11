@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"reflect"
 	"sync"
 	"time"
@@ -124,8 +123,13 @@ func (r *OrgModelRouter) ResolveModel(ctx context.Context, req *genaiProxy.Proxy
 
 	tokenOrgID := OrgIDFromMeta(req.Metadata)
 	if tokenOrgID == "" {
-		return nil, "", &genaiProxy.APIError{StatusCode: http.StatusForbidden, Type: "permission_error",
-			Message: "This API key is not scoped to an organization: use a key of the organization the model belongs to.", Code: "organization_required"}
+		return nil, "", organizationRequired()
+	}
+
+	// A personal virtual model the pipeline did not resolve is unknown: its
+	// name is well formed all the same.
+	if name, ok := model.ParseModelName(req.Model, nil); ok && name.Personal() {
+		return nil, "", modelNotFound(req)
 	}
 
 	orgSlug, proxyName, err := parseQualifiedModelName(req.Model)
@@ -136,25 +140,25 @@ func (r *OrgModelRouter) ResolveModel(ctx context.Context, req *genaiProxy.Proxy
 	org, err := r.orgStore.GetOrgBySlug(ctx, httpCtx.TenantID(ctx), orgSlug)
 	if err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			return nil, "", modelNotFound(req.Model)
+			return nil, "", modelNotFound(req)
 		}
 		return nil, "", errors.WithStack(err)
 	}
 	// A suspended or deleted organization serves nothing, platform admins
 	// included.
 	if !org.Active() {
-		return nil, "", modelNotFound(req.Model)
+		return nil, "", modelNotFound(req)
 	}
 
 	// The token must be scoped to the same organization as the requested model.
 	if org.ID() != tokenOrgID {
-		return nil, "", modelNotFound(req.Model)
+		return nil, "", modelNotFound(req)
 	}
 
 	llmModel, err := r.providerStore.GetLLMModelByProxyName(ctx, org.ID(), proxyName)
 	if err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			return nil, "", modelNotFound(req.Model)
+			return nil, "", modelNotFound(req)
 		}
 		return nil, "", errors.WithStack(err)
 	}
@@ -167,7 +171,7 @@ func (r *OrgModelRouter) ResolveModel(ctx context.Context, req *genaiProxy.Proxy
 		return nil, "", errors.WithStack(err)
 	}
 	if !perms.CanUseModel(string(TeamIDFromMeta(req.Metadata)), string(llmModel.ID()), rbac.ModelKindLLM) {
-		return nil, "", modelNotFound(req.Model)
+		return nil, "", modelNotFound(req)
 	}
 
 	p, err := r.providerStore.GetProviderByID(ctx, llmModel.ProviderID())

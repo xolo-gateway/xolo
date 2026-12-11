@@ -202,6 +202,12 @@ func (a *PipelineHookAdapter) PreRequest(ctx context.Context, req *genaiProxy.Pr
 	}
 
 	org, vm, lookupErr := a.lookupVirtualModel(ctx, req.Model)
+	// A virtual model of another organization than the key's is left to the
+	// router, which refuses it as it refuses its models: the key can not
+	// reach it, whatever its holder may do in that organization.
+	if org != nil && org.ID() != OrgIDFromMeta(req.Metadata) {
+		vm = nil
+	}
 	if lookupErr != nil || vm == nil {
 		// Not a virtual model — pass through to OrgModelRouter.
 		slog.DebugContext(ctx, "pipeline: not a virtual model, delegating to OrgModelRouter",
@@ -392,6 +398,11 @@ func (a *PipelineHookAdapter) applyMiddlewares(ctx context.Context, req *genaiPr
 	if err != nil {
 		return false, nil //nolint:nilerr
 	}
+	// The middlewares of another organization than the key's do not run: the
+	// router refuses its models.
+	if org.ID() != OrgIDFromMeta(req.Metadata) {
+		return false, nil
+	}
 
 	mws, err := a.middlewareStore.ListEnabledMiddlewares(ctx, org.ID())
 	if err != nil || len(mws) == 0 {
@@ -536,7 +547,7 @@ func (a *PipelineHookAdapter) assertTargetAccess(ctx context.Context, req *genai
 	if perms.CanUseModel(string(TeamIDFromMeta(req.Metadata)), ref.ID, rbac.ModelKindLLM) {
 		return nil
 	}
-	return modelNotFoundResult(req.Model)
+	return modelNotFoundResult(req)
 }
 
 // buildMiddlewareEC constructs the ExecutionContext for a middleware chain run.
@@ -679,7 +690,7 @@ func (a *PipelineHookAdapter) assertVirtualModelAccess(ctx context.Context, req 
 	}
 
 	if permOrgID == "" {
-		return modelNotFoundResult(req.Model)
+		return apiErrorResult(organizationRequired())
 	}
 
 	perms, err := httpCtx.ResolvePermissions(ctx, permOrgID)
@@ -707,7 +718,7 @@ func (a *PipelineHookAdapter) assertVirtualModelAccess(ctx context.Context, req 
 		return nil
 	}
 
-	return modelNotFoundResult(req.Model)
+	return modelNotFoundResult(req)
 }
 
 // lookupVirtualModel resolves the org and virtual model from a qualified model name.

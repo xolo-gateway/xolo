@@ -201,13 +201,13 @@ func (h *TeamScopeHook) PreRequest(ctx context.Context, req *genaiProxy.ProxyReq
 		switch {
 		case named != nil:
 			if !perms.CanUseModel(string(named.ID()), modelID, kind) {
-				return modelNotFoundResult(req.Model), nil
+				return modelNotFoundResult(req), nil
 			}
 			team = refOf(named)
 		case boundTeam.ID != "":
 			team = boundTeam
 			if !perms.CanUseModel(team.ID, modelID, kind) {
-				return modelNotFoundResult(req.Model), nil
+				return modelNotFoundResult(req), nil
 			}
 		case perms.HasOrgWideModelAccess(kind):
 			// Charged to the organization alone.
@@ -215,7 +215,7 @@ func (h *TeamScopeHook) PreRequest(ctx context.Context, req *genaiProxy.ProxyReq
 			teams := perms.TeamsGranting(modelID, kind)
 			switch len(teams) {
 			case 0:
-				return modelNotFoundResult(req.Model), nil
+				return modelNotFoundResult(req), nil
 			case 1:
 				team = teams[0]
 			default:

@@ -879,3 +879,105 @@ func TestRouterRefusesAsClientErrors(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, got.StatusCode)
 	require.Equal(t, "invalid_request_error", got.Type)
 }
+
+// errorBody reads the error a hook refused with, in the OpenAI envelope.
+func errorBody(t *testing.T, result *genaiProxy.HookResult) genaiProxy.APIError {
+	t.Helper()
+	require.NotNil(t, result, "expected the request to be refused")
+	body, ok := result.Response.Body.(genaiProxy.ErrorResponse)
+	require.True(t, ok, "an OpenAI error envelope, got %T", result.Response.Body)
+	body.Error.StatusCode = result.Response.StatusCode
+	return body.Error
+}
+
+// A model the team does not grant and a model that does not exist, both named
+// with a team segment, get the very same answer, the name as sent included,
+// whether the team scope or the router refuses.
+func TestTeamScopeAnswersNotGrantedLikeUnknown(t *testing.T) {
+	w := newTeamsWorld(t)
+	legal := w.addTeam("legal", "gpt")
+	ctx := w.ctx(nil, []model.Team{legal}, nil)
+	router := NewOrgModelRouter(teamsProviderStore{w: w}, teamsOrgStore{w: w}, teamsTestSecretKey)
+
+	answer := func(name string) genaiProxy.APIError {
+		req := w.request(name)
+		result, err := w.hook().PreRequest(ctx, req)
+		require.NoError(t, err)
+		if result != nil {
+			return errorBody(t, result)
+		}
+		_, _, err = router.ResolveModel(ctx, req)
+		var apiErr *genaiProxy.APIError
+		require.ErrorAs(t, err, &apiErr, name)
+		return *apiErr
+	}
+	notGranted := answer("acme/legal/mistral")
+	unknown := answer("acme/legal/nosuch")
+	require.Equal(t, http.StatusNotFound, notGranted.StatusCode)
+	require.Equal(t, "The model `acme/legal/mistral` does not exist or you do not have access to it.", notGranted.Message)
+	unknown.Message = strings.ReplaceAll(unknown.Message, "nosuch", "mistral")
+	require.Equal(t, notGranted, unknown)
+}
+
+// The pipeline adapter answers a virtual model, or a model a middleware
+// wraps, the caller is not granted with the router's 404, and leaves the
+// virtual models and middlewares of another organization than the key's to
+// the router, which refuses them.
+func TestPipelineAdapterRefusesLikeTheRouter(t *testing.T) {
+	w := newTeamsWorld(t)
+	vm := model.NewVirtualModel(w.org.ID(), "assistant", "")
+	vm.SetGraph(pipelinetest.NewGraph().Generator("in").ModelWithProxy("m", "gpt").Sink("out").
+		Edge("in", "request", "m", "request").Edge("m", "response", "out", "response").Build())
+	w.vms.Add(vm)
+	mw := model.NewMiddleware(w.org.ID(), "audit", "")
+	mw.SetEnabled(true)
+	mw.SetTargets([]model.ModelRef{{Kind: model.ModelRefKindLLM, ID: string(w.models["mistral"].ID())}})
+	mw.SetGraph(pipelinetest.NewGraph().Generator("in").ModelPassthrough("m").Sink("out").
+		Edge("in", "request", "m", "request").Edge("m", "response", "out", "response").Build())
+	router := NewOrgModelRouter(teamsProviderStore{w: w}, teamsOrgStore{w: w}, teamsTestSecretKey)
+	adapter := NewPipelineHookAdapter(pipelinetest.NewPluginProvider(), w.vms, teamsPVMStore{w: w}, teamsProviderStore{w: w},
+		teamsOrgStore{w: w}, teamsMiddlewareStore{mws: []model.Middleware{mw}}, router)
+	ctx := w.ctx(nil, nil, nil)
+
+	for _, name := range []string{"acme/assistant", "acme/mistral"} {
+		result, err := adapter.PreRequest(ctx, w.request(name))
+		require.NoError(t, err)
+		got := errorBody(t, result)
+		require.Equal(t, http.StatusNotFound, got.StatusCode, name)
+		require.Equal(t, "model_not_found", got.Code, name)
+	}
+
+	// The key of another organization, whose holder can use every model.
+	other := w.ctx([]string{string(rbac.PermModelUseOrg)}, nil, nil)
+	other = authn.SetContextUser(other, &authn.User{OrgID: "other-org", TokenID: "token-2"})
+	for _, name := range []string{"acme/assistant", "acme/mistral"} {
+		req := w.request(name)
+		req.Metadata[MetaOrgID] = "other-org"
+		result, err := adapter.PreRequest(other, req)
+		require.NoError(t, err)
+		require.Nil(t, result, "%s: left to the router", name)
+		_, _, err = router.ResolveModel(other, req)
+		var apiErr *genaiProxy.APIError
+		require.ErrorAs(t, err, &apiErr, name)
+		require.Equal(t, "model_not_found", apiErr.Code, name)
+	}
+}
+
+// A key scoped to no organization, and a personal model nothing resolved.
+func TestRouterRefusesUnscopedKeysAndUnknownPersonalModels(t *testing.T) {
+	w := newTeamsWorld(t)
+	router := NewOrgModelRouter(teamsProviderStore{w: w}, teamsOrgStore{w: w}, teamsTestSecretKey)
+
+	req := w.request("acme/gpt")
+	delete(req.Metadata, MetaOrgID)
+	_, _, err := router.ResolveModel(httpCtx.SetUser(context.Background(), w.user), req)
+	var apiErr *genaiProxy.APIError
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, http.StatusForbidden, apiErr.StatusCode)
+	require.Equal(t, "organization_required", apiErr.Code)
+
+	_, _, err = router.ResolveModel(w.ctx(nil, nil, nil), w.request("~/nosuch"))
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, http.StatusNotFound, apiErr.StatusCode)
+	require.Equal(t, "model_not_found", apiErr.Code)
+}
