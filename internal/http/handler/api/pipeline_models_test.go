@@ -15,6 +15,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/handler/api"
+	"github.com/xolo-gateway/xolo/internal/http/middleware/authn"
 )
 
 // TestPersonalPipelineModelsFollowTheChargedTeam pins the picker of the
@@ -124,6 +125,165 @@ func TestPersonalPipelineModelsFollowTheChargedTeam(t *testing.T) {
 			slices.Sort(got)
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("unexpected models\nwant: %v\ngot:  %v", tc.want, got)
+			}
+		})
+	}
+}
+
+// TestPersonalPipelineModelsFollowTheToken is the regression test for
+// https://github.com/xolo-gateway/xolo/issues/84: the picker resolves its
+// organizations as GET /api/v1/models does. An application's shadow user is
+// no member, so before the fix its token was offered no model of its
+// organization. A token offers the models of its organization alone, and a
+// token bound to a team those of that team, which the proxy charges in place
+// of the team the virtual model picked.
+func TestPersonalPipelineModelsFollowTheToken(t *testing.T) {
+	orgA := model.NewOrganization(testTenantID, "acme", "ACME", "")
+	orgB := model.NewOrganization(testTenantID, "umbrella", "Umbrella", "")
+	granted := model.NewLLMModel(model.NewProviderID(), orgA.ID(), "gpt-4o", "openai/gpt-4o", "", 100, 200)
+	ungranted := model.NewLLMModel(model.NewProviderID(), orgA.ID(), "mistral", "mistral/large", "", 100, 200)
+	other := model.NewLLMModel(model.NewProviderID(), orgB.ID(), "claude", "anthropic/claude", "", 100, 200)
+	routerA := model.NewVirtualModel(orgA.ID(), "router", "")
+	research := model.NewTeam(orgA.ID(), "research", "Research", "")
+	sales := model.NewTeam(orgA.ID(), "sales", "Sales", "")
+
+	suspended := model.UpdateOrganization(model.NewOrganization(testTenantID, "initech", "Initech", ""), model.WithOrgActive(false))
+	suspendedModel := model.NewLLMModel(model.NewProviderID(), suspended.ID(), "gpt-4o", "openai/gpt-4o", "", 100, 200)
+
+	app := model.NewUser(testTenantID, model.ApplicationProvider, "app-1", "", "CI", true, "user")
+	human := model.NewUser(testTenantID, "oidc", "human-1", "alice@example.com", "Alice", true, "user")
+
+	appVM := model.NewPersonalVirtualModel(app.ID(), "app-mine", "")
+	chargesSales := model.NewPersonalVirtualModel(human.ID(), "sales-mine", "")
+	chargesSales.SetTeamID(sales.ID())
+
+	teams := []rbac.TeamAccess{
+		{TeamID: string(research.ID()), Slug: research.Slug(), Grants: []rbac.ModelGrant{{ModelID: string(granted.ID()), Kind: rbac.ModelKindLLM}}},
+		{TeamID: string(sales.ID()), Slug: sales.Slug()},
+	}
+
+	cases := []struct {
+		name  string
+		user  model.User
+		authn *authn.User
+		vm    string
+		// orgWide grants the organization-wide model access in every
+		// organization; otherwise acme grants through its teams only.
+		orgWide bool
+		want    []string
+	}{
+		{
+			// The application is no member: only its token names its
+			// organization.
+			name:    "an application token is offered the models of its organization",
+			user:    app,
+			authn:   &authn.User{Provider: model.ApplicationProvider, Subject: "app-1", OrgID: string(orgA.ID())},
+			orgWide: true,
+			want:    []string{"model:acme/gpt-4o", "model:acme/mistral", "personal:~/app-mine", "virtual:acme/router"},
+		},
+		{
+			name:    "a member's token is offered the models of its organization alone",
+			user:    human,
+			authn:   &authn.User{Provider: "oidc", Subject: "human-1", OrgID: string(orgA.ID())},
+			orgWide: true,
+			want:    []string{"model:acme/gpt-4o", "model:acme/mistral", "personal:~/sales-mine", "virtual:acme/router"},
+		},
+		{
+			// An OIDC session carries no organization: every membership.
+			name:    "a session is offered the models of every organization",
+			user:    human,
+			authn:   &authn.User{Provider: "oidc", Subject: "human-1"},
+			orgWide: true,
+			want:    []string{"model:acme/gpt-4o", "model:acme/mistral", "model:umbrella/claude", "personal:~/sales-mine", "virtual:acme/router"},
+		},
+		{
+			name:  "a token bound to a team is offered the models of that team",
+			user:  human,
+			authn: &authn.User{Provider: "oidc", Subject: "human-1", OrgID: string(orgA.ID()), TeamID: string(research.ID())},
+			want:  []string{"model:acme/gpt-4o", "personal:~/sales-mine"},
+		},
+		{
+			// The proxy charges the bound team, not the one the virtual
+			// model picked, which grants nothing here.
+			name:  "a token bound to a team overrides the team the virtual model charges",
+			user:  human,
+			authn: &authn.User{Provider: "oidc", Subject: "human-1", OrgID: string(orgA.ID()), TeamID: string(research.ID())},
+			vm:    string(chargesSales.ID()),
+			want:  []string{"model:acme/gpt-4o", "personal:~/sales-mine"},
+		},
+		{
+			// A user token is not refused when its organization is
+			// suspended, and an owner set (a platform admin) still resolves
+			// there: the picker skips it as the memberships did.
+			name:    "a token of a suspended organization is offered none of its models",
+			user:    human,
+			authn:   &authn.User{Provider: "oidc", Subject: "human-1", OrgID: string(suspended.ID())},
+			orgWide: true,
+			want:    []string{"personal:~/sales-mine"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			orgStore := &fakeOrgStoreForModels{
+				orgsByID: map[string]model.Organization{
+					string(orgA.ID()):      orgA,
+					string(orgB.ID()):      orgB,
+					string(suspended.ID()): suspended,
+				},
+				// The application has no membership, like its shadow user.
+				memberships: map[string][]model.Membership{
+					string(human.ID()): {model.NewMembership(human.ID(), orgA.ID()), model.NewMembership(human.ID(), orgB.ID())},
+				},
+			}
+			providerStore := &fakeProviderStoreForPicker{fakeProviderStoreForModels{
+				enabledModels: map[string][]model.LLMModel{
+					string(orgA.ID()):      {granted, ungranted},
+					string(orgB.ID()):      {other},
+					string(suspended.ID()): {suspendedModel},
+				},
+			}}
+			h := api.NewHandler(providerStore, orgStore,
+				&fakeVirtualModelStoreForModels{models: map[string][]model.VirtualModel{string(orgA.ID()): {routerA}}},
+				&fakePersonalVMStore{vms: []model.PersonalVirtualModel{appVM, chargesSales}},
+				nil, nil, nil, nil)
+
+			target := "/api/personal-models/pipeline-models"
+			if tc.vm != "" {
+				target += "?vm=" + tc.vm
+			}
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			ctx := authn.SetContextUser(req.Context(), tc.authn)
+			ctx = httpCtx.SetUser(ctx, tc.user)
+			ctx = httpCtx.SetPermissionResolver(ctx, func(ctx context.Context, orgID model.OrgID) (rbac.PermissionSet, error) {
+				if tc.orgWide {
+					return rbac.NewPermissionSet([]string{string(rbac.PermModelUseOrg), string(rbac.PermModelUseVirtual)}, teams), nil
+				}
+				if orgID == orgA.ID() {
+					return rbac.NewPermissionSet(nil, teams), nil
+				}
+				return rbac.NewPermissionSet(nil, nil), nil
+			})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req.WithContext(ctx))
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+			}
+			var options []struct {
+				ProxyName string `json:"proxyName"`
+				Kind      string `json:"kind"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &options); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			got := []string{}
+			for _, o := range options {
+				got = append(got, o.Kind+":"+o.ProxyName)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("unexpected options\nwant: %v\ngot:  %v", tc.want, got)
 			}
 		})
 	}
