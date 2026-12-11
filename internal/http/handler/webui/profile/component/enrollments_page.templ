@@ -1,0 +1,133 @@
+package component
+
+import (
+	"github.com/xolo-gateway/xolo/internal/core/model"
+	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/alert"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/icon"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/table"
+	"github.com/xolo-gateway/xolo/internal/i18n"
+)
+
+type EnrollmentsPageVModel struct {
+	common.AppLayoutVModel
+	// Notices are the memberships rules created that still exist.
+	Notices []model.EnrollmentNotice
+	Success string
+	// ReturnTo is the page the member asked for before being sent here.
+	ReturnTo string
+}
+
+func hasUnacknowledged(notices []model.EnrollmentNotice) bool {
+	for _, n := range notices {
+		if !n.Acknowledged {
+			return true
+		}
+	}
+	return false
+}
+
+templ EnrollmentsPage(vmodel EnrollmentsPageVModel) {
+	@common.AppLayout(vmodel.AppLayoutVModel, common.WithTitle(i18n.T(ctx, "profile.enrollments.title"))) {
+		<div class="space-y-6">
+			@common.PageHeader(common.PageHeaderProps{
+				Title:    i18n.T(ctx, "profile.enrollments.title"),
+				Subtitle: i18n.T(ctx, "profile.enrollments.subtitle"),
+			})
+			switch vmodel.Success {
+				case "left":
+					@alert.Alert(alert.Props{Variant: alert.VariantDefault}) {
+						@alert.Description(alert.DescriptionProps{}) {
+							{ i18n.T(ctx, "profile.enrollments.left") }
+						}
+					}
+				case "owner":
+					@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
+						@alert.Description(alert.DescriptionProps{}) {
+							{ i18n.T(ctx, "profile.enrollments.owner") }
+						}
+					}
+			}
+			if len(vmodel.Notices) == 0 {
+				@common.EmptyState(common.EmptyStateProps{
+					Icon:        icon.UserCheck,
+					Title:       i18n.T(ctx, "profile.enrollments.empty.title"),
+					Description: i18n.T(ctx, "profile.enrollments.empty.description"),
+				})
+			} else {
+				if hasUnacknowledged(vmodel.Notices) {
+					@alert.Alert(alert.Props{Variant: alert.VariantDefault}) {
+						@icon.Info(icon.Props{Class: "size-4"})
+						@alert.Title(alert.TitleProps{}) {
+							{ i18n.T(ctx, "profile.enrollments.notice_title") }
+						}
+						@alert.Description(alert.DescriptionProps{}) {
+							<p>{ i18n.T(ctx, "profile.enrollments.notice") }</p>
+							<form method="POST" action={ common.BaseURLString(ctx, common.WithPath("/profile/enrollments/acknowledge")) } class="mt-3" hx-boost="false">
+								if vmodel.ReturnTo != "" {
+									<input type="hidden" name="return_to" value={ vmodel.ReturnTo }/>
+								}
+								@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) {
+									{ i18n.T(ctx, "profile.enrollments.acknowledge") }
+								}
+							</form>
+						}
+					}
+				}
+				@common.Section() {
+					@table.Table() {
+						@table.Header() {
+							@table.Row() {
+								@table.Head() {
+									{ i18n.T(ctx, "profile.enrollments.col.organization") }
+								}
+								@table.Head() {
+									{ i18n.T(ctx, "profile.enrollments.col.rule") }
+								}
+								@table.Head() {
+									{ i18n.T(ctx, "profile.enrollments.col.date") }
+								}
+								@table.Head()
+							}
+						}
+						@table.Body() {
+							for _, notice := range vmodel.Notices {
+								@table.Row() {
+									@table.Cell(table.CellProps{Class: "font-medium"}) {
+										{ notice.OrgName }
+										if !notice.Acknowledged {
+											<span class="ml-2">
+												@common.Badge(common.ToneInfo, i18n.T(ctx, "profile.enrollments.new"))
+											</span>
+										}
+									}
+									@table.Cell() {
+										if notice.RuleName != "" {
+											{ notice.RuleName }
+										} else {
+											<span class="text-muted-foreground">{ i18n.T(ctx, "profile.enrollments.rule_deleted") }</span>
+										}
+									}
+									@table.Cell(table.CellProps{Class: "text-muted-foreground"}) {
+										{ notice.EnrolledAt.Format(i18n.T(ctx, "profile.date_layout")) }
+									}
+									@table.Cell(table.CellProps{Class: "text-right"}) {
+										@common.ConfirmDelete(common.ConfirmDeleteProps{
+											URL:          common.BaseURLString(ctx, common.WithPath("/profile/enrollments/", string(notice.OrgID), "/leave")),
+											Method:       "POST",
+											Label:        i18n.T(ctx, "profile.enrollments.leave"),
+											Title:        i18n.T(ctx, "profile.enrollments.leave_title", notice.OrgName),
+											Description:  i18n.T(ctx, "profile.enrollments.leave_description"),
+											ConfirmLabel: i18n.T(ctx, "profile.enrollments.leave"),
+										})
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		</div>
+	}
+}

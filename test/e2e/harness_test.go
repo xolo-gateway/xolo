@@ -251,7 +251,7 @@ func serverEnv(pluginsDir string, port int, baseURL, dsn string) []string {
 	return []string{
 		"XOLO_HTTP_ADDRESS=127.0.0.1:" + fmt.Sprint(port),
 		"XOLO_HTTP_BASE_URL=" + baseURL,
-		"XOLO_HTTP_SESSION_KEYS=e2e-session-key-0000000000000001",
+		"XOLO_HTTP_SESSION_KEYS=e2e-session-key-0000000000000001,e2e-session-encryption-key-00001",
 		"XOLO_STORAGE_DATABASE_DSN=" + dsn,
 		"XOLO_SECRET_KEY=" + seedSecretKey,
 		"XOLO_PLUGINS_DIR=" + pluginsDir,

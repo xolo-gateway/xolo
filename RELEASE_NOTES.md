@@ -19,6 +19,48 @@ provider API key or after the model is edited; the next ones are logged at
 debug level. Only these four fields are removed: the `anthropic-beta` header and
 `output_config.effort` are forwarded unchanged. No migration.
 
+# Unreleased: enrollment rules
+
+An organization can enroll identities at sign-in, with no invitation: a rule
+pairs a condition, a verified email domain or the value of an OIDC claim, with
+a role. A matching identity becomes a member, and the account its sign-in
+creates is activated, also when it only presents an ID token to the API. Rules
+are managed under `/{org}/admin/enrollment-rules` with `invites:read` and
+`invites:write`, and as the business family `enrollment_rule` of the
+provisioning API, under
+`/v1/xolo/tenants/{tenantID}/organizations/{orgID}/enrollment-rules`.
+
+A rule acts once per account: what an administrator changes prevails, so a
+removed member stays out, whichever rule of the organization matches later, and
+a rule never activates an account that already existed. A custom role can not be
+deleted while a rule grants it. Rules, and their pages, are left out when
+members or memberships belong to the control plane. The migration
+`202612020001` adds three tables and needs no downtime.
+
+A rule an organization administrator writes only applies once a platform
+administrator approved it, under `/admin/enrollment-rules`, and again after a
+change of its condition: an organization can not enroll on its own the accounts
+of another company or of the whole identity provider. The provisioning API
+writes approved rules unless it sends `"approved": false`. Public mailbox
+domains (`gmail.com`, `outlook.com`…) are refused. A person a rule enrolled is
+sent to `/profile/enrollments` at their next web sign-in, which names the
+organization and the rule, and can leave it there.
+
+A session cookie now only keeps the claim values rules compare. It is encrypted
+when `XOLO_HTTP_SESSION_KEYS` holds a second key of 16, 24 or 32 bytes, which
+the packages now generate on a first installation; the server warns at startup
+when it is missing. Add one to an existing `/etc/xolo/secret.env`:
+`XOLO_HTTP_SESSION_KEYS=<current key>,<openssl rand -hex 16>`. Changing the keys
+signs every user out once. The keys go in pairs, so a second key is an
+encryption key: one that is not 16, 24 or 32 bytes now stops the server at
+startup, where every sign-in failed before. To rotate keys, list the new pair
+before the old one: `<new signing>,<new encryption>,<old signing>,<old encryption>`.
+
+Details:
+[English](docs/en/organisation/inscription.md),
+[Français](docs/fr/organisation/inscription.md),
+[Español](docs/es/organisation/inscription.md).
+
 # Unreleased — plan reads without parallel workers
 
 On PostgreSQL, each read of a subscription plan's usage now runs in a
