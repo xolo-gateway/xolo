@@ -458,6 +458,13 @@ func (r *mutationRecorder) trackDependents(kind, id string) error {
 	case "provider":
 		// Its models are removed with it.
 		return trackIDs("llm_model", "provider_id")
+	case "virtual_model":
+		// Its team grants and the middleware targets naming it are removed
+		// with it.
+		return r.trackVirtualModelReferrers(id)
+	case "middleware":
+		// Its team attachments are removed with it.
+		return r.trackMiddlewareReferrers(id)
 	case "role":
 		var apps []string
 		if err := r.db.Table("application_roles").Where("role_id = ?", id).Order("application_id").Pluck("application_id", &apps).Error; err != nil {

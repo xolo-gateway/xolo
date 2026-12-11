@@ -78,6 +78,8 @@ La page principale affiche tous les middlewares avec :
 | **Modifier**  | Modifier les paramètres du middleware |
 | **Supprimer** | Supprimer le middleware               |
 
+Supprimer un middleware le retire aussi des équipes auxquelles il était rattaché. Si les paramètres de l'une d'elles sont gérés par le système de pilotage, la suppression est refusée : retirez d'abord le middleware de cette équipe dans le système de pilotage.
+
 ## Ordre d'exécution
 
 Xolo applique les middlewares par ordre de priorité croissant, de la plus petite valeur à la plus grande. Plusieurs traitements peuvent ainsi s'enchaîner.

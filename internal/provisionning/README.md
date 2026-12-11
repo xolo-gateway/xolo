@@ -745,12 +745,19 @@ their `PUT` or node by node:
 - Migration `202610220003` projects the existing virtual models and
   middlewares without publishing any event; like the previous ones, it
   requires every server to be stopped.
-- Known limits: deleting a virtual model or a middleware, here as in the web
-  UI, leaves the team grants and attachments that designate it (#164). The
-  web UI import gives a bundle's plugin nodes new IDs when another pipeline
-  holds theirs (#165). A `graph` that does not decode answers `400` here as on
-  the internal API, a graph that decodes but is refused answers `422` on
-  both.
+- **Deletion.** Deleting a virtual model, here as in the web UI, removes the
+  team grants on it and its place in the `targets` of the middlewares;
+  deleting a middleware removes its team attachments. The team settings and
+  middlewares it changes publish `team_settings.updated.v1` and
+  `middleware.updated.v1` in the same commit. When one of them belongs to
+  another write authority (`XOLO_OWNERSHIP`), the deletion is refused as a
+  whole (`403 ownership_denied`) rather than rewriting it: its owner removes
+  the reference first. Migration `202612110001` removes the references
+  deleted pipelines left before, and publishes the same events.
+- Known limits: the web UI import gives a bundle's plugin nodes new IDs when
+  another pipeline holds theirs (#165). A `graph` that does not decode answers
+  `400` here as on the internal API, a graph that decodes but is refused
+  answers `422` on both.
 
 ### LLM models
 

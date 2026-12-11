@@ -81,7 +81,10 @@ func (s *Store) SaveMiddleware(ctx context.Context, mw model.Middleware) error {
 }
 
 func (s *Store) DeleteMiddleware(ctx context.Context, id model.MiddlewareID) error {
-	return s.recorded(ctx, tracking("middleware", string(id)), func(ctx context.Context, db *gorm.DB) error {
+	return s.recorded(ctx, trackingTree("middleware", string(id)), func(ctx context.Context, db *gorm.DB) error {
+		if err := removeMiddlewareReferences(db, string(id)); err != nil {
+			return err
+		}
 		result := db.Delete(&Middleware{}, "id = ?", string(id))
 		if result.Error != nil {
 			return errors.WithStack(result.Error)

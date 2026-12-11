@@ -30,3 +30,14 @@ var MigrateTeamContract = migrateTeamContract
 
 // LegacyRoleModel is the model grant a role carried before teams.
 type LegacyRoleModel = legacyRoleModel
+
+// MigratePipelineReferences exposes the cleanup of the references deleted
+// virtual models and middlewares left to the tests.
+var MigratePipelineReferences = migratePipelineReferences
+
+// TeamModelGrantRow and TeamMiddlewareRow expose the team rows to the tests,
+// which write the references a deletion used to leave.
+type (
+	TeamModelGrantRow = TeamModelGrant
+	TeamMiddlewareRow = TeamMiddleware
+)

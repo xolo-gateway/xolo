@@ -23,8 +23,8 @@ type Team struct {
 }
 
 // TeamModelGrant authorizes the members of a team to use a model, real or
-// virtual. A grant on a model deleted since is left in place and matches
-// nothing, as role grants used to.
+// virtual. A grant on a virtual model goes with it; one on a model deleted
+// since is left in place and matches nothing, as role grants used to.
 type TeamModelGrant struct {
 	TeamID    string `gorm:"primaryKey"`
 	ModelID   string `gorm:"primaryKey"`
