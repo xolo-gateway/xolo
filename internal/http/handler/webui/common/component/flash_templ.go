@@ -198,6 +198,8 @@ func errorMessage(ctx context.Context, reason, subject string) string {
 		return i18n.T(ctx, "common.flash.error.delete_failed")
 	case "middleware_gone":
 		return i18n.T(ctx, "common.flash.error.middleware_gone")
+	case "virtual_model_gone":
+		return i18n.T(ctx, "common.flash.error.virtual_model_gone")
 	case "target_gone":
 		return i18n.T(ctx, "common.flash.error.target_gone")
 	case "invalid_form":

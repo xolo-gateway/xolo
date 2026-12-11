@@ -567,6 +567,10 @@ func (h *Handler) setTeamStatus(w http.ResponseWriter, r *http.Request) {
 		if webcommon.RejectLocked(w, r, err) {
 			return
 		}
+		if errors.Is(err, port.ErrParentNotFound) {
+			h.renderTeamPage(w, r, scope, "", i18n.T(r.Context(), "org.errors.teams.pipeline_gone"))
+			return
+		}
 		slog.ErrorContext(ctx, "could not change team status", slogx.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -718,6 +722,10 @@ func (h *Handler) saveTeamBudget(w http.ResponseWriter, r *http.Request) {
 			team.SetShareQuotaEqually(share)
 			if err := h.teamStore.SaveTeam(ctx, team); err != nil {
 				if webcommon.RejectLocked(w, r, err) {
+					return
+				}
+				if errors.Is(err, port.ErrParentNotFound) {
+					h.renderTeamPage(w, r, scope, "", i18n.T(r.Context(), "org.errors.teams.pipeline_gone"))
 					return
 				}
 				slog.ErrorContext(ctx, "could not save team", slogx.Error(err))

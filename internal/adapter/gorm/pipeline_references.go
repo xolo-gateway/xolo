@@ -189,6 +189,24 @@ func lockForDeletion(db *gorm.DB, table, id string) error {
 	return errors.WithStack(err)
 }
 
+// lockForUpdate locks, on PostgreSQL, the row of a virtual model or a
+// middleware about to be updated, FOR NO KEY UPDATE, which waits for a
+// deletion holding it, and returns port.ErrNotFound when it is gone.
+func lockForUpdate(db *gorm.DB, table, id string) error {
+	query := db.Table(table).Where("id = ?", id)
+	if isPostgres(db) {
+		query = query.Clauses(clause.Locking{Strength: "NO KEY UPDATE"})
+	}
+	var ids []string
+	if err := query.Pluck("id", &ids).Error; err != nil {
+		return errors.WithStack(err)
+	}
+	if len(ids) == 0 {
+		return errors.Wrapf(port.ErrNotFound, "%s %q not found", table, id)
+	}
+	return nil
+}
+
 // trackingPipelineDeletion designates a virtual model or a middleware and
 // everything removed with it, its row locked first.
 func trackingPipelineDeletion(kind, id string) func(*mutationRecorder) error {

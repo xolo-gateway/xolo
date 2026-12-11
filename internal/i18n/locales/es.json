@@ -151,6 +151,7 @@
   "common.flash.error.delete_failed": "La eliminación ha fallado.",
   "common.flash.error.middleware_gone": "El middleware se eliminó mientras tanto.",
   "common.flash.error.target_gone": "Un modelo virtual seleccionado se eliminó mientras tanto: revise los destinos y guarde de nuevo.",
+  "common.flash.error.virtual_model_gone": "El modelo virtual se eliminó mientras tanto.",
   "common.flash.error.invalid_form": "El formulario enviado no es válido.",
   "common.flash.created": "El elemento se ha creado.",
   "common.flash.created_subject": "%s se ha creado.",

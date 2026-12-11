@@ -698,3 +698,37 @@ func TestSaveMiddlewareAfterDeletion(t *testing.T) {
 		require.ErrorIs(t, err, port.ErrNotFound, "the update did not bring it back")
 	})
 }
+
+// TestSaveVirtualModelAfterDeletion refuses the update of a virtual model
+// deleted meanwhile instead of inserting it again.
+func TestSaveVirtualModelAfterDeletion(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, store)
+
+		vm := model.NewVirtualModel(fixture.org, "router", "")
+		require.NoError(t, store.CreateVirtualModel(ctx, vm))
+		require.NoError(t, store.DeleteVirtualModel(ctx, vm.ID()))
+		vm.SetDescription("edited")
+		require.ErrorIs(t, store.SaveVirtualModel(ctx, vm), port.ErrNotFound)
+		_, err := store.GetVirtualModelByID(ctx, vm.ID())
+		require.ErrorIs(t, err, port.ErrNotFound, "the update did not bring it back")
+
+		raced := model.NewVirtualModel(fixture.org, "raced", "")
+		require.NoError(t, store.CreateVirtualModel(ctx, raced))
+		deleteErr, saveErr := race(t, db, "delete", "team_model_grants",
+			func(ctx context.Context) error { return store.DeleteVirtualModel(ctx, raced.ID()) },
+			func(ctx context.Context) error {
+				updated := *raced
+				updated.SetDescription("edited")
+				return store.SaveVirtualModel(ctx, &updated)
+			})
+		require.NoError(t, deleteErr)
+		if db.Name() == "postgres" || saveErr != nil {
+			require.ErrorIs(t, saveErr, port.ErrNotFound, "the update waits for the deletion")
+		}
+		_, err = store.GetVirtualModelByID(ctx, raced.ID())
+		require.ErrorIs(t, err, port.ErrNotFound, "the update did not bring it back")
+	})
+}
