@@ -929,6 +929,15 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 				return errors.WithStack(tx.Migrator().DropTable(&ResponseHourly{}))
 			},
 		},
+		{
+			// Remove the team grants, team attachments and middleware targets
+			// left by deleted virtual models and middlewares (#164).
+			ID:      pipelineReferencesMigrationID,
+			Migrate: migratePipelineReferences,
+			Rollback: func(*gorm.DB) error {
+				return nil
+			},
+		},
 	}
 }
 
@@ -954,4 +963,5 @@ const (
 	performanceRollupsMigrationID     = "202611290002"
 	pipelineDailyUserIndexMigrationID = "202611300001"
 	responseHourlyMigrationID         = "202611300002"
+	pipelineReferencesMigrationID     = "202612110001"
 )

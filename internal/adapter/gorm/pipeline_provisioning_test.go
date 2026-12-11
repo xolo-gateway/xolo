@@ -1,8 +1,11 @@
 package gorm_test
 
 import (
+	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -10,6 +13,7 @@ import (
 	xologorm "github.com/xolo-gateway/xolo/internal/adapter/gorm"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	"github.com/xolo-gateway/xolo/internal/crypto"
 	gormpkg "gorm.io/gorm"
@@ -292,4 +296,156 @@ func slicesDeleteNode(nodes []model.PipelineNodeSettings, id string) []model.Pip
 		}
 	}
 	return out
+}
+
+// TestPipelineDeletionReferences removes, with a virtual model or a
+// middleware, the team grants, team attachments and middleware targets that
+// designate it, and publishes the settings and middlewares it changes. A
+// referrer owned by another write authority refuses the deletion (#164).
+func TestPipelineDeletionReferences(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, store)
+
+		vm := model.NewVirtualModel(fixture.org, "router", "")
+		require.NoError(t, store.CreateVirtualModel(ctx, vm))
+		kept := model.NewVirtualModel(fixture.org, "kept", "")
+		require.NoError(t, store.CreateVirtualModel(ctx, kept))
+		mw := model.NewMiddleware(fixture.org, "guard", "")
+		mw.SetTargets([]model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: string(vm.ID())}, {Kind: model.ModelRefKindVirtual, ID: string(kept.ID())}})
+		require.NoError(t, store.CreateMiddleware(ctx, mw))
+		team := model.NewTeam(fixture.org, "support", "Support", "")
+		team.SetModelGrants([]model.ModelGrant{{ModelID: string(vm.ID()), Kind: rbac.ModelKindVirtual}, {ModelID: string(kept.ID()), Kind: rbac.ModelKindVirtual}})
+		team.SetMiddlewareIDs([]model.MiddlewareID{mw.ID()})
+		require.NoError(t, store.CreateTeam(ctx, team))
+
+		// The middleware targets are owned by the control plane: the local
+		// deletion of the virtual model would rewrite them.
+		owned := ownedStore(t, db, model.OwnershipPolicy{model.FamilyMiddleware: model.OwnerControlPlane})
+		require.ErrorIs(t, owned.DeleteVirtualModel(ctx, vm.ID()), port.ErrOwnershipDenied)
+		_, err := store.GetVirtualModelByID(ctx, vm.ID())
+		require.NoError(t, err, "a refused deletion keeps the virtual model")
+		owned = ownedStore(t, db, model.OwnershipPolicy{model.FamilyTeamSettings: model.OwnerControlPlane})
+		require.ErrorIs(t, owned.DeleteMiddleware(ctx, mw.ID()), port.ErrOwnershipDenied)
+
+		cursor, err := store.CaptureEventCursor(ctx)
+		require.NoError(t, err)
+		require.NoError(t, store.DeleteVirtualModel(ctx, vm.ID()))
+		got, err := store.GetMiddlewareByID(ctx, mw.ID())
+		require.NoError(t, err)
+		require.Equal(t, []model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: string(kept.ID())}}, got.Targets())
+		saved, err := store.GetTeamByID(ctx, team.ID())
+		require.NoError(t, err)
+		require.Equal(t, []model.ModelGrant{{ModelID: string(kept.ID()), Kind: rbac.ModelKindVirtual}}, saved.ModelGrants())
+
+		require.NoError(t, store.DeleteMiddleware(ctx, mw.ID()))
+		saved, err = store.GetTeamByID(ctx, team.ID())
+		require.NoError(t, err)
+		require.Empty(t, saved.MiddlewareIDs())
+
+		events, _ := feedSince(t, store, cursor)
+		require.ElementsMatch(t, []string{
+			"middleware.updated.v1", "team_settings.updated.v1", "virtual_model.deleted.v1",
+			"middleware.deleted.v1", "team_settings.updated.v1",
+		}, eventTypes(events))
+	})
+}
+
+// TestPipelineReferencesMigration removes the references deleted virtual
+// models and middlewares left behind, and publishes what it changes.
+func TestPipelineReferencesMigration(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, store)
+
+		vm := model.NewVirtualModel(fixture.org, "router", "")
+		require.NoError(t, store.CreateVirtualModel(ctx, vm))
+		mw := model.NewMiddleware(fixture.org, "guard", "")
+		mw.SetTargets([]model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: "gone-vm"}, {Kind: model.ModelRefKindVirtual, ID: string(vm.ID())}})
+		require.NoError(t, store.CreateMiddleware(ctx, mw))
+		team := model.NewTeam(fixture.org, "support", "Support", "")
+		team.SetModelGrants([]model.ModelGrant{{ModelID: string(vm.ID()), Kind: rbac.ModelKindVirtual}})
+		team.SetMiddlewareIDs([]model.MiddlewareID{mw.ID()})
+		require.NoError(t, store.CreateTeam(ctx, team))
+		// Left by deletions made before #164.
+		require.NoError(t, db.Create(&xologorm.TeamModelGrantRow{TeamID: string(team.ID()), ModelID: "gone-vm", ModelKind: rbac.ModelKindVirtual}).Error)
+		require.NoError(t, db.Create(&xologorm.TeamModelGrantRow{TeamID: string(team.ID()), ModelID: "gone-llm", ModelKind: rbac.ModelKindLLM}).Error)
+		require.NoError(t, db.Create(&xologorm.TeamMiddlewareRow{TeamID: string(team.ID()), MiddlewareID: "gone-mw"}).Error)
+
+		cursor, err := store.CaptureEventCursor(ctx)
+		require.NoError(t, err)
+		require.NoError(t, db.Transaction(func(tx *gormpkg.DB) error { return xologorm.MigratePipelineReferences(tx) }))
+
+		saved, err := store.GetTeamByID(ctx, team.ID())
+		require.NoError(t, err)
+		require.ElementsMatch(t, []model.ModelGrant{{ModelID: string(vm.ID()), Kind: rbac.ModelKindVirtual}, {ModelID: "gone-llm", Kind: rbac.ModelKindLLM}}, saved.ModelGrants(),
+			"only the grants on virtual models go")
+		require.Equal(t, []model.MiddlewareID{mw.ID()}, saved.MiddlewareIDs())
+		got, err := store.GetMiddlewareByID(ctx, mw.ID())
+		require.NoError(t, err)
+		require.Equal(t, []model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: string(vm.ID())}}, got.Targets())
+		events, _ := feedSince(t, store, cursor)
+		require.ElementsMatch(t, []string{"middleware.updated.v1", "team_settings.updated.v1"}, eventTypes(events))
+
+		// A second run finds nothing left.
+		require.NoError(t, db.Transaction(func(tx *gormpkg.DB) error { return xologorm.MigratePipelineReferences(tx) }))
+		events, _ = feedSince(t, store, cursor)
+		require.Len(t, events, 2)
+	})
+}
+
+// TestPipelineConcurrentDeletionTargets deletes two virtual models a
+// middleware targets at once: neither rewrite of its targets restores the
+// other's.
+func TestPipelineConcurrentDeletionTargets(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, store)
+		for i := range 10 {
+			first := model.NewVirtualModel(fixture.org, "first-"+strconv.Itoa(i), "")
+			second := model.NewVirtualModel(fixture.org, "second-"+strconv.Itoa(i), "")
+			require.NoError(t, store.CreateVirtualModel(ctx, first))
+			require.NoError(t, store.CreateVirtualModel(ctx, second))
+			mw := model.NewMiddleware(fixture.org, "guard-"+strconv.Itoa(i), "")
+			mw.SetTargets([]model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: string(first.ID())}, {Kind: model.ModelRefKindVirtual, ID: string(second.ID())}})
+			require.NoError(t, store.CreateMiddleware(ctx, mw))
+
+			var wg sync.WaitGroup
+			for _, vm := range []model.VirtualModel{first, second} {
+				wg.Go(func() { require.NoError(t, store.DeleteVirtualModel(context.Background(), vm.ID())) })
+			}
+			wg.Wait()
+			got, err := store.GetMiddlewareByID(ctx, mw.ID())
+			require.NoError(t, err)
+			require.Empty(t, got.Targets())
+		}
+	})
+}
+
+// TestPipelineReferencesMigrationFrozen leaves the references of an
+// organization whose deletion is recorded to its purge: the freeze triggers
+// would refuse their removal, and stop the startup.
+func TestPipelineReferencesMigrationFrozen(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := lifecycleStore(t, db)
+		fixture := newOwnershipFixture(t, store)
+		mw := model.NewMiddleware(fixture.org, "guard", "")
+		mw.SetTargets([]model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: "gone-vm"}})
+		require.NoError(t, store.CreateMiddleware(ctx, mw))
+		team := model.NewTeam(fixture.org, "support", "Support", "")
+		require.NoError(t, store.CreateTeam(ctx, team))
+		require.NoError(t, db.Create(&xologorm.TeamModelGrantRow{TeamID: string(team.ID()), ModelID: "gone-vm", ModelKind: rbac.ModelKindVirtual}).Error)
+		require.NoError(t, db.Create(&xologorm.TeamMiddlewareRow{TeamID: string(team.ID()), MiddlewareID: "gone-mw"}).Error)
+		_, err := store.FreezeResource(ctx, orgScope(testTenantID), string(fixture.org), model.MatchCondition{})
+		require.NoError(t, err)
+
+		require.NoError(t, db.Transaction(func(tx *gormpkg.DB) error { return xologorm.MigratePipelineReferences(tx) }))
+		got, err := store.GetMiddlewareByID(ctx, mw.ID())
+		require.NoError(t, err)
+		require.Len(t, got.Targets(), 1, "a frozen scope is left to its purge")
+	})
 }
