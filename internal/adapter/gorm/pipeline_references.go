@@ -175,7 +175,11 @@ func removeMiddlewareReferences(db *gorm.DB, id string) error {
 // removes the reference the writer committed. Every writer locks the virtual
 // models before the middlewares, as a deletion of a virtual model locks its
 // row before the middlewares targeting it, so that they never wait on each
-// other in opposite orders.
+// other in opposite orders across the two tables. Within a table, the rows a
+// writer names are locked one by one in id order. The multi-row locks of
+// lockTeamMiddlewares and middlewaresTargetingVirtualModel do not order their
+// acquisitions: a deadlock between them is detected by PostgreSQL and the
+// transaction replayed (40P01 is retryable), never committed half-done.
 
 // lockForDeletion locks, on PostgreSQL, the row of a virtual model or a
 // middleware about to be deleted, before its referrers are read. SQLite needs
@@ -219,8 +223,10 @@ func trackingPipelineDeletion(kind, id string) func(*mutationRecorder) error {
 }
 
 // lockReferenced locks, on PostgreSQL, the rows of table the ids name in the
-// organization, FOR KEY SHARE in id order, and returns those found: a
-// deletion waits for the writer, or the writer finds the row gone.
+// organization, FOR KEY SHARE, and returns those found: a deletion waits for
+// the writer, or the writer finds the row gone. The rows are locked one by
+// one in id order: a single statement locks them in the order of its scan,
+// whatever its ORDER BY.
 func lockReferenced(db *gorm.DB, table, orgID string, ids []string) (map[string]bool, error) {
 	found := map[string]bool{}
 	if len(ids) == 0 {
@@ -228,16 +234,27 @@ func lockReferenced(db *gorm.DB, table, orgID string, ids []string) (map[string]
 	}
 	ids = slices.Clone(ids)
 	slices.Sort(ids)
-	query := db.Table(table).Where("org_id = ? AND id IN ?", orgID, slices.Compact(ids)).Order("id")
-	if isPostgres(db) {
-		query = query.Clauses(clause.Locking{Strength: "KEY SHARE"})
+	ids = slices.Compact(ids)
+	if !isPostgres(db) {
+		var rows []string
+		if err := db.Table(table).Where("org_id = ? AND id IN ?", orgID, ids).Pluck("id", &rows).Error; err != nil {
+			return nil, errors.WithStack(err)
+		}
+		for _, id := range rows {
+			found[id] = true
+		}
+		return found, nil
 	}
-	var rows []string
-	if err := query.Pluck("id", &rows).Error; err != nil {
-		return nil, errors.WithStack(err)
-	}
-	for _, id := range rows {
-		found[id] = true
+	for _, id := range ids {
+		var rows []string
+		err := db.Table(table).Where("org_id = ? AND id = ?", orgID, id).
+			Clauses(clause.Locking{Strength: "KEY SHARE"}).Pluck("id", &rows).Error
+		if err != nil {
+			return nil, errors.WithStack(err)
+		}
+		if len(rows) > 0 {
+			found[id] = true
+		}
 	}
 	return found, nil
 }
