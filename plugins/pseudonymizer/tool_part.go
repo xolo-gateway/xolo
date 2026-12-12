@@ -50,6 +50,11 @@ const (
 	partTypeCodeExecutionToolResult     = "code_execution_tool_result"
 	partTypeBashCodeExecutionToolResult = "bash_code_execution_tool_result"
 
+	// partTypeSearchResult is a search result the client supplies, for the
+	// model to cite: a title and a list of text blocks, all of it free text.
+	// It comes on its own in a user message or inside a tool_result.
+	partTypeSearchResult = "search_result"
+
 	partTypeThinking         = "thinking"
 	partTypeRedactedThinking = "redacted_thinking"
 )
@@ -308,6 +313,9 @@ func (r toolRewriter) anonymizeToolResultBlock(blockType string, sub any) (any, 
 		return r.anonymizeOutput(blockType, block)
 	case map[string]any:
 		subType, _ := block["type"].(string)
+		if subType == partTypeSearchResult {
+			return r.anonymizeSearchResult(block)
+		}
 		if subType == partTypeText {
 			text, _ := block["text"].(string)
 			anonText, err := r.anonymizeOutput(blockType, text)
@@ -352,11 +360,56 @@ func reportedPayloadType(subType string) string {
 	switch {
 	case subType == "":
 		return "unknown"
-	case isAttachmentPart(subType), isTextPart(subType), subType == "search_result":
+	case isAttachmentPart(subType), isTextPart(subType), subType == partTypeSearchResult:
 		return subType
 	default:
 		return "other"
 	}
+}
+
+// anonymizeSearchResult returns a copy of a search_result block with its
+// title and its text blocks rewritten (#40). Its `source` stays as written:
+// the model cites it and the client resolves the citation against it. A
+// block of its content that is not text is replaced by the notice, as in a
+// tool_result.
+func (r toolRewriter) anonymizeSearchResult(block map[string]any) (map[string]any, error) {
+	updated := maps.Clone(block)
+	if title, ok := block["title"].(string); ok {
+		anonTitle, err := r.anonymize(title)
+		if err != nil {
+			return nil, err
+		}
+		updated["title"] = anonTitle
+	}
+	content, ok := block["content"].([]any)
+	if !ok {
+		return updated, nil
+	}
+	out := make([]any, 0, len(content))
+	for _, sub := range content {
+		if text, ok := sub.(map[string]any); ok && text["type"] == partTypeText {
+			anonText, err := r.anonymizeOutput(partTypeSearchResult, stringField(text, "text"))
+			if err != nil {
+				return nil, err
+			}
+			copied := maps.Clone(text)
+			copied["text"] = anonText
+			out = append(out, copied)
+			continue
+		}
+		subType := ""
+		if m, ok := sub.(map[string]any); ok {
+			subType = stringField(m, "type")
+		}
+		r.replace(partTypeSearchResult, reportedPayloadType(subType))
+		if m, ok := sub.(map[string]any); ok {
+			out = append(out, textBlockFrom(m, nonTextToolPayloadNotice))
+		} else {
+			out = append(out, textBlock(nonTextToolPayloadNotice))
+		}
+	}
+	updated["content"] = out
+	return updated, nil
 }
 
 func textBlock(text string) map[string]any {

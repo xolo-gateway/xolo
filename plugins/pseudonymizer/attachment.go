@@ -43,6 +43,19 @@ func isAttachmentPart(partType string) bool {
 	return ok
 }
 
+// carriesFile reports whether a part carries a file inline, whatever its type:
+// a payload extractAttachment decodes, or one it leaves undecoded because it
+// is above maxBytes.
+//
+// It closes the class rather than the instances: input_audio once carried
+// base64 in a type nobody had listed, and went to the provider in clear on a
+// node set to block unreadable attachments. container_upload carries a
+// file_id and no inline bytes, so it stays listed by name.
+func carriesFile(partMap map[string]any, maxBytes int) bool {
+	att := extractAttachment(partMap, maxBytes)
+	return len(att.Data) > 0 || att.Oversized
+}
+
 // attachment is a content part carrying a file, normalized across the part
 // shapes the providers use (OpenAI file/input_file, Anthropic document…).
 type attachment struct {
