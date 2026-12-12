@@ -82,22 +82,34 @@ func filePart(t *testing.T, fixture, mediaType string) any {
 // message the plugin may have prepended to carry its placeholder instruction.
 func userMessageParts(t *testing.T, out *proto.PreRequestOutput) []any {
 	t.Helper()
+	return messageParts(t, out, "user")
+}
+
+// assistantMessageParts decodes the parts of the first assistant message.
+func assistantMessageParts(t *testing.T, out *proto.PreRequestOutput) []any {
+	t.Helper()
+	return messageParts(t, out, "assistant")
+}
+
+// messageParts decodes the parts of the first message of role.
+func messageParts(t *testing.T, out *proto.PreRequestOutput, role string) []any {
+	t.Helper()
 
 	var messages []map[string]any
 	if err := json.Unmarshal([]byte(out.ModifiedMessagesJson), &messages); err != nil {
 		t.Fatalf("unmarshal modified messages: %v", err)
 	}
 	for _, msg := range messages {
-		if msg["role"] != "user" {
+		if msg["role"] != role {
 			continue
 		}
 		parts, ok := msg["content"].([]any)
 		if !ok {
-			t.Fatalf("user message content is not a parts array: %#v", msg["content"])
+			t.Fatalf("%s message content is not a parts array: %#v", role, msg["content"])
 		}
 		return parts
 	}
-	t.Fatalf("no user message left in the request: %s", out.ModifiedMessagesJson)
+	t.Fatalf("no %s message left in the request: %s", role, out.ModifiedMessagesJson)
 	return nil
 }
 

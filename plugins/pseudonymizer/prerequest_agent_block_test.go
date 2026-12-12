@@ -16,12 +16,25 @@ const agentBlockSecret = "sophie.guerin@exemple.fr"
 // that need to assert on an emitted event rather than just the output body.
 func preRequestPartsWithHost(t *testing.T, cfg Config, parts []any) (*proto.PreRequestOutput, *captureHost) {
 	t.Helper()
+	return preRequestMessagesWithHost(t, cfg, []map[string]any{{"role": "user", "content": parts}})
+}
+
+// preRequestAssistantParts runs PreRequest on a single assistant message made
+// of parts, where the Messages format puts a tool call.
+func preRequestAssistantParts(t *testing.T, cfg Config, parts []any) (*proto.PreRequestOutput, *captureHost) {
+	t.Helper()
+	return preRequestMessagesWithHost(t, cfg, []map[string]any{{"role": "assistant", "content": parts}})
+}
+
+// preRequestMessagesWithHost runs PreRequest on messages with a regex-only
+// anonymizer and returns the host that received the events.
+func preRequestMessagesWithHost(t *testing.T, cfg Config, messages []map[string]any) (*proto.PreRequestOutput, *captureHost) {
+	t.Helper()
 
 	cfgJSON, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatalf("marshal config: %v", err)
 	}
-	messages := []map[string]any{{"role": "user", "content": parts}}
 	messagesJSON, err := json.Marshal(messages)
 	if err != nil {
 		t.Fatalf("marshal messages: %v", err)
@@ -49,7 +62,7 @@ func preRequestPartsWithHost(t *testing.T, cfg Config, parts []any) (*proto.PreR
 
 func TestPreRequest_ServerToolUseArgumentsArePseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type": "server_tool_use",
 			"id":   "srvtoolu_1",
@@ -63,7 +76,7 @@ func TestPreRequest_ServerToolUseArgumentsArePseudonymized(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	if part["id"] != "srvtoolu_1" || part["name"] != "code_execution" {
 		t.Errorf("id and name must be preserved, got id=%#v name=%#v", part["id"], part["name"])
 	}
@@ -80,7 +93,7 @@ func TestPreRequest_ServerToolUseArgumentsArePseudonymized(t *testing.T) {
 // leak is not silent.
 func TestPreRequest_WebSearchServerToolUseQueryIsLeftUntouched(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out, host := preRequestPartsWithHost(t, cfg, []any{
+	out, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type": "server_tool_use",
 			"id":   "srvtoolu_6",
@@ -94,7 +107,7 @@ func TestPreRequest_WebSearchServerToolUseQueryIsLeftUntouched(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	input, _ := part["input"].(map[string]any)
 	if query, _ := input["query"].(string); query != "adresse de "+agentBlockSecret {
 		t.Errorf("web_search query was rewritten, got %q", query)
@@ -144,7 +157,7 @@ func TestPreRequest_UnrecognizedPartTypeLeakIsReported(t *testing.T) {
 
 func TestPreRequest_MCPToolUseArgumentsArePseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type": "mcp_tool_use",
 			"id":   "mcptoolu_1",
@@ -158,7 +171,7 @@ func TestPreRequest_MCPToolUseArgumentsArePseudonymized(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	input, _ := part["input"].(map[string]any)
 	if email, _ := input["email"].(string); strings.Contains(email, agentBlockSecret) {
 		t.Errorf("mcp_tool_use arguments were forwarded unpseudonymized: %q", email)
@@ -525,7 +538,7 @@ func TestPreRequest_RedactedThinkingBlockDoesNotBlockTheRequest(t *testing.T) {
 // everything forwarded unrewritten is scanned read-only.
 func TestPreRequest_WebSearchServerToolUseIsScannedBeyondItsQuery(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out, host := preRequestPartsWithHost(t, cfg, []any{
+	out, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type": "server_tool_use",
 			"id":   "srvtoolu_1",
