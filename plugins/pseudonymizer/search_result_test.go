@@ -106,20 +106,23 @@ func TestCarriesFile(t *testing.T) {
 	}
 }
 
-// What a search_result forwards as it came, its source first, is scanned for
-// leaks; a bare string in its content is pseudonymized as text.
+// What a search_result forwards as it came, its source and the citations of
+// its text blocks, is scanned for leaks; a bare string in its content is pseudonymized as text.
 func TestPreRequest_SearchResultScansWhatItKeeps(t *testing.T) {
 	block := map[string]any{
 		"type":    "search_result",
 		"source":  "https://intranet.exemple.fr/annuaire?mail=" + toolPartSecret,
 		"title":   "Annuaire",
-		"content": []any{"contact : " + toolPartSecret},
+		"content": []any{"contact : " + toolPartSecret, map[string]any{
+			"type": "text", "text": "rien ici",
+			"citations": []any{map[string]any{"cited_text": "écrire à jean.dupont@exemple.fr"}},
+		}},
 	}
 	out, host := preRequestPartsWithHost(t, attachmentConfig(t), []any{block})
 	got, _ := userMessageParts(t, out)[0].(map[string]any)
 	content, _ := got["content"].([]any)
-	if len(content) != 1 {
-		t.Fatalf("content = %#v, want one element", got["content"])
+	if len(content) != 2 {
+		t.Fatalf("content = %#v, want two elements", got["content"])
 	}
 	if text, _ := content[0].(string); strings.Contains(text, toolPartSecret) || !strings.Contains(text, "contact :") {
 		t.Errorf("want the bare string pseudonymized, got %#v", content[0])
@@ -128,8 +131,8 @@ func TestPreRequest_SearchResultScansWhatItKeeps(t *testing.T) {
 		t.Errorf("source = %v, want it kept as written", got["source"])
 	}
 	evt := host.waitForEventOfType(t, "sensitive-data.detected")
-	if evt.Attributes["leak_entities"] != "1" {
-		t.Errorf("event attributes = %v, want the address in the source reported as a leak", evt.Attributes)
+	if evt.Attributes["leak_entities"] != "2" {
+		t.Errorf("event attributes = %v, want the addresses in the source and in the citation reported as leaks", evt.Attributes)
 	}
 }
 

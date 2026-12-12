@@ -51,7 +51,10 @@ func isAttachmentPart(partType string) bool {
 //
 // It closes the class rather than the instances: input_audio once carried
 // base64 in a type nobody had listed, and went to the provider in clear on a
-// node set to block unreadable attachments. A part that only references a
+// node set to block unreadable attachments. The last shape does not check
+// that `data` looks like an encoding: a `data` field that turns out not to be
+// a file sends the part to the attachment policy, the cautious side. A part
+// that only references a
 // file (file_id, remote URL) carries none: container_upload stays listed by
 // name for that reason.
 func carriesFile(partMap map[string]any) bool {

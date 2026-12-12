@@ -430,6 +430,13 @@ func (r toolRewriter) anonymizeSearchResultBlock(sub any) (any, error) {
 			}
 			copied := maps.Clone(block)
 			copied["text"] = anonText
+			// Its other fields, citations among them, leave as they came.
+			if r.scan != nil {
+				rest := maps.Clone(block)
+				delete(rest, "type")
+				delete(rest, "text")
+				r.scan(rest)
+			}
 			return copied, nil
 		}
 		r.replace(partTypeSearchResult, reportedPayloadType(subType))
