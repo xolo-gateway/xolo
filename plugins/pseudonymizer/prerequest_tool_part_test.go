@@ -451,16 +451,25 @@ func TestPreRequest_ToolUseAndResultShareThePlaceholder(t *testing.T) {
 		t.Errorf("the pairing was rewritten: call %#v, result %#v", call, result)
 	}
 
-	placeholder, _ := call["input"].(map[string]any)["pattern"].(string)
+	input, ok := call["input"].(map[string]any)
+	if !ok {
+		t.Fatalf("the call lost its input: %#v", call)
+	}
+	placeholder, _ := input["pattern"].(string)
 	if !strings.HasPrefix(placeholder, "⟦") {
 		t.Fatalf("the argument is not a placeholder: %q", placeholder)
 	}
 	if content, _ := result["content"].(string); !strings.Contains(content, placeholder) {
 		t.Errorf("the result does not name the address with the call's placeholder %q: %q", placeholder, content)
 	}
+	question := ""
 	for _, msg := range messages {
-		if question, ok := msg["content"].(string); ok && msg["role"] == "user" && !strings.Contains(question, placeholder) {
-			t.Errorf("the user's question does not use the same placeholder %q: %q", placeholder, question)
+		if msg["role"] == "user" {
+			question, _ = msg["content"].(string)
+			break
 		}
+	}
+	if !strings.Contains(question, placeholder) {
+		t.Errorf("the user's question does not use the same placeholder %q: %q", placeholder, question)
 	}
 }

@@ -43,24 +43,7 @@ func attachmentConfig(t *testing.T) Config {
 // preRequestWithParts runs PreRequest on a single user message made of parts.
 func preRequestWithParts(t *testing.T, cfg Config, parts []any) *proto.PreRequestOutput {
 	t.Helper()
-
-	cfgJSON, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatalf("marshal config: %v", err)
-	}
-	messages := []map[string]any{{"role": "user", "content": parts}}
-	messagesJSON, err := json.Marshal(messages)
-	if err != nil {
-		t.Fatalf("marshal messages: %v", err)
-	}
-
-	out, err := attachmentPlugin(t, cfg).PreRequest(context.Background(), &proto.PreRequestInput{
-		Ctx:          &proto.RequestContext{OrgId: "org-1", ConfigJson: string(cfgJSON)},
-		MessagesJson: string(messagesJSON),
-	})
-	if err != nil {
-		t.Fatalf("PreRequest: %v", err)
-	}
+	out, _ := preRequestPartsWithHost(t, cfg, parts)
 	return out
 }
 
