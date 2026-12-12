@@ -345,6 +345,11 @@ func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=exists", http.StatusSeeOther)
 			return
 		}
+		// Deleted since the form was rendered.
+		if errors.Is(err, port.ErrNotFound) {
+			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?error=virtual_model_gone", http.StatusSeeOther)
+			return
+		}
 		slog.ErrorContext(ctx, "could not save virtual model", slog.Any("error", err))
 		http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=update_failed", http.StatusSeeOther)
 		return

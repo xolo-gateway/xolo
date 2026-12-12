@@ -236,6 +236,10 @@ func (h *Handler) updateMiddleware(w http.ResponseWriter, r *http.Request) {
 		if webcommon.RejectLocked(w, r, err) {
 			return
 		}
+		if code := middlewareSaveError(err); code != "" {
+			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/middlewares?error="+code, http.StatusSeeOther)
+			return
+		}
 		slog.ErrorContext(ctx, "could not save middleware", slog.Any("error", err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -276,6 +280,10 @@ func (h *Handler) toggleMiddleware(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.middlewareStore.SaveMiddleware(ctx, mw); err != nil {
 		if webcommon.RejectLocked(w, r, err) {
+			return
+		}
+		if code := middlewareSaveError(err); code != "" {
+			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/middlewares?error="+code, http.StatusSeeOther)
 			return
 		}
 		slog.ErrorContext(ctx, "could not save middleware", slog.Any("error", err))
@@ -396,4 +404,18 @@ func splitTargetKey(raw string) (string, string, bool) {
 		return "", "", false
 	}
 	return raw[:i], raw[i+1:], true
+}
+
+// middlewareSaveError is the flash code of a save refused because the
+// middleware, or a virtual model it targets, was deleted since the page was
+// rendered, empty for any other error.
+func middlewareSaveError(err error) string {
+	switch {
+	case errors.Is(err, port.ErrNotFound):
+		return "middleware_gone"
+	case errors.Is(err, port.ErrParentNotFound):
+		return "target_gone"
+	default:
+		return ""
+	}
 }

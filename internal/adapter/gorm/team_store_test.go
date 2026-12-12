@@ -44,9 +44,13 @@ func TestTeamStore(t *testing.T) {
 		ctx := context.Background()
 		f := newTeamFixture(t, store)
 
+		vm := model.NewVirtualModel(f.org.ID(), "router", "")
+		require.NoError(t, store.CreateVirtualModel(ctx, vm))
+		mw := model.NewMiddleware(f.org.ID(), "guard", "")
+		require.NoError(t, store.CreateMiddleware(ctx, mw))
 		team := model.NewTeam(f.org.ID(), "legal", "Juridique", "")
-		team.SetModelGrants([]model.ModelGrant{{ModelID: "m1", Kind: rbac.ModelKindLLM}, {ModelID: "v1", Kind: rbac.ModelKindVirtual}})
-		team.SetMiddlewareIDs([]model.MiddlewareID{"mw1"})
+		team.SetModelGrants([]model.ModelGrant{{ModelID: "m1", Kind: rbac.ModelKindLLM}, {ModelID: string(vm.ID()), Kind: rbac.ModelKindVirtual}})
+		team.SetMiddlewareIDs([]model.MiddlewareID{mw.ID()})
 		require.NoError(t, store.CreateTeam(ctx, team))
 		require.ErrorIs(t, store.CreateTeam(ctx, model.NewTeam(f.org.ID(), "legal", "Doublon", "")), port.ErrAlreadyExists)
 
@@ -54,8 +58,13 @@ func TestTeamStore(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, team.ID(), got.ID())
 		require.Len(t, got.ModelGrants(), 2)
-		require.Equal(t, []model.MiddlewareID{"mw1"}, got.MiddlewareIDs())
+		require.Equal(t, []model.MiddlewareID{mw.ID()}, got.MiddlewareIDs())
 
+		// Detached from its only team, the middleware would run for the
+		// whole organization: another team holds it.
+		holder := model.NewTeam(f.org.ID(), "holder", "Holder", "")
+		holder.SetMiddlewareIDs([]model.MiddlewareID{mw.ID()})
+		require.NoError(t, store.CreateTeam(ctx, holder))
 		updated := model.CopyTeam(got)
 		updated.SetName("Legal")
 		updated.SetModelGrants([]model.ModelGrant{{ModelID: "m2", Kind: rbac.ModelKindLLM}})
@@ -299,8 +308,11 @@ func TestDeleteTeamHoldingAMiddleware(t *testing.T) {
 		mw := model.NewMiddleware(f.org.ID(), "legal-prompt", "")
 		require.NoError(t, store.CreateMiddleware(ctx, mw))
 		legal := model.NewTeam(f.org.ID(), "legal", "Legal", "")
-		legal.SetMiddlewareIDs([]model.MiddlewareID{mw.ID(), "deleted-since"})
+		deletedSince := model.NewMiddleware(f.org.ID(), "deleted-since", "")
+		require.NoError(t, store.CreateMiddleware(ctx, deletedSince))
+		legal.SetMiddlewareIDs([]model.MiddlewareID{mw.ID(), deletedSince.ID()})
 		require.NoError(t, store.CreateTeam(ctx, legal))
+		require.NoError(t, store.DeleteMiddleware(ctx, deletedSince.ID()))
 
 		require.ErrorIs(t, store.DeleteTeam(ctx, legal.ID()), port.ErrTeamHasMiddlewares)
 		require.ErrorIs(t, store.DeleteTeam(ctx, legal.ID()), port.ErrNotAllowed)

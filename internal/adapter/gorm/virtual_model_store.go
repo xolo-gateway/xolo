@@ -76,8 +76,15 @@ func (s *Store) ListVirtualModels(ctx context.Context, orgID model.OrgID) ([]mod
 	return result, nil
 }
 
+// SaveVirtualModel updates an existing virtual model, port.ErrNotFound when
+// it was deleted: as for SaveMiddleware, the upsert would otherwise bring back
+// a virtual model deleted while it was being edited, without the grants and
+// targets its deletion removed, after the deletion was published.
 func (s *Store) SaveVirtualModel(ctx context.Context, vm model.VirtualModel) error {
 	return s.recorded(ctx, tracking("virtual_model", string(vm.ID())), func(ctx context.Context, db *gorm.DB) error {
+		if err := lockForUpdate(db, "virtual_models", string(vm.ID())); err != nil {
+			return err
+		}
 		// The ON CONFLICT (id) clause does not match a collision on the
 		// idx_org_name unique index, so a rename racing another
 		// concurrent rename raises the driver's unique-constraint error.
@@ -101,7 +108,12 @@ func (s *Store) SaveVirtualModel(ctx context.Context, vm model.VirtualModel) err
 }
 
 func (s *Store) DeleteVirtualModel(ctx context.Context, id model.VirtualModelID) error {
-	return s.recorded(ctx, trackingTree("virtual_model", string(id)), func(ctx context.Context, db *gorm.DB) error {
+	return s.recorded(ctx, trackingPipelineDeletion("virtual_model", string(id)), func(ctx context.Context, db *gorm.DB) error {
+		// Already locked by the tracking step, which a transaction-bound
+		// store without a recorder skips: locking twice is free.
+		if err := lockForDeletion(db, "virtual_models", string(id)); err != nil {
+			return err
+		}
 		if err := removeVirtualModelReferences(db, string(id)); err != nil {
 			return err
 		}

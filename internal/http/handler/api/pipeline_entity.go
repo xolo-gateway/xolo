@@ -148,6 +148,15 @@ func (h *Handler) serveUpdateEntity(w http.ResponseWriter, r *http.Request, res 
 		if rejectLocked(w, err) {
 			return
 		}
+		// Deleted since it was read, or a target it keeps deleted since.
+		if errors.Is(err, port.ErrNotFound) {
+			http.Error(w, res.notFound, http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, port.ErrParentNotFound) {
+			http.Error(w, "a referenced pipeline was not found", http.StatusUnprocessableEntity)
+			return
+		}
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}

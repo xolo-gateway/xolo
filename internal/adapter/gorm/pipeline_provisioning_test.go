@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -363,8 +364,12 @@ func TestPipelineReferencesMigration(t *testing.T) {
 		vm := model.NewVirtualModel(fixture.org, "router", "")
 		require.NoError(t, store.CreateVirtualModel(ctx, vm))
 		mw := model.NewMiddleware(fixture.org, "guard", "")
-		mw.SetTargets([]model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: "gone-vm"}, {Kind: model.ModelRefKindVirtual, ID: string(vm.ID())}})
+		gone := model.NewVirtualModel(fixture.org, "gone", "")
+		require.NoError(t, store.CreateVirtualModel(ctx, gone))
+		mw.SetTargets([]model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: string(gone.ID())}, {Kind: model.ModelRefKindVirtual, ID: string(vm.ID())}})
 		require.NoError(t, store.CreateMiddleware(ctx, mw))
+		// Deleted before #164, which left the target behind.
+		require.NoError(t, db.Table("virtual_models").Where("id = ?", string(gone.ID())).Delete(nil).Error)
 		team := model.NewTeam(fixture.org, "support", "Support", "")
 		team.SetModelGrants([]model.ModelGrant{{ModelID: string(vm.ID()), Kind: rbac.ModelKindVirtual}})
 		team.SetMiddlewareIDs([]model.MiddlewareID{mw.ID()})
@@ -434,8 +439,9 @@ func TestPipelineReferencesMigrationFrozen(t *testing.T) {
 		store := lifecycleStore(t, db)
 		fixture := newOwnershipFixture(t, store)
 		mw := model.NewMiddleware(fixture.org, "guard", "")
-		mw.SetTargets([]model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: "gone-vm"}})
 		require.NoError(t, store.CreateMiddleware(ctx, mw))
+		require.NoError(t, db.Table("middlewares").Where("id = ?", string(mw.ID())).
+			Update("targets_json", `[{"kind":"virtual","id":"gone-vm"}]`).Error)
 		team := model.NewTeam(fixture.org, "support", "Support", "")
 		require.NoError(t, store.CreateTeam(ctx, team))
 		require.NoError(t, db.Create(&xologorm.TeamModelGrantRow{TeamID: string(team.ID()), ModelID: "gone-vm", ModelKind: rbac.ModelKindVirtual}).Error)
@@ -447,5 +453,282 @@ func TestPipelineReferencesMigrationFrozen(t *testing.T) {
 		got, err := store.GetMiddlewareByID(ctx, mw.ID())
 		require.NoError(t, err)
 		require.Len(t, got.Targets(), 1, "a frozen scope is left to its purge")
+	})
+}
+
+// pauseFirst holds the first statement of kind ("create" or "delete") on
+// table until release is called, and reports when it is held.
+func pauseFirst(t *testing.T, db *gormpkg.DB, kind, table string) (held <-chan struct{}, release func()) {
+	t.Helper()
+	holding := make(chan struct{})
+	released := make(chan struct{})
+	var once sync.Once
+	pause := func(tx *gormpkg.DB) {
+		if tx.Statement.Table != table {
+			return
+		}
+		once.Do(func() {
+			close(holding)
+			<-released
+		})
+	}
+	name := "test:pause-" + kind + "-" + table
+	switch kind {
+	case "create":
+		require.NoError(t, db.Callback().Create().Before("gorm:create").Register(name, pause))
+		t.Cleanup(func() { _ = db.Callback().Create().Remove(name) })
+	case "delete":
+		require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register(name, pause))
+		t.Cleanup(func() { _ = db.Callback().Delete().Remove(name) })
+	default:
+		t.Fatalf("unknown statement kind %q", kind)
+	}
+	var releaseOnce sync.Once
+	return holding, func() { releaseOnce.Do(func() { close(released) }) }
+}
+
+// race runs first until the statement pauseFirst holds, then second, and
+// releases first once second had the time to reach the row first locked.
+func race(t *testing.T, db *gormpkg.DB, kind, table string, first, second func(context.Context) error) (firstErr, secondErr error) {
+	t.Helper()
+	held, release := pauseFirst(t, db, kind, table)
+	defer release()
+	var wg sync.WaitGroup
+	wg.Go(func() { firstErr = first(context.Background()) })
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first transaction never reached the held statement")
+	}
+	wg.Go(func() { secondErr = second(context.Background()) })
+	time.Sleep(300 * time.Millisecond)
+	release()
+	wg.Wait()
+	return firstErr, secondErr
+}
+
+// TestPipelineReferenceWritersRace runs each writer adding a reference to a
+// pipeline against the deletion of that pipeline (#305), in both orders: the
+// reference never outlives the pipeline. A writer running first holds the
+// pipeline until it commits, and the deletion then removes the reference;
+// a deletion running first makes the writer find the pipeline gone.
+func TestPipelineReferenceWritersRace(t *testing.T) {
+	type setup struct {
+		store *xologorm.Store
+		team  model.Team
+		vm    model.VirtualModel
+		mw    *model.BaseMiddleware
+	}
+	grant := func(s setup) func(context.Context) error {
+		return func(ctx context.Context) error {
+			team := model.CopyTeam(s.team)
+			team.SetModelGrants([]model.ModelGrant{{ModelID: string(s.vm.ID()), Kind: rbac.ModelKindVirtual}})
+			return s.store.SaveTeam(ctx, team)
+		}
+	}
+	attach := func(s setup) func(context.Context) error {
+		return func(ctx context.Context) error {
+			team := model.CopyTeam(s.team)
+			team.SetMiddlewareIDs([]model.MiddlewareID{s.mw.ID()})
+			return s.store.SaveTeam(ctx, team)
+		}
+	}
+	target := func(s setup) func(context.Context) error {
+		return func(ctx context.Context) error {
+			mw := *s.mw
+			mw.SetTargets([]model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: string(s.vm.ID())}})
+			return s.store.SaveMiddleware(ctx, &mw)
+		}
+	}
+	deleteVM := func(s setup) func(context.Context) error {
+		return func(ctx context.Context) error { return s.store.DeleteVirtualModel(ctx, s.vm.ID()) }
+	}
+	deleteMW := func(s setup) func(context.Context) error {
+		return func(ctx context.Context) error { return s.store.DeleteMiddleware(ctx, s.mw.ID()) }
+	}
+	referenced := func(t *testing.T, s setup) {
+		t.Helper()
+		team, err := s.store.GetTeamByID(t.Context(), s.team.ID())
+		require.NoError(t, err)
+		require.Empty(t, team.ModelGrants(), "no grant outlives its virtual model")
+		require.Empty(t, team.MiddlewareIDs(), "no attachment outlives its middleware")
+		if mw, err := s.store.GetMiddlewareByID(t.Context(), s.mw.ID()); err == nil {
+			require.Empty(t, mw.Targets(), "no target outlives its virtual model")
+		}
+	}
+	cases := []struct {
+		name          string
+		writer        func(setup) func(context.Context) error
+		deletion      func(setup) func(context.Context) error
+		writerTable   string // the statement the writer is held at, after its locks
+		deletionTable string // the statement the deletion is held at, after its lock
+	}{
+		{"team grant", grant, deleteVM, "team_model_grants", "team_model_grants"},
+		{"team middleware", attach, deleteMW, "team_middlewares", "team_middlewares"},
+		{"middleware target", target, deleteVM, "middlewares", "team_model_grants"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+				store := newSeededStore(t, db)
+				fixture := newOwnershipFixture(t, store)
+				prepare := func(t *testing.T) setup {
+					ctx := t.Context()
+					s := setup{store: store}
+					s.vm = model.NewVirtualModel(fixture.org, "router-"+uuid.NewString()[:8], "")
+					require.NoError(t, store.CreateVirtualModel(ctx, s.vm))
+					s.mw = model.NewMiddleware(fixture.org, "guard-"+uuid.NewString()[:8], "")
+					require.NoError(t, store.CreateMiddleware(ctx, s.mw))
+					s.team = model.NewTeam(fixture.org, "support-"+uuid.NewString()[:8], "Support", "")
+					require.NoError(t, store.CreateTeam(ctx, s.team))
+					return s
+				}
+
+				t.Run("writer first", func(t *testing.T) {
+					s := prepare(t)
+					writeErr, deleteErr := race(t, db, "create", c.writerTable, c.writer(s), c.deletion(s))
+					require.NoError(t, deleteErr)
+					if db.Name() == "postgres" {
+						require.NoError(t, writeErr, "the deletion waits for the writer")
+					} else if writeErr != nil {
+						// SQLite takes the write lock at the first write: a
+						// writer held before it loses the race, replays, and
+						// finds the pipeline gone.
+						require.ErrorIs(t, writeErr, port.ErrParentNotFound)
+					}
+					referenced(t, s)
+				})
+				t.Run("deletion first", func(t *testing.T) {
+					s := prepare(t)
+					deleteErr, writeErr := race(t, db, "delete", c.deletionTable, c.deletion(s), c.writer(s))
+					require.NoError(t, deleteErr)
+					if db.Name() == "postgres" || writeErr != nil {
+						// On SQLite, a deletion held before its first
+						// write may lose the race as well: it replays,
+						// and removes the reference the writer committed.
+						require.ErrorIs(t, writeErr, port.ErrParentNotFound, "the writer waits for the deletion")
+					}
+					referenced(t, s)
+				})
+			})
+		})
+	}
+}
+
+// TestPipelineReferenceWritersRefuseMissing refuses a reference added to a
+// pipeline that does not exist or is of another organization, and keeps one
+// the referrer already holds.
+func TestPipelineReferenceWritersRefuseMissing(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, store)
+		other := model.NewOrganization(testTenantID, "elsewhere", "Elsewhere", "")
+		require.NoError(t, store.CreateOrg(ctx, other))
+		foreignVM := model.NewVirtualModel(other.ID(), "foreign", "")
+		require.NoError(t, store.CreateVirtualModel(ctx, foreignVM))
+		foreignMW := model.NewMiddleware(other.ID(), "foreign", "")
+		require.NoError(t, store.CreateMiddleware(ctx, foreignMW))
+
+		for _, id := range []string{"no-such-vm", string(foreignVM.ID())} {
+			team := model.NewTeam(fixture.org, "support", "Support", "")
+			team.SetModelGrants([]model.ModelGrant{{ModelID: id, Kind: rbac.ModelKindVirtual}})
+			require.ErrorIs(t, store.CreateTeam(ctx, team), port.ErrParentNotFound, id)
+			mw := model.NewMiddleware(fixture.org, "guard", "")
+			mw.SetTargets([]model.ModelRef{{Kind: model.ModelRefKindVirtual, ID: id}})
+			require.ErrorIs(t, store.CreateMiddleware(ctx, mw), port.ErrParentNotFound, id)
+		}
+		for _, id := range []model.MiddlewareID{"no-such-mw", foreignMW.ID()} {
+			team := model.NewTeam(fixture.org, "support", "Support", "")
+			team.SetMiddlewareIDs([]model.MiddlewareID{id})
+			require.ErrorIs(t, store.CreateTeam(ctx, team), port.ErrParentNotFound, string(id))
+		}
+
+		// A reference left behind before #164 does not make its referrer
+		// unwritable.
+		team := model.NewTeam(fixture.org, "support", "Support", "")
+		require.NoError(t, store.CreateTeam(ctx, team))
+		require.NoError(t, db.Create(&xologorm.TeamModelGrantRow{TeamID: string(team.ID()), ModelID: "gone-vm", ModelKind: rbac.ModelKindVirtual}).Error)
+		saved, err := store.GetTeamByID(ctx, team.ID())
+		require.NoError(t, err)
+		renamed := model.CopyTeam(saved)
+		renamed.SetName("Renamed")
+		require.NoError(t, store.SaveTeam(ctx, renamed))
+		mw := model.NewMiddleware(fixture.org, "guard", "")
+		require.NoError(t, store.CreateMiddleware(ctx, mw))
+		require.NoError(t, db.Table("middlewares").Where("id = ?", string(mw.ID())).
+			Update("targets_json", `[{"kind":"virtual","id":"gone-vm"}]`).Error)
+		got, err := store.GetMiddlewareByID(ctx, mw.ID())
+		require.NoError(t, err)
+		require.NoError(t, store.SaveMiddleware(ctx, got))
+	})
+}
+
+// TestSaveMiddlewareAfterDeletion refuses the update of a middleware deleted
+// meanwhile instead of inserting it again, whether the deletion committed
+// before the update started or while it waited for it.
+func TestSaveMiddlewareAfterDeletion(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, store)
+
+		mw := model.NewMiddleware(fixture.org, "guard", "")
+		require.NoError(t, store.CreateMiddleware(ctx, mw))
+		require.NoError(t, store.DeleteMiddleware(ctx, mw.ID()))
+		mw.SetEnabled(true)
+		require.ErrorIs(t, store.SaveMiddleware(ctx, mw), port.ErrNotFound)
+		_, err := store.GetMiddlewareByID(ctx, mw.ID())
+		require.ErrorIs(t, err, port.ErrNotFound, "the update did not bring it back")
+
+		raced := model.NewMiddleware(fixture.org, "raced", "")
+		require.NoError(t, store.CreateMiddleware(ctx, raced))
+		deleteErr, saveErr := race(t, db, "delete", "team_middlewares",
+			func(ctx context.Context) error { return store.DeleteMiddleware(ctx, raced.ID()) },
+			func(ctx context.Context) error {
+				updated := *raced
+				updated.SetEnabled(true)
+				return store.SaveMiddleware(ctx, &updated)
+			})
+		require.NoError(t, deleteErr)
+		if db.Name() == "postgres" || saveErr != nil {
+			require.ErrorIs(t, saveErr, port.ErrNotFound, "the update waits for the deletion")
+		}
+		_, err = store.GetMiddlewareByID(ctx, raced.ID())
+		require.ErrorIs(t, err, port.ErrNotFound, "the update did not bring it back")
+	})
+}
+
+// TestSaveVirtualModelAfterDeletion refuses the update of a virtual model
+// deleted meanwhile instead of inserting it again.
+func TestSaveVirtualModelAfterDeletion(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, store)
+
+		vm := model.NewVirtualModel(fixture.org, "router", "")
+		require.NoError(t, store.CreateVirtualModel(ctx, vm))
+		require.NoError(t, store.DeleteVirtualModel(ctx, vm.ID()))
+		vm.SetDescription("edited")
+		require.ErrorIs(t, store.SaveVirtualModel(ctx, vm), port.ErrNotFound)
+		_, err := store.GetVirtualModelByID(ctx, vm.ID())
+		require.ErrorIs(t, err, port.ErrNotFound, "the update did not bring it back")
+
+		raced := model.NewVirtualModel(fixture.org, "raced", "")
+		require.NoError(t, store.CreateVirtualModel(ctx, raced))
+		deleteErr, saveErr := race(t, db, "delete", "team_model_grants",
+			func(ctx context.Context) error { return store.DeleteVirtualModel(ctx, raced.ID()) },
+			func(ctx context.Context) error {
+				updated := *raced
+				updated.SetDescription("edited")
+				return store.SaveVirtualModel(ctx, &updated)
+			})
+		require.NoError(t, deleteErr)
+		if db.Name() == "postgres" || saveErr != nil {
+			require.ErrorIs(t, saveErr, port.ErrNotFound, "the update waits for the deletion")
+		}
+		_, err = store.GetVirtualModelByID(ctx, raced.ID())
+		require.ErrorIs(t, err, port.ErrNotFound, "the update did not bring it back")
 	})
 }

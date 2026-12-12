@@ -42,7 +42,11 @@ func trackingTeamMember(id model.TeamID, membershipID model.MembershipID) func(*
 // CreateTeam implements port.TeamStore.
 func (s *Store) CreateTeam(ctx context.Context, team model.Team) error {
 	return s.recorded(ctx, trackingTeam(team.ID()), func(ctx context.Context, db *gorm.DB) error {
-		if err := db.Omit("Org").Create(fromTeam(team)).Error; err != nil {
+		row := fromTeam(team)
+		if err := lockTeamReferences(db, row); err != nil {
+			return err
+		}
+		if err := db.Omit("Org").Create(row).Error; err != nil {
 			if isUniqueViolation(err, "org_id", "slug") {
 				return errors.Wrapf(port.ErrAlreadyExists, "team %q already exists in this organization", team.Slug())
 			}
@@ -56,6 +60,13 @@ func (s *Store) CreateTeam(ctx context.Context, team model.Team) error {
 func (s *Store) SaveTeam(ctx context.Context, team model.Team) error {
 	return s.recorded(ctx, trackingTeam(team.ID()), func(ctx context.Context, db *gorm.DB) error {
 		row := fromTeam(team)
+		// The wanted middlewares are locked FOR KEY SHARE, one by one in id
+		// order, then the attached ones FOR NO KEY UPDATE: KEY SHARE
+		// conflicts with neither, and two saves of the team serialize on its
+		// row, a deadlock between their multi-row locks being replayed.
+		if err := lockTeamReferences(db, row); err != nil {
+			return err
+		}
 		if err := lockTeamMiddlewares(db, row.ID); err != nil {
 			return err
 		}
@@ -140,7 +151,7 @@ func (s *Store) DeleteTeam(ctx context.Context, id model.TeamID) error {
 // refuseSoleHeldMiddlewares returns port.ErrTeamHasMiddlewares when the team
 // is the only one holding one of the middlewares ids, all of its middlewares
 // when ids is nil: detached from every team, a middleware runs for the whole
-// organization. A middleware deleted since keeps its attachment rows and runs
+// organization. An attachment left by a middleware deleted before #164 runs
 // nowhere, so it does not count.
 func refuseSoleHeldMiddlewares(db *gorm.DB, teamID string, ids []string) error {
 	others := db.Model(&TeamMiddleware{}).Select("middleware_id").Where("team_id <> ?", teamID)
@@ -160,8 +171,10 @@ func refuseSoleHeldMiddlewares(db *gorm.DB, teamID string, ids []string) error {
 	return nil
 }
 
-// lockTeamMiddlewares locks the middlewares attached to the team, in id order,
-// until the end of the transaction. Every write that detaches a middleware
+// lockTeamMiddlewares locks the middlewares attached to the team until the
+// end of the transaction, in one statement whose acquisitions follow its scan
+// rather than its ORDER BY: a deadlock with another multi-row lock is
+// detected by PostgreSQL and replayed (40P01 is retryable). Every write that detaches a middleware
 // from a team takes it first, so that refuseSoleHeldMiddlewares sees the
 // attachments a concurrent detach removed: without it, two teams sharing a
 // middleware detaching it at once would both pass, and leave it running for the
