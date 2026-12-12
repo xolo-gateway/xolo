@@ -129,8 +129,8 @@ func TestPreRequest_UnrecognizedPartTypeLeakIsReported(t *testing.T) {
 	cfg := attachmentConfig(t)
 	out, host := preRequestPartsWithHost(t, cfg, []any{
 		map[string]any{
-			"type": "search_result",
-			"source": map[string]any{
+			"type": "some_future_provider_block",
+			"payload": map[string]any{
 				"title":   "Fiche client",
 				"content": []any{map[string]any{"type": "text", "text": "contact : " + agentBlockSecret}},
 			},

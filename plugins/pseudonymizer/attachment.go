@@ -43,6 +43,46 @@ func isAttachmentPart(partType string) bool {
 	return ok
 }
 
+// carriesFile reports whether a part carries a file inline, whatever its type,
+// by its shape alone and without decoding it: the shapes extractAttachment
+// reads (file.file_data, a bare file_data, a base64 or text source, an
+// image_url holding a data URI), and the OpenAI convention of an object named
+// after the type holding the payload in `data`, as input_audio does.
+//
+// It closes the class rather than the instances: input_audio once carried
+// base64 in a type nobody had listed, and went to the provider in clear on a
+// node set to block unreadable attachments. The last shape does not check
+// that `data` looks like an encoding: a `data` field that turns out not to be
+// a file sends the part to the attachment policy, the cautious side. A part
+// that only references a
+// file (file_id, remote URL) carries none: container_upload stays listed by
+// name for that reason.
+func carriesFile(partMap map[string]any) bool {
+	if file, ok := partMap["file"].(map[string]any); ok && stringField(file, "file_data") != "" {
+		return true
+	}
+	if stringField(partMap, "file_data") != "" {
+		return true
+	}
+	if src, ok := partMap["source"].(map[string]any); ok {
+		switch stringField(src, "type") {
+		case "base64", "text":
+			if stringField(src, "data") != "" {
+				return true
+			}
+		}
+	}
+	if img, ok := partMap["image_url"].(map[string]any); ok && strings.HasPrefix(stringField(img, "url"), "data:") {
+		return true
+	}
+	if partType := stringField(partMap, "type"); partType != "" {
+		if payload, ok := partMap[partType].(map[string]any); ok && stringField(payload, "data") != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // attachment is a content part carrying a file, normalized across the part
 // shapes the providers use (OpenAI file/input_file, Anthropic document…).
 type attachment struct {

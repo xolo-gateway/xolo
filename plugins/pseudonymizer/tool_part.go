@@ -50,6 +50,11 @@ const (
 	partTypeCodeExecutionToolResult     = "code_execution_tool_result"
 	partTypeBashCodeExecutionToolResult = "bash_code_execution_tool_result"
 
+	// partTypeSearchResult is a search result the client supplies, for the
+	// model to cite: a title and a list of text blocks, all of it free text.
+	// It comes on its own in a user message or inside a tool_result.
+	partTypeSearchResult = "search_result"
+
 	partTypeThinking         = "thinking"
 	partTypeRedactedThinking = "redacted_thinking"
 )
@@ -174,6 +179,8 @@ type toolRewriter struct {
 	replaced func(blockType, payloadType string)
 	// truncated, when set, is told of every text cut at maxChars.
 	truncated func(blockType string)
+	// scan, when set, reads for leaks what a rewrite forwards as it came.
+	scan func(v any)
 }
 
 // anonymizeToolPart returns a copy of an agent tool block with its textual
@@ -308,6 +315,9 @@ func (r toolRewriter) anonymizeToolResultBlock(blockType string, sub any) (any, 
 		return r.anonymizeOutput(blockType, block)
 	case map[string]any:
 		subType, _ := block["type"].(string)
+		if subType == partTypeSearchResult {
+			return r.anonymizeSearchResult(block)
+		}
 		if subType == partTypeText {
 			text, _ := block["text"].(string)
 			anonText, err := r.anonymizeOutput(blockType, text)
@@ -352,10 +362,88 @@ func reportedPayloadType(subType string) string {
 	switch {
 	case subType == "":
 		return "unknown"
-	case isAttachmentPart(subType), isTextPart(subType), subType == "search_result":
+	case isAttachmentPart(subType), isTextPart(subType), subType == partTypeSearchResult:
 		return subType
 	default:
 		return "other"
+	}
+}
+
+// anonymizeSearchResult returns a copy of a search_result block with its
+// title and its text rewritten (#40), each bounded as a tool output. Its
+// `source` stays as written: the model cites it and the client resolves the
+// citation against it. A block of its content that is not text is replaced
+// by the notice, as in a tool_result. What is forwarded as it came, `source`
+// first, is scanned for leaks.
+func (r toolRewriter) anonymizeSearchResult(block map[string]any) (map[string]any, error) {
+	updated := maps.Clone(block)
+	kept := maps.Clone(block)
+	delete(kept, "type")
+	if title, ok := block["title"].(string); ok {
+		anonTitle, err := r.anonymizeOutput(partTypeSearchResult, title)
+		if err != nil {
+			return nil, err
+		}
+		updated["title"] = anonTitle
+		delete(kept, "title")
+	}
+	switch content := block["content"].(type) {
+	case string:
+		// Not valid per the spec, but free text all the same.
+		anonText, err := r.anonymizeOutput(partTypeSearchResult, content)
+		if err != nil {
+			return nil, err
+		}
+		updated["content"] = anonText
+		delete(kept, "content")
+	case []any:
+		out := make([]any, 0, len(content))
+		for _, sub := range content {
+			rewritten, err := r.anonymizeSearchResultBlock(sub)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, rewritten)
+		}
+		updated["content"] = out
+		delete(kept, "content")
+	}
+	if r.scan != nil {
+		r.scan(kept)
+	}
+	return updated, nil
+}
+
+// anonymizeSearchResultBlock rewrites one element of a search_result content
+// list: a text block or a bare string is pseudonymized, anything else is
+// replaced by the notice.
+func (r toolRewriter) anonymizeSearchResultBlock(sub any) (any, error) {
+	switch block := sub.(type) {
+	case string:
+		return r.anonymizeOutput(partTypeSearchResult, block)
+	case map[string]any:
+		subType := stringField(block, "type")
+		if subType == partTypeText {
+			anonText, err := r.anonymizeOutput(partTypeSearchResult, stringField(block, "text"))
+			if err != nil {
+				return nil, err
+			}
+			copied := maps.Clone(block)
+			copied["text"] = anonText
+			// Its other fields, citations among them, leave as they came.
+			if r.scan != nil {
+				rest := maps.Clone(block)
+				delete(rest, "type")
+				delete(rest, "text")
+				r.scan(rest)
+			}
+			return copied, nil
+		}
+		r.replace(partTypeSearchResult, reportedPayloadType(subType))
+		return textBlockFrom(block, nonTextToolPayloadNotice), nil
+	default:
+		r.replace(partTypeSearchResult, reportedPayloadType(""))
+		return textBlock(nonTextToolPayloadNotice), nil
 	}
 }
 
