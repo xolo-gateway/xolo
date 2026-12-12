@@ -379,7 +379,7 @@ func TestPreRequest_MCPToolResultIsPseudonymized(t *testing.T) {
 // after the very first turn of any client using extended thinking.
 func TestPreRequest_ThinkingBlockDoesNotBlockTheRequest(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":      "thinking",
 			"thinking":  "l'utilisateur mentionne " + agentBlockSecret,
@@ -398,7 +398,7 @@ func TestPreRequest_ThinkingBlockDoesNotBlockTheRequest(t *testing.T) {
 // invalidating it.
 func TestPreRequest_ThinkingBlockIsLeftByteForByteUntouched(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":      "thinking",
 			"thinking":  "l'utilisateur mentionne " + agentBlockSecret,
@@ -409,7 +409,7 @@ func TestPreRequest_ThinkingBlockIsLeftByteForByteUntouched(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	if part["type"] != "thinking" {
 		t.Errorf("part type changed: %#v", part["type"])
 	}
@@ -650,7 +650,7 @@ func TestPreRequest_OpaqueFieldsAreNotScannedForLeaks(t *testing.T) {
 // turn while the question that prompted it was pseudonymized.
 func TestPreRequest_OutputTextPartIsPseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out, _ := preRequestPartsWithHost(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{"type": "output_text", "text": "j'écris à " + agentBlockSecret},
 	})
 
