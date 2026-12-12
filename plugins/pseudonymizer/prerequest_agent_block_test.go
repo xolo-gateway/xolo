@@ -194,7 +194,7 @@ func TestPreRequest_WebSearchToolResultIsLeftUntouched(t *testing.T) {
 		"encrypted_content": "EnCrYpTeD-signed-payload==",
 		"page_age":          "3 days ago",
 	}
-	out, host := preRequestPartsWithHost(t, cfg, []any{
+	out, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":        "web_search_tool_result",
 			"tool_use_id": "srvtoolu_2",
@@ -205,7 +205,7 @@ func TestPreRequest_WebSearchToolResultIsLeftUntouched(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	if part["tool_use_id"] != "srvtoolu_2" {
 		t.Errorf("the pairing was lost: %#v", part)
 	}
@@ -242,7 +242,7 @@ func TestPreRequest_WebSearchToolResultIsLeftUntouched(t *testing.T) {
 // pseudonymized.
 func TestPreRequest_CodeExecutionToolResultIsPseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":        "code_execution_tool_result",
 			"tool_use_id": "srvtoolu_3",
@@ -261,7 +261,7 @@ func TestPreRequest_CodeExecutionToolResultIsPseudonymized(t *testing.T) {
 	if strings.Contains(out.ModifiedMessagesJson, agentBlockSecret) {
 		t.Errorf("code_execution_tool_result stdout was forwarded unpseudonymized: %s", out.ModifiedMessagesJson)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	content, ok := part["content"].(map[string]any)
 	if !ok {
 		t.Fatalf("content is not an object: %#v", part["content"])
@@ -289,7 +289,7 @@ func TestPreRequest_CodeExecutionToolResultIsPseudonymized(t *testing.T) {
 // legacy tool version used the bare name this plugin originally assumed.
 func TestPreRequest_BashCodeExecutionToolResultIsPseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":        "bash_code_execution_tool_result",
 			"tool_use_id": "srvtoolu_4",
@@ -306,7 +306,7 @@ func TestPreRequest_BashCodeExecutionToolResultIsPseudonymized(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	content, ok := part["content"].(map[string]any)
 	if !ok {
 		t.Fatalf("content is not an object: %#v", part["content"])
@@ -355,7 +355,7 @@ func TestPreRequest_TextEditorCodeExecutionToolResultDoesNotBlockTheRequest(t *t
 
 func TestPreRequest_MCPToolResultIsPseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":        "mcp_tool_result",
 			"tool_use_id": "mcptoolu_2",
@@ -627,7 +627,7 @@ func TestPreRequest_LeakCountIsDistinctValuesNotOccurrences(t *testing.T) {
 // again on every request to find nothing. Declared opaque, so never scanned.
 func TestPreRequest_OpaqueFieldsAreNotScannedForLeaks(t *testing.T) {
 	cfg := attachmentConfig(t)
-	_, host := preRequestPartsWithHost(t, cfg, []any{
+	_, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":        "web_search_tool_result",
 			"tool_use_id": "srvtoolu_2",

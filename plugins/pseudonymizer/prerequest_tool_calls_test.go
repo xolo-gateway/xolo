@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -10,28 +9,11 @@ import (
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
 
-// preRequestWithMessages runs PreRequest on an arbitrary conversation, which
-// the parts-based helper cannot express: `tool_calls` is a sibling of
-// `content`, not one of its parts.
+// preRequestWithMessages runs PreRequest on an arbitrary conversation:
+// `tool_calls` is a sibling of `content`, not one of its parts.
 func preRequestWithMessages(t *testing.T, cfg Config, messages []map[string]any) *proto.PreRequestOutput {
 	t.Helper()
-
-	cfgJSON, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatalf("marshal config: %v", err)
-	}
-	messagesJSON, err := json.Marshal(messages)
-	if err != nil {
-		t.Fatalf("marshal messages: %v", err)
-	}
-
-	out, err := attachmentPlugin(t, cfg).PreRequest(context.Background(), &proto.PreRequestInput{
-		Ctx:          &proto.RequestContext{OrgId: "org-1", ConfigJson: string(cfgJSON)},
-		MessagesJson: string(messagesJSON),
-	})
-	if err != nil {
-		t.Fatalf("PreRequest: %v", err)
-	}
+	out, _ := preRequestMessagesWithHost(t, cfg, messages)
 	return out
 }
 
