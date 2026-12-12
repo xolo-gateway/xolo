@@ -62,14 +62,15 @@ func (h *Handler) getVirtualModelsPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	vmodel := component.VirtualModelsPageVModel{
-		SelectedStats: selectedStats,
-		Org:           org,
-		VirtualModels: vms,
-		Selected:      selected,
-		SelectedTeams: selectedTeams,
-		BaseURL:       baseURL.String(),
-		Success:       r.URL.Query().Get("success"),
-		Error:         r.URL.Query().Get("error"),
+		SelectedStats:     selectedStats,
+		SharedPluginNodes: h.sharedPluginNodesWithVirtualModels(ctx, org.ID(), vms),
+		Org:               org,
+		VirtualModels:     vms,
+		Selected:          selected,
+		SelectedTeams:     selectedTeams,
+		BaseURL:           baseURL.String(),
+		Success:           r.URL.Query().Get("success"),
+		Error:             r.URL.Query().Get("error"),
 		AppLayoutVModel: common.AppLayoutVModel{
 			User:         user,
 			SelectedItem: "org-" + orgSlug + "-virtual-models",

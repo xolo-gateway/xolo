@@ -116,3 +116,29 @@ func TestFindAddedPluginPlacementConflict(t *testing.T) {
 		t.Fatalf("an added node must be compared, got %v", c)
 	}
 }
+
+func TestSharedPluginPlacements(t *testing.T) {
+	graph := func(nodes ...PipelineNode) *PipelineGraph { return &PipelineGraph{Nodes: nodes} }
+	shared := SharedPluginPlacements([]NamedGraph{
+		{Name: "support", Graph: graph(pluginNode("guard", "deviance-guard"), pluginNode("memory", "mcp-bridge"))},
+		{Name: "legal", Graph: graph(pluginNode("guard", "deviance-guard"))},
+		// A middleware bearing the name of a virtual model is another
+		// pipeline all the same.
+		{Name: "support", Graph: graph(pluginNode("memory", "mcp-bridge"))},
+		// Another plugin under the same ID stores its secrets apart.
+		{Name: "sales", Graph: graph(pluginNode("guard", "mcp-bridge"))},
+		{Name: "empty"},
+	})
+	want := []SharedPluginPlacement{
+		{PluginPlacement: PluginPlacement{Plugin: "deviance-guard", Node: "guard"}, Pipelines: []string{"legal", "support"}},
+		{PluginPlacement: PluginPlacement{Plugin: "mcp-bridge", Node: "memory"}, Pipelines: []string{"support", "support"}},
+	}
+	if !slices.EqualFunc(shared, want, func(a, b SharedPluginPlacement) bool {
+		return a.PluginPlacement == b.PluginPlacement && slices.Equal(a.Pipelines, b.Pipelines)
+	}) {
+		t.Fatalf("got %+v, want %+v", shared, want)
+	}
+	if got := SharedPluginPlacements([]NamedGraph{{Name: "a", Graph: graph(pluginNode("guard", "deviance-guard"))}}); got != nil {
+		t.Fatalf("a node placed once is not shared, got %+v", got)
+	}
+}

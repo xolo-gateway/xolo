@@ -37,12 +37,13 @@ func (h *Handler) getPersonalModelsPage(w http.ResponseWriter, r *http.Request) 
 	selected := selectedPersonalModel(vms, r.URL.Query().Get("vm"))
 
 	vmodel := component.PersonalModelsPageVModel{
-		VirtualModels: vms,
-		Selected:      selected,
-		SelectedStats: h.personalModelStats(ctx, user.ID(), selected),
-		BaseURL:       baseURL.String(),
-		Success:       r.URL.Query().Get("success"),
-		Error:         r.URL.Query().Get("error"),
+		VirtualModels:     vms,
+		Selected:          selected,
+		SelectedStats:     h.personalModelStats(ctx, user.ID(), selected),
+		SharedPluginNodes: sharedPersonalPluginNodes(vms),
+		BaseURL:           baseURL.String(),
+		Success:           r.URL.Query().Get("success"),
+		Error:             r.URL.Query().Get("error"),
 		AppLayoutVModel: common.AppLayoutVModel{
 			User:         user,
 			SelectedItem: "personal-models",

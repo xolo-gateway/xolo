@@ -12,10 +12,13 @@ type MiddlewaresPageVModel struct {
 	common.AppLayoutVModel
 	Org         model.Organization
 	Middlewares []model.Middleware
+	// SharedPluginNodes are the plugin nodes several pipelines of the
+	// organization place (#303).
+	SharedPluginNodes []model.SharedPluginPlacement
 	// Stats is what each middleware did over 30 days.
 	Stats   map[model.MiddlewareID]common.PipelineStats
 	Success string
-	Error       string
+	Error   string
 }
 
 // MiddlewareTargetOption is a selectable model (LLM or virtual) a middleware can target.

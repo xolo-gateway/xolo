@@ -363,8 +363,11 @@ type OrgUsagePageVModel struct {
 
 type VirtualModelsPageVModel struct {
 	common.AppLayoutVModel
-	Org           model.Organization
-	VirtualModels []model.VirtualModel
+	Org model.Organization
+	// SharedPluginNodes are the plugin nodes several pipelines of the
+	// organization place (#303).
+	SharedPluginNodes []model.SharedPluginPlacement
+	VirtualModels     []model.VirtualModel
 	// Selected is the virtual model whose pipeline the right pane previews. The
 	// screen is a master/detail, so it is never nil when VirtualModels is not
 	// empty — the handler falls back to the first one.

@@ -52,6 +52,7 @@ templ PersonalModelsPage(vmodel PersonalModelsPageVModel) {
 		}
 		@common.FlashToast(vmodel.Success, i18n.T(ctx, "profile.personal_models.subject_definite"))
 		@common.FlashError(vmodel.Error, i18n.T(ctx, "profile.personal_models.subject_indefinite"))
+		@common.SharedPluginNodes(vmodel.SharedPluginNodes)
 		if len(vmodel.VirtualModels) == 0 {
 			@common.EmptyState(common.EmptyStateProps{
 				Icon:        icon.Network,

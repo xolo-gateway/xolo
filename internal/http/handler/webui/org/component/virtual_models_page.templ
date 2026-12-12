@@ -56,6 +56,7 @@ templ VirtualModelsPage(vmodel VirtualModelsPageVModel) {
 		}
 		@common.FlashToast(vmodel.Success, i18n.T(ctx, "org.virtual_models.flash_subject_success"))
 		@common.FlashError(vmodel.Error, i18n.T(ctx, "org.virtual_models.flash_subject_error"))
+		@common.SharedPluginNodes(vmodel.SharedPluginNodes)
 		if len(vmodel.VirtualModels) == 0 {
 			@common.EmptyState(common.EmptyStateProps{
 				Icon:        icon.Network,
