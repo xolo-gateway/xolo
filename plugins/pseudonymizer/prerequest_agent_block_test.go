@@ -337,7 +337,7 @@ func TestPreRequest_BashCodeExecutionToolResultIsPseudonymized(t *testing.T) {
 // unrecognized part type must be forwarded, not refused or stripped.
 func TestPreRequest_TextEditorCodeExecutionToolResultDoesNotBlockTheRequest(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":        "text_editor_code_execution_tool_result",
 			"tool_use_id": "srvtoolu_5",
