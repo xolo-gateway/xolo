@@ -110,9 +110,9 @@ func TestCarriesFile(t *testing.T) {
 // its text blocks, is scanned for leaks; a bare string in its content is pseudonymized as text.
 func TestPreRequest_SearchResultScansWhatItKeeps(t *testing.T) {
 	block := map[string]any{
-		"type":    "search_result",
-		"source":  "https://intranet.exemple.fr/annuaire?mail=" + toolPartSecret,
-		"title":   "Annuaire",
+		"type":   "search_result",
+		"source": "https://intranet.exemple.fr/annuaire?mail=" + toolPartSecret,
+		"title":  "Annuaire",
 		"content": []any{"contact : " + toolPartSecret, map[string]any{
 			"type": "text", "text": "rien ici",
 			"citations": []any{map[string]any{"cited_text": "écrire à jean.dupont@exemple.fr"}},
