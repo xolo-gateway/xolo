@@ -101,7 +101,7 @@ func TestPreRequest_ToolResultTextBlocksArePseudonymized(t *testing.T) {
 // not. Renaming an id would break the history the model reads.
 func TestPreRequest_ToolUseArgumentsArePseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type": "tool_use",
 			"id":   "toolu_3",
@@ -117,7 +117,7 @@ func TestPreRequest_ToolUseArgumentsArePseudonymized(t *testing.T) {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
 
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	if part["id"] != "toolu_3" || part["name"] != "Grep" {
 		t.Errorf("id and name must be preserved, got id=%#v name=%#v", part["id"], part["name"])
 	}
@@ -391,5 +391,85 @@ func TestRewriteLeaves_VisitsKeysInSortedOrder(t *testing.T) {
 		if got, want := strings.Join(visited, ""), "gfedbca"; got != want {
 			t.Fatalf("visit order = %q, want %q", got, want)
 		}
+	}
+}
+
+// A full agentic turn: the assistant calls a tool with an address, the user
+// message answers with the result, which holds the same address. The shared
+// session gives it the same placeholder on both sides, so the model reads one
+// person in its call and in the result; what pairs the two goes through
+// untouched (#25).
+func TestPreRequest_ToolUseAndResultShareThePlaceholder(t *testing.T) {
+	cfg := attachmentConfig(t)
+	out, _ := preRequestMessagesWithHost(t, cfg, []map[string]any{
+		{"role": "user", "content": "Trouve les échanges avec " + toolPartSecret + "."},
+		{"role": "assistant", "content": []any{
+			map[string]any{"type": "text", "text": "Je cherche."},
+			map[string]any{
+				"type":  "tool_use",
+				"id":    "toolu_42",
+				"name":  "Grep",
+				"input": map[string]any{"pattern": toolPartSecret},
+			},
+		}},
+		{"role": "user", "content": []any{
+			map[string]any{
+				"type":        "tool_result",
+				"tool_use_id": "toolu_42",
+				"content":     "mail/2026-11.txt: De : " + toolPartSecret,
+			},
+		}},
+	})
+	if !out.Allowed {
+		t.Fatalf("request refused: %s", out.RejectionReason)
+	}
+	if strings.Contains(out.ModifiedMessagesJson, toolPartSecret) {
+		t.Fatalf("the address left in clear: %s", out.ModifiedMessagesJson)
+	}
+
+	var messages []map[string]any
+	if err := json.Unmarshal([]byte(out.ModifiedMessagesJson), &messages); err != nil {
+		t.Fatal(err)
+	}
+	var call, result map[string]any
+	for _, msg := range messages {
+		parts, _ := msg["content"].([]any)
+		for _, p := range parts {
+			part, _ := p.(map[string]any)
+			switch {
+			case msg["role"] == "assistant" && part["type"] == "tool_use":
+				call = part
+			case msg["role"] == "user" && part["type"] == "tool_result":
+				result = part
+			}
+		}
+	}
+	if call == nil || result == nil {
+		t.Fatalf("the call or its result was lost: %s", out.ModifiedMessagesJson)
+	}
+	if call["id"] != "toolu_42" || call["name"] != "Grep" || result["tool_use_id"] != "toolu_42" {
+		t.Errorf("the pairing was rewritten: call %#v, result %#v", call, result)
+	}
+
+	input, ok := call["input"].(map[string]any)
+	if !ok {
+		t.Fatalf("the call lost its input: %#v", call)
+	}
+	placeholder, _ := input["pattern"].(string)
+	if !strings.HasPrefix(placeholder, "⟦") {
+		t.Fatalf("the argument is not a placeholder: %q", placeholder)
+	}
+	if content, _ := result["content"].(string); !strings.Contains(content, placeholder) {
+		t.Errorf("the result does not name the address with the call's placeholder %q: %q", placeholder, content)
+	}
+	question := ""
+	for _, msg := range messages {
+		if msg["role"] == "user" {
+			question, _ = msg["content"].(string)
+			break
+		}
+	}
+	if !strings.Contains(question, placeholder) {
+		t.Errorf("the user's question does not use the same placeholder %q: %q", placeholder, question)
 	}
 }
