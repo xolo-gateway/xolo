@@ -1671,7 +1671,7 @@
   "plugin.pseudonymizer.manifest_url.label": "URL du manifest",
   "plugin.pseudonymizer.manifest_url.placeholder": "Défaut : dépôt officiel go-anon",
   "plugin.pseudonymizer.max_attachment_bytes.label": "Taille max par fichier (octets, 0 = illimité)",
-  "plugin.pseudonymizer.max_attachment_chars.label": "Caractères max extraits par fichier",
+  "plugin.pseudonymizer.max_attachment_chars.label": "Caractères max extraits par fichier ou par sortie d'outil",
   "plugin.pseudonymizer.max_tokens.label": "Mots max par passage",
   "plugin.pseudonymizer.merge.help": "Fusionne les entités adjacentes de même type (prénom + nom de famille).",
   "plugin.pseudonymizer.merge.label": "Fusion des entités adjacentes",

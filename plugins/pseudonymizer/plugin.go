@@ -343,6 +343,13 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		// l'anonymisation échoue part tel quel, placeholders compris : il
 		// relève de anonymizeFailures, pas de ce compte.
 		neutralizedPlaceholders int
+		// replacedToolPayloads counts, by tool block and payload type
+		// ("tool_result/image"), what a tool returned that the node could not
+		// read and replaced by a note, and truncatedToolOutputs the tool
+		// outputs cut at the character bound: neither refuses the request,
+		// both are reported (#21, #18).
+		replacedToolPayloads = map[string]int{}
+		truncatedToolOutputs int
 	)
 
 	// The observed leaks are reported however the request ends, and say what
@@ -434,6 +441,41 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		}
 		countEntities(typeCounts, result.Entities)
 		return result.Text, nil
+	}
+
+	// tools rewrites the agent tool blocks. A file a tool returned is read
+	// like an attachment, under the same settings: process_attachments,
+	// max_attachment_bytes and max_attachment_chars. The text a tool returned
+	// is bounded by max_attachment_chars as well.
+	tools := toolRewriter{
+		anonymize: anonymizeText,
+		readDocument: func(block map[string]any) (string, bool, error) {
+			att := extractAttachment(block, cfg.MaxAttachmentBytes)
+			text, truncated, err := attachmentText(cfg, att)
+			if err != nil {
+				slog.DebugContext(ctx, "pseudonymizer: file returned by a tool cannot be pseudonymized",
+					slog.String("type", att.PartType),
+					slog.String("name", att.Name),
+					slog.Any("error", err),
+				)
+				return "", false, nil
+			}
+			anonText, err := anonymizeText(text)
+			if err != nil {
+				return "", false, err
+			}
+			processedAttachments++
+			return attachmentTextPart(att, att.PartType, anonText, truncated), true, nil
+		},
+		maxChars: attachmentCharLimit(cfg),
+		replaced: func(blockType, payloadType string) {
+			replacedToolPayloads[blockType+"/"+payloadType]++
+			slog.DebugContext(ctx, "pseudonymizer: tool payload replaced by a notice",
+				slog.String("type", blockType),
+				slog.String("payload", payloadType),
+			)
+		},
+		truncated: func(string) { truncatedToolOutputs++ },
 	}
 
 	filtered := make([]map[string]any, 0, len(messages))
@@ -590,7 +632,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					// Nothing here ever reaches removedParts: a tool block is
 					// half of a pair, and dropping it would answer 400 on the
 					// unpaired id. What cannot be read is replaced in place.
-					updated, err := anonymizeToolPart(partMap, anonymizeText)
+					updated, err := tools.anonymizeToolPart(partMap)
 					if err != nil {
 						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil
@@ -649,10 +691,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					}
 
 					countEntities(typeCounts, result.Entities)
-					kept = append(kept, map[string]any{
-						"type": "text",
-						"text": attachmentTextPart(att, partType, result.Text, truncated),
-					})
+					kept = append(kept, textBlockFrom(partMap, attachmentTextPart(att, partType, result.Text, truncated)))
 					processedAttachments++
 					slog.DebugContext(ctx, "pseudonymizer: attachment pseudonymized",
 						slog.String("role", role),
@@ -760,13 +799,23 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	// non-anonymizable attachment had to be removed.
 	leakEntities := len(leakValues)
 	leakTypeCounts := leakTypesOf(leakValues)
-	if len(session.Mapping) > 0 || len(removedParts) > 0 || leakEntities > 0 {
+	replacedToolPayloadCount := 0
+	for _, n := range replacedToolPayloads {
+		replacedToolPayloadCount += n
+	}
+	if len(session.Mapping) > 0 || len(removedParts) > 0 || leakEntities > 0 || replacedToolPayloadCount > 0 || truncatedToolOutputs > 0 {
 		var parts []string
 		if len(session.Mapping) > 0 {
 			parts = append(parts, fmt.Sprintf("%d entité(s) pseudonymisée(s)", len(session.Mapping)))
 		}
 		if leakEntities > 0 {
 			parts = append(parts, fmt.Sprintf("%d entité(s) détectée(s) mais transmise(s) en clair", leakEntities))
+		}
+		if replacedToolPayloadCount > 0 {
+			parts = append(parts, fmt.Sprintf("%d contenu(s) d'outil illisible(s) remplacé(s) par une note", replacedToolPayloadCount))
+		}
+		if truncatedToolOutputs > 0 {
+			parts = append(parts, fmt.Sprintf("%d sortie(s) d'outil tronquée(s)", truncatedToolOutputs))
 		}
 		message := "Données sensibles détectées : " + strings.Join(parts, ", ")
 		if len(parts) == 0 {
@@ -782,13 +831,16 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			Severity:   "warning",
 			Message:    message,
 			Attributes: map[string]string{
-				"entities":              strconv.Itoa(len(session.Mapping)),
-				"types":                 summarizeEntities(typeCounts),
-				"processed_attachments": strconv.Itoa(processedAttachments),
-				"removed_attachments":   strconv.Itoa(len(removedParts)),
-				"leak_entities":         strconv.Itoa(leakEntities),
-				"leak_types":            summarizeEntities(leakTypeCounts),
-				"language":              language,
+				"entities":                    strconv.Itoa(len(session.Mapping)),
+				"types":                       summarizeEntities(typeCounts),
+				"processed_attachments":       strconv.Itoa(processedAttachments),
+				"removed_attachments":         strconv.Itoa(len(removedParts)),
+				"leak_entities":               strconv.Itoa(leakEntities),
+				"leak_types":                  summarizeEntities(leakTypeCounts),
+				"replaced_tool_payloads":      strconv.Itoa(replacedToolPayloadCount),
+				"replaced_tool_payload_types": summarizeEntities(replacedToolPayloads),
+				"truncated_tool_outputs":      strconv.Itoa(truncatedToolOutputs),
+				"language":                    language,
 			},
 		})
 	}
@@ -1240,11 +1292,16 @@ func attachmentText(cfg Config, att attachment) (text string, truncated bool, er
 	if len(att.Data) == 0 {
 		return "", false, errors.New(reasonNoInlineData)
 	}
-	maxChars := cfg.MaxAttachmentChars
-	if maxChars <= 0 {
-		maxChars = defaultMaxAttachmentChars
+	return extractText(att, cfg.MaxAttachmentBytes, attachmentCharLimit(cfg))
+}
+
+// attachmentCharLimit is the bound on the text of a file, and of a tool
+// output: max_attachment_chars, its default when unset.
+func attachmentCharLimit(cfg Config) int {
+	if cfg.MaxAttachmentChars <= 0 {
+		return defaultMaxAttachmentChars
 	}
-	return extractText(att, cfg.MaxAttachmentBytes, maxChars)
+	return cfg.MaxAttachmentChars
 }
 
 // attachmentReason maps an extraction failure to the wording shown to the user.
