@@ -201,9 +201,10 @@ func (e *ModelExecutor) Backward(ctx context.Context, in BackwardInput) (*Backwa
 // middleware chain). Beyond the resolved client, it propagates the nested run's
 // message modifications (via the "messages_json" output, so the parent engine
 // picks them up as the running messages) and its executed nodes (so their
-// backward/post-response pass runs as part of the parent execution). Without
-// this, message-modifying plugins (e.g. pseudonymization) buried in a wrapped
-// virtual model would be silently dropped.
+// backward/post-response pass runs as part of the parent execution), and the
+// names of the tools it exposes (so the parent refuses a name both expose).
+// Without the messages, message-modifying plugins (e.g. pseudonymization)
+// buried in a wrapped virtual model would be silently dropped.
 func nestedForwardResult(sub *ForwardExecution) *ForwardResult {
 	out := map[string]interface{}{"response": ""}
 	if sub.FinalMessagesJSON != "" {
@@ -220,6 +221,10 @@ func nestedForwardResult(sub *ForwardExecution) *ForwardResult {
 		OutputValues:        out,
 		NestedExecutedNodes: sub.ExecutedNodes,
 		NestedModelSpan:     &modelSpan,
+		// The tools of the nested pipeline are already offered by its own
+		// loops, inside ResolvedClient: they are reported here only for the
+		// parent graph to refuse a name both expose (#300).
+		Tools: sub.Tools,
 	}
 }
 
