@@ -455,14 +455,16 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		return result.Text, nil
 	}
 
-	// atomically runs fn, which rewrites one block leaf by leaf, and puts the
-	// session and the counts back as they were when it fails (#22). A single
-	// text goes through it too: a failed Anonymize may have advanced the
-	// session's counters. The block
-	// then leaves in clear, and the placeholders its first leaves got would
+	// atomically runs fn, which rewrites one unit leaf by leaf, and puts the
+	// session and the counts back as they were when it fails (#22). A unit is
+	// a tool block, one OpenAI tool call, a text, a string content or the
+	// text of an attachment: a single text goes through it too, as a failed
+	// Anonymize may have advanced the session's counters. The unit then
+	// leaves in clear, and the placeholders its first leaves got would
 	// otherwise stay in the mapping: listed in the event, counted as
 	// pseudonymized, numbered before the next entity, while the provider
-	// receives the values they stand for.
+	// receives the values they stand for. The tool counts (payloads replaced,
+	// outputs cut, files read) are put back as well.
 	atomically := func(fn func() error) error {
 		var (
 			taken       bool

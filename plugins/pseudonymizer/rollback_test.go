@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/bornholm/go-anon/pkg/anonymizer"
@@ -37,7 +38,34 @@ func (failingRecognizer) Recognize(_ context.Context, text string) ([]ner.Entity
 	return entities, nil
 }
 
+// onceFailingRecognizer fails the first time it reads a text holding
+// failingMarker and succeeds afterwards: the anonymization fails, the
+// read-only scan of what then leaves in clear does not.
+type onceFailingRecognizer struct {
+	mu   sync.Mutex
+	seen map[string]bool
+}
+
+func (r *onceFailingRecognizer) Recognize(ctx context.Context, text string) ([]ner.Entity, error) {
+	r.mu.Lock()
+	first := strings.Contains(text, failingMarker) && !r.seen[text]
+	if r.seen == nil {
+		r.seen = map[string]bool{}
+	}
+	r.seen[text] = true
+	r.mu.Unlock()
+	if first {
+		return nil, errors.New("recognizer down")
+	}
+	return failingRecognizer{}.Recognize(ctx, strings.ReplaceAll(text, failingMarker, strings.Repeat(" ", len(failingMarker))))
+}
+
 func preRequestFailing(t *testing.T, messages []map[string]any) (*proto.PreRequestOutput, *captureHost) {
+	t.Helper()
+	return preRequestWithRecognizer(t, failingRecognizer{}, messages)
+}
+
+func preRequestWithRecognizer(t *testing.T, recognizer anonymizer.Recognizer, messages []map[string]any) (*proto.PreRequestOutput, *captureHost) {
 	t.Helper()
 	cfg := attachmentConfig(t)
 	host := &captureHost{HostClient: newFakeUIHost()}
@@ -47,7 +75,7 @@ func preRequestFailing(t *testing.T, messages []map[string]any) (*proto.PreReque
 		t.Fatalf("ensure store: %v", err)
 	}
 	p.mu.Lock()
-	p.anons[cfg.Language] = anonymizer.New(failingRecognizer{}, anonymizer.Config{Strategy: anonymizer.TagReplace, ConsistentMap: true})
+	p.anons[cfg.Language] = anonymizer.New(recognizer, anonymizer.Config{Strategy: anonymizer.TagReplace, ConsistentMap: true})
 	p.mu.Unlock()
 
 	cfgJSON, err := json.Marshal(cfg)
@@ -138,12 +166,17 @@ func TestPreRequest_FailedTextLeavesNoPlaceholderBehind(t *testing.T) {
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			out, host := preRequestFailing(t, []map[string]any{msg})
+			out, host := preRequestWithRecognizer(t, &onceFailingRecognizer{}, []map[string]any{msg})
 			if got := out.ModifiedMessagesJson; !strings.Contains(got, "alice@example.com") || strings.Contains(got, "⟦") {
 				t.Errorf("want the text forwarded as it came and no placeholder instruction: %s", got)
 			}
 			if evt := host.waitForEventOfType(t, "passthrough"); evt.Type == "" {
 				t.Error("the failure was not reported")
+			}
+			// The scan of the text left in clear finds the address.
+			evt := host.waitForEventOfType(t, "sensitive-data.detected")
+			if evt.Attributes["leak_entities"] != "1" || evt.Attributes["entities"] != "0" {
+				t.Errorf("event attributes = %v, want alice reported as a leak and nothing pseudonymized", evt.Attributes)
 			}
 		})
 	}
