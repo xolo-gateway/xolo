@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	goanon "github.com/bornholm/go-anon"
 	"github.com/bornholm/go-anon/pkg/anonymizer"
@@ -343,6 +345,13 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		// l'anonymisation échoue part tel quel, placeholders compris : il
 		// relève de anonymizeFailures, pas de ce compte.
 		neutralizedPlaceholders int
+		// replacedToolPayloads counts, by tool block and payload type
+		// ("tool_result/image"), what a tool returned that the node could not
+		// read and replaced by a note, and truncatedToolOutputs the tool
+		// outputs cut at the character bound: neither refuses the request,
+		// both are reported (#21, #18).
+		replacedToolPayloads = map[string]int{}
+		truncatedToolOutputs int
 	)
 
 	// The observed leaks are reported however the request ends, and say what
@@ -436,6 +445,62 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		return result.Text, nil
 	}
 
+	// tools rewrites the agent tool blocks. A file a tool returned is read
+	// like an attachment, under the same settings: process_attachments,
+	// max_attachment_bytes and max_attachment_chars. The text a tool returned
+	// is bounded by max_attachment_chars as well.
+	tools := toolRewriter{
+		anonymize: anonymizeText,
+		readDocument: func(block map[string]any) (string, bool, error) {
+			att := extractAttachment(block, cfg.MaxAttachmentBytes)
+			text, truncated, err := attachmentText(cfg, att)
+			if err != nil {
+				slog.DebugContext(ctx, "pseudonymizer: file returned by a tool cannot be pseudonymized",
+					slog.String("type", att.PartType),
+					slog.String("name", att.Name),
+					slog.Any("error", err),
+				)
+				return "", false, nil
+			}
+			anonText, err := anonymizeText(text)
+			var verr *anonymizer.VerificationError
+			if errors.As(err, &verr) {
+				// A leak the verification blocks refuses the request, as
+				// it does for an attachment.
+				return "", false, err
+			}
+			if err != nil {
+				// Not handed up: the tool block would then leave as it came,
+				// the file in it. An attachment whose text could not be
+				// anonymized is not forwarded in any shape, and neither is
+				// this one: the caller replaces it by the notice.
+				slog.WarnContext(ctx, "pseudonymizer: failed to anonymize a file returned by a tool",
+					slog.String("type", att.PartType),
+					slog.String("name", att.Name),
+					slog.Any("error", err),
+				)
+				return "", false, nil
+			}
+			processedAttachments++
+			if truncated {
+				truncatedToolOutputs++
+			}
+			if att.Name, err = anonymizedName(att.Name, anonymizeText); err != nil {
+				return "", false, err
+			}
+			return toolFileTextPart(att, anonText, truncated), true, nil
+		},
+		maxChars: attachmentCharLimit(cfg),
+		replaced: func(blockType, payloadType string) {
+			replacedToolPayloads[blockType+"/"+payloadType]++
+			slog.DebugContext(ctx, "pseudonymizer: tool payload replaced by a notice",
+				slog.String("type", blockType),
+				slog.String("payload", payloadType),
+			)
+		},
+		truncated: func(string) { truncatedToolOutputs++ },
+	}
+
 	filtered := make([]map[string]any, 0, len(messages))
 	for i, msg := range messages {
 		role, _ := msg["role"].(string)
@@ -467,9 +532,16 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			filtered = append(filtered, messages[i])
 			continue
 		}
+		// rewriteText rewrites the text of the message. An OpenAI tool
+		// result is a message of role "tool" whose content is the tool's
+		// output: bounded as a tool_result is (#18).
+		rewriteText := anonymizeText
+		if role == roleTool {
+			rewriteText = func(s string) (string, error) { return tools.anonymizeOutput(roleTool, s) }
+		}
 		switch c := content.(type) {
 		case string:
-			result, err := anonymize(c)
+			text, err := rewriteText(c)
 			if err != nil {
 				if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 					return out, nil
@@ -478,8 +550,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 				anonymizeFailures++
 				lastAnonymizeErr = err
 			} else {
-				countEntities(typeCounts, result.Entities)
-				messages[i]["content"] = result.Text
+				messages[i]["content"] = text
 			}
 			filtered = append(filtered, messages[i])
 		case []any:
@@ -499,7 +570,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					// traffic to the catch-all, forwarded in clear when it is
 					// plainly rewritable.
 					text, _ := partMap["text"].(string)
-					result, err := anonymize(text)
+					anonText, err := rewriteText(text)
 					if err != nil {
 						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil
@@ -509,12 +580,11 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 						lastAnonymizeErr = err
 						kept = append(kept, part)
 					} else {
-						countEntities(typeCounts, result.Entities)
 						updated := make(map[string]any, len(partMap))
 						for k, v := range partMap {
 							updated[k] = v
 						}
-						updated["text"] = result.Text
+						updated["text"] = anonText
 						kept = append(kept, updated)
 					}
 				case isUnrewritableThinkingPart(partType):
@@ -590,7 +660,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					// Nothing here ever reaches removedParts: a tool block is
 					// half of a pair, and dropping it would answer 400 on the
 					// unpaired id. What cannot be read is replaced in place.
-					updated, err := anonymizeToolPart(partMap, anonymizeText)
+					updated, err := tools.anonymizeToolPart(partMap)
 					if err != nil {
 						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil
@@ -649,10 +719,12 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					}
 
 					countEntities(typeCounts, result.Entities)
-					kept = append(kept, map[string]any{
-						"type": "text",
-						"text": attachmentTextPart(att, partType, result.Text, truncated),
-					})
+					if att.Name, err = anonymizedName(att.Name, anonymizeText); err != nil {
+						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
+							return out, nil
+						}
+					}
+					kept = append(kept, textBlockFrom(partMap, attachmentTextPart(att, partType, result.Text, truncated)))
 					processedAttachments++
 					slog.DebugContext(ctx, "pseudonymizer: attachment pseudonymized",
 						slog.String("role", role),
@@ -760,20 +832,38 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	// non-anonymizable attachment had to be removed.
 	leakEntities := len(leakValues)
 	leakTypeCounts := leakTypesOf(leakValues)
-	if len(session.Mapping) > 0 || len(removedParts) > 0 || leakEntities > 0 {
-		var parts []string
+	replacedToolPayloadCount := 0
+	for _, n := range replacedToolPayloads {
+		replacedToolPayloadCount += n
+	}
+	// A cut alone does not raise the event: an agent reading large files
+	// would set it off on every turn, with nothing detected. It is reported
+	// beside the rest when the event fires for another reason.
+	if len(session.Mapping) > 0 || len(removedParts) > 0 || leakEntities > 0 || replacedToolPayloadCount > 0 {
+		var detected, handled []string
 		if len(session.Mapping) > 0 {
-			parts = append(parts, fmt.Sprintf("%d entité(s) pseudonymisée(s)", len(session.Mapping)))
+			detected = append(detected, fmt.Sprintf("%d entité(s) pseudonymisée(s)", len(session.Mapping)))
 		}
 		if leakEntities > 0 {
-			parts = append(parts, fmt.Sprintf("%d entité(s) détectée(s) mais transmise(s) en clair", leakEntities))
+			detected = append(detected, fmt.Sprintf("%d entité(s) détectée(s) mais transmise(s) en clair", leakEntities))
 		}
-		message := "Données sensibles détectées : " + strings.Join(parts, ", ")
-		if len(parts) == 0 {
-			// Only removedParts triggered the event: no entity was detected in
-			// content that survived, pseudonymized or not.
-			message = "Pièce(s) jointe(s) non pseudonymisable(s) retirée(s)"
+		if len(removedParts) > 0 {
+			handled = append(handled, fmt.Sprintf("%d pièce(s) jointe(s) non pseudonymisable(s) retirée(s)", len(removedParts)))
 		}
+		if replacedToolPayloadCount > 0 {
+			handled = append(handled, fmt.Sprintf("%d contenu(s) d'outil illisible(s) remplacé(s) par une note", replacedToolPayloadCount))
+		}
+		if truncatedToolOutputs > 0 {
+			handled = append(handled, fmt.Sprintf("%d sortie(s) d'outil tronquée(s)", truncatedToolOutputs))
+		}
+		var sentences []string
+		if len(detected) > 0 {
+			sentences = append(sentences, "Données sensibles détectées : "+strings.Join(detected, ", "))
+		}
+		if len(handled) > 0 {
+			sentences = append(sentences, upperFirst(strings.Join(handled, ", ")))
+		}
+		message := strings.Join(sentences, ". ")
 		p.emitEvent(ctx, pluginsdk.Event{
 			PluginName: "pseudonymizer",
 			OrgID:      in.GetCtx().GetOrgId(),
@@ -782,13 +872,16 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			Severity:   "warning",
 			Message:    message,
 			Attributes: map[string]string{
-				"entities":              strconv.Itoa(len(session.Mapping)),
-				"types":                 summarizeEntities(typeCounts),
-				"processed_attachments": strconv.Itoa(processedAttachments),
-				"removed_attachments":   strconv.Itoa(len(removedParts)),
-				"leak_entities":         strconv.Itoa(leakEntities),
-				"leak_types":            summarizeEntities(leakTypeCounts),
-				"language":              language,
+				"entities":                    strconv.Itoa(len(session.Mapping)),
+				"types":                       summarizeEntities(typeCounts),
+				"processed_attachments":       strconv.Itoa(processedAttachments),
+				"removed_attachments":         strconv.Itoa(len(removedParts)),
+				"leak_entities":               strconv.Itoa(leakEntities),
+				"leak_types":                  summarizeEntities(leakTypeCounts),
+				"replaced_tool_payloads":      strconv.Itoa(replacedToolPayloadCount),
+				"replaced_tool_payload_types": summarizeEntities(replacedToolPayloads),
+				"truncated_tool_outputs":      strconv.Itoa(truncatedToolOutputs),
+				"language":                    language,
 			},
 		})
 	}
@@ -1240,11 +1333,70 @@ func attachmentText(cfg Config, att attachment) (text string, truncated bool, er
 	if len(att.Data) == 0 {
 		return "", false, errors.New(reasonNoInlineData)
 	}
-	maxChars := cfg.MaxAttachmentChars
-	if maxChars <= 0 {
-		maxChars = defaultMaxAttachmentChars
+	return extractText(att, cfg.MaxAttachmentBytes, attachmentCharLimit(cfg))
+}
+
+// attachmentCharLimit is the bound on the text of a file, and of a tool
+// output: max_attachment_chars, its default when unset.
+func attachmentCharLimit(cfg Config) int {
+	if cfg.MaxAttachmentChars <= 0 {
+		return defaultMaxAttachmentChars
 	}
-	return extractText(att, cfg.MaxAttachmentBytes, maxChars)
+	return cfg.MaxAttachmentChars
+}
+
+// anonymizedName pseudonymizes the name of a file before it is written in the
+// header the model reads: a title is free text, a tool's or a person's, and
+// can name someone as well as the file's content can. A name that cannot be
+// pseudonymized is left out rather than written in clear; a leak the
+// verification blocks is handed up, to refuse the request as it would for
+// the content.
+func anonymizedName(name string, anonymize func(string) (string, error)) (string, error) {
+	if name == "" {
+		return "", nil
+	}
+	anonName, err := anonymize(name)
+	var verr *anonymizer.VerificationError
+	if errors.As(err, &verr) {
+		return "", err
+	}
+	if err != nil {
+		return "", nil
+	}
+	return anonName, nil
+}
+
+// toolFileTextPart wraps the pseudonymized text of a file a tool returned. In
+// English, as the other notices of tool content, whose reader is the model.
+func toolFileTextPart(att attachment, text string, truncated bool) string {
+	name := att.Name
+	if name == "" {
+		name = "unnamed"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "[Content of the file %q", name)
+	if att.MediaType != "" {
+		fmt.Fprintf(&b, ", type %s", att.MediaType)
+	}
+	b.WriteString(", pseudonymized")
+	if truncated {
+		b.WriteString(", truncated")
+	}
+	b.WriteString("]\n")
+	b.WriteString(text)
+	if truncated {
+		b.WriteString(toolTruncationNotice)
+	}
+	return b.String()
+}
+
+// upperFirst capitalizes the first letter of s.
+func upperFirst(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 // attachmentReason maps an extraction failure to the wording shown to the user.

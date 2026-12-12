@@ -279,7 +279,7 @@ func TestAnonymizeToolPart_PropagatesAnonymizerFailure(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := anonymizeToolPart(part, boom); err == nil {
+			if _, err := (toolRewriter{anonymize: boom}).anonymizeToolPart(part); err == nil {
 				t.Errorf("expected the failure to travel up, got none")
 			}
 		})
