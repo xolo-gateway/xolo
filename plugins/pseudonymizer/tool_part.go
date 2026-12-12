@@ -375,6 +375,9 @@ func detectLeaves(v any, detect func(string) ([]ner.Entity, error)) error {
 		_, err := detect(value)
 		return err
 	case map[string]any:
+		// A leaf the scan fails on does not stop it: the others still leave
+		// in clear, and are still counted. The first error is returned.
+		var first error
 		for key, sub := range value {
 			// Only a string leaf is skipped. `data` and `id` are generic
 			// enough that an object can sit under them, and skipping the whole
@@ -384,18 +387,19 @@ func detectLeaves(v any, detect func(string) ([]ner.Entity, error)) error {
 			if _, isString := sub.(string); isString && opaqueLeafKeys[key] {
 				continue
 			}
-			if err := detectLeaves(sub, detect); err != nil {
-				return err
+			if err := detectLeaves(sub, detect); err != nil && first == nil {
+				first = err
 			}
 		}
-		return nil
+		return first
 	case []any:
+		var first error
 		for _, sub := range value {
-			if err := detectLeaves(sub, detect); err != nil {
-				return err
+			if err := detectLeaves(sub, detect); err != nil && first == nil {
+				first = err
 			}
 		}
-		return nil
+		return first
 	default:
 		return nil
 	}
@@ -418,14 +422,15 @@ const fieldToolCalls = "tool_calls"
 //
 // Each call is rewritten through atomically, which undoes what a failed call
 // added to the session: the calls before it keep their placeholders, the one
-// that failed leaves in clear without leaving any behind.
-func anonymizeToolCalls(raw any, anonymize func(string) (string, error), atomically func(func() error) error) ([]any, bool, error) {
+// that failed leaves in clear without leaving any behind. inClear holds that
+// call and the ones after it, for the caller to scan.
+func anonymizeToolCalls(raw any, anonymize func(string) (string, error), atomically func(func() error) error) (out []any, changed bool, inClear []any, err error) {
 	calls, ok := raw.([]any)
 	if !ok || len(calls) == 0 {
-		return nil, false, nil
+		return nil, false, nil, nil
 	}
 
-	out := make([]any, 0, len(calls))
+	out = make([]any, 0, len(calls))
 	for _, call := range calls {
 		callMap, ok := call.(map[string]any)
 		if !ok {
@@ -447,8 +452,9 @@ func anonymizeToolCalls(raw any, anonymize func(string) (string, error), atomica
 			// values are in the session mapping, so dropping them here would
 			// send them in clear under a placeholder the model is told to
 			// reuse.
-			out = append(out, calls[len(out):]...)
-			return out, true, err
+			inClear = calls[len(out):]
+			out = append(out, inClear...)
+			return out, true, inClear, err
 		}
 		if rewritten == nil {
 			out = append(out, call)
@@ -469,7 +475,7 @@ func anonymizeToolCalls(raw any, anonymize func(string) (string, error), atomica
 		out = append(out, copiedCall)
 	}
 
-	return out, true, nil
+	return out, true, nil, nil
 }
 
 // rewriteToolArguments rewrites the string leaves of a tool call's `arguments`,

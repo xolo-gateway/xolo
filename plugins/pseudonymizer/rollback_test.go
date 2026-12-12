@@ -100,36 +100,30 @@ func TestPreRequest_FailedBlockLeavesNoPlaceholderBehind(t *testing.T) {
 			if evt.Attributes["entities"] != "1" || evt.Attributes["types"] != "EMAIL:1" {
 				t.Errorf("event attributes = %v, want bob alone counted", evt.Attributes)
 			}
+			// The arguments of an OpenAI call are one string, which the scan
+			// fails on as a whole: only the tool_use leaves are scanned apart.
+			if name == "tool_use" && evt.Attributes["leak_entities"] != "1" {
+				t.Errorf("event attributes = %v, want alice, sent in clear, reported as a leak", evt.Attributes)
+			}
 		})
 	}
 }
 
-// The calls rewritten before the one that fails keep their placeholders: their
-// values are in the session and the model is told to reuse them.
-func TestAnonymizeToolCalls_RollsBackOnlyTheFailedCall(t *testing.T) {
-	var undone int
-	atomically := func(fn func() error) error {
-		err := fn()
-		if err != nil {
-			undone++
-		}
-		return err
+// The calls rewritten before the one that fails keep their placeholders,
+// with the session they wrote to: only the failed call is rolled back.
+func TestPreRequest_FailedToolCallRollsBackItselfAlone(t *testing.T) {
+	out, host := preRequestFailing(t, []map[string]any{{"role": "assistant", "tool_calls": []any{
+		map[string]any{"id": "call_1", "type": "function",
+			"function": map[string]any{"name": "send", "arguments": `{"to":"bob@example.com"}`}},
+		map[string]any{"id": "call_2", "type": "function",
+			"function": map[string]any{"name": "send", "arguments": `{"a":"alice@example.com","b":"` + failingMarker + `"}`}},
+	}}})
+	got := out.ModifiedMessagesJson
+	if strings.Contains(got, "bob@example.com") || !strings.Contains(got, "alice@example.com") {
+		t.Errorf("want the first call rewritten and the failed one in clear: %s", got)
 	}
-	calls := []any{
-		map[string]any{"function": map[string]any{"name": "f", "arguments": `{"q":"ok"}`}},
-		map[string]any{"function": map[string]any{"name": "g", "arguments": `{"q":"` + failingMarker + `"}`}},
-	}
-	out, _, err := anonymizeToolCalls(calls, func(s string) (string, error) {
-		if s == failingMarker {
-			return "", errors.New("down")
-		}
-		return strings.ToUpper(s), nil
-	}, atomically)
-	if err == nil || undone != 1 {
-		t.Fatalf("err = %v, undone = %d, want the failed call undone alone", err, undone)
-	}
-	first, _ := out[0].(map[string]any)["function"].(map[string]any)
-	if first["arguments"] != `{"q":"OK"}` {
-		t.Errorf("first call = %v, want it rewritten", first["arguments"])
+	evt := host.waitForEventOfType(t, "sensitive-data.detected")
+	if evt.Attributes["entities"] != "1" || evt.Attributes["types"] != "EMAIL:1" {
+		t.Errorf("event attributes = %v, want bob alone pseudonymized", evt.Attributes)
 	}
 }

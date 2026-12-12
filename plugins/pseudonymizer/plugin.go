@@ -382,8 +382,9 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	}
 
 	// detectLeakIn fait le même travail sur une forme entière, quelle qu'elle
-	// soit. Un scan qui échoue à mi-parcours garde ce qu'il avait déjà trouvé :
-	// detectKept inscrit chaque valeur au fil de la descente.
+	// soit. Une feuille sur laquelle le scan échoue ne l'arrête pas : les
+	// autres sont lues quand même, et detectKept inscrit chaque valeur au fil
+	// de la descente.
 	detectLeakIn := func(v any, partType string) {
 		err := detectLeaves(v, detectKept)
 		if err != nil {
@@ -403,7 +404,16 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	// the conversation (#113). The placeholders are masked first, see
 	// maskPlaceholders.
 	ownPlaceholder := ownedBy(session.Nonce())
+	// checkpoint, set by atomically while a block is rewritten, takes the
+	// snapshot that block would roll back to: called before the first
+	// anonymization of the block, so a block with nothing to rewrite costs
+	// no copy of the mapping.
+	var checkpoint func()
 	anonymize := func(s string) (*anonymizer.Result, error) {
+		if checkpoint != nil {
+			checkpoint()
+			checkpoint = nil
+		}
 		masked := maskPlaceholders(s, ownPlaceholder)
 		result, err := anon.Anonymize(ctx, masked.Text, append(anonymOpts, anonymizer.WithSession(session))...)
 		if err != nil {
@@ -443,18 +453,31 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	// pseudonymized, numbered before the next entity, while the provider
 	// receives the values they stand for.
 	atomically := func(fn func() error) error {
-		state := session.State()
-		counts := maps.Clone(typeCounts)
-		leaks := maps.Clone(observedLeaks)
-		neutralized := neutralizedPlaceholders
+		var (
+			taken       bool
+			state       anonymizer.SessionState
+			counts      map[string]int
+			leaks       map[string]anonymizer.Leak
+			neutralized int
+		)
+		checkpoint = func() {
+			taken = true
+			state = session.State()
+			counts = maps.Clone(typeCounts)
+			leaks = maps.Clone(observedLeaks)
+			neutralized = neutralizedPlaceholders
+		}
 		err := fn()
-		if err == nil {
-			return nil
+		checkpoint = nil
+		if err == nil || !taken {
+			return err
 		}
 		restored, restoreErr := anonymizer.NewSessionFromState(state)
 		if restoreErr != nil {
-			// Unreachable while the state is the session's own. Keeping the
-			// enriched session is the answer that loses nothing.
+			// Unreachable while the state is the session's own. The session
+			// then keeps, for this block alone, the placeholders of content
+			// that leaves in clear: the bug this rollback exists for, rather
+			// than a request lost.
 			slog.WarnContext(ctx, "pseudonymizer: could not roll back the session after a failed block", slog.Any("error", restoreErr))
 			return err
 		}
@@ -471,7 +494,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		// `tool_calls`, outside `content`. They are handled first because a
 		// message holding them usually has a null `content`, which the switch
 		// below passes through untouched.
-		calls, changed, err := anonymizeToolCalls(msg[fieldToolCalls], anonymizeText, atomically)
+		calls, changed, inClear, err := anonymizeToolCalls(msg[fieldToolCalls], anonymizeText, atomically)
 		if changed {
 			// Assigned even when err is non-nil: anonymizeToolCalls hands back
 			// what it managed to rewrite before failing.
@@ -487,6 +510,9 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			)
 			anonymizeFailures++
 			lastAnonymizeErr = err
+			// What leaves in clear is scanned read-only, as every other
+			// content forwarded unrewritten.
+			detectLeakIn(inClear, fieldToolCalls)
 		}
 
 		content, ok := msg["content"]
@@ -632,6 +658,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 						)
 						anonymizeFailures++
 						lastAnonymizeErr = err
+						detectLeakIn(partMap, partType)
 						kept = append(kept, part)
 						continue
 					}
