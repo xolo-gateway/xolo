@@ -148,3 +148,25 @@ func TestPreRequest_FailedTextLeavesNoPlaceholderBehind(t *testing.T) {
 		})
 	}
 }
+
+// A tool_result that fails after a payload was replaced by a notice leaves as
+// it came, image included: the replacement is not counted either.
+func TestPreRequest_FailedToolResultCountsNoReplacement(t *testing.T) {
+	out, host := preRequestFailing(t, []map[string]any{
+		{"role": "user", "content": []any{map[string]any{
+			"type": "tool_result", "tool_use_id": "toolu_1",
+			"content": []any{
+				map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}},
+				map[string]any{"type": "text", "text": failingMarker},
+			},
+		}}},
+		{"role": "user", "content": "Écris à bob@example.com."},
+	})
+	if !strings.Contains(out.ModifiedMessagesJson, "iVBORw0KGgo=") {
+		t.Errorf("want the failed block forwarded as it came: %s", out.ModifiedMessagesJson)
+	}
+	evt := host.waitForEventOfType(t, "sensitive-data.detected")
+	if got := evt.Attributes["replaced_tool_payloads"]; got != "0" {
+		t.Errorf("replaced_tool_payloads = %q, want 0: the image was forwarded", got)
+	}
+}

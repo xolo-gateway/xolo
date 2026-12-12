@@ -16,12 +16,25 @@ const agentBlockSecret = "sophie.guerin@exemple.fr"
 // that need to assert on an emitted event rather than just the output body.
 func preRequestPartsWithHost(t *testing.T, cfg Config, parts []any) (*proto.PreRequestOutput, *captureHost) {
 	t.Helper()
+	return preRequestMessagesWithHost(t, cfg, []map[string]any{{"role": "user", "content": parts}})
+}
+
+// preRequestAssistantParts runs PreRequest on a single assistant message made
+// of parts, where the Messages format puts a tool call.
+func preRequestAssistantParts(t *testing.T, cfg Config, parts []any) (*proto.PreRequestOutput, *captureHost) {
+	t.Helper()
+	return preRequestMessagesWithHost(t, cfg, []map[string]any{{"role": "assistant", "content": parts}})
+}
+
+// preRequestMessagesWithHost runs PreRequest on messages with a regex-only
+// anonymizer and returns the host that received the events.
+func preRequestMessagesWithHost(t *testing.T, cfg Config, messages []map[string]any) (*proto.PreRequestOutput, *captureHost) {
+	t.Helper()
 
 	cfgJSON, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatalf("marshal config: %v", err)
 	}
-	messages := []map[string]any{{"role": "user", "content": parts}}
 	messagesJSON, err := json.Marshal(messages)
 	if err != nil {
 		t.Fatalf("marshal messages: %v", err)
@@ -49,7 +62,7 @@ func preRequestPartsWithHost(t *testing.T, cfg Config, parts []any) (*proto.PreR
 
 func TestPreRequest_ServerToolUseArgumentsArePseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type": "server_tool_use",
 			"id":   "srvtoolu_1",
@@ -63,7 +76,7 @@ func TestPreRequest_ServerToolUseArgumentsArePseudonymized(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	if part["id"] != "srvtoolu_1" || part["name"] != "code_execution" {
 		t.Errorf("id and name must be preserved, got id=%#v name=%#v", part["id"], part["name"])
 	}
@@ -80,7 +93,7 @@ func TestPreRequest_ServerToolUseArgumentsArePseudonymized(t *testing.T) {
 // leak is not silent.
 func TestPreRequest_WebSearchServerToolUseQueryIsLeftUntouched(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out, host := preRequestPartsWithHost(t, cfg, []any{
+	out, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type": "server_tool_use",
 			"id":   "srvtoolu_6",
@@ -94,7 +107,7 @@ func TestPreRequest_WebSearchServerToolUseQueryIsLeftUntouched(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	input, _ := part["input"].(map[string]any)
 	if query, _ := input["query"].(string); query != "adresse de "+agentBlockSecret {
 		t.Errorf("web_search query was rewritten, got %q", query)
@@ -144,7 +157,7 @@ func TestPreRequest_UnrecognizedPartTypeLeakIsReported(t *testing.T) {
 
 func TestPreRequest_MCPToolUseArgumentsArePseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type": "mcp_tool_use",
 			"id":   "mcptoolu_1",
@@ -158,7 +171,7 @@ func TestPreRequest_MCPToolUseArgumentsArePseudonymized(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	input, _ := part["input"].(map[string]any)
 	if email, _ := input["email"].(string); strings.Contains(email, agentBlockSecret) {
 		t.Errorf("mcp_tool_use arguments were forwarded unpseudonymized: %q", email)
@@ -181,7 +194,7 @@ func TestPreRequest_WebSearchToolResultIsLeftUntouched(t *testing.T) {
 		"encrypted_content": "EnCrYpTeD-signed-payload==",
 		"page_age":          "3 days ago",
 	}
-	out, host := preRequestPartsWithHost(t, cfg, []any{
+	out, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":        "web_search_tool_result",
 			"tool_use_id": "srvtoolu_2",
@@ -192,7 +205,7 @@ func TestPreRequest_WebSearchToolResultIsLeftUntouched(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	if part["tool_use_id"] != "srvtoolu_2" {
 		t.Errorf("the pairing was lost: %#v", part)
 	}
@@ -229,7 +242,7 @@ func TestPreRequest_WebSearchToolResultIsLeftUntouched(t *testing.T) {
 // pseudonymized.
 func TestPreRequest_CodeExecutionToolResultIsPseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":        "code_execution_tool_result",
 			"tool_use_id": "srvtoolu_3",
@@ -248,7 +261,7 @@ func TestPreRequest_CodeExecutionToolResultIsPseudonymized(t *testing.T) {
 	if strings.Contains(out.ModifiedMessagesJson, agentBlockSecret) {
 		t.Errorf("code_execution_tool_result stdout was forwarded unpseudonymized: %s", out.ModifiedMessagesJson)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	content, ok := part["content"].(map[string]any)
 	if !ok {
 		t.Fatalf("content is not an object: %#v", part["content"])
@@ -276,7 +289,7 @@ func TestPreRequest_CodeExecutionToolResultIsPseudonymized(t *testing.T) {
 // legacy tool version used the bare name this plugin originally assumed.
 func TestPreRequest_BashCodeExecutionToolResultIsPseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":        "bash_code_execution_tool_result",
 			"tool_use_id": "srvtoolu_4",
@@ -293,7 +306,7 @@ func TestPreRequest_BashCodeExecutionToolResultIsPseudonymized(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	content, ok := part["content"].(map[string]any)
 	if !ok {
 		t.Fatalf("content is not an object: %#v", part["content"])
@@ -324,7 +337,7 @@ func TestPreRequest_BashCodeExecutionToolResultIsPseudonymized(t *testing.T) {
 // unrecognized part type must be forwarded, not refused or stripped.
 func TestPreRequest_TextEditorCodeExecutionToolResultDoesNotBlockTheRequest(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":        "text_editor_code_execution_tool_result",
 			"tool_use_id": "srvtoolu_5",
@@ -342,7 +355,7 @@ func TestPreRequest_TextEditorCodeExecutionToolResultDoesNotBlockTheRequest(t *t
 
 func TestPreRequest_MCPToolResultIsPseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":        "mcp_tool_result",
 			"tool_use_id": "mcptoolu_2",
@@ -366,7 +379,7 @@ func TestPreRequest_MCPToolResultIsPseudonymized(t *testing.T) {
 // after the very first turn of any client using extended thinking.
 func TestPreRequest_ThinkingBlockDoesNotBlockTheRequest(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":      "thinking",
 			"thinking":  "l'utilisateur mentionne " + agentBlockSecret,
@@ -385,7 +398,7 @@ func TestPreRequest_ThinkingBlockDoesNotBlockTheRequest(t *testing.T) {
 // invalidating it.
 func TestPreRequest_ThinkingBlockIsLeftByteForByteUntouched(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":      "thinking",
 			"thinking":  "l'utilisateur mentionne " + agentBlockSecret,
@@ -396,7 +409,7 @@ func TestPreRequest_ThinkingBlockIsLeftByteForByteUntouched(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("request refused: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	if part["type"] != "thinking" {
 		t.Errorf("part type changed: %#v", part["type"])
 	}
@@ -414,7 +427,7 @@ func TestPreRequest_ThinkingBlockIsLeftByteForByteUntouched(t *testing.T) {
 // sensitive-data.detected event as everything else the request pseudonymized.
 func TestPreRequest_ThinkingBlockLeakIsReportedNotSilent(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out, host := preRequestPartsWithHost(t, cfg, []any{
+	out, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":      "thinking",
 			"thinking":  "l'utilisateur mentionne " + agentBlockSecret,
@@ -445,7 +458,7 @@ func TestPreRequest_ThinkingBlockLeakIsReportedNotSilent(t *testing.T) {
 func TestPreRequest_PseudonymizedAndLeakedEntitiesAreCountedSeparately(t *testing.T) {
 	cfg := attachmentConfig(t)
 	const otherSecret = "marc.durand@exemple.fr"
-	out, host := preRequestPartsWithHost(t, cfg, []any{
+	out, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{"type": "text", "text": "contact : " + otherSecret},
 		map[string]any{
 			"type":      "thinking",
@@ -503,7 +516,7 @@ func TestPreRequest_InputTextPartIsPseudonymized(t *testing.T) {
 // encrypted blob the provider must receive unchanged.
 func TestPreRequest_RedactedThinkingBlockDoesNotBlockTheRequest(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type": "redacted_thinking",
 			"data": "opaque-encrypted-blob",
@@ -513,7 +526,7 @@ func TestPreRequest_RedactedThinkingBlockDoesNotBlockTheRequest(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("a redacted_thinking block must never refuse the request, got: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	if part["data"] != "opaque-encrypted-blob" {
 		t.Errorf("redacted_thinking data was altered: %#v", part["data"])
 	}
@@ -525,7 +538,7 @@ func TestPreRequest_RedactedThinkingBlockDoesNotBlockTheRequest(t *testing.T) {
 // everything forwarded unrewritten is scanned read-only.
 func TestPreRequest_WebSearchServerToolUseIsScannedBeyondItsQuery(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out, host := preRequestPartsWithHost(t, cfg, []any{
+	out, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type": "server_tool_use",
 			"id":   "srvtoolu_1",
@@ -551,7 +564,7 @@ func TestPreRequest_WebSearchServerToolUseIsScannedBeyondItsQuery(t *testing.T) 
 // same event says one value escaped and names five of them.
 func TestPreRequest_LeakTypesAreDistinctValuesToo(t *testing.T) {
 	cfg := attachmentConfig(t)
-	_, host := preRequestPartsWithHost(t, cfg, []any{
+	_, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":      "thinking",
 			"signature": "sig-abc123",
@@ -572,7 +585,7 @@ func TestPreRequest_LeakTypesAreDistinctValuesToo(t *testing.T) {
 // entry once pseudonymized.
 func TestPreRequest_LeakDeduplicationMatchesTheSessionNormalization(t *testing.T) {
 	cfg := attachmentConfig(t)
-	_, host := preRequestPartsWithHost(t, cfg, []any{
+	_, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":      "thinking",
 			"signature": "sig-abc123",
@@ -591,7 +604,7 @@ func TestPreRequest_LeakDeduplicationMatchesTheSessionNormalization(t *testing.T
 // is one leak; reporting five reads as five different things having escaped.
 func TestPreRequest_LeakCountIsDistinctValuesNotOccurrences(t *testing.T) {
 	cfg := attachmentConfig(t)
-	_, host := preRequestPartsWithHost(t, cfg, []any{
+	_, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{"type": "text", "text": "écris à " + agentBlockSecret},
 		map[string]any{
 			"type":      "thinking",
@@ -614,7 +627,7 @@ func TestPreRequest_LeakCountIsDistinctValuesNotOccurrences(t *testing.T) {
 // again on every request to find nothing. Declared opaque, so never scanned.
 func TestPreRequest_OpaqueFieldsAreNotScannedForLeaks(t *testing.T) {
 	cfg := attachmentConfig(t)
-	_, host := preRequestPartsWithHost(t, cfg, []any{
+	_, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":        "web_search_tool_result",
 			"tool_use_id": "srvtoolu_2",
@@ -637,7 +650,7 @@ func TestPreRequest_OpaqueFieldsAreNotScannedForLeaks(t *testing.T) {
 // turn while the question that prompted it was pseudonymized.
 func TestPreRequest_OutputTextPartIsPseudonymized(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out, _ := preRequestPartsWithHost(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{"type": "output_text", "text": "j'écris à " + agentBlockSecret},
 	})
 

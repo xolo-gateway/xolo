@@ -152,13 +152,13 @@ const configSchemaJSON = `{
     "process_attachments": {
       "type": "boolean",
       "title": "Traiter les pièces jointes documentaires",
-      "description": "Extrait le texte des documents joints (PDF, DOCX, ODT, CSV/TSV, texte), le pseudonymise et le transmet au LLM à la place du fichier. Le fichier d'origine n'est jamais transmis.",
+      "description": "Extrait le texte des documents joints (PDF, DOCX, ODT, CSV/TSV, texte), ou renvoyés par un outil, le pseudonymise et le transmet au LLM à la place du fichier. Le fichier d'origine n'est jamais transmis. Désactivé, un fichier renvoyé par un outil est remplacé par une note.",
       "default": true
     },
     "unsupported_attachments": {
       "type": "string",
       "title": "Pièces jointes non traitables",
-      "description": "Comportement face à un fichier dont le contenu ne peut pas être pseudonymisé (image, PDF scanné, format inconnu, fichier référencé à distance). block = refus de la requête, remove = retrait de la pièce jointe et avertissement dans la réponse.",
+      "description": "Comportement face à un fichier dont le contenu ne peut pas être pseudonymisé (image, PDF scanné, format inconnu, fichier référencé à distance). block = refus de la requête, remove = retrait de la pièce jointe et avertissement dans la réponse. Ne s'applique pas à un fichier renvoyé par un outil, remplacé par une note sans refuser la requête.",
       "default": "block",
       "enum": ["block", "remove"]
     },
@@ -171,8 +171,8 @@ const configSchemaJSON = `{
     },
     "max_attachment_chars": {
       "type": "integer",
-      "title": "Caractères max extraits par pièce jointe",
-      "description": "Le texte extrait au-delà de ce seuil est tronqué, et la troncature signalée au LLM. 0 = valeur par défaut (200 000).",
+      "title": "Caractères max extraits par pièce jointe ou sortie d'outil",
+      "description": "Le texte extrait d'un fichier, et chaque texte renvoyé par un outil, sont tronqués au-delà de ce seuil, et la troncature signalée au LLM. 0 = valeur par défaut (200 000).",
       "default": 200000,
       "minimum": 0
     },

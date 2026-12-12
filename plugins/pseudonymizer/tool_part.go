@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/bornholm/go-anon/pkg/ner"
 )
@@ -52,6 +53,10 @@ const (
 	partTypeThinking         = "thinking"
 	partTypeRedactedThinking = "redacted_thinking"
 )
+
+// roleTool is the role of an OpenAI tool result message, whose content is
+// the tool's output.
+const roleTool = "tool"
 
 // callShapedToolParts carries its payload in "input", correlated to its
 // result by "id".
@@ -149,17 +154,36 @@ func isUnrewritableThinkingPart(partType string) bool {
 	return partType == partTypeThinking || partType == partTypeRedactedThinking
 }
 
+// toolTruncationNotice ends a tool output cut at the character bound. In
+// English for the same reason as nonTextToolPayloadNotice.
+const toolTruncationNotice = "\n[…] (tool output truncated by the pseudonymizer: the rest was not forwarded)"
+
+// toolRewriter rewrites the agent tool blocks of one request.
+type toolRewriter struct {
+	anonymize func(string) (string, error)
+	// readDocument returns the pseudonymized text of a file a tool returned,
+	// under the limits of an attachment, ok false when it cannot be read. Nil
+	// reads none: every file gets the notice.
+	readDocument func(block map[string]any) (text string, ok bool, err error)
+	// maxChars bounds each text a tool returned before it is anonymized, 0
+	// for no bound (#18). The arguments of a call are the model's own and
+	// are not bounded.
+	maxChars int
+	// replaced, when set, is told of every payload replaced by the notice:
+	// the type of the tool block and of what it replaced (#21).
+	replaced func(blockType, payloadType string)
+	// truncated, when set, is told of every text cut at maxChars.
+	truncated func(blockType string)
+}
+
 // anonymizeToolPart returns a copy of an agent tool block with its textual
-// leaves rewritten by anonymize.
+// leaves rewritten.
 //
 // Nothing is ever dropped here: what cannot be read is replaced by
 // nonTextToolPayloadNotice, so the block keeps its shape and its place in the
 // call/result pairing.
-func anonymizeToolPart(part map[string]any, anonymize func(string) (string, error)) (map[string]any, error) {
-	updated := make(map[string]any, len(part))
-	for k, v := range part {
-		updated[k] = v
-	}
+func (r toolRewriter) anonymizeToolPart(part map[string]any) (map[string]any, error) {
+	updated := maps.Clone(part)
 
 	partType, _ := part["type"].(string)
 	switch {
@@ -171,7 +195,7 @@ func anonymizeToolPart(part map[string]any, anonymize func(string) (string, erro
 		if !ok {
 			return updated, nil
 		}
-		walked, err := rewriteLeaves(input, anonymize)
+		walked, err := rewriteLeaves(input, r.anonymize)
 		if err != nil {
 			return nil, err
 		}
@@ -183,7 +207,7 @@ func anonymizeToolPart(part map[string]any, anonymize func(string) (string, erro
 		case nil:
 			return updated, nil
 		case string:
-			text, err := anonymize(c)
+			text, err := r.anonymizeOutput(partType, c)
 			if err != nil {
 				return nil, err
 			}
@@ -192,7 +216,7 @@ func anonymizeToolPart(part map[string]any, anonymize func(string) (string, erro
 		case []any:
 			out := make([]any, 0, len(c))
 			for _, sub := range c {
-				replaced, err := anonymizeToolResultBlock(sub, anonymize)
+				replaced, err := r.anonymizeToolResultBlock(partType, sub)
 				if err != nil {
 					return nil, err
 				}
@@ -206,22 +230,20 @@ func anonymizeToolPart(part map[string]any, anonymize func(string) (string, erro
 				// tool_result, say). Not a shape this switch knows how to
 				// read, so — same answer as the default case below — it is
 				// not forwarded either.
+				r.replace(partType, "object")
 				updated["content"] = nonTextToolPayloadNotice
 				return updated, nil
 			}
 			// Only stdout/stderr are free text, so only those are rewritten.
 			// Replacing the whole object with a string, as the default case
 			// below does, would itself violate the schema.
-			rewritten := make(map[string]any, len(c))
-			for k, v := range c {
-				rewritten[k] = v
-			}
+			rewritten := maps.Clone(c)
 			for _, field := range []string{"stdout", "stderr"} {
 				text, ok := c[field].(string)
 				if !ok {
 					continue
 				}
-				anonText, err := anonymize(text)
+				anonText, err := r.anonymizeOutput(partType, text)
 				if err != nil {
 					return nil, err
 				}
@@ -232,6 +254,7 @@ func anonymizeToolPart(part map[string]any, anonymize func(string) (string, erro
 		default:
 			// A bare number, bool — not a shape the spec describes. It is not
 			// read, so it is not forwarded either.
+			r.replace(partType, "scalar")
 			updated["content"] = nonTextToolPayloadNotice
 			return updated, nil
 		}
@@ -240,38 +263,117 @@ func anonymizeToolPart(part map[string]any, anonymize func(string) (string, erro
 	return updated, nil
 }
 
+// anonymizeOutput anonymizes a text a tool returned, cut first at maxChars:
+// a tool reading a whole file would otherwise send it through the recognizer
+// on every turn of the session, unbounded where an attachment is not (#18).
+// The cut is the same on every turn, so the history keeps its prefix.
+func (r toolRewriter) anonymizeOutput(blockType, text string) (string, error) {
+	cut := r.maxChars > 0 && utf8.RuneCountInString(text) > r.maxChars
+	if cut {
+		text = truncateChars(text, r.maxChars)
+	}
+	anonText, err := r.anonymize(text)
+	if err != nil {
+		return "", err
+	}
+	if cut {
+		if r.truncated != nil {
+			r.truncated(blockType)
+		}
+		anonText += toolTruncationNotice
+	}
+	return anonText, nil
+}
+
+func (r toolRewriter) replace(blockType, payloadType string) {
+	if r.replaced != nil {
+		r.replaced(blockType, payloadType)
+	}
+}
+
 // anonymizeToolResultBlock handles one element of a `tool_result` content list.
 //
 // A bare string is not valid per the spec but costs nothing to handle, and it
 // sits next to the case below: both are elements of the same list, and leaving
 // one untouched while replacing the other would be two opposite answers to the
 // same question.
-func anonymizeToolResultBlock(sub any, anonymize func(string) (string, error)) (any, error) {
+//
+// A file the attachment path can read (a document with inline data) is read
+// the same way, under the same limits, rather than thrown away (#23). What is
+// replaced keeps its sibling fields, `cache_control` among them, so a client's
+// cache breakpoint on a tool result survives.
+func (r toolRewriter) anonymizeToolResultBlock(blockType string, sub any) (any, error) {
 	switch block := sub.(type) {
 	case string:
-		return anonymize(block)
+		return r.anonymizeOutput(blockType, block)
 	case map[string]any:
-		if subType, _ := block["type"].(string); subType != "text" {
-			return textBlock(nonTextToolPayloadNotice), nil
+		subType, _ := block["type"].(string)
+		if subType == partTypeText {
+			text, _ := block["text"].(string)
+			anonText, err := r.anonymizeOutput(blockType, text)
+			if err != nil {
+				return nil, err
+			}
+			copied := maps.Clone(block)
+			copied["text"] = anonText
+			return copied, nil
 		}
-		text, _ := block["text"].(string)
-		anonText, err := anonymize(text)
-		if err != nil {
-			return nil, err
+		if readableToolFileTypes[subType] && r.readDocument != nil {
+			text, ok, err := r.readDocument(block)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				return textBlockFrom(block, text), nil
+			}
 		}
-		copied := make(map[string]any, len(block))
-		for k, v := range block {
-			copied[k] = v
-		}
-		copied["text"] = anonText
-		return copied, nil
+		r.replace(blockType, reportedPayloadType(subType))
+		return textBlockFrom(block, nonTextToolPayloadNotice), nil
 	default:
+		r.replace(blockType, "unknown")
 		return textBlock(nonTextToolPayloadNotice), nil
+	}
+}
+
+// readableToolFileTypes are the sub-blocks of a tool_result that can carry a
+// file the attachment path reads. An image or a sound is replaced by the
+// notice without decoding it first: no text could come out of it.
+var readableToolFileTypes = map[string]bool{
+	"document":   true,
+	"file":       true,
+	"input_file": true,
+}
+
+// reportedPayloadType names a replaced payload in the event: its type when it
+// is one of the known content types, "other" otherwise. The type is the
+// client's, and an event attribute is not the place for whatever string it
+// chose.
+func reportedPayloadType(subType string) string {
+	switch {
+	case subType == "":
+		return "unknown"
+	case isAttachmentPart(subType), isTextPart(subType), subType == "search_result":
+		return subType
+	default:
+		return "other"
 	}
 }
 
 func textBlock(text string) map[string]any {
 	return map[string]any{"type": "text", "text": text}
+}
+
+// textBlockFrom returns a text block standing in for block. It carries over
+// what a text block accepts and the client set on the original, which is its
+// `cache_control` breakpoint: the payload fields (`source`, `data`…) are what
+// is being replaced, and the others (`title`, `citations`…) do not mean the
+// same thing, or anything, on a text block.
+func textBlockFrom(block map[string]any, text string) map[string]any {
+	out := textBlock(text)
+	if cc, ok := block["cache_control"]; ok {
+		out["cache_control"] = cc
+	}
+	return out
 }
 
 // rewriteLeaves walks a decoded JSON value and rewrites every string it

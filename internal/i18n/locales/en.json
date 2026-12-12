@@ -1671,7 +1671,7 @@
   "plugin.pseudonymizer.manifest_url.label": "Manifest URL",
   "plugin.pseudonymizer.manifest_url.placeholder": "Default: official go-anon repository",
   "plugin.pseudonymizer.max_attachment_bytes.label": "Max size per file (bytes, 0 = unlimited)",
-  "plugin.pseudonymizer.max_attachment_chars.label": "Max characters extracted per file",
+  "plugin.pseudonymizer.max_attachment_chars.label": "Max characters extracted per file or tool output",
   "plugin.pseudonymizer.max_tokens.label": "Max words per passage",
   "plugin.pseudonymizer.merge.help": "Merges adjacent entities of the same type (first name + last name).",
   "plugin.pseudonymizer.merge.label": "Merge adjacent entities",
