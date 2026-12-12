@@ -314,7 +314,7 @@ func (r toolRewriter) anonymizeToolResultBlock(blockType string, sub any) (any, 
 			copied["text"] = anonText
 			return copied, nil
 		}
-		if isAttachmentPart(subType) && r.readDocument != nil {
+		if readableToolFileTypes[subType] && r.readDocument != nil {
 			text, ok, err := r.readDocument(block)
 			if err != nil {
 				return nil, err
@@ -323,14 +323,35 @@ func (r toolRewriter) anonymizeToolResultBlock(blockType string, sub any) (any, 
 				return textBlockFrom(block, text), nil
 			}
 		}
-		if subType == "" {
-			subType = "unknown"
-		}
-		r.replace(blockType, subType)
+		r.replace(blockType, reportedPayloadType(subType))
 		return textBlockFrom(block, nonTextToolPayloadNotice), nil
 	default:
 		r.replace(blockType, "unknown")
 		return textBlock(nonTextToolPayloadNotice), nil
+	}
+}
+
+// readableToolFileTypes are the sub-blocks of a tool_result that can carry a
+// file the attachment path reads. An image or a sound is replaced by the
+// notice without decoding it first: no text could come out of it.
+var readableToolFileTypes = map[string]bool{
+	"document":   true,
+	"file":       true,
+	"input_file": true,
+}
+
+// reportedPayloadType names a replaced payload in the event: its type when it
+// is one of the known content types, "other" otherwise. The type is the
+// client's, and an event attribute is not the place for whatever string it
+// chose.
+func reportedPayloadType(subType string) string {
+	switch {
+	case subType == "":
+		return "unknown"
+	case isAttachmentPart(subType), isTextPart(subType), subType == "search_result":
+		return subType
+	default:
+		return "other"
 	}
 }
 

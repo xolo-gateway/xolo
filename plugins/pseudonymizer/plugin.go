@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	goanon "github.com/bornholm/go-anon"
 	"github.com/bornholm/go-anon/pkg/anonymizer"
@@ -462,10 +464,22 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			}
 			anonText, err := anonymizeText(text)
 			if err != nil {
-				return "", false, err
+				// Not handed up: the tool block would then leave as it came,
+				// the file in it. An attachment whose text could not be
+				// anonymized is not forwarded in any shape, and neither is
+				// this one: the caller replaces it by the notice.
+				slog.WarnContext(ctx, "pseudonymizer: failed to anonymize a file returned by a tool",
+					slog.String("type", att.PartType),
+					slog.String("name", att.Name),
+					slog.Any("error", err),
+				)
+				return "", false, nil
 			}
 			processedAttachments++
-			return attachmentTextPart(att, att.PartType, anonText, truncated), true, nil
+			if truncated {
+				truncatedToolOutputs++
+			}
+			return toolFileTextPart(att, anonText, truncated), true, nil
 		},
 		maxChars: attachmentCharLimit(cfg),
 		replaced: func(blockType, payloadType string) {
@@ -803,26 +817,34 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	for _, n := range replacedToolPayloads {
 		replacedToolPayloadCount += n
 	}
-	if len(session.Mapping) > 0 || len(removedParts) > 0 || leakEntities > 0 || replacedToolPayloadCount > 0 || truncatedToolOutputs > 0 {
-		var parts []string
+	// A cut alone does not raise the event: an agent reading large files
+	// would set it off on every turn, with nothing detected. It is reported
+	// beside the rest when the event fires for another reason.
+	if len(session.Mapping) > 0 || len(removedParts) > 0 || leakEntities > 0 || replacedToolPayloadCount > 0 {
+		var detected, handled []string
 		if len(session.Mapping) > 0 {
-			parts = append(parts, fmt.Sprintf("%d entité(s) pseudonymisée(s)", len(session.Mapping)))
+			detected = append(detected, fmt.Sprintf("%d entité(s) pseudonymisée(s)", len(session.Mapping)))
 		}
 		if leakEntities > 0 {
-			parts = append(parts, fmt.Sprintf("%d entité(s) détectée(s) mais transmise(s) en clair", leakEntities))
+			detected = append(detected, fmt.Sprintf("%d entité(s) détectée(s) mais transmise(s) en clair", leakEntities))
+		}
+		if len(removedParts) > 0 {
+			handled = append(handled, fmt.Sprintf("%d pièce(s) jointe(s) non pseudonymisable(s) retirée(s)", len(removedParts)))
 		}
 		if replacedToolPayloadCount > 0 {
-			parts = append(parts, fmt.Sprintf("%d contenu(s) d'outil illisible(s) remplacé(s) par une note", replacedToolPayloadCount))
+			handled = append(handled, fmt.Sprintf("%d contenu(s) d'outil illisible(s) remplacé(s) par une note", replacedToolPayloadCount))
 		}
 		if truncatedToolOutputs > 0 {
-			parts = append(parts, fmt.Sprintf("%d sortie(s) d'outil tronquée(s)", truncatedToolOutputs))
+			handled = append(handled, fmt.Sprintf("%d sortie(s) d'outil tronquée(s)", truncatedToolOutputs))
 		}
-		message := "Données sensibles détectées : " + strings.Join(parts, ", ")
-		if len(parts) == 0 {
-			// Only removedParts triggered the event: no entity was detected in
-			// content that survived, pseudonymized or not.
-			message = "Pièce(s) jointe(s) non pseudonymisable(s) retirée(s)"
+		var sentences []string
+		if len(detected) > 0 {
+			sentences = append(sentences, "Données sensibles détectées : "+strings.Join(detected, ", "))
 		}
+		if len(handled) > 0 {
+			sentences = append(sentences, upperFirst(strings.Join(handled, ", ")))
+		}
+		message := strings.Join(sentences, ". ")
 		p.emitEvent(ctx, pluginsdk.Event{
 			PluginName: "pseudonymizer",
 			OrgID:      in.GetCtx().GetOrgId(),
@@ -1302,6 +1324,39 @@ func attachmentCharLimit(cfg Config) int {
 		return defaultMaxAttachmentChars
 	}
 	return cfg.MaxAttachmentChars
+}
+
+// toolFileTextPart wraps the pseudonymized text of a file a tool returned. In
+// English, as the other notices of tool content, whose reader is the model.
+func toolFileTextPart(att attachment, text string, truncated bool) string {
+	name := att.Name
+	if name == "" {
+		name = "unnamed"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "[Content of the file %q", name)
+	if att.MediaType != "" {
+		fmt.Fprintf(&b, ", type %s", att.MediaType)
+	}
+	b.WriteString(", pseudonymized")
+	if truncated {
+		b.WriteString(", truncated")
+	}
+	b.WriteString("]\n")
+	b.WriteString(text)
+	if truncated {
+		b.WriteString(toolTruncationNotice)
+	}
+	return b.String()
+}
+
+// upperFirst capitalizes the first letter of s.
+func upperFirst(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 // attachmentReason maps an extraction failure to the wording shown to the user.

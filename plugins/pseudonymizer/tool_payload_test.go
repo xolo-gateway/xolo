@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/bornholm/go-anon/pkg/anonymizer"
+	"github.com/bornholm/go-anon/pkg/ner"
 	"github.com/xolo-gateway/xolo/internal/pipeline/pipelinetest"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
@@ -16,6 +19,16 @@ import (
 // with the host that received the events.
 func preRequestToolResult(t *testing.T, cfg Config, content any) (any, *captureHost) {
 	t.Helper()
+	return preRequestToolBlock(t, cfg, pipelinetest.NewRegexAnonymizer(), map[string]any{
+		"type": "tool_result", "tool_use_id": "toolu_1", "content": content,
+	})
+}
+
+// preRequestToolBlock runs PreRequest with anon on a user message holding
+// block, and returns the content of the tool block that comes out, once every
+// event is emitted.
+func preRequestToolBlock(t *testing.T, cfg Config, anon *anonymizer.Anonymizer, block map[string]any) (any, *captureHost) {
+	t.Helper()
 	host := &captureHost{HostClient: newFakeUIHost()}
 	p := newPlugin()
 	host.attachTo(p)
@@ -23,16 +36,14 @@ func preRequestToolResult(t *testing.T, cfg Config, content any) (any, *captureH
 		t.Fatalf("ensure store: %v", err)
 	}
 	p.mu.Lock()
-	p.anons[cfg.Language] = pipelinetest.NewRegexAnonymizer()
+	p.anons[cfg.Language] = anon
 	p.mu.Unlock()
 
 	cfgJSON, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	msgs, _ := json.Marshal([]map[string]any{{"role": "user", "content": []any{map[string]any{
-		"type": "tool_result", "tool_use_id": "toolu_1", "content": content,
-	}}}})
+	msgs, _ := json.Marshal([]map[string]any{{"role": "user", "content": []any{block}}})
 	out, err := p.PreRequest(context.Background(), &proto.PreRequestInput{
 		Ctx:          &proto.RequestContext{OrgId: "org-1", UserId: "user-1", NodeId: "node-1", ConfigJson: string(cfgJSON)},
 		MessagesJson: string(msgs),
@@ -43,6 +54,7 @@ func preRequestToolResult(t *testing.T, cfg Config, content any) (any, *captureH
 	if !out.Allowed {
 		t.Fatalf("a tool_result must never refuse the request: %s", out.RejectionReason)
 	}
+	p.emitting.Wait()
 	return toolResultPart(t, userMessageParts(t, out))["content"], host
 }
 
@@ -176,5 +188,103 @@ func TestPreRequest_AttachmentKeepsCacheControl(t *testing.T) {
 	block, _ := parts[0].(map[string]any)
 	if block["type"] != "text" || block["cache_control"] == nil {
 		t.Errorf("want the document as text with its cache breakpoint, got %#v", block)
+	}
+}
+
+// downRecognizer fails on every text, as a detection backend that is down.
+type downRecognizer struct{}
+
+func (downRecognizer) Recognize(context.Context, string) ([]ner.Entity, error) {
+	return nil, errors.New("recognizer down")
+}
+
+// A file a tool returned whose text cannot be anonymized is replaced by the
+// notice: the block must not leave as it came, the file in it.
+func TestPreRequest_ToolResultDocumentIsNotForwardedWhenAnonymizationFails(t *testing.T) {
+	down := anonymizer.New(downRecognizer{}, anonymizer.Config{Strategy: anonymizer.TagReplace, ConsistentMap: true})
+	content, host := preRequestToolBlock(t, attachmentConfig(t), down, map[string]any{
+		"type": "tool_result", "tool_use_id": "toolu_1", "content": []any{textDocument("Contact : " + toolPartSecret)},
+	})
+
+	block := onlyBlock(t, content)
+	if block["text"] != nonTextToolPayloadNotice || block["source"] != nil {
+		t.Errorf("want the notice in place of the file, got %#v", block)
+	}
+	evts := host.eventsOfType("sensitive-data.detected")
+	if len(evts) != 1 || evts[0].Attributes["replaced_tool_payload_types"] != "tool_result/document:1" {
+		t.Errorf("want the replacement reported, got %v", evts)
+	}
+}
+
+// A file cut at the bound counts like any other cut tool output, and is
+// announced in English like the other notices the model reads.
+func TestPreRequest_ToolResultDocumentCutIsCounted(t *testing.T) {
+	cfg := attachmentConfig(t)
+	cfg.MaxAttachmentChars = 30
+	content, host := preRequestToolResult(t, cfg, []any{
+		textDocument("Contact : " + toolPartSecret + " " + strings.Repeat("y", 100)),
+		map[string]any{"type": "text", "text": "voir " + toolPartSecret},
+	})
+
+	blocks, _ := content.([]any)
+	text, _ := blocks[0].(map[string]any)["text"].(string)
+	if !strings.HasPrefix(text, `[Content of the file "notes.txt"`) || !strings.Contains(text, "truncated by the pseudonymizer") {
+		t.Errorf("want the English wrapper and the cut announced, got %q", text)
+	}
+	evts := host.eventsOfType("sensitive-data.detected")
+	if len(evts) != 1 || evts[0].Attributes["truncated_tool_outputs"] != "1" {
+		t.Errorf("want the cut counted, got %v", evts)
+	}
+}
+
+// A cut alone does not raise the event an operator watches for sensitive
+// data: nothing was detected.
+func TestPreRequest_ToolOutputCutAloneRaisesNoEvent(t *testing.T) {
+	cfg := attachmentConfig(t)
+	cfg.MaxAttachmentChars = 10
+	_, host := preRequestToolResult(t, cfg, strings.Repeat("z", 50))
+	if evts := host.eventsOfType("sensitive-data.detected"); len(evts) != 0 {
+		t.Errorf("want no event for a cut alone, got %v", evts)
+	}
+}
+
+// stdout and stderr are bounded too, and a content of a shape nobody
+// describes is reported by its shape.
+func TestPreRequest_CodeExecutionOutputIsBoundedAndShapesAreReported(t *testing.T) {
+	cfg := attachmentConfig(t)
+	cfg.MaxAttachmentChars = 30
+	content, host := preRequestToolBlock(t, cfg, pipelinetest.NewRegexAnonymizer(), map[string]any{
+		"type": "bash_code_execution_tool_result", "tool_use_id": "toolu_1",
+		"content": map[string]any{"type": "bash_code_execution_result", "return_code": 0, "stderr": "",
+			"stdout": toolPartSecret + " " + strings.Repeat("w", 100)},
+	})
+	stdout, _ := content.(map[string]any)["stdout"].(string)
+	if strings.Contains(stdout, toolPartSecret) || strings.Contains(stdout, strings.Repeat("w", 50)) || !strings.Contains(stdout, "truncated by the pseudonymizer") {
+		t.Errorf("want stdout pseudonymized and cut, got %q", stdout)
+	}
+	if evts := host.eventsOfType("sensitive-data.detected"); len(evts) != 1 || evts[0].Attributes["truncated_tool_outputs"] != "1" {
+		t.Errorf("want the cut counted, got %v", evts)
+	}
+
+	for shape, raw := range map[string]any{"object": map[string]any{"x": 1}, "scalar": 42} {
+		_, host := preRequestToolResult(t, attachmentConfig(t), raw)
+		evts := host.eventsOfType("sensitive-data.detected")
+		if len(evts) != 1 || evts[0].Attributes["replaced_tool_payload_types"] != "tool_result/"+shape+":1" {
+			t.Errorf("%s: want the replacement reported by its shape, got %v", shape, evts)
+		}
+	}
+}
+
+func TestReportedPayloadType(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                             "unknown",
+		"image":                        "image",
+		"document":                     "document",
+		"search_result":                "search_result",
+		"x" + strings.Repeat("y", 500): "other",
+	} {
+		if got := reportedPayloadType(in); got != want {
+			t.Errorf("reportedPayloadType(%.10q) = %q, want %q", in, got, want)
+		}
 	}
 }
