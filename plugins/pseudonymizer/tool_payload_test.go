@@ -350,3 +350,26 @@ func TestPreRequest_ToolRoleMessageIsBounded(t *testing.T) {
 		})
 	}
 }
+
+// A leak the blocking verification finds in the title alone refuses the
+// request as well.
+func TestPreRequest_ToolResultDocumentTitleLeakIsBlocked(t *testing.T) {
+	cfg := attachmentConfig(t)
+	cfg.Verification = true
+	cfg.VerificationStrict = true
+	cfg.VerificationOnLeak = "block"
+	blind := anonymizer.New(blindRecognizer{}, anonymizer.Config{Strategy: anonymizer.TagReplace, ConsistentMap: true})
+	doc := textDocument("Rien de personnel.")
+	doc["title"] = "jean.dupont@example.com"
+	for name, part := range map[string]map[string]any{
+		"tool file":  {"type": "tool_result", "tool_use_id": "toolu_1", "content": []any{doc}},
+		"attachment": doc,
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, _ := preRequestWith(t, cfg, blind, []map[string]any{{"role": "user", "content": []any{part}}})
+			if out.Allowed {
+				t.Errorf("a leak in a file title went through: %s", out.ModifiedMessagesJson)
+			}
+		})
+	}
+}

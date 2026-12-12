@@ -485,7 +485,9 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			if truncated {
 				truncatedToolOutputs++
 			}
-			att.Name = anonymizedName(att.Name, anonymizeText)
+			if att.Name, err = anonymizedName(att.Name, anonymizeText); err != nil {
+				return "", false, err
+			}
 			return toolFileTextPart(att, anonText, truncated), true, nil
 		},
 		maxChars: attachmentCharLimit(cfg),
@@ -717,7 +719,11 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					}
 
 					countEntities(typeCounts, result.Entities)
-					att.Name = anonymizedName(att.Name, anonymizeText)
+					if att.Name, err = anonymizedName(att.Name, anonymizeText); err != nil {
+						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
+							return out, nil
+						}
+					}
 					kept = append(kept, textBlockFrom(partMap, attachmentTextPart(att, partType, result.Text, truncated)))
 					processedAttachments++
 					slog.DebugContext(ctx, "pseudonymizer: attachment pseudonymized",
@@ -1342,16 +1348,22 @@ func attachmentCharLimit(cfg Config) int {
 // anonymizedName pseudonymizes the name of a file before it is written in the
 // header the model reads: a title is free text, a tool's or a person's, and
 // can name someone as well as the file's content can. A name that cannot be
-// pseudonymized is left out rather than written in clear.
-func anonymizedName(name string, anonymize func(string) (string, error)) string {
+// pseudonymized is left out rather than written in clear; a leak the
+// verification blocks is handed up, to refuse the request as it would for
+// the content.
+func anonymizedName(name string, anonymize func(string) (string, error)) (string, error) {
 	if name == "" {
-		return ""
+		return "", nil
 	}
 	anonName, err := anonymize(name)
-	if err != nil {
-		return ""
+	var verr *anonymizer.VerificationError
+	if errors.As(err, &verr) {
+		return "", err
 	}
-	return anonName
+	if err != nil {
+		return "", nil
+	}
+	return anonName, nil
 }
 
 // toolFileTextPart wraps the pseudonymized text of a file a tool returned. In
