@@ -127,3 +127,24 @@ func TestPreRequest_FailedToolCallRollsBackItselfAlone(t *testing.T) {
 		t.Errorf("event attributes = %v, want bob alone pseudonymized", evt.Attributes)
 	}
 }
+
+// A text that fails leaves as it came, and leaves nothing in the session
+// either: no instruction for a placeholder the model never sees.
+func TestPreRequest_FailedTextLeavesNoPlaceholderBehind(t *testing.T) {
+	for name, msg := range map[string]map[string]any{
+		"string": {"role": "user", "content": "alice@example.com " + failingMarker},
+		"text part": {"role": "user", "content": []any{
+			map[string]any{"type": "text", "text": "alice@example.com " + failingMarker},
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, host := preRequestFailing(t, []map[string]any{msg})
+			if got := out.ModifiedMessagesJson; !strings.Contains(got, "alice@example.com") || strings.Contains(got, "⟦") {
+				t.Errorf("want the text forwarded as it came and no placeholder instruction: %s", got)
+			}
+			if evt := host.waitForEventOfType(t, "passthrough"); evt.Type == "" {
+				t.Error("the failure was not reported")
+			}
+		})
+	}
+}

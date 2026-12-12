@@ -700,7 +700,11 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 						continue
 					}
 
-					result, err := anonymize(text)
+					var result *anonymizer.Result
+					err = atomically(func() (err error) {
+						result, err = anonymize(text)
+						return err
+					})
 					if err != nil {
 						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil
