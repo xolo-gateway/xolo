@@ -427,7 +427,7 @@ func TestPreRequest_ThinkingBlockIsLeftByteForByteUntouched(t *testing.T) {
 // sensitive-data.detected event as everything else the request pseudonymized.
 func TestPreRequest_ThinkingBlockLeakIsReportedNotSilent(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out, host := preRequestPartsWithHost(t, cfg, []any{
+	out, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":      "thinking",
 			"thinking":  "l'utilisateur mentionne " + agentBlockSecret,
@@ -458,7 +458,7 @@ func TestPreRequest_ThinkingBlockLeakIsReportedNotSilent(t *testing.T) {
 func TestPreRequest_PseudonymizedAndLeakedEntitiesAreCountedSeparately(t *testing.T) {
 	cfg := attachmentConfig(t)
 	const otherSecret = "marc.durand@exemple.fr"
-	out, host := preRequestPartsWithHost(t, cfg, []any{
+	out, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{"type": "text", "text": "contact : " + otherSecret},
 		map[string]any{
 			"type":      "thinking",
@@ -516,7 +516,7 @@ func TestPreRequest_InputTextPartIsPseudonymized(t *testing.T) {
 // encrypted blob the provider must receive unchanged.
 func TestPreRequest_RedactedThinkingBlockDoesNotBlockTheRequest(t *testing.T) {
 	cfg := attachmentConfig(t)
-	out := preRequestWithParts(t, cfg, []any{
+	out, _ := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type": "redacted_thinking",
 			"data": "opaque-encrypted-blob",
@@ -526,7 +526,7 @@ func TestPreRequest_RedactedThinkingBlockDoesNotBlockTheRequest(t *testing.T) {
 	if !out.Allowed {
 		t.Fatalf("a redacted_thinking block must never refuse the request, got: %s", out.RejectionReason)
 	}
-	part := toolResultPart(t, userMessageParts(t, out))
+	part := toolResultPart(t, assistantMessageParts(t, out))
 	if part["data"] != "opaque-encrypted-blob" {
 		t.Errorf("redacted_thinking data was altered: %#v", part["data"])
 	}
@@ -564,7 +564,7 @@ func TestPreRequest_WebSearchServerToolUseIsScannedBeyondItsQuery(t *testing.T) 
 // same event says one value escaped and names five of them.
 func TestPreRequest_LeakTypesAreDistinctValuesToo(t *testing.T) {
 	cfg := attachmentConfig(t)
-	_, host := preRequestPartsWithHost(t, cfg, []any{
+	_, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":      "thinking",
 			"signature": "sig-abc123",
@@ -585,7 +585,7 @@ func TestPreRequest_LeakTypesAreDistinctValuesToo(t *testing.T) {
 // entry once pseudonymized.
 func TestPreRequest_LeakDeduplicationMatchesTheSessionNormalization(t *testing.T) {
 	cfg := attachmentConfig(t)
-	_, host := preRequestPartsWithHost(t, cfg, []any{
+	_, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{
 			"type":      "thinking",
 			"signature": "sig-abc123",
@@ -604,7 +604,7 @@ func TestPreRequest_LeakDeduplicationMatchesTheSessionNormalization(t *testing.T
 // is one leak; reporting five reads as five different things having escaped.
 func TestPreRequest_LeakCountIsDistinctValuesNotOccurrences(t *testing.T) {
 	cfg := attachmentConfig(t)
-	_, host := preRequestPartsWithHost(t, cfg, []any{
+	_, host := preRequestAssistantParts(t, cfg, []any{
 		map[string]any{"type": "text", "text": "écris à " + agentBlockSecret},
 		map[string]any{
 			"type":      "thinking",
