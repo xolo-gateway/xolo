@@ -447,7 +447,9 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	}
 
 	// atomically runs fn, which rewrites one block leaf by leaf, and puts the
-	// session and the counts back as they were when it fails (#22). The block
+	// session and the counts back as they were when it fails (#22). A single
+	// text goes through it too: a failed Anonymize may have advanced the
+	// session's counters. The block
 	// then leaves in clear, and the placeholders its first leaves got would
 	// otherwise stay in the mapping: listed in the event, counted as
 	// pseudonymized, numbered before the next entity, while the provider
@@ -457,14 +459,12 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			taken       bool
 			state       anonymizer.SessionState
 			counts      map[string]int
-			leaks       map[string]anonymizer.Leak
 			neutralized int
 		)
 		checkpoint = func() {
 			taken = true
 			state = session.State()
 			counts = maps.Clone(typeCounts)
-			leaks = maps.Clone(observedLeaks)
 			neutralized = neutralizedPlaceholders
 		}
 		err := fn()
@@ -482,7 +482,9 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			return err
 		}
 		session = restored
-		typeCounts, observedLeaks, neutralizedPlaceholders = counts, leaks, neutralized
+		// observedLeaks is kept: what the verification found in the block
+		// describes values that now leave in clear, all the more a leak.
+		typeCounts, neutralizedPlaceholders = counts, neutralized
 		return err
 	}
 
@@ -522,7 +524,13 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		}
 		switch c := content.(type) {
 		case string:
-			result, err := anonymize(c)
+			// Through atomically as well: a failed call may still have
+			// advanced the session's counters.
+			var result *anonymizer.Result
+			err := atomically(func() (err error) {
+				result, err = anonymize(c)
+				return err
+			})
 			if err != nil {
 				if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 					return out, nil
@@ -530,6 +538,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 				slog.WarnContext(ctx, "pseudonymizer: failed to anonymize string content", slog.Any("error", err))
 				anonymizeFailures++
 				lastAnonymizeErr = err
+				detectLeakIn(c, "string")
 			} else {
 				countEntities(typeCounts, result.Entities)
 				messages[i]["content"] = result.Text
@@ -552,7 +561,11 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					// traffic to the catch-all, forwarded in clear when it is
 					// plainly rewritable.
 					text, _ := partMap["text"].(string)
-					result, err := anonymize(text)
+					var result *anonymizer.Result
+					err := atomically(func() (err error) {
+						result, err = anonymize(text)
+						return err
+					})
 					if err != nil {
 						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil
@@ -560,6 +573,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 						slog.WarnContext(ctx, "pseudonymizer: failed to anonymize text part", slog.Any("error", err))
 						anonymizeFailures++
 						lastAnonymizeErr = err
+						detectLeakIn(text, partType)
 						kept = append(kept, part)
 					} else {
 						countEntities(typeCounts, result.Entities)
