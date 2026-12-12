@@ -54,6 +54,10 @@ const (
 	partTypeRedactedThinking = "redacted_thinking"
 )
 
+// roleTool is the role of an OpenAI tool result message, whose content is
+// the tool's output.
+const roleTool = "tool"
+
 // callShapedToolParts carries its payload in "input", correlated to its
 // result by "id".
 var callShapedToolParts = map[string]bool{

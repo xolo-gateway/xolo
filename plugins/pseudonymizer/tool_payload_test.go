@@ -29,6 +29,17 @@ func preRequestToolResult(t *testing.T, cfg Config, content any) (any, *captureH
 // event is emitted.
 func preRequestToolBlock(t *testing.T, cfg Config, anon *anonymizer.Anonymizer, block map[string]any) (any, *captureHost) {
 	t.Helper()
+	out, host := preRequestWith(t, cfg, anon, []map[string]any{{"role": "user", "content": []any{block}}})
+	if !out.Allowed {
+		t.Fatalf("a tool_result must never refuse the request: %s", out.RejectionReason)
+	}
+	return toolResultPart(t, userMessageParts(t, out))["content"], host
+}
+
+// preRequestWith runs PreRequest with anon on messages, and returns once
+// every event is emitted.
+func preRequestWith(t *testing.T, cfg Config, anon *anonymizer.Anonymizer, messages []map[string]any) (*proto.PreRequestOutput, *captureHost) {
+	t.Helper()
 	host := &captureHost{HostClient: newFakeUIHost()}
 	p := newPlugin()
 	host.attachTo(p)
@@ -43,7 +54,7 @@ func preRequestToolBlock(t *testing.T, cfg Config, anon *anonymizer.Anonymizer, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	msgs, _ := json.Marshal([]map[string]any{{"role": "user", "content": []any{block}}})
+	msgs, _ := json.Marshal(messages)
 	out, err := p.PreRequest(context.Background(), &proto.PreRequestInput{
 		Ctx:          &proto.RequestContext{OrgId: "org-1", UserId: "user-1", NodeId: "node-1", ConfigJson: string(cfgJSON)},
 		MessagesJson: string(msgs),
@@ -51,11 +62,8 @@ func preRequestToolBlock(t *testing.T, cfg Config, anon *anonymizer.Anonymizer, 
 	if err != nil {
 		t.Fatalf("PreRequest: %v", err)
 	}
-	if !out.Allowed {
-		t.Fatalf("a tool_result must never refuse the request: %s", out.RejectionReason)
-	}
 	p.emitting.Wait()
-	return toolResultPart(t, userMessageParts(t, out))["content"], host
+	return out, host
 }
 
 var ephemeral = map[string]any{"type": "ephemeral"}
@@ -286,5 +294,59 @@ func TestReportedPayloadType(t *testing.T) {
 		if got := reportedPayloadType(in); got != want {
 			t.Errorf("reportedPayloadType(%.10q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A leak the blocking verification finds in a file a tool returned refuses
+// the request, as it does for an attachment.
+func TestPreRequest_ToolResultDocumentLeakIsBlocked(t *testing.T) {
+	cfg := attachmentConfig(t)
+	cfg.Verification = true
+	cfg.VerificationStrict = true
+	cfg.VerificationOnLeak = "block"
+	blind := anonymizer.New(blindRecognizer{}, anonymizer.Config{Strategy: anonymizer.TagReplace, ConsistentMap: true})
+	out, _ := preRequestWith(t, cfg, blind, []map[string]any{{"role": "user", "content": []any{map[string]any{
+		"type": "tool_result", "tool_use_id": "toolu_1", "content": []any{textDocument("Écrire à jean.dupont@example.com demain.")},
+	}}}})
+	if out.Allowed {
+		t.Errorf("a leak in a tool file went through: %s", out.ModifiedMessagesJson)
+	}
+}
+
+// The title of a file a tool returned is pseudonymized in the header the model
+// reads, as the file's content is.
+func TestPreRequest_ToolResultDocumentTitleIsPseudonymized(t *testing.T) {
+	doc := textDocument("Rien de personnel.")
+	doc["title"] = "Fiche " + toolPartSecret
+	content, _ := preRequestToolResult(t, attachmentConfig(t), []any{doc})
+	text, _ := onlyBlock(t, content)["text"].(string)
+	if strings.Contains(text, toolPartSecret) || !strings.Contains(text, "Fiche") {
+		t.Errorf("want the title pseudonymized in the header, got %q", text)
+	}
+}
+
+// An OpenAI tool result, a message of role "tool", is bounded like a
+// tool_result.
+func TestPreRequest_ToolRoleMessageIsBounded(t *testing.T) {
+	cfg := attachmentConfig(t)
+	cfg.MaxAttachmentChars = 40
+	long := toolPartSecret + " " + strings.Repeat("v", 200)
+	for name, content := range map[string]any{
+		"string":     long,
+		"text parts": []any{map[string]any{"type": "text", "text": long}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, host := preRequestWith(t, cfg, pipelinetest.NewRegexAnonymizer(), []map[string]any{
+				{"role": "assistant", "tool_calls": []any{map[string]any{"id": "call_1", "type": "function", "function": map[string]any{"name": "read", "arguments": "{}"}}}},
+				{"role": "tool", "tool_call_id": "call_1", "content": content},
+			})
+			got := out.ModifiedMessagesJson
+			if strings.Contains(got, toolPartSecret) || strings.Contains(got, strings.Repeat("v", 100)) || !strings.Contains(got, "truncated by the pseudonymizer") {
+				t.Errorf("want the tool output pseudonymized and cut: %s", got)
+			}
+			if evts := host.eventsOfType("sensitive-data.detected"); len(evts) != 1 || evts[0].Attributes["truncated_tool_outputs"] != "1" {
+				t.Errorf("want the cut counted, got %v", evts)
+			}
+		})
 	}
 }

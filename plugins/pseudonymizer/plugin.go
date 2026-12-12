@@ -463,6 +463,12 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 				return "", false, nil
 			}
 			anonText, err := anonymizeText(text)
+			var verr *anonymizer.VerificationError
+			if errors.As(err, &verr) {
+				// A leak the verification blocks refuses the request, as
+				// it does for an attachment.
+				return "", false, err
+			}
 			if err != nil {
 				// Not handed up: the tool block would then leave as it came,
 				// the file in it. An attachment whose text could not be
@@ -479,6 +485,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			if truncated {
 				truncatedToolOutputs++
 			}
+			att.Name = anonymizedName(att.Name, anonymizeText)
 			return toolFileTextPart(att, anonText, truncated), true, nil
 		},
 		maxChars: attachmentCharLimit(cfg),
@@ -523,9 +530,16 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			filtered = append(filtered, messages[i])
 			continue
 		}
+		// rewriteText rewrites the text of the message. An OpenAI tool
+		// result is a message of role "tool" whose content is the tool's
+		// output: bounded as a tool_result is (#18).
+		rewriteText := anonymizeText
+		if role == roleTool {
+			rewriteText = func(s string) (string, error) { return tools.anonymizeOutput(roleTool, s) }
+		}
 		switch c := content.(type) {
 		case string:
-			result, err := anonymize(c)
+			text, err := rewriteText(c)
 			if err != nil {
 				if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 					return out, nil
@@ -534,8 +548,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 				anonymizeFailures++
 				lastAnonymizeErr = err
 			} else {
-				countEntities(typeCounts, result.Entities)
-				messages[i]["content"] = result.Text
+				messages[i]["content"] = text
 			}
 			filtered = append(filtered, messages[i])
 		case []any:
@@ -555,7 +568,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					// traffic to the catch-all, forwarded in clear when it is
 					// plainly rewritable.
 					text, _ := partMap["text"].(string)
-					result, err := anonymize(text)
+					anonText, err := rewriteText(text)
 					if err != nil {
 						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil
@@ -565,12 +578,11 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 						lastAnonymizeErr = err
 						kept = append(kept, part)
 					} else {
-						countEntities(typeCounts, result.Entities)
 						updated := make(map[string]any, len(partMap))
 						for k, v := range partMap {
 							updated[k] = v
 						}
-						updated["text"] = result.Text
+						updated["text"] = anonText
 						kept = append(kept, updated)
 					}
 				case isUnrewritableThinkingPart(partType):
@@ -705,6 +717,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					}
 
 					countEntities(typeCounts, result.Entities)
+					att.Name = anonymizedName(att.Name, anonymizeText)
 					kept = append(kept, textBlockFrom(partMap, attachmentTextPart(att, partType, result.Text, truncated)))
 					processedAttachments++
 					slog.DebugContext(ctx, "pseudonymizer: attachment pseudonymized",
@@ -1324,6 +1337,21 @@ func attachmentCharLimit(cfg Config) int {
 		return defaultMaxAttachmentChars
 	}
 	return cfg.MaxAttachmentChars
+}
+
+// anonymizedName pseudonymizes the name of a file before it is written in the
+// header the model reads: a title is free text, a tool's or a person's, and
+// can name someone as well as the file's content can. A name that cannot be
+// pseudonymized is left out rather than written in clear.
+func anonymizedName(name string, anonymize func(string) (string, error)) string {
+	if name == "" {
+		return ""
+	}
+	anonName, err := anonymize(name)
+	if err != nil {
+		return ""
+	}
+	return anonName
 }
 
 // toolFileTextPart wraps the pseudonymized text of a file a tool returned. In
