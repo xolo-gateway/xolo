@@ -179,6 +179,8 @@ type toolRewriter struct {
 	replaced func(blockType, payloadType string)
 	// truncated, when set, is told of every text cut at maxChars.
 	truncated func(blockType string)
+	// scan, when set, reads for leaks what a rewrite forwards as it came.
+	scan func(v any)
 }
 
 // anonymizeToolPart returns a copy of an agent tool block with its textual
@@ -368,48 +370,74 @@ func reportedPayloadType(subType string) string {
 }
 
 // anonymizeSearchResult returns a copy of a search_result block with its
-// title and its text blocks rewritten (#40). Its `source` stays as written:
-// the model cites it and the client resolves the citation against it. A
-// block of its content that is not text is replaced by the notice, as in a
-// tool_result.
+// title and its text rewritten (#40), each bounded as a tool output. Its
+// `source` stays as written: the model cites it and the client resolves the
+// citation against it. A block of its content that is not text is replaced
+// by the notice, as in a tool_result. What is forwarded as it came, `source`
+// first, is scanned for leaks.
 func (r toolRewriter) anonymizeSearchResult(block map[string]any) (map[string]any, error) {
 	updated := maps.Clone(block)
+	kept := maps.Clone(block)
+	delete(kept, "type")
 	if title, ok := block["title"].(string); ok {
-		anonTitle, err := r.anonymize(title)
+		anonTitle, err := r.anonymizeOutput(partTypeSearchResult, title)
 		if err != nil {
 			return nil, err
 		}
 		updated["title"] = anonTitle
+		delete(kept, "title")
 	}
-	content, ok := block["content"].([]any)
-	if !ok {
-		return updated, nil
-	}
-	out := make([]any, 0, len(content))
-	for _, sub := range content {
-		if text, ok := sub.(map[string]any); ok && text["type"] == partTypeText {
-			anonText, err := r.anonymizeOutput(partTypeSearchResult, stringField(text, "text"))
+	switch content := block["content"].(type) {
+	case string:
+		// Not valid per the spec, but free text all the same.
+		anonText, err := r.anonymizeOutput(partTypeSearchResult, content)
+		if err != nil {
+			return nil, err
+		}
+		updated["content"] = anonText
+		delete(kept, "content")
+	case []any:
+		out := make([]any, 0, len(content))
+		for _, sub := range content {
+			rewritten, err := r.anonymizeSearchResultBlock(sub)
 			if err != nil {
 				return nil, err
 			}
-			copied := maps.Clone(text)
-			copied["text"] = anonText
-			out = append(out, copied)
-			continue
+			out = append(out, rewritten)
 		}
-		subType := ""
-		if m, ok := sub.(map[string]any); ok {
-			subType = stringField(m, "type")
+		updated["content"] = out
+		delete(kept, "content")
+	}
+	if r.scan != nil {
+		r.scan(kept)
+	}
+	return updated, nil
+}
+
+// anonymizeSearchResultBlock rewrites one element of a search_result content
+// list: a text block or a bare string is pseudonymized, anything else is
+// replaced by the notice.
+func (r toolRewriter) anonymizeSearchResultBlock(sub any) (any, error) {
+	switch block := sub.(type) {
+	case string:
+		return r.anonymizeOutput(partTypeSearchResult, block)
+	case map[string]any:
+		subType := stringField(block, "type")
+		if subType == partTypeText {
+			anonText, err := r.anonymizeOutput(partTypeSearchResult, stringField(block, "text"))
+			if err != nil {
+				return nil, err
+			}
+			copied := maps.Clone(block)
+			copied["text"] = anonText
+			return copied, nil
 		}
 		r.replace(partTypeSearchResult, reportedPayloadType(subType))
-		if m, ok := sub.(map[string]any); ok {
-			out = append(out, textBlockFrom(m, nonTextToolPayloadNotice))
-		} else {
-			out = append(out, textBlock(nonTextToolPayloadNotice))
-		}
+		return textBlockFrom(block, nonTextToolPayloadNotice), nil
+	default:
+		r.replace(partTypeSearchResult, reportedPayloadType(""))
+		return textBlock(nonTextToolPayloadNotice), nil
 	}
-	updated["content"] = out
-	return updated, nil
 }
 
 func textBlock(text string) map[string]any {

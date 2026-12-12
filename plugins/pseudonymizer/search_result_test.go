@@ -91,11 +91,59 @@ func TestCarriesFile(t *testing.T) {
 		"string source":    {map[string]any{"source": "https://exemple.fr"}, false},
 		"file_id only":     {map[string]any{"file_id": "file_1"}, false},
 		"oversized base64": {map[string]any{"source": map[string]any{"type": "base64", "data": strings.Repeat("A", 400)}}, true},
+		"text source":      {map[string]any{"source": map[string]any{"type": "text", "data": "hello"}}, true},
+		"file.file_data":   {map[string]any{"file": map[string]any{"file_data": "data:text/plain;base64,aGVsbG8="}}, true},
+		"bare file_data":   {map[string]any{"file_data": "data:text/plain;base64,aGVsbG8="}, true},
+		"input_audio":      {map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": "aGVsbG8=", "format": "wav"}}, true},
+		"input_video":      {map[string]any{"type": "input_video", "input_video": map[string]any{"data": "aGVsbG8=", "format": "mp4"}}, true},
+		"nested no data":   {map[string]any{"type": "input_video", "input_video": map[string]any{"url": "https://exemple.fr/v.mp4"}}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := carriesFile(tc.part, 100); got != tc.want {
+			if got := carriesFile(tc.part); got != tc.want {
 				t.Errorf("carriesFile = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// What a search_result forwards as it came, its source first, is scanned for
+// leaks; a bare string in its content is pseudonymized as text.
+func TestPreRequest_SearchResultScansWhatItKeeps(t *testing.T) {
+	block := map[string]any{
+		"type":    "search_result",
+		"source":  "https://intranet.exemple.fr/annuaire?mail=" + toolPartSecret,
+		"title":   "Annuaire",
+		"content": []any{"contact : " + toolPartSecret},
+	}
+	out, host := preRequestPartsWithHost(t, attachmentConfig(t), []any{block})
+	got, _ := userMessageParts(t, out)[0].(map[string]any)
+	content, _ := got["content"].([]any)
+	if len(content) != 1 {
+		t.Fatalf("content = %#v, want one element", got["content"])
+	}
+	if text, _ := content[0].(string); strings.Contains(text, toolPartSecret) || !strings.Contains(text, "contact :") {
+		t.Errorf("want the bare string pseudonymized, got %#v", content[0])
+	}
+	if got["source"] != block["source"] {
+		t.Errorf("source = %v, want it kept as written", got["source"])
+	}
+	evt := host.waitForEventOfType(t, "sensitive-data.detected")
+	if evt.Attributes["leak_entities"] != "1" {
+		t.Errorf("event attributes = %v, want the address in the source reported as a leak", evt.Attributes)
+	}
+}
+
+// An unlisted type carrying its payload in an object named after it, as
+// input_audio does, follows the attachment policy too.
+func TestPreRequest_UnlistedNestedPayloadFollowsTheAttachmentPolicy(t *testing.T) {
+	cfg := attachmentConfig(t)
+	cfg.UnsupportedAttachments = "block"
+	video := map[string]any{
+		"type":        "input_video",
+		"input_video": map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("not really a video")), "format": "mp4"},
+	}
+	out, _ := preRequestPartsWithHost(t, cfg, []any{video})
+	if out.Allowed {
+		t.Fatalf("an unreadable file of an unlisted type went through: %s", out.ModifiedMessagesJson)
 	}
 }

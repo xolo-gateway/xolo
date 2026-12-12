@@ -499,6 +499,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			)
 		},
 		truncated: func(string) { truncatedToolOutputs++ },
+		scan:      func(v any) { detectLeakIn(v, partTypeSearchResult) },
 	}
 
 	filtered := make([]map[string]any, 0, len(messages))
@@ -575,6 +576,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 						slog.WarnContext(ctx, "pseudonymizer: failed to anonymize search result", slog.Any("error", err))
 						anonymizeFailures++
 						lastAnonymizeErr = err
+						detectLeakIn(partMap, partType)
 						kept = append(kept, part)
 						continue
 					}
@@ -693,7 +695,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					}
 					kept = append(kept, updated)
 
-				case isAttachmentPart(partType) || carriesFile(partMap, cfg.MaxAttachmentBytes):
+				case isAttachmentPart(partType) || carriesFile(partMap):
 					// An unclassified type reaches this case too when it
 					// carries a file, recognized by its shape: the list above
 					// is one release behind every provider, and a new type of
@@ -768,7 +770,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					//
 					// The whole part is walked read-only for visibility, same
 					// principle as thinking: an unknown shape may still bury free
-					// text anywhere in it (a search_result snippet, a
+					// text anywhere in it (a
 					// text_editor_code_execution_tool_result's file content), and
 					// an operator on the "block" policy must not read the silence
 					// as "nothing got through" when something did.
