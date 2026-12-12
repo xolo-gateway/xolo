@@ -436,6 +436,33 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		return result.Text, nil
 	}
 
+	// atomically runs fn, which rewrites one block leaf by leaf, and puts the
+	// session and the counts back as they were when it fails (#22). The block
+	// then leaves in clear, and the placeholders its first leaves got would
+	// otherwise stay in the mapping: listed in the event, counted as
+	// pseudonymized, numbered before the next entity, while the provider
+	// receives the values they stand for.
+	atomically := func(fn func() error) error {
+		state := session.State()
+		counts := maps.Clone(typeCounts)
+		leaks := maps.Clone(observedLeaks)
+		neutralized := neutralizedPlaceholders
+		err := fn()
+		if err == nil {
+			return nil
+		}
+		restored, restoreErr := anonymizer.NewSessionFromState(state)
+		if restoreErr != nil {
+			// Unreachable while the state is the session's own. Keeping the
+			// enriched session is the answer that loses nothing.
+			slog.WarnContext(ctx, "pseudonymizer: could not roll back the session after a failed block", slog.Any("error", restoreErr))
+			return err
+		}
+		session = restored
+		typeCounts, observedLeaks, neutralizedPlaceholders = counts, leaks, neutralized
+		return err
+	}
+
 	filtered := make([]map[string]any, 0, len(messages))
 	for i, msg := range messages {
 		role, _ := msg["role"].(string)
@@ -444,7 +471,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		// `tool_calls`, outside `content`. They are handled first because a
 		// message holding them usually has a null `content`, which the switch
 		// below passes through untouched.
-		calls, changed, err := anonymizeToolCalls(msg[fieldToolCalls], anonymizeText)
+		calls, changed, err := anonymizeToolCalls(msg[fieldToolCalls], anonymizeText, atomically)
 		if changed {
 			// Assigned even when err is non-nil: anonymizeToolCalls hands back
 			// what it managed to rewrite before failing.
@@ -590,7 +617,11 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					// Nothing here ever reaches removedParts: a tool block is
 					// half of a pair, and dropping it would answer 400 on the
 					// unpaired id. What cannot be read is replaced in place.
-					updated, err := anonymizeToolPart(partMap, anonymizeText)
+					var updated map[string]any
+					err := atomically(func() (err error) {
+						updated, err = anonymizeToolPart(partMap, anonymizeText)
+						return err
+					})
 					if err != nil {
 						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil

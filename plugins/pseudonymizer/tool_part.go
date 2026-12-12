@@ -415,7 +415,11 @@ const fieldToolCalls = "tool_calls"
 //
 // `id`, `type` and the function `name` are left alone for the same reason as in
 // a `tool_use` block: they pair the call with its result.
-func anonymizeToolCalls(raw any, anonymize func(string) (string, error)) ([]any, bool, error) {
+//
+// Each call is rewritten through atomically, which undoes what a failed call
+// added to the session: the calls before it keep their placeholders, the one
+// that failed leaves in clear without leaving any behind.
+func anonymizeToolCalls(raw any, anonymize func(string) (string, error), atomically func(func() error) error) ([]any, bool, error) {
 	calls, ok := raw.([]any)
 	if !ok || len(calls) == 0 {
 		return nil, false, nil
@@ -433,12 +437,16 @@ func anonymizeToolCalls(raw any, anonymize func(string) (string, error)) ([]any,
 			out = append(out, call)
 			continue
 		}
-		rewritten, err := anonymizeArgumentsValue(fn["arguments"], anonymize)
+		var rewritten any
+		err := atomically(func() (err error) {
+			rewritten, err = anonymizeArgumentsValue(fn["arguments"], anonymize)
+			return err
+		})
 		if err != nil {
 			// The calls already rewritten are handed back with the error: their
-			// values are in the session mapping either way, so dropping them
-			// here would send them in clear under a placeholder the model is
-			// told to reuse.
+			// values are in the session mapping, so dropping them here would
+			// send them in clear under a placeholder the model is told to
+			// reuse.
 			out = append(out, calls[len(out):]...)
 			return out, true, err
 		}
