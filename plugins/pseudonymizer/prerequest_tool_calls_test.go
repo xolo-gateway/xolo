@@ -158,15 +158,15 @@ func TestAnonymizeToolCalls_Shapes(t *testing.T) {
 	upper := func(s string) (string, error) { return strings.ToUpper(s), nil }
 
 	t.Run("no tool calls", func(t *testing.T) {
-		if _, changed, err := anonymizeToolCalls(nil, upper); err != nil || changed {
+		if _, changed, _, err := anonymizeToolCalls(nil, upper, directly); err != nil || changed {
 			t.Errorf("changed = %v, err = %v, want false and no error", changed, err)
 		}
 	})
 
 	t.Run("arguments that are not JSON", func(t *testing.T) {
-		calls, changed, err := anonymizeToolCalls([]any{map[string]any{
+		calls, changed, _, err := anonymizeToolCalls([]any{map[string]any{
 			"function": map[string]any{"name": "f", "arguments": "not json"},
-		}}, upper)
+		}}, upper, directly)
 		if err != nil || !changed {
 			t.Fatalf("changed = %v, err = %v", changed, err)
 		}
@@ -177,9 +177,9 @@ func TestAnonymizeToolCalls_Shapes(t *testing.T) {
 	})
 
 	t.Run("html characters are not escaped", func(t *testing.T) {
-		calls, _, err := anonymizeToolCalls([]any{map[string]any{
+		calls, _, _, err := anonymizeToolCalls([]any{map[string]any{
 			"function": map[string]any{"name": "f", "arguments": `{"q":"a & b < c"}`},
-		}}, func(s string) (string, error) { return s, nil })
+		}}, func(s string) (string, error) { return s, nil }, directly)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -191,9 +191,9 @@ func TestAnonymizeToolCalls_Shapes(t *testing.T) {
 
 	t.Run("failure travels up", func(t *testing.T) {
 		boom := func(string) (string, error) { return "", errors.New("anonymizer down") }
-		if _, _, err := anonymizeToolCalls([]any{map[string]any{
+		if _, _, _, err := anonymizeToolCalls([]any{map[string]any{
 			"function": map[string]any{"name": "f", "arguments": `{"q":"x"}`},
-		}}, boom); err == nil {
+		}}, boom, directly); err == nil {
 			t.Error("expected the failure to travel up, got none")
 		}
 	})
@@ -232,7 +232,7 @@ func TestAnonymizeToolCalls_ObjectArgumentsAreRewritten(t *testing.T) {
 		},
 	}
 
-	out, changed, err := anonymizeToolCalls(calls, func(string) (string, error) { return "[EMAIL_1]", nil })
+	out, changed, _, err := anonymizeToolCalls(calls, func(string) (string, error) { return "[EMAIL_1]", nil }, directly)
 	if err != nil {
 		t.Fatalf("anonymizeToolCalls() error = %v", err)
 	}
@@ -260,13 +260,13 @@ func TestAnonymizeToolCalls_AFailureKeepsWhatWasAlreadyRewritten(t *testing.T) {
 	}
 
 	seen := 0
-	out, changed, err := anonymizeToolCalls(calls, func(s string) (string, error) {
+	out, changed, _, err := anonymizeToolCalls(calls, func(s string) (string, error) {
 		seen++
 		if seen > 1 {
 			return "", errors.New("anonymizer is gone")
 		}
 		return "[NAME_1]", nil
-	})
+	}, directly)
 	if err == nil {
 		t.Fatal("the error was swallowed")
 	}
