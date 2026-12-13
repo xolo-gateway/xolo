@@ -1693,6 +1693,8 @@
   "plugin.pseudonymizer.offline.label": "Offline mode",
   "plugin.pseudonymizer.process_attachments.help": "Extracts the text of attached documents (PDF, DOCX, ODT, CSV/TSV, text), pseudonymizes it and sends it instead of the file. The original file is never sent to the model.",
   "plugin.pseudonymizer.process_attachments.label": "Process document attachments",
+  "plugin.pseudonymizer.reversible_secrets.help": "A detected secret (API key, token…) gets a token the response restores, instead of a final marker. Needed for an agent that rewrites a file holding a credential. The secret then stays in the request's mapping, in memory.",
+  "plugin.pseudonymizer.reversible_secrets.label": "Restore secrets in the response",
   "plugin.pseudonymizer.save": "Save",
   "plugin.pseudonymizer.saved": "Configuration saved successfully.",
   "plugin.pseudonymizer.siren_contextual.help": "Only accepts a SIREN preceded by a marker (\"SIREN 123456782\"): fewer false positives, a few misses.",

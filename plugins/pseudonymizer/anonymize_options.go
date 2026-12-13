@@ -77,6 +77,12 @@ func buildAnonymizeOptions(
 		opts = append(opts, goanon.WithVerification())
 	}
 
+	// Sans effet sous redact, choisi pour rendre les données irréversibles :
+	// gardé ici plutôt que confié au seul comportement de go-anon.
+	if cfg.ReversibleSecrets && cfg.Strategy != "redact" {
+		opts = append(opts, goanon.WithReversibleSecrets())
+	}
+
 	if cfg.Strategy == "hash" {
 		if host == nil {
 			return nil, fmt.Errorf("%w : store de secrets indisponible", errHashKeyMissing)

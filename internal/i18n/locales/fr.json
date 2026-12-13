@@ -1693,6 +1693,8 @@
   "plugin.pseudonymizer.offline.label": "Mode hors-ligne",
   "plugin.pseudonymizer.process_attachments.help": "Extrait le texte des documents joints (PDF, DOCX, ODT, CSV/TSV, texte), le pseudonymise et le transmet à la place du fichier. Le fichier d'origine n'est jamais transmis au modèle.",
   "plugin.pseudonymizer.process_attachments.label": "Traiter les pièces jointes documentaires",
+  "plugin.pseudonymizer.reversible_secrets.help": "Un secret détecté (clé d'API, jeton…) reçoit un jeton restitué dans la réponse, au lieu d'un marqueur définitif. Nécessaire pour qu'un agent qui réécrit un fichier contenant un identifiant y remette la valeur d'origine. Le secret reste alors dans la correspondance de la requête, en mémoire.",
+  "plugin.pseudonymizer.reversible_secrets.label": "Restituer les secrets dans la réponse",
   "plugin.pseudonymizer.save": "Sauvegarder",
   "plugin.pseudonymizer.saved": "Configuration sauvegardée avec succès.",
   "plugin.pseudonymizer.siren_contextual.help": "N'accepte un SIREN que précédé d'un marqueur (« SIREN 123456782 ») : moins de faux positifs, quelques oublis.",
