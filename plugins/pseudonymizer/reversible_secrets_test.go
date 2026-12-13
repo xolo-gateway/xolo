@@ -102,7 +102,10 @@ func TestReversibleSecrets_OffByDefault(t *testing.T) {
 }
 
 // Under redact the setting has no effect: the strategy was chosen to make the
-// data irreversible.
+// data irreversible. The test anonymizer ignores cfg.Strategy, so this pins
+// the plugin's own guard in buildAnonymizeOptions (the request fails without
+// it); go-anon tests its Redact path itself
+// (TestReversibleSecrets_RedactWithoutCustomReplacerIsInert).
 func TestReversibleSecrets_NoEffectUnderRedact(t *testing.T) {
 	cfg := attachmentConfig(t)
 	cfg.Strategy = "redact"
