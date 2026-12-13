@@ -217,11 +217,18 @@ func TestPreRequest_FailedSearchResultLeavesNoPlaceholderBehind(t *testing.T) {
 		}}},
 		{"role": "user", "content": "Écris à bob@example.com."},
 	})
+	if !out.Allowed {
+		t.Fatalf("request refused: %+v", out)
+	}
 	if !strings.Contains(out.ModifiedMessagesJson, "alice@example.com") {
 		t.Errorf("want the failed block forwarded as it came: %s", out.ModifiedMessagesJson)
 	}
 	evt := host.waitForEventOfType(t, "sensitive-data.detected")
 	if evt.Attributes["entities"] != "1" || evt.Attributes["types"] != "EMAIL:1" {
 		t.Errorf("event attributes = %v, want bob alone pseudonymized", evt.Attributes)
+	}
+	// The block left in clear is scanned: alice is reported as a leak.
+	if evt.Attributes["leak_entities"] != "1" {
+		t.Errorf("event attributes = %v, want alice, sent in clear, reported as a leak", evt.Attributes)
 	}
 }
