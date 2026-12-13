@@ -391,8 +391,9 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	}
 
 	// detectLeakIn fait le même travail sur une forme entière, quelle qu'elle
-	// soit. Un scan qui échoue à mi-parcours garde ce qu'il avait déjà trouvé :
-	// detectKept inscrit chaque valeur au fil de la descente.
+	// soit. Une feuille sur laquelle le scan échoue ne l'arrête pas : les
+	// autres sont lues quand même, et detectKept inscrit chaque valeur au fil
+	// de la descente.
 	detectLeakIn := func(v any, partType string) {
 		err := detectLeaves(v, detectKept)
 		if err != nil {
@@ -412,7 +413,16 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	// the conversation (#113). The placeholders are masked first, see
 	// maskPlaceholders.
 	ownPlaceholder := ownedBy(session.Nonce())
+	// checkpoint, set by atomically while a block is rewritten, takes the
+	// snapshot that block would roll back to: called before the first
+	// anonymization of the block, so a block with nothing to rewrite costs
+	// no copy of the mapping.
+	var checkpoint func()
 	anonymize := func(s string) (*anonymizer.Result, error) {
+		if checkpoint != nil {
+			checkpoint()
+			checkpoint = nil
+		}
 		masked := maskPlaceholders(s, ownPlaceholder)
 		result, err := anon.Anonymize(ctx, masked.Text, append(anonymOpts, anonymizer.WithSession(session))...)
 		if err != nil {
@@ -443,6 +453,60 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		}
 		countEntities(typeCounts, result.Entities)
 		return result.Text, nil
+	}
+
+	// atomically runs fn, which rewrites one unit leaf by leaf, and puts the
+	// session and the counts back as they were when it fails (#22). A unit is
+	// a tool block, one OpenAI tool call, a text, a string content or the
+	// text of an attachment: a single text goes through it too, as a failed
+	// Anonymize may have advanced the session's counters. The unit then
+	// leaves in clear, and the placeholders its first leaves got would
+	// otherwise stay in the mapping: listed in the event, counted as
+	// pseudonymized, numbered before the next entity, while the provider
+	// receives the values they stand for. The tool counts (payloads replaced,
+	// outputs cut, files read) are put back as well.
+	atomically := func(fn func() error) error {
+		var (
+			taken       bool
+			state       anonymizer.SessionState
+			counts      map[string]int
+			neutralized int
+		)
+		// The tool counts move before the first Anonymize too (a payload
+		// replaced by a notice, an output cut): saved upfront, and cheap.
+		replaced := maps.Clone(replacedToolPayloads)
+		truncated, processed := truncatedToolOutputs, processedAttachments
+		checkpoint = func() {
+			taken = true
+			state = session.State()
+			counts = maps.Clone(typeCounts)
+			neutralized = neutralizedPlaceholders
+		}
+		err := fn()
+		checkpoint = nil
+		if err == nil {
+			return nil
+		}
+		// The block leaves as it came: nothing in it was replaced, cut or
+		// read.
+		replacedToolPayloads, truncatedToolOutputs, processedAttachments = replaced, truncated, processed
+		if !taken {
+			return err
+		}
+		restored, restoreErr := anonymizer.NewSessionFromState(state)
+		if restoreErr != nil {
+			// Unreachable while the state is the session's own. The session
+			// then keeps, for this block alone, the placeholders of content
+			// that leaves in clear: the bug this rollback exists for, rather
+			// than a request lost.
+			slog.WarnContext(ctx, "pseudonymizer: could not roll back the session after a failed block", slog.Any("error", restoreErr))
+			return err
+		}
+		session = restored
+		// observedLeaks is kept: what the verification found in the block
+		// describes values that now leave in clear, all the more a leak.
+		typeCounts, neutralizedPlaceholders = counts, neutralized
+		return err
 	}
 
 	// tools rewrites the agent tool blocks. A file a tool returned is read
@@ -509,7 +573,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		// `tool_calls`, outside `content`. They are handled first because a
 		// message holding them usually has a null `content`, which the switch
 		// below passes through untouched.
-		calls, changed, err := anonymizeToolCalls(msg[fieldToolCalls], anonymizeText)
+		calls, changed, inClear, err := anonymizeToolCalls(msg[fieldToolCalls], anonymizeText, atomically)
 		if changed {
 			// Assigned even when err is non-nil: anonymizeToolCalls hands back
 			// what it managed to rewrite before failing.
@@ -525,6 +589,9 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			)
 			anonymizeFailures++
 			lastAnonymizeErr = err
+			// What leaves in clear is scanned read-only, as every other
+			// content forwarded unrewritten.
+			detectLeakIn(inClear, fieldToolCalls)
 		}
 
 		content, ok := msg["content"]
@@ -541,7 +608,13 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		}
 		switch c := content.(type) {
 		case string:
-			text, err := rewriteText(c)
+			// Through atomically as well: a failed call may still have
+			// advanced the session's counters.
+			var text string
+			err := atomically(func() (err error) {
+				text, err = rewriteText(c)
+				return err
+			})
 			if err != nil {
 				if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 					return out, nil
@@ -549,6 +622,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 				slog.WarnContext(ctx, "pseudonymizer: failed to anonymize string content", slog.Any("error", err))
 				anonymizeFailures++
 				lastAnonymizeErr = err
+				detectLeakIn(c, "string")
 			} else {
 				messages[i]["content"] = text
 			}
@@ -570,7 +644,11 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					// traffic to the catch-all, forwarded in clear when it is
 					// plainly rewritable.
 					text, _ := partMap["text"].(string)
-					anonText, err := rewriteText(text)
+					var anonText string
+					err := atomically(func() (err error) {
+						anonText, err = rewriteText(text)
+						return err
+					})
 					if err != nil {
 						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil
@@ -578,6 +656,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 						slog.WarnContext(ctx, "pseudonymizer: failed to anonymize text part", slog.Any("error", err))
 						anonymizeFailures++
 						lastAnonymizeErr = err
+						detectLeakIn(text, partType)
 						kept = append(kept, part)
 					} else {
 						updated := make(map[string]any, len(partMap))
@@ -660,7 +739,11 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 					// Nothing here ever reaches removedParts: a tool block is
 					// half of a pair, and dropping it would answer 400 on the
 					// unpaired id. What cannot be read is replaced in place.
-					updated, err := tools.anonymizeToolPart(partMap)
+					var updated map[string]any
+					err := atomically(func() (err error) {
+						updated, err = tools.anonymizeToolPart(partMap)
+						return err
+					})
 					if err != nil {
 						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil
@@ -671,6 +754,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 						)
 						anonymizeFailures++
 						lastAnonymizeErr = err
+						detectLeakIn(partMap, partType)
 						kept = append(kept, part)
 						continue
 					}
@@ -698,7 +782,11 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 						continue
 					}
 
-					result, err := anonymize(text)
+					var result *anonymizer.Result
+					err = atomically(func() (err error) {
+						result, err = anonymize(text)
+						return err
+					})
 					if err != nil {
 						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil
