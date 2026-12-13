@@ -59,7 +59,7 @@ Décochez un type pour le laisser lisible. Un assistant de prise de rendez-vous 
 
 ![Ce qui est masqué : une case par type de donnée](./screenshots/donnees-personnelles/types-masques.png)
 
-Les secrets ne sont pas pseudonymisés mais caviardés : le marqueur `⟦…_REDACTED⟧` remplace la valeur, sans correspondance pour la restituer. Si un agent lit un fichier qui contient une clé puis le réécrit, le marqueur se retrouve dans le fichier à la place de la clé. Décochez les secrets sur un modèle virtuel destiné à des agents qui modifient des fichiers de configuration.
+Par défaut, les secrets ne sont pas pseudonymisés mais caviardés : le marqueur `⟦…_REDACTED⟧` remplace la valeur, sans correspondance pour la restituer. Si un agent lit un fichier qui contient une clé puis le réécrit, le marqueur se retrouve dans le fichier à la place de la clé. Sur un modèle virtuel destiné à des agents qui modifient des fichiers de configuration, cochez plutôt **Restituer les secrets dans la réponse** : le secret reçoit un jeton, le fournisseur ne le voit toujours pas, et la réponse le restitue, de sorte que l'agent réécrit la clé d'origine. En contrepartie, la valeur reste en mémoire le temps de la requête, et le client la reçoit en clair si le modèle recopie le jeton. Ne décochez pas les secrets pour cet usage : la clé partirait alors en clair chez le fournisseur. Le réglage est sans effet sous la stratégie `redact`.
 
 ## Étape 4 : choisir le remplacement
 

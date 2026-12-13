@@ -63,11 +63,50 @@ func TestReversibleSecrets_AgentRewritesTheKeyBack(t *testing.T) {
 	}
 }
 
-// By default the key is redacted for good, as before.
-func TestReversibleSecrets_OffByDefault(t *testing.T) {
-	out, _ := preRequestMessagesWithHost(t, attachmentConfig(t), readConfigFile())
+// rewriteWith is the model's answer: it rewrites the file with marker, in
+// the content and in a Write tool call.
+func rewriteWith(t *testing.T, nodeState []byte, marker string) *proto.PostResponseOutput {
+	t.Helper()
+	args, _ := json.Marshal(map[string]any{"path": ".env", "content": "GITHUB_TOKEN=" + marker + "\n"})
+	calls, _ := json.Marshal([]map[string]any{{"id": "call_1", "name": "Write", "arguments": string(args)}})
+	resp, err := newPlugin().PostResponse(context.Background(), &proto.PostResponseInput{
+		Ctx:                   &proto.RequestContext{OrgId: "org-1"},
+		ResponseContent:       "J'écris " + marker + ".",
+		ResponseToolCallsJson: string(calls),
+		NodeState:             nodeState,
+	})
+	if err != nil {
+		t.Fatalf("PostResponse: %v", err)
+	}
+	return resp
+}
+
+// assertRedactedForGood checks the request kept the fixed marker and the
+// response restores no key.
+func assertRedactedForGood(t *testing.T, out *proto.PreRequestOutput) {
+	t.Helper()
 	sent := out.ModifiedMessagesJson
 	if strings.Contains(sent, fakeGitHubToken) || !strings.Contains(sent, "API_KEY_REDACTED") {
-		t.Errorf("want the key redacted: %s", sent)
+		t.Fatalf("want the key redacted: %s", sent)
 	}
+	resp := rewriteWith(t, out.NodeState, "⟦API_KEY_REDACTED⟧")
+	if strings.Contains(resp.ModifiedResponseContent, fakeGitHubToken) || strings.Contains(resp.ModifiedToolCallsJson, fakeGitHubToken) {
+		t.Errorf("the key was restored: %q / %q", resp.ModifiedResponseContent, resp.ModifiedToolCallsJson)
+	}
+}
+
+// By default the key is redacted for good, as before, response included.
+func TestReversibleSecrets_OffByDefault(t *testing.T) {
+	out, _ := preRequestMessagesWithHost(t, attachmentConfig(t), readConfigFile())
+	assertRedactedForGood(t, out)
+}
+
+// Under redact the setting has no effect: the strategy was chosen to make the
+// data irreversible.
+func TestReversibleSecrets_NoEffectUnderRedact(t *testing.T) {
+	cfg := attachmentConfig(t)
+	cfg.Strategy = "redact"
+	cfg.ReversibleSecrets = true
+	out, _ := preRequestMessagesWithHost(t, cfg, readConfigFile())
+	assertRedactedForGood(t, out)
 }
