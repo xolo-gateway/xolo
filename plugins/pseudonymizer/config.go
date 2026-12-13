@@ -143,6 +143,12 @@ const configSchemaJSON = `{
       "description": "Détecte automatiquement JWT, clés API (OpenAI, AWS, GitHub, Slack…) via regex.",
       "default": true
     },
+    "reversible_secrets": {
+      "type": "boolean",
+      "title": "Secrets restituables",
+      "description": "Un secret détecté reçoit un jeton restitué dans la réponse au lieu d'un marqueur définitif. Nécessaire pour qu'un agent qui réécrit un fichier contenant un identifiant y remette la valeur d'origine. Le secret reste alors dans la correspondance de la requête, en mémoire. Sans effet sous la stratégie redact.",
+      "default": false
+    },
     "siren_contextual": {
       "type": "boolean",
       "title": "SIREN contextuel",
@@ -239,6 +245,11 @@ type Config struct {
 	NameCompletion        bool                `json:"name_completion"`
 	BuiltinRegexPatterns  bool                `json:"builtin_regex_patterns"`
 	BuiltinSecretPatterns bool                `json:"builtin_secret_patterns"`
+	// ReversibleSecrets maps the secrets detected like any entity, so that the
+	// response restores them, instead of redacting them for good (#19). An
+	// agent that reads a file holding a key and rewrites it then writes the
+	// key back. The secret stays in the request's mapping, in memory.
+	ReversibleSecrets bool `json:"reversible_secrets"`
 	// SirenContextual remplace le pattern SIREN intégré par sa variante
 	// contextuelle : le numéro n'est retenu que précédé d'un marqueur textuel.
 	// Sans effet si BuiltinRegexPatterns est désactivé.

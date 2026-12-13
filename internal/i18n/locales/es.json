@@ -1695,6 +1695,8 @@
   "plugin.pseudonymizer.process_attachments.label": "Procesar los documentos adjuntos",
   "plugin.pseudonymizer.save": "Guardar",
   "plugin.pseudonymizer.saved": "Configuración guardada correctamente.",
+  "plugin.pseudonymizer.reversible_secrets.help": "Un secreto detectado (clave de API, token…) recibe un marcador que la respuesta restituye, en lugar de un marcador definitivo. Necesario para que un agente que reescribe un archivo con una credencial vuelva a escribir el valor original. El secreto queda entonces en la correspondencia de la solicitud, en memoria.",
+  "plugin.pseudonymizer.reversible_secrets.label": "Restituir los secretos en la respuesta",
   "plugin.pseudonymizer.siren_contextual.help": "Solo acepta un SIREN precedido de un marcador («SIREN 123456782»): menos falsos positivos, algunos olvidos.",
   "plugin.pseudonymizer.siren_contextual.label": "SIREN contextual",
   "plugin.pseudonymizer.store.title": "Almacenamiento de modelos",

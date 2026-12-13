@@ -158,6 +158,7 @@ templ page(pd uiPageData) {
 							</div>
 							<div class={ notRedact }>
 								@checkboxRow("inject_instruction", i18n.T(ctx, "plugin.pseudonymizer.inject_instruction.label"), i18n.T(ctx, "plugin.pseudonymizer.inject_instruction.help"), pd.Config.InjectInstruction)
+								@checkboxRow("reversible_secrets", i18n.T(ctx, "plugin.pseudonymizer.reversible_secrets.label"), i18n.T(ctx, "plugin.pseudonymizer.reversible_secrets.help"), pd.Config.ReversibleSecrets)
 							</div>
 						</div>
 					}

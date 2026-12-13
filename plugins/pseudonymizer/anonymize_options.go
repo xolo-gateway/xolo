@@ -77,6 +77,10 @@ func buildAnonymizeOptions(
 		opts = append(opts, goanon.WithVerification())
 	}
 
+	if cfg.ReversibleSecrets {
+		opts = append(opts, goanon.WithReversibleSecrets())
+	}
+
 	if cfg.Strategy == "hash" {
 		if host == nil {
 			return nil, fmt.Errorf("%w : store de secrets indisponible", errHashKeyMissing)
