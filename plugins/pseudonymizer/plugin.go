@@ -641,8 +641,13 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 				case partType == partTypeSearchResult:
 					// Free text the client supplies for the model to cite,
 					// pseudonymized like a tool output rather than forwarded
-					// in clear (#40).
-					updated, err := tools.anonymizeSearchResult(partMap)
+					// in clear (#40). Through atomically: a block that fails
+					// midway leaves nothing of its own in the session.
+					var updated map[string]any
+					err := atomically(func() (err error) {
+						updated, err = tools.anonymizeSearchResult(partMap)
+						return err
+					})
 					if err != nil {
 						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
 							return out, nil

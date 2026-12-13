@@ -203,3 +203,32 @@ func TestPreRequest_FailedToolResultCountsNoReplacement(t *testing.T) {
 		t.Errorf("replaced_tool_payloads = %q, want 0: the image was forwarded", got)
 	}
 }
+
+// A search_result that fails after its first text block leaves as it came, and
+// leaves nothing behind in the session: only the next message is counted.
+func TestPreRequest_FailedSearchResultLeavesNoPlaceholderBehind(t *testing.T) {
+	out, host := preRequestFailing(t, []map[string]any{
+		{"role": "user", "content": []any{map[string]any{
+			"type": "search_result", "source": "https://example.com/annuaire", "title": "Annuaire",
+			"content": []any{
+				map[string]any{"type": "text", "text": "alice@example.com"},
+				map[string]any{"type": "text", "text": failingMarker},
+			},
+		}}},
+		{"role": "user", "content": "Écris à bob@example.com."},
+	})
+	if !out.Allowed {
+		t.Fatalf("request refused: %+v", out)
+	}
+	if !strings.Contains(out.ModifiedMessagesJson, "alice@example.com") {
+		t.Errorf("want the failed block forwarded as it came: %s", out.ModifiedMessagesJson)
+	}
+	evt := host.waitForEventOfType(t, "sensitive-data.detected")
+	if evt.Attributes["entities"] != "1" || evt.Attributes["types"] != "EMAIL:1" {
+		t.Errorf("event attributes = %v, want bob alone pseudonymized", evt.Attributes)
+	}
+	// The block left in clear is scanned: alice is reported as a leak.
+	if evt.Attributes["leak_entities"] != "1" {
+		t.Errorf("event attributes = %v, want alice, sent in clear, reported as a leak", evt.Attributes)
+	}
+}
