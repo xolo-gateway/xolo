@@ -32,6 +32,12 @@ func TestRecoveryAppliesPendingMigrations(t *testing.T) {
 			ID: xid.New().String(), OrgID: "org-acme", CreatedByUserID: "user-alice",
 		}
 		require.NoError(t, db.Create(&invite).Error)
+		// A member budget keyed by the bare user id, as before #299: the
+		// recovery rewrites the user, then the envelope migration keys it by
+		// organization.
+		require.NoError(t, db.Create(&adapter.Membership{ID: "membership-alice", UserID: "user-alice", OrgID: "org-acme"}).Error)
+		require.NoError(t, db.Create(&adapter.Quota{ID: "quota-alice", Scope: "user", ScopeID: "user-alice", Currency: "EUR", Cascade: "free"}).Error)
+		require.NoError(t, db.Exec("DELETE FROM migrations WHERE id = ?", "202612140001").Error)
 		artifact, err := adapter.PlanCommonRecovery(t.Context(), db)
 		require.NoError(t, err)
 
@@ -58,6 +64,9 @@ func TestRecoveryAppliesPendingMigrations(t *testing.T) {
 		report, err := adapter.DiagnoseCommonRecovery(t.Context(), db, artifact)
 		require.NoError(t, err)
 		require.True(t, report.Applied)
+		var quota adapter.Quota
+		require.NoError(t, db.First(&quota, "id = ?", "quota-alice").Error)
+		require.Equal(t, model.OrgMemberScopeID(model.OrgID(artifact.IDs["organizations"]["org-acme"]), model.UserID(artifact.IDs["users"]["user-alice"])), quota.ScopeID)
 	})
 }
 

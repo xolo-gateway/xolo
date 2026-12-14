@@ -331,6 +331,10 @@ func QuotaCounters(r UsageRecord) []QuotaCounter {
 			counters = append(counters, QuotaCounter{QuotaScopeTeamMember, TeamMemberScopeID(teamID, userID)})
 		}
 	} else {
+		// Out of teams, the same shape as in a team: the level and the
+		// member in it. The member's counter is fed whether or not they have
+		// an out-of-team budget, as the team member's is, so a budget set
+		// later applies to the period already spent with no backfill.
 		counters = append(counters, QuotaCounter{QuotaScopeOrgUnteamed, string(orgID)})
 		if member {
 			counters = append(counters, QuotaCounter{QuotaScopeOrgMember, OrgMemberScopeID(orgID, userID)})

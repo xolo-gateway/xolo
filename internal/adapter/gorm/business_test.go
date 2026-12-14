@@ -409,6 +409,43 @@ func TestBusinessQuota(t *testing.T) {
 	})
 }
 
+// TestBusinessOrgQuotaCascadeDefault reserves the team envelopes of an
+// organization budget created without cascade, and keeps the cascade of one
+// changed without it (issue #299).
+func TestBusinessOrgQuotaCascadeDefault(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := newSeededStore(t, db)
+		svc := businessService(store)
+		fixture := newOwnershipFixture(t, store)
+		key := uuid.NewString()
+		settings := model.QuotaSettings{Scope: model.QuotaScopeOrg, ScopeID: string(fixture.org), Currency: "EUR", MonthlyBudget: ptrTo(int64(1_000))}
+		cascade := func() model.QuotaCascade {
+			t.Helper()
+			quota, err := store.GetQuota(ctx, model.QuotaScopeOrg, string(fixture.org))
+			require.NoError(t, err)
+			return quota.Cascade()
+		}
+
+		_, err := svc.PutQuota(ctx, testTenantID, key, noCondition, settings)
+		require.NoError(t, err)
+		require.Equal(t, model.QuotaCascadeSplit, cascade(), "a new organization budget reserves its team envelopes")
+		published := eventCount(t, db)
+		_, err = svc.PutQuota(ctx, testTenantID, key, noCondition, settings)
+		require.NoError(t, err)
+		require.Equal(t, published, eventCount(t, db), "a replay is a no-op")
+
+		free := settings
+		free.Cascade = model.QuotaCascadeFree
+		_, err = svc.PutQuota(ctx, testTenantID, key, noCondition, free)
+		require.NoError(t, err)
+		settings.MonthlyBudget = ptrTo(int64(2_000))
+		_, err = svc.PutQuota(ctx, testTenantID, key, noCondition, settings)
+		require.NoError(t, err)
+		require.Equal(t, model.QuotaCascadeFree, cascade(), "an omitted cascade keeps the current one")
+	})
+}
+
 // TestBusinessAlertState keeps the evaluation out of the contract: the
 // evaluator publishes nothing, a replay keeps the state, a change resets it.
 func TestBusinessAlertState(t *testing.T) {

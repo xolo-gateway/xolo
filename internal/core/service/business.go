@@ -157,6 +157,10 @@ func (s *ProvisioningService) PutQuota(ctx context.Context, tenantID model.Tenan
 	default:
 		return model.CommonItem{}, errors.WithStack(port.ErrInvalid)
 	}
+	// An organization budget without cascade reserves its team envelopes when
+	// it is created, and keeps its cascade when it is changed: a control plane
+	// that never sends one is not switched to split behind its back.
+	defaultOrgCascade := v.Scope == model.QuotaScopeOrg && v.Cascade == ""
 	v.Cascade = v.Cascade.Normalize()
 	for _, budget := range []*int64{v.DailyBudget, v.MonthlyBudget, v.YearlyBudget} {
 		if budget != nil && *budget < 0 {
@@ -165,6 +169,16 @@ func (s *ProvisioningService) PutQuota(ctx context.Context, tenantID model.Tenan
 	}
 	scope := model.CommonScope{Family: model.FamilyQuota, TenantID: string(tenantID)}
 	return s.PutCommon(ctx, scope, key, condition, func(ctx context.Context, tx *ProvisioningService) error {
+		if defaultOrgCascade {
+			v.Cascade = model.DefaultOrgCascade
+			current, err := tx.tx.GetQuota(ctx, v.Scope, v.ScopeID)
+			switch {
+			case err == nil:
+				v.Cascade = current.Cascade().Normalize()
+			case !errors.Is(err, port.ErrNotFound):
+				return errors.WithStack(err)
+			}
+		}
 		target, err := tx.businessTarget(ctx, scope, key, v, func() (string, error) {
 			// The tenant of an existing quota is the one of its projection:
 			// found in another scope, it is foreign.
