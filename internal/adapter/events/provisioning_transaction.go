@@ -57,6 +57,34 @@ func (s *provisioningTx) AddMember(ctx context.Context, membership model.Members
 	return nil
 }
 
+// The application writes report what events.ApplicationStore does: the web
+// UI saves the team binding of an application in this transaction.
+
+func (s *provisioningTx) CreateApplication(ctx context.Context, app model.Application) error {
+	if err := s.ProvisioningTx.CreateApplication(ctx, app); err != nil {
+		return err
+	}
+	emitApplicationCreated(ctx, s.emitter, app)
+	return nil
+}
+
+func (s *provisioningTx) UpdateApplication(ctx context.Context, app model.Application) error {
+	if err := s.ProvisioningTx.UpdateApplication(ctx, app); err != nil {
+		return err
+	}
+	emitApplicationUpdated(ctx, s.emitter, app)
+	return nil
+}
+
+func (s *provisioningTx) DeleteApplication(ctx context.Context, id model.ApplicationID) error {
+	existing, _ := s.ProvisioningTx.GetApplication(ctx, id)
+	if err := s.ProvisioningTx.DeleteApplication(ctx, id); err != nil {
+		return err
+	}
+	emitApplicationDeleted(ctx, s.emitter, id, existing)
+	return nil
+}
+
 func (s *provisioningTx) RemoveMember(ctx context.Context, id model.MembershipID) error {
 	existing, _ := s.ProvisioningTx.GetMembership(ctx, id)
 	if err := s.ProvisioningTx.RemoveMember(ctx, id); err != nil {
