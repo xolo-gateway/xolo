@@ -454,28 +454,46 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Binding the application to a team, or unbinding it, moves its budget
-	// in or out of the allocation of the organization budget.
-	if (teamID == "") != (app.TeamID() == "") {
-		check := func() error {
-			return service.CheckApplicationBinding(ctx, h.cascadeReader(), app.OrgID(), app.ID(), teamID)
-		}
-		if !h.checkCascade(ctx, w, check, orgCurrency(org), func(msg string) {
-			w.WriteHeader(http.StatusUnprocessableEntity)
-			h.renderEditApplicationPage(w, r, "", msg)
-		}) {
-			return
-		}
-	}
-
 	updated := model.UpdateApplication(app,
 		model.WithApplicationName(name),
 		model.WithApplicationDescription(description),
 		model.WithApplicationActive(active),
 		model.WithApplicationTeamID(teamID),
 	)
+	renderBindingErr := func(msg string) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		h.renderEditApplicationPage(w, r, "", msg)
+	}
 
-	if err := h.applicationStore.UpdateApplication(ctx, updated); err != nil {
+	// Binding the application to a team, or unbinding it, moves its budget
+	// in or out of the allocation of the organization budget: checked in the
+	// transaction that saves the binding when there is one.
+	rebinds := (teamID == "") != (app.TeamID() == "") && h.teamStore != nil
+	switch {
+	case rebinds && h.budgetTx != nil:
+		err = h.budgetTx.WithProvisioningTransaction(ctx, func(tx port.ProvisioningTx) error {
+			if err := service.CheckApplicationBinding(ctx, tx, app.OrgID(), app.ID(), teamID); err != nil {
+				return err
+			}
+			return tx.UpdateApplication(ctx, updated)
+		})
+		var violation *service.CascadeViolation
+		if errors.As(err, &violation) {
+			renderBindingErr(cascadeViolationMessage(ctx, violation, orgCurrency(org)))
+			return
+		}
+	case rebinds:
+		check := func() error {
+			return service.CheckApplicationBinding(ctx, h.cascadeReader(), app.OrgID(), app.ID(), teamID)
+		}
+		if !h.checkCascade(ctx, w, check, orgCurrency(org), renderBindingErr) {
+			return
+		}
+		err = h.applicationStore.UpdateApplication(ctx, updated)
+	default:
+		err = h.applicationStore.UpdateApplication(ctx, updated)
+	}
+	if err != nil {
 		if webcommon.RejectLocked(w, r, err) {
 			return
 		}

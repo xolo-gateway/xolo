@@ -27,6 +27,13 @@ func (h *Handler) SetTeams(teams port.TeamStore) {
 	h.teamStore = teams
 }
 
+// SetBudgetTransactions makes the allocation checks run in the transaction
+// that saves the budget or the application they check. Without it, the check
+// and the save are two calls, and two concurrent saves may both pass.
+func (h *Handler) SetBudgetTransactions(transactions port.ProvisioningTransaction) {
+	h.budgetTx = transactions
+}
+
 // mountTeams registers the team pages. The organization decides what a team
 // is and what it can use (teams:write); the members and the split of the
 // budget can be managed on the team alone (members:write, quota:write held
@@ -1036,6 +1043,17 @@ func (h *Handler) saveTeamMemberBudget(w http.ResponseWriter, r *http.Request) {
 // returns true when the budget was saved.
 func (h *Handler) saveQuotaChecked(w http.ResponseWriter, r *http.Request, quota model.Quota, renderErr func(string)) bool {
 	ctx := r.Context()
+	if h.budgetTx != nil {
+		err := h.budgetTx.WithProvisioningTransaction(ctx, func(tx port.ProvisioningTx) error {
+			if h.teamStore != nil {
+				if err := service.CheckQuotaCascade(ctx, tx, quota); err != nil {
+					return err
+				}
+			}
+			return tx.SetQuota(ctx, quota)
+		})
+		return !h.budgetWriteFailed(w, r, err, quota.Currency(), renderErr)
+	}
 	if !h.checkCascade(ctx, w, func() error { return service.CheckQuotaCascade(ctx, h.cascadeReader(), quota) }, quota.Currency(), renderErr) {
 		return false
 	}
@@ -1047,6 +1065,27 @@ func (h *Handler) saveQuotaChecked(w http.ResponseWriter, r *http.Request, quota
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return false
 	}
+	return true
+}
+
+// budgetWriteFailed answers the error of a checked save: a broken cascade
+// through renderErr, a locked scope or ownership as RejectLocked does, any
+// other error as a 500. It returns false when the save succeeded.
+func (h *Handler) budgetWriteFailed(w http.ResponseWriter, r *http.Request, err error, currency string, renderErr func(string)) bool {
+	if err == nil {
+		return false
+	}
+	ctx := r.Context()
+	var violation *service.CascadeViolation
+	if errors.As(err, &violation) {
+		renderErr(cascadeViolationMessage(ctx, violation, currency))
+		return true
+	}
+	if webcommon.RejectLocked(w, r, err) {
+		return true
+	}
+	slog.ErrorContext(ctx, "could not save budget", slogx.Error(err))
+	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 	return true
 }
 
