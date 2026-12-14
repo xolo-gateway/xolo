@@ -1,0 +1,325 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/core/rbac"
+)
+
+// sourceTeamStore serves the teams of a source test and counts its reads.
+type sourceTeamStore struct {
+	port.TeamStore
+	teams []model.Team
+	err   error
+	// listed counts the ListOrgTeams calls per organization.
+	listed map[model.OrgID]int
+}
+
+func (s *sourceTeamStore) ListOrgTeams(_ context.Context, orgID model.OrgID) ([]model.Team, error) {
+	if s.listed == nil {
+		s.listed = map[model.OrgID]int{}
+	}
+	s.listed[orgID]++
+	if s.err != nil {
+		return nil, s.err
+	}
+	var out []model.Team
+	for _, t := range s.teams {
+		if t.OrgID() == orgID {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+func (s *sourceTeamStore) GetTeamByID(_ context.Context, id model.TeamID) (model.Team, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	for _, t := range s.teams {
+		if t.ID() == id {
+			return t, nil
+		}
+	}
+	return nil, port.ErrNotFound
+}
+
+// teamAccess grants the models to team.
+func teamAccess(team model.Team, kind string, modelIDs ...string) rbac.TeamAccess {
+	access := rbac.TeamAccess{TeamID: string(team.ID()), Slug: team.Slug()}
+	for _, id := range modelIDs {
+		access.Grants = append(access.Grants, rbac.ModelGrant{ModelID: id, Kind: kind})
+	}
+	return access
+}
+
+func samePerms(perms rbac.PermissionSet) func(model.OrgID) rbac.PermissionSet {
+	return func(model.OrgID) rbac.PermissionSet { return perms }
+}
+
+// rawCards decodes the cards of a listing as generic JSON, keyed by id, to
+// tell an absent key from an empty one.
+func rawCards(t *testing.T, body []byte) map[string]map[string]any {
+	t.Helper()
+	var resp struct {
+		Data []map[string]any `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(body, &resp))
+	out := map[string]map[string]any{}
+	for _, card := range resp.Data {
+		out[card["id"].(string)] = card
+	}
+	return out
+}
+
+func rawSource(t *testing.T, card map[string]any) map[string]any {
+	t.Helper()
+	require.NotNil(t, card, "card listed")
+	xolo, ok := card["xolo"].(map[string]any)
+	require.True(t, ok, "xolo object")
+	source, ok := xolo["source"].(map[string]any)
+	require.True(t, ok, "source object")
+	return source
+}
+
+// requireIDFromSource checks that every card's id is the one its source
+// designates, so that a client never needs to parse the id.
+func requireIDFromSource(t *testing.T, cards map[string]cardEntry) {
+	t.Helper()
+	for id, card := range cards {
+		src := card.Xolo.Source
+		require.NotNil(t, src, "card %q has a source", id)
+		var want string
+		switch src.Scope {
+		case "personal":
+			want = "~/" + src.Model
+		case "org":
+			want = src.Org.Slug + "/" + src.Model
+		case "team":
+			want = src.Org.Slug + "/" + src.Team.Slug + "/" + src.Model
+		default:
+			t.Fatalf("card %q: unknown scope %q", id, src.Scope)
+		}
+		assert.Equal(t, want, id, "id of card %q rebuilt from its source", id)
+	}
+}
+
+func TestModelSource_OrgWide(t *testing.T) {
+	org := model.NewOrganization(testTenantID, "acme", "Acme", "")
+	gpt := realModel(org, "gpt-4o", 128_000, model.ModelCapabilities{}, 1, 1)
+	sc := cardScenario{
+		orgs:     []model.Organization{org},
+		models:   map[model.OrgID][]model.LLMModel{org.ID(): {gpt}},
+		tokenOrg: org.ID(),
+	}
+
+	cards := sc.call(t)
+	require.Equal(t, &cardSource{Scope: "org", Org: &cardLabel{Slug: "acme", Name: "Acme"}, Model: "gpt-4o"},
+		cards["acme/gpt-4o"].Xolo.Source)
+	_, hasTeam := rawSource(t, rawCards(t, sc.serve(t))["acme/gpt-4o"])["team"]
+	assert.False(t, hasTeam, "an organization-wide name has no team key")
+	requireIDFromSource(t, cards)
+}
+
+func TestModelSource_TeamAndOrgNamesOfOneModel(t *testing.T) {
+	org := model.NewOrganization(testTenantID, "acme", "Acme", "")
+	legal := model.NewTeam(org.ID(), "juridique", "Juridique", "")
+	gpt := realModel(org, "gpt-4o", 128_000, model.ModelCapabilities{}, 1, 1)
+	auto := vmWithGraph(org, "auto", modelNodeGraph(t, "gpt-4o"))
+	perms := rbac.NewPermissionSet([]string{string(rbac.PermModelUseOrg)}, []rbac.TeamAccess{{
+		TeamID: string(legal.ID()), Slug: legal.Slug(),
+		Grants: []rbac.ModelGrant{
+			{ModelID: string(gpt.ID()), Kind: rbac.ModelKindLLM},
+			{ModelID: string(auto.ID()), Kind: rbac.ModelKindVirtual},
+		},
+	}})
+	store := &sourceTeamStore{teams: []model.Team{legal}}
+
+	cards := cardScenario{
+		orgs:     []model.Organization{org},
+		models:   map[model.OrgID][]model.LLMModel{org.ID(): {gpt}},
+		vms:      []model.VirtualModel{auto},
+		tokenOrg: org.ID(),
+		teams:    store,
+		perms:    samePerms(perms),
+	}.call(t)
+
+	require.Equal(t, &cardSource{Scope: "org", Org: &cardLabel{Slug: "acme", Name: "Acme"}, Model: "gpt-4o"},
+		cards["acme/gpt-4o"].Xolo.Source)
+	require.Equal(t, &cardSource{
+		Scope: "team",
+		Org:   &cardLabel{Slug: "acme", Name: "Acme"},
+		Team:  &cardLabel{Slug: "juridique", Name: "Juridique"},
+		Model: "gpt-4o",
+	}, cards["acme/juridique/gpt-4o"].Xolo.Source)
+	require.Equal(t, "team", cards["acme/juridique/auto"].Xolo.Source.Scope, "a virtual model reached through a team")
+	assert.Equal(t, 1, store.listed[org.ID()], "the teams of an organization are read once per listing")
+	requireIDFromSource(t, cards)
+}
+
+func TestModelSource_LocalNameWithASlash(t *testing.T) {
+	org := model.NewOrganization(testTenantID, "acme", "Acme", "")
+	// A team named like the first segment of the local name: the id
+	// acme/meta/llama reads like a model of that team, but is not one.
+	meta := model.NewTeam(org.ID(), "legal", "Legal", "")
+	llama := realModel(org, "meta/llama", 128_000, model.ModelCapabilities{}, 1, 1)
+	perms := rbac.NewPermissionSet([]string{string(rbac.PermModelUseOrg)}, []rbac.TeamAccess{
+		teamAccess(meta, rbac.ModelKindLLM, string(llama.ID())),
+	})
+
+	cards := cardScenario{
+		orgs:     []model.Organization{org},
+		models:   map[model.OrgID][]model.LLMModel{org.ID(): {llama}},
+		tokenOrg: org.ID(),
+		teams:    &sourceTeamStore{teams: []model.Team{meta}},
+		perms:    samePerms(perms),
+	}.call(t)
+
+	require.Equal(t, &cardSource{Scope: "org", Org: &cardLabel{Slug: "acme", Name: "Acme"}, Model: "meta/llama"},
+		cards["acme/meta/llama"].Xolo.Source)
+	require.Equal(t, &cardSource{
+		Scope: "team",
+		Org:   &cardLabel{Slug: "acme", Name: "Acme"},
+		Team:  &cardLabel{Slug: "legal", Name: "Legal"},
+		Model: "meta/llama",
+	}, cards["acme/legal/meta/llama"].Xolo.Source)
+	requireIDFromSource(t, cards)
+}
+
+func TestModelSource_BoundToken(t *testing.T) {
+	org := model.NewOrganization(testTenantID, "acme", "Acme", "")
+	legal := model.NewTeam(org.ID(), "juridique", "Juridique", "")
+	gpt := realModel(org, "gpt-4o", 128_000, model.ModelCapabilities{}, 1, 1)
+	perms := rbac.NewPermissionSet([]string{string(rbac.PermModelUseOrg)}, []rbac.TeamAccess{
+		teamAccess(legal, rbac.ModelKindLLM, string(gpt.ID())),
+	})
+
+	cards := cardScenario{
+		orgs:      []model.Organization{org},
+		models:    map[model.OrgID][]model.LLMModel{org.ID(): {gpt}},
+		tokenOrg:  org.ID(),
+		boundTeam: legal.ID(),
+		teams:     &sourceTeamStore{teams: []model.Team{legal}},
+		perms:     samePerms(perms),
+	}.call(t)
+
+	require.Len(t, cards, 1, "a bound token sees its team's name only")
+	require.Equal(t, &cardSource{
+		Scope: "team",
+		Org:   &cardLabel{Slug: "acme", Name: "Acme"},
+		Team:  &cardLabel{Slug: "juridique", Name: "Juridique"},
+		Model: "gpt-4o",
+	}, cards["acme/juridique/gpt-4o"].Xolo.Source)
+}
+
+func TestModelSource_Personal(t *testing.T) {
+	org := model.NewOrganization(testTenantID, "acme", "Acme", "")
+	other := model.NewOrganization(testTenantID, "globex", "Globex", "")
+	legal := model.NewTeam(org.ID(), "juridique", "Juridique", "")
+	foreign := model.NewTeam(other.ID(), "sales", "Sales", "")
+
+	plain := model.NewPersonalVirtualModel(cardUser.ID(), "plain", "")
+	billed := model.NewPersonalVirtualModel(cardUser.ID(), "resume-reunions", "")
+	billed.SetTeamID(legal.ID())
+	gone := model.NewPersonalVirtualModel(cardUser.ID(), "gone", "")
+	gone.SetTeamID(model.NewTeamID())
+	elsewhere := model.NewPersonalVirtualModel(cardUser.ID(), "elsewhere", "")
+	elsewhere.SetTeamID(foreign.ID())
+
+	sc := cardScenario{
+		orgs:     []model.Organization{org},
+		pvms:     []model.PersonalVirtualModel{plain, billed, gone, elsewhere},
+		tokenOrg: org.ID(),
+		teams:    &sourceTeamStore{teams: []model.Team{legal, foreign}},
+	}
+	cards := sc.call(t)
+
+	require.Equal(t, &cardSource{
+		Scope: "personal",
+		Org:   &cardLabel{Slug: "acme", Name: "Acme"},
+		Team:  &cardLabel{Slug: "juridique", Name: "Juridique"},
+		Model: "resume-reunions",
+	}, cards["~/resume-reunions"].Xolo.Source, "the billed team, with its organization")
+
+	raw := rawCards(t, sc.serve(t))
+	for _, id := range []string{"~/plain", "~/gone", "~/elsewhere"} {
+		source := rawSource(t, raw[id])
+		assert.Equal(t, "personal", source["scope"], id)
+		_, hasOrg := source["org"]
+		_, hasTeam := source["team"]
+		assert.False(t, hasOrg || hasTeam, "%s names no organization nor team", id)
+	}
+	requireIDFromSource(t, cards)
+}
+
+func TestModelSource_TeamsUnreadable(t *testing.T) {
+	org := model.NewOrganization(testTenantID, "acme", "Acme", "")
+	legal := model.NewTeam(org.ID(), "juridique", "Juridique", "")
+	gpt := realModel(org, "gpt-4o", 128_000, model.ModelCapabilities{}, 1, 1)
+	billed := model.NewPersonalVirtualModel(cardUser.ID(), "resume-reunions", "")
+	billed.SetTeamID(legal.ID())
+	perms := rbac.NewPermissionSet([]string{string(rbac.PermPersonalVMCreate)}, []rbac.TeamAccess{
+		teamAccess(legal, rbac.ModelKindLLM, string(gpt.ID())),
+	})
+
+	for name, store := range map[string]port.TeamStore{
+		"no team store": nil,
+		"failing store": &sourceTeamStore{teams: []model.Team{legal}, err: errors.New("boom")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cards := cardScenario{
+				orgs:     []model.Organization{org},
+				models:   map[model.OrgID][]model.LLMModel{org.ID(): {gpt}},
+				pvms:     []model.PersonalVirtualModel{billed},
+				tokenOrg: org.ID(),
+				teams:    store,
+				perms:    samePerms(perms),
+			}.call(t)
+
+			require.Equal(t, &cardSource{
+				Scope: "team",
+				Org:   &cardLabel{Slug: "acme", Name: "Acme"},
+				Team:  &cardLabel{Slug: "juridique"},
+				Model: "gpt-4o",
+			}, cards["acme/juridique/gpt-4o"].Xolo.Source, "the slug stays, the name is unknown")
+			require.Equal(t, &cardSource{Scope: "personal", Model: "resume-reunions"}, cards["~/resume-reunions"].Xolo.Source)
+		})
+	}
+}
+
+func TestModelSource_SameTeamSlugInTwoOrganizations(t *testing.T) {
+	acme := model.NewOrganization(testTenantID, "acme", "Acme", "")
+	globex := model.NewOrganization(testTenantID, "globex", "Globex", "")
+	acmeLegal := model.NewTeam(acme.ID(), "legal", "Acme Legal", "")
+	globexLegal := model.NewTeam(globex.ID(), "legal", "Globex Legal", "")
+	acmeGPT := realModel(acme, "gpt", 128_000, model.ModelCapabilities{}, 1, 1)
+	globexGPT := realModel(globex, "gpt", 128_000, model.ModelCapabilities{}, 1, 1)
+	store := &sourceTeamStore{teams: []model.Team{acmeLegal, globexLegal}}
+
+	cards := cardScenario{
+		orgs: []model.Organization{acme, globex},
+		models: map[model.OrgID][]model.LLMModel{
+			acme.ID():   {acmeGPT},
+			globex.ID(): {globexGPT},
+		},
+		teams: store,
+		perms: func(orgID model.OrgID) rbac.PermissionSet {
+			if orgID == acme.ID() {
+				return rbac.NewPermissionSet(nil, []rbac.TeamAccess{teamAccess(acmeLegal, rbac.ModelKindLLM, string(acmeGPT.ID()))})
+			}
+			return rbac.NewPermissionSet(nil, []rbac.TeamAccess{teamAccess(globexLegal, rbac.ModelKindLLM, string(globexGPT.ID()))})
+		},
+	}.call(t)
+
+	assert.Equal(t, "Acme Legal", cards["acme/legal/gpt"].Xolo.Source.Team.Name)
+	assert.Equal(t, "Globex Legal", cards["globex/legal/gpt"].Xolo.Source.Team.Name)
+	assert.Equal(t, map[model.OrgID]int{acme.ID(): 1, globex.ID(): 1}, store.listed)
+	requireIDFromSource(t, cards)
+}
