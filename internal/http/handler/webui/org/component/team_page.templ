@@ -404,9 +404,13 @@ templ teamBudgetSection(vmodel TeamPageVModel) {
 // cascadeChoice lets the parent level of a budget constrain the budgets of its
 // children when they are saved.
 templ cascadeChoice(id, title string, current model.QuotaCascade, readonly bool) {
+	@cascadeChoiceOf(id, title, current, readonly, cascadeOptions)
+}
+
+templ cascadeChoiceOf(id, title string, current model.QuotaCascade, readonly bool, options []cascadeOption) {
 	<fieldset class="space-y-2">
 		<legend class="text-sm font-medium">{ title }</legend>
-		for _, opt := range cascadeOptions {
+		for _, opt := range options {
 			<div class="flex items-start gap-3">
 				@radio.Radio(radio.Props{ID: id + "-" + string(opt.Value), Name: "cascade", Value: string(opt.Value), Checked: current == opt.Value, Disabled: readonly})
 				@label.Label(label.Props{For: id + "-" + string(opt.Value)}) {
@@ -418,15 +422,34 @@ templ cascadeChoice(id, title string, current model.QuotaCascade, readonly bool)
 	</fieldset>
 }
 
-// cascadeOptions holds message keys, translated where they are rendered.
-var cascadeOptions = []struct {
+// cascadeOption holds message keys, translated where they are rendered.
+type cascadeOption struct {
 	Value model.QuotaCascade
 	Label string
 	Help  string
-}{
+}
+
+var cascadeOptions = []cascadeOption{
 	{model.QuotaCascadeFree, "org.team.cascade.free", "org.team.cascade.free_help"},
 	{model.QuotaCascadeCapped, "org.team.cascade.capped", "org.team.cascade.capped_help"},
 	{model.QuotaCascadeSplit, "org.team.cascade.split", "org.team.cascade.split_help"},
+}
+
+// orgCascadeOptions are the cascades of an organization budget: shared, it
+// also reserves the team envelopes (issue #299).
+var orgCascadeOptions = []cascadeOption{
+	{model.QuotaCascadeSplit, "org.team.cascade.split", "org.quota.cascade.split_help"},
+	{model.QuotaCascadeCapped, "org.team.cascade.capped", "org.team.cascade.capped_help"},
+	{model.QuotaCascadeFree, "org.team.cascade.free", "org.team.cascade.free_help"},
+}
+
+// orgQuotaCascade is the cascade of an organization budget, the default one
+// when none is set yet.
+func orgQuotaCascade(q model.Quota) model.QuotaCascade {
+	if q == nil {
+		return model.DefaultOrgCascade
+	}
+	return q.Cascade()
 }
 
 func quotaCascade(q model.Quota) model.QuotaCascade {

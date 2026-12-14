@@ -181,6 +181,9 @@ func deleteOrgWithin(db *gorm.DB, id model.OrgID) error {
 	if err := db.Where("scope = ? AND scope_id = ?", string(model.QuotaScopeOrg), string(id)).Delete(&Quota{}).Error; err != nil {
 		return errors.WithStack(err)
 	}
+	if err := db.Where("scope IN ? AND scope_id LIKE ?", memberQuotaScopes, string(id)+":%").Delete(&Quota{}).Error; err != nil {
+		return errors.WithStack(err)
+	}
 
 	orgScoped := []any{
 		&Application{},

@@ -244,10 +244,14 @@ func TestFreezeProtectsScope(t *testing.T) {
 			}
 			require.NoError(t, write(other.org, other.user), name+" elsewhere")
 		}
-		// A user quota belongs to the member, not to its organizations: the
-		// freeze of one of them leaves it writable, the member's does not.
-		require.NoError(t, store.SetQuota(ctx, model.NewQuota(model.QuotaScopeUser, string(fixture.user), "EUR", nil, nil, nil)))
-		require.ErrorIs(t, store.SetQuota(ctx, model.NewQuota(model.QuotaScopeUser, string(member.user), "EUR", nil, nil, nil)), port.ErrResourceDeleted)
+		// A member budget belongs to the member inside one organization: the
+		// freeze of either the organization or the member freezes it, the
+		// freeze of another organization leaves it writable.
+		for _, scope := range []model.QuotaScope{model.QuotaScopeUser, model.QuotaScopeOrgMember} {
+			require.NoError(t, store.SetQuota(ctx, model.NewQuota(scope, model.OrgMemberScopeID(other.org, fixture.user), "EUR", nil, nil, nil)), scope)
+			require.ErrorIs(t, store.SetQuota(ctx, model.NewQuota(scope, model.OrgMemberScopeID(fixture.org, other.user), "EUR", nil, nil, nil)), port.ErrResourceDeleted, scope)
+			require.ErrorIs(t, store.SetQuota(ctx, model.NewQuota(scope, model.OrgMemberScopeID(other.org, member.user), "EUR", nil, nil, nil)), port.ErrResourceDeleted, scope)
+		}
 
 		org, err := store.GetOrgByID(ctx, fixture.org)
 		require.NoError(t, err)

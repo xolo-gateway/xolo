@@ -859,12 +859,12 @@ func (s *seeder) seedQuotas(ctx context.Context) error {
 			// Deliberately tight: Dave's daily consumption is generated above it,
 			// so the quota enforcer must reject his calls.
 			ID: "qta-user-dave", CreatedAt: now.AddDate(0, -1, 0), UpdatedAt: now.AddDate(0, 0, -1),
-			Scope: string(model.QuotaScopeUser), ScopeID: userDave, Currency: "EUR",
+			Scope: string(model.QuotaScopeUser), ScopeID: model.OrgMemberScopeID(orgAcme, userDave), Currency: "EUR",
 			DailyBudget: i64(1_000), MonthlyBudget: i64(2_000_000),
 		},
 		{
 			ID: "qta-user-carol", CreatedAt: now.AddDate(0, -2, 0), UpdatedAt: now.AddDate(0, 0, -2),
-			Scope: string(model.QuotaScopeUser), ScopeID: userCarol, Currency: "EUR",
+			Scope: string(model.QuotaScopeUser), ScopeID: model.OrgMemberScopeID(orgAcme, userCarol), Currency: "EUR",
 			MonthlyBudget: i64(600_000),
 		},
 		{

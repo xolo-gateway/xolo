@@ -981,3 +981,75 @@ func TestRouterRefusesUnscopedKeysAndUnknownPersonalModels(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, apiErr.StatusCode)
 	require.Equal(t, "model_not_found", apiErr.Code)
 }
+
+// outOfTeamResolver sets budgets on the out-of-team levels (issue #299).
+type outOfTeamResolver struct {
+	teamQuotaResolver
+	remainder, member *model.EffectiveQuota
+	members           []model.UserID
+}
+
+func (r *outOfTeamResolver) ResolveOutOfTeamQuotas(_ context.Context, _ model.Quota, _ model.OrgID, userID model.UserID) (*model.EffectiveQuota, *model.EffectiveQuota, error) {
+	r.members = append(r.members, userID)
+	if userID == "" {
+		return r.remainder, nil, nil
+	}
+	return r.remainder, r.member, nil
+}
+
+// The example of issue #299: once the spend made outside any team reaches
+// what the team envelopes leave, a request charged to no team is refused,
+// while a team keeps spending its envelope.
+func TestQuotaEnforcerReservesTeamEnvelopes(t *testing.T) {
+	w := newTeamsWorld(t)
+	legal := w.addTeam("legal", "gpt")
+	remainder, envelope := int64(200), int64(400)
+	resolver := &outOfTeamResolver{
+		teamQuotaResolver: teamQuotaResolver{
+			appQuotaResolver: appQuotaResolver{userQuota: &model.EffectiveQuota{}, appQuota: &model.EffectiveQuota{}},
+			team:             &fakeQuota{scope: model.QuotaScopeTeam, currency: "EUR", monthly: &envelope},
+		},
+		remainder: &model.EffectiveQuota{Currency: "EUR", MonthlyBudget: &remainder},
+	}
+	usage := &endToEndScopedUsage{byScope: map[model.QuotaScope]int64{model.QuotaScopeOrgUnteamed: 200, model.QuotaScopeTeam: 100}}
+	enforcer := NewXoloQuotaEnforcer(resolver, usage, teamsProviderStore{w: w})
+
+	unteamed := func() *genaiProxy.ProxyRequest {
+		req := teamQuotaRequest(t, w, legal)
+		delete(req.Metadata, MetaTeamID)
+		return req
+	}
+	result, err := enforcer.PreRequest(context.Background(), unteamed())
+	require.NoError(t, err)
+	require.NotNil(t, result, "the out-of-team remainder is spent")
+	require.Equal(t, http.StatusTooManyRequests, result.Response.StatusCode)
+	require.Contains(t, errorMessage(result), "Organization out-of-team monthly budget exceeded")
+
+	// The team still spends its envelope: the remainder is not checked.
+	result, err = enforcer.PreRequest(context.Background(), teamQuotaRequest(t, w, legal))
+	require.NoError(t, err)
+	require.Nil(t, result)
+
+	// An application charged to no team spends the remainder too, with no
+	// member budget.
+	req := unteamed()
+	req.Metadata[MetaApplicationID] = "app-1"
+	result, err = enforcer.PreRequest(context.Background(), req)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Equal(t, model.UserID(""), resolver.members[len(resolver.members)-1])
+
+	// Below the remainder, the member's out-of-team budget applies.
+	usage.byScope[model.QuotaScopeOrgUnteamed] = 10
+	own := int64(50)
+	resolver.member = &model.EffectiveQuota{Currency: "EUR", MonthlyBudget: &own}
+	usage.byScope[model.QuotaScopeOrgMember] = 50
+	result, err = enforcer.PreRequest(context.Background(), unteamed())
+	require.NoError(t, err)
+	require.Contains(t, errorMessage(result), "Member out-of-team monthly budget exceeded")
+
+	usage.byScope[model.QuotaScopeOrgMember] = 10
+	result, err = enforcer.PreRequest(context.Background(), unteamed())
+	require.NoError(t, err)
+	require.Nil(t, result)
+}

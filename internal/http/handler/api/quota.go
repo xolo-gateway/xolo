@@ -14,6 +14,7 @@ import (
 
 type userQuotaResolver interface {
 	ResolveUserQuota(ctx context.Context, userID model.UserID, orgID model.OrgID) (*model.UserQuota, error)
+	ResolveMemberOutOfTeamQuota(ctx context.Context, userID model.UserID, orgID model.OrgID) (*model.UserQuota, error)
 }
 
 type quotaSpendReader interface {
@@ -49,11 +50,20 @@ type quotaResponse struct {
 	Source         string       `json:"source"`
 	Currency       string       `json:"currency"`
 	Periods        quotaPeriods `json:"periods"`
+	// OutOfTeam is the budget of the spend the user makes outside any team.
+	OutOfTeam outOfTeamQuota `json:"out_of_team"`
 }
 
-// handleQuota answers with the budget of the user level only: the one checked
-// against the user's own counter. The organization, team and member levels
-// keep their own budgets and are not reported here.
+type outOfTeamQuota struct {
+	Source  string       `json:"source"`
+	Periods quotaPeriods `json:"periods"`
+}
+
+// handleQuota answers with the budget of the user level, the one checked
+// against the user's own counter, and the user's out-of-team budget, checked
+// against the counter of its spend outside any team (issue #299). The
+// organization, team and team member levels keep their own budgets and are
+// not reported here.
 func (h *Handler) handleQuota(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
@@ -79,24 +89,50 @@ func (h *Handler) handleQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	outOfTeam, err := h.userQuotas.ResolveMemberOutOfTeamQuota(ctx, user.ID(), orgID)
+	if err != nil {
+		slog.ErrorContext(ctx, "could not resolve out-of-team quota", slogx.Error(err))
+		writeError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+
 	now := h.now()
-	day, month, year := model.StartOfDay(now), model.StartOfMonth(now), model.StartOfYear(now)
 	response := quotaResponse{OrganizationID: string(orgID), Source: string(quota.Source), Currency: quota.Currency}
+	response.OutOfTeam.Source = string(outOfTeam.Source)
+	for _, level := range []struct {
+		target  *quotaPeriods
+		quota   *model.UserQuota
+		scope   model.QuotaScope
+		scopeID string
+	}{
+		{&response.Periods, quota, model.QuotaScopeUser, string(user.ID())},
+		{&response.OutOfTeam.Periods, outOfTeam, model.QuotaScopeOrgMember, model.OrgMemberScopeID(orgID, user.ID())},
+	} {
+		if err := h.quotaPeriods(ctx, level.target, level.quota, level.scope, level.scopeID, orgID, now); err != nil {
+			slog.ErrorContext(ctx, "could not sum user quota spend", slogx.Error(err))
+			writeError(w, http.StatusInternalServerError, "internal server error")
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+// quotaPeriods fills the periods of one budget with the spend of its counter.
+func (h *Handler) quotaPeriods(ctx context.Context, target *quotaPeriods, quota *model.UserQuota, scope model.QuotaScope, scopeID string, orgID model.OrgID, now time.Time) error {
+	day, month, year := model.StartOfDay(now), model.StartOfMonth(now), model.StartOfYear(now)
 	for _, p := range []struct {
 		target *quotaPeriod
 		budget *int64
 		start  time.Time
 		end    time.Time
 	}{
-		{&response.Periods.Daily, quota.DailyBudget, day, day.AddDate(0, 0, 1)},
-		{&response.Periods.Monthly, quota.MonthlyBudget, month, month.AddDate(0, 1, 0)},
-		{&response.Periods.Yearly, quota.YearlyBudget, year, year.AddDate(1, 0, 0)},
+		{&target.Daily, quota.DailyBudget, day, day.AddDate(0, 0, 1)},
+		{&target.Monthly, quota.MonthlyBudget, month, month.AddDate(0, 1, 0)},
+		{&target.Yearly, quota.YearlyBudget, year, year.AddDate(1, 0, 0)},
 	} {
-		spent, err := h.quotaSpend.SumQuotaCostSince(ctx, model.QuotaScopeUser, string(user.ID()), orgID, p.start)
+		spent, err := h.quotaSpend.SumQuotaCostSince(ctx, scope, scopeID, orgID, p.start)
 		if err != nil {
-			slog.ErrorContext(ctx, "could not sum user quota spend", slogx.Error(err))
-			writeError(w, http.StatusInternalServerError, "internal server error")
-			return
+			return err
 		}
 		*p.target = quotaPeriod{Budget: p.budget, Spent: spent, ResetsAt: p.end}
 		if p.budget != nil {
@@ -104,7 +140,7 @@ func (h *Handler) handleQuota(w http.ResponseWriter, r *http.Request) {
 			p.target.Remaining = &remaining
 		}
 	}
-	writeJSON(w, http.StatusOK, response)
+	return nil
 }
 
 // quotaOrg resolves the organization of the request: the one an API token is

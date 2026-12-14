@@ -144,9 +144,12 @@ func memberAudits(db *gorm.DB, d ResourceDeletion) (string, []any) {
 	}
 	personal := "(" + jsonField(db, `r."before"`, "scope") + " = 'personal' OR " + jsonField(db, `r."after"`, "scope") + " = 'personal')"
 	id := d.ResourceID
+	// A budget of a member is scoped "<org id>:<user id>", or "<team id>:<user
+	// id>" inside a team.
+	scopeID := "(" + jsonField(db, `r."before"`, "scope_id") + " LIKE ? OR " + jsonField(db, `r."after"`, "scope_id") + " LIKE ?)"
 	return "(r.resource_id = ?" +
 			" OR (r.resource = 'membership' AND " + field("user_id") + ")" +
-			" OR (r.resource = 'quota' AND " + field("scope_id") + ")" +
+			" OR (r.resource = 'quota' AND " + scopeID + ")" +
 			" OR (r.resource = 'alert' AND " + field("owner_id") + " AND " + personal + "))",
-		[]any{id, id, id, id, id, id, id}
+		[]any{id, id, id, "%:" + id, "%:" + id, id, id}
 }

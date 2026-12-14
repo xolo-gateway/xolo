@@ -1036,18 +1036,8 @@ func (h *Handler) saveTeamMemberBudget(w http.ResponseWriter, r *http.Request) {
 // returns true when the budget was saved.
 func (h *Handler) saveQuotaChecked(w http.ResponseWriter, r *http.Request, quota model.Quota, renderErr func(string)) bool {
 	ctx := r.Context()
-	if h.teamStore != nil {
-		err := service.CheckQuotaCascade(ctx, cascadeReader{h.quotaStore, h.teamStore}, quota)
-		var violation *service.CascadeViolation
-		if errors.As(err, &violation) {
-			renderErr(cascadeViolationMessage(ctx, violation, quota.Currency()))
-			return false
-		}
-		if err != nil {
-			slog.ErrorContext(ctx, "could not check budget cascade", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-			return false
-		}
+	if !h.checkCascade(ctx, w, func() error { return service.CheckQuotaCascade(ctx, h.cascadeReader(), quota) }, quota.Currency(), renderErr) {
+		return false
 	}
 	if err := h.quotaStore.SetQuota(ctx, quota); err != nil {
 		if webcommon.RejectLocked(w, r, err) {
@@ -1060,10 +1050,69 @@ func (h *Handler) saveQuotaChecked(w http.ResponseWriter, r *http.Request, quota
 	return true
 }
 
+// checkCascade runs a cascade check. A broken cascade is explained through
+// renderErr; it returns true when the check passed.
+func (h *Handler) checkCascade(ctx context.Context, w http.ResponseWriter, check func() error, currency string, renderErr func(string)) bool {
+	if h.teamStore == nil {
+		// Without teams, no allocation to keep: the checks read the teams.
+		return true
+	}
+	err := check()
+	var violation *service.CascadeViolation
+	if errors.As(err, &violation) {
+		renderErr(cascadeViolationMessage(ctx, violation, currency))
+		return false
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "could not check budget cascade", slogx.Error(err))
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return false
+	}
+	return true
+}
+
 // cascadeReader joins the stores the cascade check reads.
 type cascadeReader struct {
-	port.QuotaStore
-	port.TeamStore
+	quotas       port.QuotaStore
+	teams        port.TeamStore
+	orgs         port.OrgStore
+	applications port.ApplicationStore
+}
+
+func (h *Handler) cascadeReader() cascadeReader {
+	return cascadeReader{h.quotaStore, h.teamStore, h.orgStore, h.applicationStore}
+}
+
+func (c cascadeReader) GetQuota(ctx context.Context, scope model.QuotaScope, scopeID string) (model.Quota, error) {
+	return c.quotas.GetQuota(ctx, scope, scopeID)
+}
+
+func (c cascadeReader) ListQuotas(ctx context.Context, scope model.QuotaScope, scopeIDs []string) ([]model.Quota, error) {
+	return c.quotas.ListQuotas(ctx, scope, scopeIDs)
+}
+
+func (c cascadeReader) GetTeamByID(ctx context.Context, id model.TeamID) (model.Team, error) {
+	return c.teams.GetTeamByID(ctx, id)
+}
+
+func (c cascadeReader) ListOrgTeams(ctx context.Context, orgID model.OrgID) ([]model.Team, error) {
+	return c.teams.ListOrgTeams(ctx, orgID)
+}
+
+func (c cascadeReader) ListTeamMembers(ctx context.Context, id model.TeamID) ([]model.TeamMember, error) {
+	return c.teams.ListTeamMembers(ctx, id)
+}
+
+func (c cascadeReader) ListOrgMembers(ctx context.Context, orgID model.OrgID, opts port.ListOrgMembersOptions) ([]model.Membership, int64, error) {
+	return c.orgs.ListOrgMembers(ctx, orgID, opts)
+}
+
+func (c cascadeReader) GetApplication(ctx context.Context, appID model.ApplicationID) (model.Application, error) {
+	return c.applications.GetApplication(ctx, appID)
+}
+
+func (c cascadeReader) QueryApplications(ctx context.Context, orgID model.OrgID) ([]model.Application, error) {
+	return c.applications.QueryApplications(ctx, orgID)
 }
 
 var _ service.QuotaCascadeReader = cascadeReader{}
@@ -1082,9 +1131,12 @@ var cascadePeriodPluralLabels = map[string]string{
 }
 
 var cascadeScopeLabels = map[model.QuotaScope]string{
-	model.QuotaScopeOrg:        "org.errors.teams.cascade_scope.org",
-	model.QuotaScopeTeam:       "org.errors.teams.cascade_scope.team",
-	model.QuotaScopeTeamMember: "org.errors.teams.cascade_scope.member",
+	model.QuotaScopeOrg:         "org.errors.teams.cascade_scope.org",
+	model.QuotaScopeTeam:        "org.errors.teams.cascade_scope.team",
+	model.QuotaScopeTeamMember:  "org.errors.teams.cascade_scope.member",
+	model.QuotaScopeUser:        "org.errors.teams.cascade_scope.user",
+	model.QuotaScopeOrgMember:   "org.errors.teams.cascade_scope.org_member",
+	model.QuotaScopeApplication: "org.errors.teams.cascade_scope.application",
 }
 
 // cascadeViolationMessage explains a broken cascade in the words of the
@@ -1093,6 +1145,13 @@ func cascadeViolationMessage(ctx context.Context, v *service.CascadeViolation, c
 	limit := common.FormatCost(ctx, v.Limit, currency)
 	got := common.FormatCost(ctx, v.Got, currency)
 	parent := i18n.T(ctx, cascadeScopeLabels[v.Parent])
+	switch {
+	case v.Mode == model.QuotaCascadeSplit && v.Parent == model.QuotaScopeOrg:
+		return i18n.T(ctx, "org.errors.teams.cascade_split_org", i18n.T(ctx, cascadePeriodPluralLabels[v.Period]), got, limit)
+	case v.Child == model.QuotaScopeUser:
+		period := i18n.T(ctx, cascadePeriodLabels[v.Period])
+		return i18n.T(ctx, "org.errors.teams.cascade_member_cap", period, got, period, limit)
+	}
 	if v.Mode == model.QuotaCascadeSplit {
 		return i18n.T(ctx, "org.errors.teams.cascade_split", i18n.T(ctx, cascadePeriodPluralLabels[v.Period]), parent, got, limit)
 	}

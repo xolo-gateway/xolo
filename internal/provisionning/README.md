@@ -622,8 +622,13 @@ only where shown.
 - **Parents.** Every reference is checked in the transaction of the write. A
   model grant designates a model of the organization (and, for an LLM model,
   a provider of the organization); `role_ids` are roles of the organization; a
-  quota caps an organization of the tenant, a member of the tenant or an
-  application of one of its organizations; the owner of an alert is an active
+  quota caps an organization of the tenant, an application or a team of one of
+  its organizations, a member of one of its organizations (scopes `user` and
+  `org_member`, `scope_id` `<organization_id>:<user_id>`, a bare user id is
+  `422`) or a member of a team (scope `team_member`, `scope_id`
+  `<team_id>:<user_id>`); binding an application to a team, or unbinding it,
+  is checked against the `split` cascade of its organization, which reserves
+  the team envelopes (issue #299); the owner of an alert is an active
   member of the organization, required for a `personal` alert. A missing or
   foreign parent is `404 parent_not_found`; a resource of another organization
   or tenant is `404 not_found`, like a missing one.

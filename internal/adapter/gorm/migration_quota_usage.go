@@ -84,7 +84,10 @@ func backfillQuotaUsage(tx *gorm.DB) error {
 	// The migrations replaying this backfill can run before the teams one adds
 	// team_id: no record is attributed to a team yet then.
 	if !tx.Migrator().HasColumn(&UsageRecord{}, "team_id") {
-		return nil
+		return insertOutOfTeamCounters(tx, "")
+	}
+	if err := insertOutOfTeamCounters(tx, " AND team_id = ''"); err != nil {
+		return err
 	}
 
 	// The team counters follow model.QuotaCounters: the team for every record
@@ -111,6 +114,33 @@ func backfillQuotaUsage(tx *gorm.DB) error {
 	}
 
 	return nil
+}
+
+// insertOutOfTeamCounters fills the out-of-team counters, of the organization
+// and of its members, from the records attributed to no team (issue #299).
+// unteamed is the condition selecting them, empty before usage records carry
+// a team. Like model.QuotaCounters, an application feeds the organization
+// counter only.
+func insertOutOfTeamCounters(tx *gorm.DB, unteamed string) error {
+	dayExpr, args := localDayExpr(tx)
+
+	orgSQL := `
+		INSERT INTO ` + quotaUsageTable + ` (scope, scope_id, org_id, currency, day, cost)
+		SELECT 'org_unteamed', org_id, org_id, currency, ` + dayExpr + `, SUM(cost)
+		  FROM usage_records
+		 WHERE plan_covered = 0 AND org_id <> '' AND cost <> 0` + unteamed + `
+		 GROUP BY org_id, currency, ` + dayExpr
+	if err := tx.Exec(orgSQL, append(append([]any{}, args...), args...)...).Error; err != nil {
+		return errors.WithStack(err)
+	}
+
+	memberSQL := `
+		INSERT INTO ` + quotaUsageTable + ` (scope, scope_id, org_id, currency, day, cost)
+		SELECT 'org_member', org_id || ':' || user_id, org_id, currency, ` + dayExpr + `, SUM(cost)
+		  FROM usage_records
+		 WHERE plan_covered = 0 AND org_id <> '' AND cost <> 0 AND user_id <> '' AND application_id = ''` + unteamed + `
+		 GROUP BY org_id, user_id, currency, ` + dayExpr
+	return errors.WithStack(tx.Exec(memberSQL, append(append([]any{}, args...), args...)...).Error)
 }
 
 // localDayExpr returns a SQL expression bucketing created_at into the server's

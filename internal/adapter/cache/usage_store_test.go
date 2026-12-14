@@ -162,7 +162,8 @@ func TestUsageStore_IgnoresNonBudgetRecords(t *testing.T) {
 // counter is what the enforcer checks once a budget is set on the application
 // (issue #64), and the shadow user's counter is left alone so a human call on
 // the same token does not double-count. A record with no principal at all
-// feeds the organization only.
+// feeds the organization only. Charged to no team, every record also feeds
+// the out-of-team counter of the organization (issue #299).
 func TestUsageStore_KeysFollowThePrincipalOnTheRecord(t *testing.T) {
 	ctx := context.Background()
 	backend := &countingUsageStore{}
@@ -177,8 +178,8 @@ func TestUsageStore_KeysFollowThePrincipalOnTheRecord(t *testing.T) {
 	midMonth := time.Date(2026, time.September, 15, 10, 0, 0, 0, time.Local)
 	day := model.StartOfDay(midMonth)
 	keys := quotaSumCacheKeysFor(datedRecord{shadow, midMonth})
-	if len(keys) != 6 {
-		t.Errorf("keys = %v, want three organization windows and three application windows, no shadow-user windows", keys)
+	if len(keys) != 9 {
+		t.Errorf("keys = %v, want three windows each for the organization, its out-of-team spend and the application, no shadow-user windows", keys)
 	}
 	wantAppKey := quotaSumCacheKey(model.QuotaScopeApplication, "app-1", "org-1", day)
 	if !slices.Contains(keys, wantAppKey) {
@@ -198,8 +199,8 @@ func TestUsageStore_KeysFollowThePrincipalOnTheRecord(t *testing.T) {
 	// directly without an auth context — feeds the organization windows only.
 	orphan := model.NewUsageRecord("", "", "org-1", "", "provider", "llm-model",
 		"fast", "", 10, 0, 10, 700, "USD", model.CostSourceComputed, "")
-	if keys := quotaSumCacheKeysFor(datedRecord{orphan, midMonth}); len(keys) != 3 {
-		t.Errorf("keys = %v, want the three organization windows only", keys)
+	if keys := quotaSumCacheKeysFor(datedRecord{orphan, midMonth}); len(keys) != 6 {
+		t.Errorf("keys = %v, want the organization windows only", keys)
 	}
 }
 

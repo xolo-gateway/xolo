@@ -238,6 +238,8 @@ func NewHandler(
 	h.mux.Handle("POST /{orgSlug}/admin/quota", assertPerm(rbac.PermQuotaWrite)(http.HandlerFunc(h.saveOrgQuota)))
 	h.mux.Handle("GET /{orgSlug}/admin/members/{membershipID}/quota", assertPerm(rbac.PermQuotaRead)(http.HandlerFunc(h.getMemberQuotaPage)))
 	h.mux.Handle("POST /{orgSlug}/admin/members/{membershipID}/quota", assertPerm(rbac.PermQuotaWrite)(http.HandlerFunc(h.saveMemberQuota)))
+	h.mux.Handle("GET /{orgSlug}/admin/members/{membershipID}/quota/out-of-team", assertPerm(rbac.PermQuotaRead)(http.HandlerFunc(h.getMemberOutOfTeamQuotaPage)))
+	h.mux.Handle("POST /{orgSlug}/admin/members/{membershipID}/quota/out-of-team", assertPerm(rbac.PermQuotaWrite)(http.HandlerFunc(h.saveMemberOutOfTeamQuota)))
 
 	h.mountTeams()
 

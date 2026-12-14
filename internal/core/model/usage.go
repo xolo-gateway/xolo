@@ -297,9 +297,11 @@ type QuotaCounter struct {
 
 // QuotaCounters lists the budget counters a usage record feeds, in its
 // organization: the organization always; the application when the call was
-// made by one, else the user; and, when the call was attributed to a team, the
-// team and, for a user, the user's counter inside the team. A record that
-// feeds no monetary budget feeds no counter.
+// made by one, else the user; when the call was attributed to a team, the
+// team and, for a user, the user's counter inside the team; otherwise the
+// out-of-team counter of the organization and, for a user, the user's
+// out-of-team counter (issue #299). A record that feeds no monetary budget
+// feeds no counter.
 //
 // The store, the cache and the backfill must agree on this list, or the totals
 // they each produce drift apart.
@@ -308,12 +310,13 @@ type QuotaCounter struct {
 // carry both: the shadow user has no budget of its own, and counting
 // application spending on its counter would bypass the application budget
 // (issue #64). For the same reason an application feeds no member counter of
-// its team.
+// its team nor of its organization.
 func QuotaCounters(r UsageRecord) []QuotaCounter {
 	if !FeedsMonetaryBudget(r) {
 		return nil
 	}
-	counters := []QuotaCounter{{QuotaScopeOrg, string(r.OrgID())}}
+	orgID := r.OrgID()
+	counters := []QuotaCounter{{QuotaScopeOrg, string(orgID)}}
 	appID, userID, teamID := r.ApplicationID(), r.UserID(), r.TeamID()
 	switch {
 	case appID != "":
@@ -321,10 +324,16 @@ func QuotaCounters(r UsageRecord) []QuotaCounter {
 	case userID != "":
 		counters = append(counters, QuotaCounter{QuotaScopeUser, string(userID)})
 	}
+	member := appID == "" && userID != ""
 	if teamID != "" {
 		counters = append(counters, QuotaCounter{QuotaScopeTeam, string(teamID)})
-		if appID == "" && userID != "" {
+		if member {
 			counters = append(counters, QuotaCounter{QuotaScopeTeamMember, TeamMemberScopeID(teamID, userID)})
+		}
+	} else {
+		counters = append(counters, QuotaCounter{QuotaScopeOrgUnteamed, string(orgID)})
+		if member {
+			counters = append(counters, QuotaCounter{QuotaScopeOrgMember, OrgMemberScopeID(orgID, userID)})
 		}
 	}
 	return counters

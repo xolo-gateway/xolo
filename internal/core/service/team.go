@@ -61,6 +61,9 @@ type QuotaCascadeReader interface {
 	GetTeamByID(ctx context.Context, id model.TeamID) (model.Team, error)
 	ListOrgTeams(ctx context.Context, orgID model.OrgID) ([]model.Team, error)
 	ListTeamMembers(ctx context.Context, id model.TeamID) ([]model.TeamMember, error)
+	ListOrgMembers(ctx context.Context, orgID model.OrgID, opts port.ListOrgMembersOptions) ([]model.Membership, int64, error)
+	GetApplication(ctx context.Context, appID model.ApplicationID) (model.Application, error)
+	QueryApplications(ctx context.Context, orgID model.OrgID) ([]model.Application, error)
 }
 
 // ErrQuotaCascade is wrapped by every CascadeViolation.
@@ -106,108 +109,126 @@ var cascadePeriods = []struct {
 	{"yearly", model.Quota.YearlyBudget},
 }
 
-// CheckQuotaCascade checks a budget about to be saved against the cascade of
-// its parent level (the organization over a team, a team over a member), and
-// the cascade it sets itself against its children. It returns a
-// *CascadeViolation when one is broken. Budgets are compared as stored: they
-// are all in the organization currency.
+// CheckQuotaCascade checks a budget about to be saved against the cascades it
+// takes part in, and returns a *CascadeViolation when it breaks one. Budgets
+// are compared as stored: they are all in the organization currency.
+//
+// At the organization level, the budget is checked against the allocation of
+// the organization (see orgAllocation): a save is refused only when it makes
+// the allocation worse, so a configuration that predates a rule is flagged
+// rather than frozen. At the team level, a member budget is checked against
+// the cascade of its team, and a team budget against the cascade it sets over
+// its members.
 func CheckQuotaCascade(ctx context.Context, store QuotaCascadeReader, quota model.Quota) error {
-	parent, siblings, err := cascadeParent(ctx, store, quota)
+	orgID, err := quotaOrg(ctx, store, quota)
 	if err != nil {
 		return err
 	}
-	if parent != nil && parent.Cascade() != model.QuotaCascadeFree {
-		children := make([]cascadeNode, 0, len(siblings))
-		for _, s := range siblings {
-			if s.scopeID == quota.ScopeID() {
-				continue
-			}
-			children = append(children, s)
+	if orgID != "" {
+		before, err := loadOrgAllocation(ctx, store, orgID)
+		if err != nil {
+			return err
 		}
-		children = append(children, cascadeNode{quota.Scope(), quota.ScopeID(), quota})
-		if err := checkCascade(parent, children); err != nil {
+		if err := checkAllocationChange(before, before.withQuota(quota)); err != nil {
 			return err
 		}
 	}
-	if !quota.Scope().HasChildren() || quota.Cascade() == model.QuotaCascadeFree {
-		return nil
-	}
-	children, err := cascadeChildren(ctx, store, quota.Scope(), quota.ScopeID())
-	if err != nil {
-		return err
-	}
-	return checkCascade(quota, children)
-}
-
-// cascadeParent returns the budget of the parent level of quota, nil when the
-// level has no parent or none is set, and the budgets of every child of that
-// parent.
-func cascadeParent(ctx context.Context, store QuotaCascadeReader, quota model.Quota) (model.Quota, []cascadeNode, error) {
-	var (
-		scope   model.QuotaScope
-		scopeID string
-	)
 	switch quota.Scope() {
-	case model.QuotaScopeTeam:
-		team, err := store.GetTeamByID(ctx, model.TeamID(quota.ScopeID()))
-		if err != nil {
-			return nil, nil, errors.WithStack(err)
-		}
-		scope, scopeID = model.QuotaScopeOrg, string(team.OrgID())
 	case model.QuotaScopeTeamMember:
 		teamID, _, ok := model.ParseTeamMemberScopeID(quota.ScopeID())
 		if !ok {
-			return nil, nil, errors.Wrapf(port.ErrInvalid, "invalid team member scope %q", quota.ScopeID())
+			return errors.Wrapf(port.ErrInvalid, "invalid team member scope %q", quota.ScopeID())
 		}
-		scope, scopeID = model.QuotaScopeTeam, string(teamID)
-	default:
-		return nil, nil, nil
+		parent, err := getOptionalQuota(ctx, store, model.QuotaScopeTeam, string(teamID))
+		if err != nil || parent == nil || parent.Cascade() == model.QuotaCascadeFree {
+			return err
+		}
+		siblings, err := cascadeChildren(ctx, store, model.QuotaScopeTeam, string(teamID))
+		if err != nil {
+			return err
+		}
+		children := make([]cascadeNode, 0, len(siblings)+1)
+		for _, s := range siblings {
+			if s.scopeID != quota.ScopeID() {
+				children = append(children, s)
+			}
+		}
+		children = append(children, cascadeNode{quota.Scope(), quota.ScopeID(), quota})
+		return checkCascade(parent, children)
+	case model.QuotaScopeTeam:
+		if quota.Cascade() == model.QuotaCascadeFree {
+			return nil
+		}
+		children, err := cascadeChildren(ctx, store, model.QuotaScopeTeam, quota.ScopeID())
+		if err != nil {
+			return err
+		}
+		return checkCascade(quota, children)
 	}
-	parent, err := getOptionalQuota(ctx, store, scope, scopeID)
-	if err != nil || parent == nil {
-		return nil, nil, err
-	}
-	siblings, err := cascadeChildren(ctx, store, scope, scopeID)
-	return parent, siblings, err
+	return nil
 }
 
-// cascadeChildren returns the budgets set on the children of a level: the
-// teams of an organization, the members of a team.
-func cascadeChildren(ctx context.Context, store QuotaCascadeReader, scope model.QuotaScope, scopeID string) ([]cascadeNode, error) {
-	var (
-		childScope model.QuotaScope
-		ids        []string
-	)
-	switch scope {
+// CheckApplicationBinding checks the binding of an application to teamID, or
+// to no team when empty, against the allocation of its organization: a bound
+// application spends its budget inside the team, an unbound one takes a share
+// of the organization budget under a split cascade.
+func CheckApplicationBinding(ctx context.Context, store QuotaCascadeReader, orgID model.OrgID, appID model.ApplicationID, teamID model.TeamID) error {
+	before, err := loadOrgAllocation(ctx, store, orgID)
+	if err != nil {
+		return err
+	}
+	return checkAllocationChange(before, before.withBinding(appID, teamID != ""))
+}
+
+// quotaOrg returns the organization whose allocation a budget takes part in,
+// empty when none: a team member budget belongs to its team's cascade only.
+func quotaOrg(ctx context.Context, store QuotaCascadeReader, quota model.Quota) (model.OrgID, error) {
+	switch quota.Scope() {
 	case model.QuotaScopeOrg:
-		teams, err := store.ListOrgTeams(ctx, model.OrgID(scopeID))
-		if err != nil {
-			return nil, errors.WithStack(err)
-		}
-		childScope = model.QuotaScopeTeam
-		for _, t := range teams {
-			ids = append(ids, string(t.ID()))
-		}
+		return model.OrgID(quota.ScopeID()), nil
 	case model.QuotaScopeTeam:
-		members, err := store.ListTeamMembers(ctx, model.TeamID(scopeID))
+		team, err := store.GetTeamByID(ctx, model.TeamID(quota.ScopeID()))
 		if err != nil {
-			return nil, errors.WithStack(err)
+			return "", errors.WithStack(err)
 		}
-		childScope = model.QuotaScopeTeamMember
-		for _, m := range members {
-			ids = append(ids, model.TeamMemberScopeID(model.TeamID(scopeID), m.UserID()))
+		return team.OrgID(), nil
+	case model.QuotaScopeUser, model.QuotaScopeOrgMember:
+		orgID, _, ok := model.ParseOrgMemberScopeID(quota.ScopeID())
+		if !ok {
+			return "", errors.Wrapf(port.ErrInvalid, "invalid member scope %q", quota.ScopeID())
 		}
-	default:
+		return orgID, nil
+	case model.QuotaScopeApplication:
+		app, err := store.GetApplication(ctx, model.ApplicationID(quota.ScopeID()))
+		if err != nil {
+			return "", errors.WithStack(err)
+		}
+		return app.OrgID(), nil
+	}
+	return "", nil
+}
+
+// cascadeChildren returns the budgets set on the members of a team.
+func cascadeChildren(ctx context.Context, store QuotaCascadeReader, scope model.QuotaScope, scopeID string) ([]cascadeNode, error) {
+	if scope != model.QuotaScopeTeam {
 		return nil, nil
 	}
-	// One read for every child, whatever the size of the organization.
-	quotas, err := store.ListQuotas(ctx, childScope, ids)
+	members, err := store.ListTeamMembers(ctx, model.TeamID(scopeID))
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	ids := make([]string, 0, len(members))
+	for _, m := range members {
+		ids = append(ids, model.TeamMemberScopeID(model.TeamID(scopeID), m.UserID()))
+	}
+	// One read for every child, whatever the size of the team.
+	quotas, err := store.ListQuotas(ctx, model.QuotaScopeTeamMember, ids)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
 	children := make([]cascadeNode, 0, len(quotas))
 	for _, q := range quotas {
-		children = append(children, cascadeNode{childScope, q.ScopeID(), q})
+		children = append(children, cascadeNode{model.QuotaScopeTeamMember, q.ScopeID(), q})
 	}
 	return children, nil
 }

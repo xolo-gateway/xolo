@@ -19,8 +19,47 @@ type teamWorld struct {
 	teams   map[model.TeamID]*model.BaseTeam
 	members map[model.TeamID][]model.UserID
 	quotas  map[string]model.Quota
+	// orgMembers are the members of the organization, apps its applications.
+	orgMembers []model.UserID
+	apps       map[model.ApplicationID]*model.BaseApplication
 	// prefixes are the local model names starting with "<slug>/".
 	prefixes map[string]bool
+}
+
+func (w *teamWorld) member(users ...model.UserID) {
+	w.orgMembers = append(w.orgMembers, users...)
+}
+
+func (w *teamWorld) app(name string, team model.TeamID) *model.BaseApplication {
+	app := model.NewApplication(w.org.ID(), name, "", true)
+	app.SetTeamID(team)
+	w.apps[app.ID()] = app
+	return app
+}
+
+func (w *teamWorld) ListOrgMembers(_ context.Context, orgID model.OrgID, _ port.ListOrgMembersOptions) ([]model.Membership, int64, error) {
+	var out []model.Membership
+	for _, user := range w.orgMembers {
+		out = append(out, model.NewMembership(user, orgID))
+	}
+	return out, int64(len(out)), nil
+}
+
+func (w *teamWorld) GetApplication(_ context.Context, id model.ApplicationID) (model.Application, error) {
+	if app, ok := w.apps[id]; ok {
+		return app, nil
+	}
+	return nil, port.ErrNotFound
+}
+
+func (w *teamWorld) QueryApplications(_ context.Context, orgID model.OrgID) ([]model.Application, error) {
+	var out []model.Application
+	for _, app := range w.apps {
+		if app.OrgID() == orgID {
+			out = append(out, app)
+		}
+	}
+	return out, nil
 }
 
 func newTeamWorld() *teamWorld {
@@ -29,6 +68,7 @@ func newTeamWorld() *teamWorld {
 		teams:    map[model.TeamID]*model.BaseTeam{},
 		members:  map[model.TeamID][]model.UserID{},
 		quotas:   map[string]model.Quota{},
+		apps:     map[model.ApplicationID]*model.BaseApplication{},
 		prefixes: map[string]bool{},
 	}
 }

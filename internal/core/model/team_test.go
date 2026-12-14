@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -104,8 +105,17 @@ func TestQuotaCounters(t *testing.T) {
 		}
 	}
 
-	if got := QuotaCounters(record("u1", "", "")); len(got) != 2 {
-		t.Errorf("no team, no team counter: got %+v", got)
+	// Charged to no team: the out-of-team counters instead of the team ones
+	// (issue #299), the member's for a user only.
+	got = QuotaCounters(record("u1", "", ""))
+	want = []QuotaCounter{{QuotaScopeOrg, "org"}, {QuotaScopeUser, "u1"}, {QuotaScopeOrgUnteamed, "org"}, {QuotaScopeOrgMember, "org:u1"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("user out of teams: got %+v, want %+v", got, want)
+	}
+	got = QuotaCounters(record("shadow", "a1", ""))
+	want = []QuotaCounter{{QuotaScopeOrg, "org"}, {QuotaScopeApplication, "a1"}, {QuotaScopeOrgUnteamed, "org"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("application out of teams: got %+v, want %+v", got, want)
 	}
 	covered := record("u1", "", "t1")
 	covered.SetPlanCovered(true)

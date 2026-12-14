@@ -114,9 +114,9 @@ func businessSnapshot(db *gorm.DB, key mutationKey, row map[string]any) error {
 			if err := db.Table("applications").Where("id = ?", scopeID).Pluck("org_id", &orgID).Error; err != nil {
 				return err
 			}
-		case model.QuotaScopeUser:
-			if err := db.Table("users").Where("id = ?", scopeID).Pluck("tenant_id", &tenantID).Error; err != nil {
-				return err
+		case model.QuotaScopeUser, model.QuotaScopeOrgMember:
+			if org, _, ok := model.ParseOrgMemberScopeID(scopeID); ok {
+				orgID = string(org)
 			}
 		case model.QuotaScopeTeam:
 			if err := db.Table("teams").Where("id = ?", scopeID).Pluck("org_id", &orgID).Error; err != nil {

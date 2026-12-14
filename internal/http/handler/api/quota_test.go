@@ -16,9 +16,17 @@ import (
 )
 
 type fakeUserQuotas struct {
-	quota  *model.UserQuota
-	err    error
-	gotOrg model.OrgID
+	quota     *model.UserQuota
+	outOfTeam *model.UserQuota
+	err       error
+	gotOrg    model.OrgID
+}
+
+func (f *fakeUserQuotas) ResolveMemberOutOfTeamQuota(context.Context, model.UserID, model.OrgID) (*model.UserQuota, error) {
+	if f.outOfTeam == nil {
+		return &model.UserQuota{Source: model.UserQuotaNone}, f.err
+	}
+	return f.outOfTeam, f.err
 }
 
 func (f *fakeUserQuotas) ResolveUserQuota(_ context.Context, _ model.UserID, orgID model.OrgID) (*model.UserQuota, error) {
@@ -119,8 +127,12 @@ func TestHandleQuota_ReportsUserLevel(t *testing.T) {
 	if quotas.gotOrg != "org-b" {
 		t.Errorf("resolved quota of %q, want org-b", quotas.gotOrg)
 	}
+	// The user level reads the user counter, the out-of-team level the
+	// member's out-of-team counter (issue #299), both in the organization.
 	for _, call := range spend.calls {
-		if call.scope != model.QuotaScopeUser || call.scopeID != string(user.ID()) || call.orgID != "org-b" {
+		userLevel := call.scope == model.QuotaScopeUser && call.scopeID == string(user.ID())
+		outOfTeam := call.scope == model.QuotaScopeOrgMember && call.scopeID == model.OrgMemberScopeID("org-b", user.ID())
+		if !(userLevel || outOfTeam) || call.orgID != "org-b" {
 			t.Errorf("unexpected spend lookup %+v", call)
 		}
 	}

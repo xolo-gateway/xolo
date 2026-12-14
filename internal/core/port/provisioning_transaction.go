@@ -66,6 +66,7 @@ type ProvisioningBusinessStore interface {
 	CreateApplication(ctx context.Context, app model.Application) error
 	UpdateApplication(ctx context.Context, app model.Application) error
 	GetApplication(ctx context.Context, appID model.ApplicationID) (model.Application, error)
+	QueryApplications(ctx context.Context, orgID model.OrgID) ([]model.Application, error)
 	SetQuota(ctx context.Context, quota model.Quota) error
 	GetQuotaByID(ctx context.Context, id model.QuotaID) (model.Quota, error)
 	GetQuota(ctx context.Context, scope model.QuotaScope, scopeID string) (model.Quota, error)

@@ -15,8 +15,10 @@ import (
 // level of the request's path. The levels are those the enforcer checks: the
 // user (its effective budget, see QuotaService.ResolveEffectiveQuota) or, for
 // an application, the application; the organization; and, for a request
-// attributed to a team, the team and, for a user, the member inside it. Amounts are expressed in microcents of the organization
-// currency. A period without a budget at any level is reported with a zero
+// attributed to a team, the team and, for a user, the member inside it;
+// otherwise the out-of-team remainder of the organization and, for a user,
+// the member's out-of-team budget. Amounts are expressed in microcents of the
+// organization currency. A period without a budget at any level is reported with a zero
 // total, which plugins must read as "unlimited".
 type QuotaInfoResolver struct {
 	quotaResolver quotaResolver
@@ -110,6 +112,16 @@ func (r *QuotaInfoResolver) levels(ctx context.Context, userID model.UserID, app
 		add(model.QuotaScopeOrg, string(orgID), orgQuota.DailyBudget(), orgQuota.MonthlyBudget(), orgQuota.YearlyBudget())
 	}
 	if teamID == "" {
+		remainder, member, err := r.quotaResolver.ResolveOutOfTeamQuotas(ctx, orgQuota, orgID, memberID)
+		if err != nil {
+			return nil, err
+		}
+		if remainder != nil {
+			add(model.QuotaScopeOrgUnteamed, string(orgID), remainder.DailyBudget, remainder.MonthlyBudget, remainder.YearlyBudget)
+		}
+		if member != nil {
+			add(model.QuotaScopeOrgMember, model.OrgMemberScopeID(orgID, memberID), member.DailyBudget, member.MonthlyBudget, member.YearlyBudget)
+		}
 		return levels, nil
 	}
 	teamQuota, member, err := r.quotaResolver.ResolveTeamQuotas(ctx, teamID, memberID)

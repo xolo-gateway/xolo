@@ -3,11 +3,14 @@ package component
 import (
 	"fmt"
 
+	"github.com/xolo-gateway/xolo/internal/core/model"
+
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/alert"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/form"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/table"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
 
@@ -15,9 +18,20 @@ import (
 templ QuotaPage(vmodel QuotaPageVModel) {
 	{{ title := i18n.T(ctx, "org.quota.title_org") }}
 	{{ action := common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/admin/quota")) }}
+	{{ help := "" }}
+	{{ switchLabel, switchURL := "", "" }}
 	if vmodel.ScopeType == "user" && vmodel.Membership != nil {
 		{{ title = i18n.T(ctx, "org.quota.title_member") }}
 		{{ action = common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/admin/members/", string(vmodel.Membership.ID()), "/quota")) }}
+		{{ help = i18n.T(ctx, "org.quota.member_help") }}
+		{{ switchLabel, switchURL = i18n.T(ctx, "org.quota.member_out_of_team_link"), action + "/out-of-team" }}
+	}
+	if vmodel.ScopeType == "org_member" && vmodel.Membership != nil {
+		{{ title = i18n.T(ctx, "org.quota.title_member_out_of_team") }}
+		{{ switchURL = common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/admin/members/", string(vmodel.Membership.ID()), "/quota")) }}
+		{{ action = switchURL + "/out-of-team" }}
+		{{ help = i18n.T(ctx, "org.quota.member_out_of_team_help") }}
+		{{ switchLabel = i18n.T(ctx, "org.quota.member_total_link") }}
 	}
 	if vmodel.ScopeType == "application" && vmodel.Application != nil {
 		{{ title = i18n.T(ctx, "org.quota.title_application") }}
@@ -29,7 +43,16 @@ templ QuotaPage(vmodel QuotaPageVModel) {
 			@common.PageHeader(common.PageHeaderProps{
 				Title:    title,
 				Subtitle: i18n.T(ctx, "org.quota.subtitle"),
-			})
+			}) {
+				if switchURL != "" {
+					@button.Button(button.Props{Variant: button.VariantOutline, Size: button.SizeSm, Href: switchURL}) {
+						{ switchLabel }
+					}
+				}
+			}
+			if help != "" {
+				<p class="mb-3.5 text-sm text-muted-foreground">{ help }</p>
+			}
 			if vmodel.Success != "" {
 				<div class="mb-3.5">
 					@common.InfoBanner(common.TonePositive, i18n.T(ctx, "org.quota.saved"))
@@ -78,7 +101,7 @@ templ QuotaPage(vmodel QuotaPageVModel) {
 							<a href={ templ.SafeURL(common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/admin/settings"))) } class="font-medium underline">{ i18n.T(ctx, "org.quota.help_settings_link") }</a>.
 						</p>
 						if vmodel.ScopeType == "org" {
-							@cascadeChoice("org-cascade", i18n.T(ctx, "org.quota.cascade_title"), quotaCascade(vmodel.Quota), readonly)
+							@cascadeChoiceOf("org-cascade", i18n.T(ctx, "org.quota.cascade_title"), orgQuotaCascade(vmodel.Quota), readonly, orgCascadeOptions)
 						}
 					}
 					if common.HasPermission(ctx, vmodel.Org.ID(), rbac.PermQuotaWrite) {
@@ -112,7 +135,82 @@ templ QuotaPage(vmodel QuotaPageVModel) {
 					}
 				</div>
 			}
+			if vmodel.Allocation != nil {
+				<div class="mt-3.5">
+					@quotaAllocation(vmodel.Org, vmodel.Allocation)
+				</div>
+			}
 		</div>
+	}
+}
+
+// quotaAllocation renders how the organization budget is allotted between
+// its teams and the spend made outside them (issue #299).
+templ quotaAllocation(org model.Organization, a *QuotaAllocationVModel) {
+	@common.Section() {
+		@common.SectionHeader() {
+			@common.SectionTitle() {
+				{ i18n.T(ctx, "org.quota.allocation.title") }
+			}
+		}
+		if len(a.Violations) > 0 {
+			<div class="px-4 pt-3.5">
+				@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
+					@alert.Title() {
+						{ i18n.T(ctx, "org.quota.allocation.violations") }
+					}
+					@alert.Description() {
+						<ul class="list-disc pl-4">
+							for _, v := range a.Violations {
+								<li>{ v }</li>
+							}
+						</ul>
+						<p class="mt-1.5">{ i18n.T(ctx, "org.quota.allocation.violations_help") }</p>
+					}
+				}
+			</div>
+		}
+		@table.Table() {
+			@table.Header() {
+				@table.Row() {
+					@table.Head()
+					@table.Head() {
+						{ i18n.T(ctx, "org.quota.field.daily") }
+					}
+					@table.Head() {
+						{ i18n.T(ctx, "org.quota.field.monthly") }
+					}
+					@table.Head() {
+						{ i18n.T(ctx, "org.quota.field.yearly") }
+					}
+				}
+			}
+			@table.Body() {
+				@allocationRow(i18n.T(ctx, "org.quota.allocation.teams"), a.Budget, func(i int) *int64 { return &a.Teams[i] }, org.Currency())
+				@allocationRow(i18n.T(ctx, "org.quota.allocation.out_of_team"), a.Budget, func(i int) *int64 { return &a.OutOfTeam[i] }, org.Currency())
+				@allocationRow(i18n.T(ctx, "org.quota.allocation.remainder"), a.Budget, func(i int) *int64 { return a.Remainder[i] }, org.Currency())
+				@allocationRow(i18n.T(ctx, "org.quota.allocation.spent"), a.Budget, func(i int) *int64 { return &a.Spent[i] }, org.Currency())
+			}
+		}
+	}
+}
+
+// allocationRow renders one line of the allocation, a dash on the periods
+// the organization has no budget for or the line has no value.
+templ allocationRow(label string, budget [3]*int64, value func(int) *int64, currency string) {
+	@table.Row() {
+		@table.Cell(table.CellProps{Class: "font-medium"}) {
+			{ label }
+		}
+		for i := range 3 {
+			@table.Cell(table.CellProps{Class: "tnum"}) {
+				if v := value(i); budget[i] != nil && v != nil {
+					{ common.FormatCost(ctx, *v, currency) }
+				} else {
+					—
+				}
+			}
+		}
 	}
 }
 

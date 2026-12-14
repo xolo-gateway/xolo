@@ -138,3 +138,11 @@ func TestQuotaInfoResolver_Application(t *testing.T) {
 		t.Fatalf("team levels resolved for member %q, want u", member)
 	}
 }
+
+func (f fakeQuotaResolver) ResolveOutOfTeamQuotas(context.Context, model.Quota, model.OrgID, model.UserID) (*model.EffectiveQuota, *model.EffectiveQuota, error) {
+	return nil, nil, nil
+}
+
+func (f appPathQuotaResolver) ResolveOutOfTeamQuotas(context.Context, model.Quota, model.OrgID, model.UserID) (*model.EffectiveQuota, *model.EffectiveQuota, error) {
+	return nil, nil, nil
+}
