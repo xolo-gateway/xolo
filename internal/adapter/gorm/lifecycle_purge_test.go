@@ -100,6 +100,38 @@ func TestDeletionExport(t *testing.T) {
 	})
 }
 
+// TestMemberDeletionExportsBudgetAudits exports the audited changes of the
+// budgets of a member, keyed by organization as by team, and those written
+// before migration 202612140001 under the bare user id.
+func TestMemberDeletionExportsBudgetAudits(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		base := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, base)
+		store := lifecycleStore(t, db)
+		user := string(fixture.user)
+		for id, scopeID := range map[string]string{
+			"audit-legacy": user,
+			"audit-org":    string(fixture.org) + ":" + user,
+			"audit-team":   "team-1:" + user,
+			"audit-other":  string(fixture.org) + ":someone-else",
+		} {
+			require.NoError(t, db.Create(&xologorm.MutationAudit{
+				ID: id, CreatedAt: time.Now(), Actor: "{}", TenantID: string(testTenantID), OrgID: string(fixture.org),
+				Resource: "quota", ResourceID: "q-" + id, Before: "null", After: `{"scope":"user","scope_id":"` + scopeID + `"}`,
+			}).Error)
+		}
+
+		_, err := store.FreezeResource(ctx, memberScope(testTenantID), user, model.MatchCondition{})
+		require.NoError(t, err)
+		export, _ := exportDeletion(t, store, memberScope(testTenantID), user)
+		for _, id := range []string{"q-audit-legacy", "q-audit-org", "q-audit-team"} {
+			require.Contains(t, string(export), id)
+		}
+		require.NotContains(t, string(export), "q-audit-other")
+	})
+}
+
 // TestConfirmDeletion confirms an export only under the explicit revision of
 // the deleted resource, and with the digest of its current export.
 func TestConfirmDeletion(t *testing.T) {

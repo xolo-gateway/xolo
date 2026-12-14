@@ -84,7 +84,9 @@ func rebuildOutOfTeamCounters(tx *gorm.DB) error {
 }
 
 // rollbackTeamEnvelopes keys the member budgets by the user again, keeping one
-// per member, and drops the out-of-team counters.
+// per member, and drops the out-of-team counters. It does not bring back the
+// budgets the migration removed, those of users who belonged to no
+// organization: they applied to no request, and none of them is restored.
 func rollbackTeamEnvelopes(tx *gorm.DB) error {
 	if err := tx.Exec("DELETE FROM "+quotaUsageTable+" WHERE scope IN ?",
 		[]string{string(model.QuotaScopeOrgUnteamed), string(model.QuotaScopeOrgMember)}).Error; err != nil {
