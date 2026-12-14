@@ -17,3 +17,23 @@ func TestSessionKeyPairs(t *testing.T) {
 		t.Fatal("an encryption key of an invalid size is refused")
 	}
 }
+
+func TestEncryptsNewCookies(t *testing.T) {
+	block := strings.Repeat("b", 32)
+	for _, c := range []struct {
+		keys []string
+		want bool
+	}{
+		{[]string{"signing"}, false},
+		{[]string{"signing", block}, true},
+		{[]string{"signing", block, "old-signing"}, true},
+	} {
+		pairs, err := sessionKeyPairs(c.keys)
+		if err != nil {
+			t.Fatalf("%d keys: %v", len(c.keys), err)
+		}
+		if got := encryptsNewCookies(pairs); got != c.want {
+			t.Errorf("%d keys: encrypts new cookies = %v, want %v", len(c.keys), got, c.want)
+		}
+	}
+}

@@ -15,7 +15,7 @@ var getSessionStoreFromConfig = createFromConfigOnce(func(ctx context.Context, c
 	if err != nil {
 		return nil, err
 	}
-	if len(keyPairs)%2 == 1 {
+	if !encryptsNewCookies(keyPairs) {
 		// The cookie carries the identity, email and enrollment claims
 		// included: without a block key it is signed, not encrypted.
 		slog.WarnContext(ctx, "session cookies are signed but not encrypted: give XOLO_HTTP_SESSION_KEYS a second key of 16, 24 or 32 bytes")
@@ -31,6 +31,13 @@ var getSessionStoreFromConfig = createFromConfigOnce(func(ctx context.Context, c
 
 	return sessionStore, nil
 })
+
+// encryptsNewCookies tells whether the first pair, the one sealing new
+// cookies, has an encryption key: an old signing key left after it does not
+// matter.
+func encryptsNewCookies(keyPairs [][]byte) bool {
+	return len(keyPairs) > 1
+}
 
 // sessionKeyPairs reads the keys as gorilla/sessions pairs: a signing key,
 // then the key encrypting the cookie. Without keys, a random pair serves this
