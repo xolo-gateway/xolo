@@ -291,19 +291,38 @@ func TestResolveTeamQuotas(t *testing.T) {
 func TestListedModelNames(t *testing.T) {
 	legal := rbac.TeamAccess{TeamID: "t-legal", Slug: "legal", Grants: []rbac.ModelGrant{{ModelID: "m1", Kind: rbac.ModelKindLLM}}}
 	rd := rbac.TeamAccess{TeamID: "t-rd", Slug: "rd", Grants: []rbac.ModelGrant{{ModelID: "m1", Kind: rbac.ModelKindLLM}}}
+	legalRef := rbac.TeamRef{ID: "t-legal", Slug: "legal"}
+	rdRef := rbac.TeamRef{ID: "t-rd", Slug: "rd"}
+	listed := func(perms rbac.PermissionSet, bound model.TeamID, local, modelID string) []service.ListedModelName {
+		return service.ListedModelNames(perms, bound, "acme", local, modelID, rbac.ModelKindLLM)
+	}
 
 	member := rbac.NewPermissionSet(nil, []rbac.TeamAccess{legal, rd})
-	require.Equal(t, []string{"acme/legal/gpt", "acme/rd/gpt"}, service.ListedModelNames(member, "", "acme", "gpt", "m1", rbac.ModelKindLLM),
-		"team access is listed in the qualified form only")
-	require.Empty(t, service.ListedModelNames(member, "", "acme", "other", "m2", rbac.ModelKindLLM))
+	require.Equal(t, []service.ListedModelName{
+		{Name: model.ModelName{Org: "acme", Team: "legal", Local: "gpt"}, Team: legalRef},
+		{Name: model.ModelName{Org: "acme", Team: "rd", Local: "gpt"}, Team: rdRef},
+	}, listed(member, "", "gpt", "m1"), "team access is listed in the qualified form only")
+	require.Empty(t, listed(member, "", "other", "m2"))
 
 	admin := rbac.NewPermissionSet([]string{string(rbac.PermModelUseOrg)}, []rbac.TeamAccess{legal})
-	require.Equal(t, []string{"acme/gpt", "acme/legal/gpt"}, service.ListedModelNames(admin, "", "acme", "gpt", "m1", rbac.ModelKindLLM))
-	require.Equal(t, []string{"acme/other"}, service.ListedModelNames(admin, "", "acme", "other", "m2", rbac.ModelKindLLM))
+	require.Equal(t, []service.ListedModelName{
+		{Name: model.ModelName{Org: "acme", Local: "gpt"}},
+		{Name: model.ModelName{Org: "acme", Team: "legal", Local: "gpt"}, Team: legalRef},
+	}, listed(admin, "", "gpt", "m1"), "the organization-wide name goes through no team")
+	require.Equal(t, []string{"acme/other"}, service.ListedModelNameStrings(listed(admin, "", "other", "m2")))
 
-	require.Equal(t, []string{"acme/rd/gpt"}, service.ListedModelNames(member, "t-rd", "acme", "gpt", "m1", rbac.ModelKindLLM),
-		"a bound token sees its team only")
-	require.Equal(t, []string{"acme/legal/other"}, service.ListedModelNames(admin, "t-legal", "acme", "other", "m2", rbac.ModelKindLLM),
+	require.Equal(t, []service.ListedModelName{
+		{Name: model.ModelName{Org: "acme", Team: "rd", Local: "gpt"}, Team: rdRef},
+	}, listed(member, "t-rd", "gpt", "m1"), "a bound token sees its team only")
+	require.Equal(t, []string{"acme/legal/other"}, service.ListedModelNameStrings(listed(admin, "t-legal", "other", "m2")),
 		"a bound token with the organization-wide access names every model through its team")
-	require.Empty(t, service.ListedModelNames(member, "t-gone", "acme", "gpt", "m1", rbac.ModelKindLLM))
+	require.Empty(t, listed(member, "t-gone", "gpt", "m1"))
+
+	slashed := rbac.TeamAccess{TeamID: "t-legal", Slug: "legal", Grants: []rbac.ModelGrant{{ModelID: "m3", Kind: rbac.ModelKindLLM}}}
+	both := rbac.NewPermissionSet([]string{string(rbac.PermModelUseOrg)}, []rbac.TeamAccess{slashed})
+	require.Equal(t, []service.ListedModelName{
+		{Name: model.ModelName{Org: "acme", Local: "meta/llama"}},
+		{Name: model.ModelName{Org: "acme", Team: "legal", Local: "meta/llama"}, Team: legalRef},
+	}, listed(both, "", "meta/llama", "m3"), "a local name with a slash stays whole, whatever the name reads like")
+	require.Equal(t, []string{"acme/meta/llama", "acme/legal/meta/llama"}, service.ListedModelNameStrings(listed(both, "", "meta/llama", "m3")))
 }

@@ -385,7 +385,7 @@ func (r *OrgModelRouter) ListModels(ctx context.Context) ([]genaiProxy.ModelInfo
 	bound := BoundTeamIDFromContext(ctx)
 	infos := make([]genaiProxy.ModelInfo, 0, len(models))
 	for _, m := range models {
-		for _, name := range service.ListedModelNames(perms, bound, org.Slug(), m.ProxyName(), string(m.ID()), rbac.ModelKindLLM) {
+		for _, name := range service.ListedModelNameStrings(service.ListedModelNames(perms, bound, org.Slug(), m.ProxyName(), string(m.ID()), rbac.ModelKindLLM)) {
 			infos = append(infos, genaiProxy.ModelInfo{ID: name, OwnedBy: "xolo"})
 		}
 	}

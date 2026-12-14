@@ -638,7 +638,7 @@ func (a *PipelineHookAdapter) ListModels(ctx context.Context) ([]genaiProxy.Mode
 			}
 			bound := BoundTeamIDFromContext(ctx)
 			for _, vm := range vms {
-				for _, name := range service.ListedModelNames(perms, bound, org.Slug(), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual) {
+				for _, name := range service.ListedModelNameStrings(service.ListedModelNames(perms, bound, org.Slug(), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual)) {
 					infos = append(infos, genaiProxy.ModelInfo{ID: name, OwnedBy: "xolo"})
 				}
 			}

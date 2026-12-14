@@ -247,7 +247,7 @@ func (h *Handler) loadCatalogModels(ctx context.Context, userID model.UserID, me
 				slog.ErrorContext(ctx, "could not list virtual models", slogx.Error(err), slog.String("orgID", string(m.OrgID())))
 			} else {
 				for _, vm := range vms {
-					names := service.ListedModelNames(perms, "", orgSlugOf(org), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual)
+					names := service.ListedModelNameStrings(service.ListedModelNames(perms, "", orgSlugOf(org), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual))
 					if len(names) == 0 {
 						continue
 					}
@@ -282,7 +282,7 @@ func (h *Handler) directCatalogModels(ctx context.Context, perms rbac.Permission
 
 	var models []component.CatalogModel
 	for _, llmModel := range llmModels {
-		names := service.ListedModelNames(perms, "", orgSlugOf(org), llmModel.ProxyName(), string(llmModel.ID()), rbac.ModelKindLLM)
+		names := service.ListedModelNameStrings(service.ListedModelNames(perms, "", orgSlugOf(org), llmModel.ProxyName(), string(llmModel.ID()), rbac.ModelKindLLM))
 		if len(names) == 0 {
 			continue
 		}
