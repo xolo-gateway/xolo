@@ -971,7 +971,7 @@
   "org.enrollment.form.kind.claim": "Claim OIDC",
   "org.enrollment.form.kind_help": "Un domaine ne vaut que pour un e-mail que le fournisseur d'identité affirme vérifié. Un claim ne vaut que pour un fournisseur qui prouve son émetteur.",
   "org.enrollment.form.claim": "Nom du claim",
-  "org.enrollment.form.claim_help": "Seulement pour une condition sur un claim.",
+  "org.enrollment.form.claim_help": "Seulement pour une condition sur un claim. Une personne déjà connectée à l'interface web n'y est comparée qu'à sa prochaine connexion.",
   "org.enrollment.form.value": "Domaine ou valeur du claim",
   "org.enrollment.form.role": "Rôle",
   "org.enrollment.form.enabled": "Activée",
