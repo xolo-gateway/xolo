@@ -114,6 +114,11 @@ func (p *Plugin) PreRequest(_ context.Context, in *proto.PreRequestInput) (*prot
 	if outputsRaw, ok := resultVal["outputs"].(map[string]interface{}); ok && len(outputsRaw) > 0 {
 		filtered := make(map[string]interface{}, len(cfg.Outputs))
 		for _, def := range cfg.Outputs {
+			// The host feeds a request output: the request entering the node,
+			// with the messages the script returned.
+			if def.PortType == "request" {
+				continue
+			}
 			if v, exists := outputsRaw[def.Name]; exists {
 				filtered[def.Name] = v
 			}
@@ -179,7 +184,7 @@ const configSchemaJSON = `{
         "type": "object",
         "properties": {
           "name":     { "type": "string" },
-          "portType": { "type": "string", "enum": ["number","string","boolean"] }
+          "portType": { "type": "string", "enum": ["number","string","boolean","request"] }
         }
       }
     }
