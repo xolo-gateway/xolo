@@ -204,6 +204,7 @@ func TestWebUIEnrollmentApprovalAndNotices(t *testing.T) {
 		page := do(platformAdmin, http.MethodGet, "/admin/enrollment-rules", nil)
 		require.Equal(t, http.StatusOK, page.Code)
 		require.Contains(t, page.Body.String(), "/admin/enrollment-rules/"+string(f.org.ID())+"/"+string(rule.ID())+"/approve")
+		require.Regexp(t, `>\s*Utilisateur\s*</td>`, page.Body.String(), "the approval page names the role the rule grants")
 		w = do(platformAdmin, http.MethodPost, "/admin/enrollment-rules/"+string(f.org.ID())+"/"+string(rule.ID())+"/approve", nil)
 		require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
 		rule, err = f.service.GetRule(ctx, f.org.ID(), rule.ID())

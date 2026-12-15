@@ -28,7 +28,7 @@ Une règle s'applique aussi aux jetons OIDC présentés directement à l'API : u
 
 Une règle créée par un administrateur d'organisation reste **en attente d'approbation** et ne s'applique pas. Un administrateur de la plateforme vérifie que le domaine ou le claim appartient bien à l'organisation, puis l'approuve depuis **Approbation des inscriptions** dans la console de la plateforme (`/admin/enrollment-rules`) ou depuis la page des règles de l'organisation.
 
-Modifier la condition d'une règle approuvée (type, nom du claim, domaine ou valeur) la remet en attente. Changer son nom, son rôle ou l'activer ne demande pas de nouvelle approbation. Une règle créée ou modifiée par un administrateur de la plateforme est approuvée d'emblée, de même qu'une règle écrite par l'API de provisioning, sauf si celle-ci envoie `"approved": false`.
+Modifier la condition d'une règle approuvée (type, nom du claim, domaine ou valeur) ou son rôle la remet en attente : l'approbation couvre les personnes que la règle inscrit et le rôle qu'elle donne. Changer son nom ou l'activer ne demande pas de nouvelle approbation. Une règle créée ou modifiée par un administrateur de la plateforme est approuvée d'emblée, de même qu'une règle écrite par l'API de provisioning, sauf si celle-ci envoie `"approved": false`.
 
 Sans cette approbation, un administrateur d'organisation pourrait faire entrer dans son organisation les comptes d'une autre entreprise ou de tout le fournisseur d'identité, et exposer leurs données sans base légale.
 

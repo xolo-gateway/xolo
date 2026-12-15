@@ -28,7 +28,7 @@ Una regla también se aplica a los tokens OIDC presentados directamente a la API
 
 Una regla creada por un administrador de organización queda **pendiente de aprobación** y no se aplica. Un administrador de la plataforma comprueba que el dominio o el claim pertenecen a la organización y la aprueba desde **Aprobación de inscripciones** en la consola de la plataforma (`/admin/enrollment-rules`) o desde la página de reglas de la organización.
 
-Cambiar la condición de una regla aprobada (tipo, nombre del claim, dominio o valor) la devuelve a pendiente. Cambiar su nombre o su rol, o activarla, no requiere una nueva aprobación. Una regla creada o modificada por un administrador de la plataforma queda aprobada de inmediato, al igual que una regla escrita por la API de provisioning, salvo que esta envíe `"approved": false`.
+Cambiar la condición de una regla aprobada (tipo, nombre del claim, dominio o valor) o su rol la devuelve a pendiente: la aprobación cubre a quién inscribe la regla y el rol que otorga. Cambiar su nombre, o activarla, no requiere una nueva aprobación. Una regla creada o modificada por un administrador de la plataforma queda aprobada de inmediato, al igual que una regla escrita por la API de provisioning, salvo que esta envíe `"approved": false`.
 
 Sin esta aprobación, un administrador de organización podría incorporar a su organización las cuentas de otra empresa o de todo el proveedor de identidad, y exponer sus datos sin base legal.
 
