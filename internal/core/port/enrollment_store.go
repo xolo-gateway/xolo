@@ -36,6 +36,9 @@ type EnrollmentStore interface {
 	// ListEnrollmentNotices returns the memberships of a user that rules
 	// created and that still exist, newest first.
 	ListEnrollmentNotices(ctx context.Context, userID model.UserID) ([]model.EnrollmentNotice, error)
+	// HasUnacknowledgedEnrollment tells whether one of those memberships
+	// was not acknowledged yet.
+	HasUnacknowledgedEnrollment(ctx context.Context, userID model.UserID) (bool, error)
 	// AcknowledgeEnrollments records that the user was told of every
 	// membership rules created for them.
 	AcknowledgeEnrollments(ctx context.Context, userID model.UserID) error

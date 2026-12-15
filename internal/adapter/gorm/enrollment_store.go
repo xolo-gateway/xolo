@@ -201,6 +201,18 @@ func (s *Store) ListEnrollmentNotices(ctx context.Context, userID model.UserID) 
 	return notices, nil
 }
 
+// HasUnacknowledgedEnrollment implements port.EnrollmentStore.
+func (s *Store) HasUnacknowledgedEnrollment(ctx context.Context, userID model.UserID) (bool, error) {
+	var found []int
+	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {
+		return errors.WithStack(db.Model(&EnrollmentApplication{}).Select("1").
+			Joins("JOIN memberships ON memberships.id = enrollment_applications.membership_id AND memberships.user_id = enrollment_applications.user_id").
+			Where("enrollment_applications.user_id = ? AND enrollment_applications.acknowledged_at IS NULL", string(userID)).
+			Limit(1).Scan(&found).Error)
+	})
+	return len(found) > 0, err
+}
+
 // AcknowledgeEnrollments implements port.EnrollmentStore.
 func (s *Store) AcknowledgeEnrollments(ctx context.Context, userID model.UserID) error {
 	return s.withRetry(ctx, true, func(ctx context.Context, db *gorm.DB) error {
