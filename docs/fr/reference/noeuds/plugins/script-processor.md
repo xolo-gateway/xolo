@@ -6,7 +6,7 @@
 
 ## Ports
 
-Les ports d'entrée et de sortie se déclarent dans la configuration, un nom et un type chacun. Les entrées acceptent aussi `request` et `response`.
+Les ports d'entrée et de sortie se déclarent dans la configuration, un nom et un type chacun. Les entrées acceptent aussi `request` et `response`, les sorties `request`.
 
 ## Configuration
 
@@ -20,6 +20,8 @@ Ce plugin ouvre son propre écran de configuration dans le panneau de droite.
 
 ## En pratique
 
-Le script reçoit `ctx.inputs`, `ctx.request` et `ctx.headers`, renvoie `{ outputs: {...} }` et peut réécrire les messages en renvoyant aussi `messages`. Il sert de recours pour tout ce que les nœuds déclaratifs ne couvrent pas. Un script qu'un `compare` et un `select` pourraient remplacer mérite d'être remplacé.
+Le script reçoit `ctx.inputs`, `ctx.request` et `ctx.headers`, renvoie `{ outputs: {...} }` et peut réécrire les messages en renvoyant aussi `messages`. Un script qui réécrit les messages doit déclarer une sortie de type `request`, reliée au nœud suivant sur le chemin du modèle. Xolo alimente lui-même cette sortie avec la requête reçue et les messages renvoyés. Le script n'a rien à mettre dans `outputs` pour elle. Sans cette liaison, la requête est refusée.
+
+Ce nœud sert de recours pour tout ce que les nœuds déclaratifs ne couvrent pas. Un script qu'un `compare` et un `select` pourraient remplacer mérite d'être remplacé.
 
 `ctx.headers` contient les en-têtes de la requête que l'instance autorise (`XOLO_PLUGINS_HEADER_ALLOWLIST`), sous leur nom canonique : `ctx.headers["X-Xolo-Project"]`. Un en-tête absent ou non autorisé vaut `undefined`. Sans liste d'autorisation, `ctx.headers` est vide.

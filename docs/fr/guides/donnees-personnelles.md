@@ -141,7 +141,7 @@ La seconde est la plus importante : un serveur qui n'a pas pu télécharger son 
 
 - **Le modèle doit savoir recopier les jetons.** Voir l'étape 7 : un modèle qui les reformule rend une réponse où les personnes ne sont plus nommées.
 - **La réponse n'est plus streamée.** Dès que le plugin a remplacé quelque chose, Xolo attend la fin de la réponse pour y restituer les valeurs avant de la renvoyer. Le client reçoit la réponse d'un bloc.
-- **Un nœud qui appelle un modèle doit lire les messages pseudonymisés.** Un `llm-classifier` branché sur `generator.request` enverrait les noms en clair au modèle qu'il interroge. Branchez-le sur la sortie `request` du `pseudonymizer`.
+- **Un nœud qui appelle un modèle doit lire les messages pseudonymisés.** Un `llm-classifier` branché sur `generator.request` enverrait les noms en clair au modèle qu'il interroge. Branchez-le sur la sortie `request` du `pseudonymizer`. Xolo accepte l'autre branchement, car le modèle interrogé peut être hébergé chez vous, mais il écrit un avertissement dans ses journaux à chaque requête.
 - **Aucune correspondance n'est conservée au-delà de la requête.** Xolo n'écrit les valeurs d'origine nulle part. Elles ne figurent que dans les messages du client, qu'il renvoie à chaque tour.
 
 ## Pour aller plus loin
