@@ -71,7 +71,7 @@ Requests with no team are common: the builtin **Member** role grants the organiz
 When the organization budget uses the **split** distribution, the envelopes of its teams are reserved:
 
 - on save, the team envelopes, the members' out-of-team budgets and the budgets of the applications bound to no team add up to at most the organization budget. A member's personal budget, which also covers their spending in teams, takes no share: it is only capped by the organization budget;
-- on each request with no team, Xolo compares the organization's out-of-team spending with the remainder, that is the organization budget minus its team envelopes. Once the remainder is reached, requests with no team get a `429`, and the teams keep spending their envelopes.
+- on each request with no team, Xolo compares the organization's out-of-team spending with the remainder, that is the organization budget minus its team envelopes. Once the remainder is reached, requests with no team get a `429`, and the teams keep spending their envelopes. A member without an out-of-team budget, in an organization that does not share its budget, has no other out-of-team limit than this remainder, common to all.
 
 **Example**: an organization at €1,000/month, two teams at €400. The remainder is €200. Once €200 is spent outside the teams, members must go through a team, and each team can still spend its €400.
 

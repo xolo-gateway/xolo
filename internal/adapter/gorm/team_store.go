@@ -485,12 +485,10 @@ func (s *Store) RemoveTeamMember(ctx context.Context, id model.TeamID, membershi
 }
 
 // deleteTeamMembershipsWithin removes the team memberships of the selected
-// organization memberships, with their team roles and budgets, and the
-// budgets of the members inside their organization.
+// organization memberships, with their team roles and budgets. The budgets of
+// the members inside their organization are their callers' to remove: a
+// purge reads their identifiers once the team memberships are gone.
 func deleteTeamMembershipsWithin(db *gorm.DB, membershipIDs *gorm.DB) error {
-	if err := deleteMemberQuotasWithin(db, membershipIDs); err != nil {
-		return err
-	}
 	var rows []struct {
 		TeamID string
 		UserID string

@@ -235,6 +235,11 @@ func (s *Store) RemoveMember(ctx context.Context, id model.MembershipID) error {
 		if err := deleteTeamMembershipsWithin(db, db.Model(&Membership{}).Select("id").Where("id = ?", string(id))); err != nil {
 			return err
 		}
+		// Its budgets inside the organization go with the membership; the
+		// recorder tracks them (trackMemberQuotas).
+		if err := deleteMemberQuotasWithin(db, db.Model(&Membership{}).Select("id").Where("id = ?", string(id))); err != nil {
+			return err
+		}
 
 		result := db.Delete(&Membership{}, "id = ?", string(id))
 		if result.Error != nil {

@@ -71,7 +71,7 @@ Les requêtes sans équipe sont courantes : le rôle intégré **Membre** donne 
 Quand le budget de l'organisation est en répartition **partagée**, les enveloppes de ses équipes lui sont réservées :
 
 - à l'enregistrement, les enveloppes des équipes, les budgets hors équipe des membres et les budgets des applications rattachées à aucune équipe totalisent au plus le budget de l'organisation. Un budget personnel de membre, qui couvre aussi ses dépenses dans les équipes, ne prend pas de part : il est seulement plafonné par le budget de l'organisation ;
-- à chaque requête sans équipe, Xolo compare les dépenses hors équipe de l'organisation au reliquat, c'est-à-dire au budget de l'organisation moins les enveloppes de ses équipes. Une fois le reliquat atteint, les requêtes sans équipe reçoivent un `429`, et les équipes continuent de dépenser leur enveloppe.
+- à chaque requête sans équipe, Xolo compare les dépenses hors équipe de l'organisation au reliquat, c'est-à-dire au budget de l'organisation moins les enveloppes de ses équipes. Une fois le reliquat atteint, les requêtes sans équipe reçoivent un `429`, et les équipes continuent de dépenser leur enveloppe. Un membre sans budget hors équipe, dans une organisation qui ne partage pas son budget, n'a pas d'autre limite hors équipe que ce reliquat, commun à tous.
 
 **Exemple** : une organisation à 1 000 €/mois, deux équipes à 400 €. Le reliquat est de 200 €. Une fois 200 € dépensés hors équipe, les membres doivent passer par une équipe, et chaque équipe peut encore dépenser ses 400 €.
 

@@ -405,6 +405,14 @@ func TestPurgeMemberDetachesTeams(t *testing.T) {
 			Scope: model.QuotaScopeTeamMember, ScopeID: model.TeamMemberScopeID(model.TeamID(f.team), f.user), Currency: "EUR", MonthlyBudget: ptrTo(int64(100)),
 		})
 		require.NoError(t, err)
+		// Its out-of-team budget hangs from the member, not from the team:
+		// the purge retires it with the member's other resources.
+		outOfTeam := uuid.NewString()
+		_, err = svc.PutQuota(ctx, testTenantID, outOfTeam, noCondition, model.QuotaSettings{
+			Scope: model.QuotaScopeOrgMember, ScopeID: model.OrgMemberScopeID(fixture.org, f.user), Currency: "EUR", MonthlyBudget: ptrTo(int64(50)),
+		})
+		require.NoError(t, err)
+		require.Equal(t, int64(1), countRows(t, db, "provisioning_projections", "family = ? AND resource_key = ?", string(model.FamilyQuota), outOfTeam))
 		require.Equal(t, int64(1), countRows(t, db, "team_members", "team_id = ?", f.team))
 		require.Equal(t, int64(1), countRows(t, db, "team_member_roles", "team_id = ?", f.team))
 		store := lifecycleStore(t, db)
@@ -418,6 +426,9 @@ func TestPurgeMemberDetachesTeams(t *testing.T) {
 		require.Zero(t, countRows(t, db, "team_members", "team_id = ?", f.team))
 		require.Zero(t, countRows(t, db, "team_member_roles", "team_id = ?", f.team))
 		require.False(t, exists(t, db, "quota", budget), "the member budget leaves with it")
+		require.False(t, exists(t, db, "quota", outOfTeam), "the out-of-team budget leaves with it")
+		require.Zero(t, countRows(t, db, "provisioning_projections", "family = ? AND resource_key = ?", string(model.FamilyQuota), outOfTeam),
+			"no projection of the out-of-team budget survives the member")
 
 		item, err := svc.GetCommon(ctx, businessScopes(fixture, f)[f.team], f.team)
 		require.NoError(t, err)

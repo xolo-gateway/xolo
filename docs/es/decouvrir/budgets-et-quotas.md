@@ -71,7 +71,7 @@ Las solicitudes sin equipo son habituales: el rol integrado **Miembro** da acces
 Cuando el presupuesto de la organización usa el reparto **Partagée** (Repartida), las asignaciones de sus equipos quedan reservadas:
 
 - al guardar, las asignaciones de los equipos, los presupuestos fuera de equipo de los miembros y los presupuestos de las aplicaciones sin equipo suman como máximo el presupuesto de la organización. El presupuesto personal de un miembro, que cubre también su gasto en los equipos, no ocupa parte: solo queda limitado por el presupuesto de la organización;
-- en cada solicitud sin equipo, Xolo compara el gasto fuera de equipo de la organización con el remanente, es decir, el presupuesto de la organización menos las asignaciones de sus equipos. Una vez alcanzado el remanente, las solicitudes sin equipo reciben un `429`, y los equipos siguen gastando su asignación.
+- en cada solicitud sin equipo, Xolo compara el gasto fuera de equipo de la organización con el remanente, es decir, el presupuesto de la organización menos las asignaciones de sus equipos. Una vez alcanzado el remanente, las solicitudes sin equipo reciben un `429`, y los equipos siguen gastando su asignación. Un miembro sin presupuesto fuera de equipo, en una organización que no reparte su presupuesto, no tiene otro límite fuera de equipo que ese remanente, común a todos.
 
 **Ejemplo**: una organización con 1000 €/mes y dos equipos a 400 €. El remanente es de 200 €. Una vez gastados 200 € fuera de los equipos, los miembros deben pasar por un equipo, y cada equipo puede seguir gastando sus 400 €.
 
