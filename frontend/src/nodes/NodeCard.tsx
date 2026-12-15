@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { useNodeId } from '@xyflow/react'
+import { useEffect, type ReactNode } from 'react'
+import { useNodeId, useUpdateNodeInternals } from '@xyflow/react'
 import type { PipelineNodeType } from '../types'
 import { KIND_LABEL, NodeKindIcon } from './kind'
 import { InputPortRow, OutputPortRow } from './PortRow'
@@ -40,6 +40,16 @@ export function NodeCard({ kind, title, subtitle, inputs = [], outputs = [], chi
   const requestOverlay = useOverlay()
   const overlay = kind === 'sink' ? null : requestOverlay
   const nodeId = useNodeId()
+
+  // React Flow measures the handles again only when the node changes size. A
+  // port added on a row that already exists, or renamed, leaves the size alone:
+  // without this, no edge can attach to it until the page is reloaded.
+  const updateNodeInternals = useUpdateNodeInternals()
+  const portNames = JSON.stringify([inputs.map(p => p.name), outputs.map(p => p.name)])
+  useEffect(() => {
+    if (nodeId) updateNodeInternals(nodeId)
+  }, [nodeId, portNames, updateNodeInternals])
+
   const ran = overlay && nodeId ? overlay.nodes[nodeId] : undefined
   // A truncated trace dropped spans: an absent node may have run.
   const overlayClass = overlay
