@@ -103,6 +103,28 @@ func TestMessagesRoute_ClientSystemPromptSurvivesARewritingNode(t *testing.T) {
 	}
 }
 
+// A script reads the client's system prompt among the messages: adding one to
+// them and returning the lot keeps it.
+func TestMessagesRoute_ClientSystemPromptSurvivesAScript(t *testing.T) {
+	before := len(env.provider.Requests())
+
+	res := messagesRequest(t, tokenAlice, vmScriptAlone, "Tu réponds en français.", []map[string]any{
+		{"role": "user", "content": "Bonjour."},
+	})
+	if res.Status != 200 {
+		t.Fatalf("status = %d, body = %s", res.Status, res.Body)
+	}
+	upstream := env.provider.RequestsSince(before)
+	if len(upstream) != 1 {
+		t.Fatalf("upstream calls = %d, want 1", len(upstream))
+	}
+	for _, want := range []string{"Tu réponds en français.", "Bonjour.", "ajout du script"} {
+		if !strings.Contains(upstream[0].Raw, want) {
+			t.Errorf("%q never reached the provider.\nsent: %s", want, upstream[0].Raw)
+		}
+	}
+}
+
 // The control: same route, same shape, a model with no node rewriting anything.
 func TestMessagesRoute_ClientSystemPromptWithoutARewritingNode(t *testing.T) {
 	before := len(env.provider.Requests())

@@ -23,7 +23,8 @@ const runnerScript = `proc := import("process"); result = proc(ctx)`
 //
 //	{ outputs: {portName: value, ...}, messages: [...] }
 //
-// ctx.request contains the full LLM request body.
+// ctx.request contains the full LLM request body, its messages being those
+// entering the node: they include the system prompt of the Messages route.
 // ctx.inputs contains the connected input port values.
 // ctx.headers contains the incoming request headers the instance allows
 // plugins to read (XOLO_PLUGINS_HEADER_ALLOWLIST), keyed by their canonical
@@ -64,6 +65,15 @@ func (p *Plugin) PreRequest(_ context.Context, in *proto.PreRequestInput) (*prot
 		if err := json.Unmarshal([]byte(in.GetModel()), &requestMap); err != nil {
 			// If the request body can't be parsed, provide an empty map.
 			requestMap = make(map[string]interface{})
+		}
+	}
+	// The messages entering the node may differ from those of the body: on the
+	// Messages route the host folds the top-level system prompt into them. A
+	// script returning the body's own would drop that prompt.
+	if in.GetMessagesJson() != "" {
+		var messages []interface{}
+		if err := json.Unmarshal([]byte(in.GetMessagesJson()), &messages); err == nil {
+			requestMap["messages"] = messages
 		}
 	}
 

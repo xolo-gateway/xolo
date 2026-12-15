@@ -93,6 +93,7 @@ const (
 	vmHeaders      = "acme/e2e-headers"         // script-processor reading the allowed request headers → trace
 	vmBadMessages  = "acme/e2e-bad-messages"    // script-processor returning messages the proxy cannot convert
 	vmRewrite      = "acme/e2e-script-rewrite"  // system-prompt → script-processor rewriting the messages → model
+	vmScriptAlone  = "acme/e2e-script-alone"    // script-processor rewriting the client's messages → model
 	vmBadClaude    = "acme/e2e-bad-claude"      // the same, anthropic upstream
 )
 
@@ -732,6 +733,19 @@ func virtualModelGraphs() map[string]*graph {
 			sink("out").
 			edge("gen.request", "sys.request").
 			edge("sys.request", "script.request").
+			edge("script.request", "llm.request").
+			edge("llm.response", "out.response"),
+
+		vmScriptAlone: newGraph().
+			generator("gen").
+			plugin("script", "script-processor", string(mustJSON(map[string]any{
+				"script":  `export func(ctx) { return { messages: ctx.request["messages"] + [{role: "user", content: "ajout du script"}] } }`,
+				"inputs":  []map[string]string{{"name": "request", "portType": "request"}},
+				"outputs": []map[string]string{{"name": "request", "portType": "request"}},
+			}))).
+			modelNode("llm", modelFast).
+			sink("out").
+			edge("gen.request", "script.request").
 			edge("script.request", "llm.request").
 			edge("llm.response", "out.response"),
 
