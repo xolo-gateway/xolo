@@ -144,8 +144,8 @@ func TestPipeline_PreRequestCarriesBodyOnce(t *testing.T) {
 }
 
 // TestPipeline_PreRequestCarriesRewrittenMessages asserts that messages
-// rewritten by an upstream node do travel, once, in MessagesJson, and that an
-// input port fed with them is left out of InputsJson.
+// rewritten by an upstream node travel once, in the body the host rewrote with
+// them, and that an input port fed with them is left out of InputsJson.
 func TestPipeline_PreRequestCarriesRewrittenMessages(t *testing.T) {
 	body := `{"model":"m","messages":[{"role":"user","content":"hello"}]}`
 	rewritten := `[{"role":"user","content":"bonjour"}]`
@@ -194,8 +194,11 @@ func TestPipeline_PreRequestCarriesRewrittenMessages(t *testing.T) {
 		t.Fatal("PreRequest was not called")
 	}
 
-	if got := captured.GetMessagesJson(); got != rewritten {
-		t.Errorf("MessagesJson = %q, want the rewritten messages %q", got, rewritten)
+	if got := captured.GetMessagesJson(); got != "" {
+		t.Errorf("MessagesJson = %q, want empty: the messages are those of the rewritten body", got)
+	}
+	if got := pluginsdk.PreRequestMessages(captured); got != rewritten {
+		t.Errorf("PreRequestMessages = %q, want the rewritten messages %q", got, rewritten)
 	}
 	if got := captured.GetInputsJson(); got != "{}" {
 		t.Errorf("InputsJson = %q, want {}: the messages_json port only repeats MessagesJson", got)

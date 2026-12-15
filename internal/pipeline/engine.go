@@ -33,10 +33,10 @@ type ForwardExecution struct {
 	ResolvedModelID model.LLMModelID
 	// ExecutedNodes is the ordered list of nodes that ran (for backward pass).
 	ExecutedNodes []ExecutedNode
-	// FinalMessagesJSON is the messages array as it stood after all executed
-	// nodes ran, taking into account any "messages_json" output value
-	// produced by plugin nodes (e.g. modified_messages_json). It defaults to
-	// ec.MessagesJSON when no node modified the messages.
+	// FinalMessagesJSON is the messages array the model receives: the one
+	// entering the terminal node through its request port, as rewritten by the
+	// nested pipeline when that node ran one. It is ec.MessagesJSON when no
+	// node modified the messages.
 	FinalMessagesJSON string
 	// Tools is the aggregated list of llm.Tool contributed by executed nodes
 	// (e.g. TOOL_PROVIDER plugins). Informational: ResolvedClient is already
@@ -80,7 +80,8 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 	var tools []llm.Tool
 	toolNodes := map[string]string{}
 	var decorators []func(llm.Client) llm.Client
-	currentMessagesJSON := ec.MessagesJSON
+	flow := newRequestFlow(graph, ec)
+	flow.warnRawClassifiers(ctx, ec.Graph)
 
 	// Seed the generator node's output.
 	for _, node := range graph.Nodes {
@@ -101,12 +102,11 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 		}
 
 		inputs := vc.ResolveInputs(graph, node.ID)
-		// Expose the messages as they stand entering this node (after any
-		// upstream modification) so nodes that recurse into nested pipelines
-		// (model nodes resolving a virtual model / middleware chain) seed the
-		// child with the already-modified messages rather than the originals.
+		// The node works on the request its edge brings, which also seeds the
+		// nested pipeline a model node may run.
+		request := flow.enter(*node, inputs)
 		nodeEC := ec
-		nodeEC.MessagesJSON = currentMessagesJSON
+		nodeEC.BodyJSON, nodeEC.MessagesJSON, nodeEC.BodyMessagesJSON = request.body, request.messages, request.bodyMessages
 		// The node's span encloses whatever it runs, a nested pipeline
 		// included: its nodes open under it.
 		nodeCtx, span := StartSpan(ctx, model.TraceSpanPipelineNode, nodeSpanName(*node), nodeSpanAttributes(*node, "forward", ec.Graph))
@@ -133,9 +133,7 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 			vc.Set(node.ID, port, val)
 		}
 
-		if msgs, ok := result.OutputValues["messages_json"].(string); ok && msgs != "" {
-			currentMessagesJSON = msgs
-		}
+		flow.leave(node.ID, request, inputs, result.OutputValues)
 
 		for _, tool := range result.Tools {
 			if err := addTool(toolNodes, tool.Name(), node.ID); err != nil {
@@ -158,6 +156,9 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 			if id := pendingBlockNode(graph, order[i+1:]); id != "" {
 				return nil, errors.Errorf("block node %s depends on the model output and would never run; feed its condition from nodes upstream of the model", id)
 			}
+			if err := flow.checkModelInput(node.ID, request); err != nil {
+				return nil, err
+			}
 			resolvedClient := result.ResolvedClient
 			for _, decorate := range decorators {
 				resolvedClient = decorate(resolvedClient)
@@ -167,7 +168,7 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 				ResolvedModel:     result.ResolvedModel,
 				ResolvedModelID:   result.ResolvedModelID,
 				ExecutedNodes:     executed,
-				FinalMessagesJSON: currentMessagesJSON,
+				FinalMessagesJSON: flow.emitted[node.ID].messages,
 				Tools:             tools,
 				ModelOutcome:      result.ModelOutcome,
 				ModelSpan:         modelSpanOf(result, span),

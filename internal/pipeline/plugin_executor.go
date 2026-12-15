@@ -222,14 +222,13 @@ func (e *PluginExecutor) forwardPreRequest(
 		messagesJSON = ec.MessagesJSON
 	}
 
-	body, bodyMessages := ec.nodeBody(inputs)
 	in := &proto.PreRequestInput{
 		Ctx:          reqCtx,
-		Model:        body,
-		MessagesJson: sentMessagesJSON(messagesJSON, bodyMessages),
+		Model:        ec.BodyJSON,
+		MessagesJson: sentMessagesJSON(messagesJSON, ec.BodyMessagesJSON),
 		Quota:        ec.quotaInfo(ctx),
 	}
-	in.InputsJson, in.RequestInputPorts, in.MessagesInputPorts = splitInputs(inputs, body, messagesJSON)
+	in.InputsJson, in.RequestInputPorts, in.MessagesInputPorts = splitInputs(inputs, ec.BodyJSON, messagesJSON)
 
 	out, err := client.PreRequest(ctx, in)
 	if err != nil {
@@ -270,15 +269,14 @@ func (e *PluginExecutor) forwardResolveModel(
 		messagesJSON = ec.MessagesJSON
 	}
 
-	body, bodyMessages := ec.nodeBody(inputs)
 	out, err := client.ResolveModel(ctx, &proto.ResolveModelInput{
 		Ctx:             reqCtx,
 		RequestedModel:  modelFromInputs(inputs),
 		AvailableModels: ec.ProtoModels,
-		MessagesJson:    sentMessagesJSON(messagesJSON, bodyMessages),
+		MessagesJson:    sentMessagesJSON(messagesJSON, ec.BodyMessagesJSON),
 		VirtualModels:   ec.ProtoVMs,
 		Quota:           ec.quotaInfo(ctx),
-		BodyJson:        body,
+		BodyJson:        ec.BodyJSON,
 	})
 	if err != nil {
 		return nil, errors.Wrap(err, "plugin ResolveModel failed")

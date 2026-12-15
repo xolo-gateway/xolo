@@ -39,11 +39,6 @@ func NewModelExecutor(resolver ModelResolver, virtualModelStore port.VirtualMode
 }
 
 func (e *ModelExecutor) Forward(ctx context.Context, node model.PipelineNode, inputs map[string]interface{}, ec ExecutionContext) (*ForwardResult, error) {
-	// A nested pipeline (virtual model, middleware) starts from the body
-	// entering this node: its plugins must not see the original body once an
-	// upstream node, a pseudonymizer for instance, rewrote it.
-	ec.BodyJSON, ec.BodyMessagesJSON = ec.nodeBody(inputs)
-
 	// Passthrough model node (used by Middleware pipelines): instead of a fixed
 	// model, it wraps the next pending middleware in the chain, or — when the
 	// chain is exhausted — resolves the model the caller actually requested.
@@ -200,7 +195,7 @@ func (e *ModelExecutor) Backward(ctx context.Context, in BackwardInput) (*Backwa
 // resolved its client by recursing into a nested pipeline (virtual model or
 // middleware chain). Beyond the resolved client, it propagates the nested run's
 // message modifications (via the "messages_json" output, so the parent engine
-// picks them up as the running messages) and its executed nodes (so their
+// hands them to the model) and its executed nodes (so their
 // backward/post-response pass runs as part of the parent execution), and the
 // names of the tools it exposes (so the parent refuses a name both expose).
 // Without the messages, message-modifying plugins (e.g. pseudonymization)

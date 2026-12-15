@@ -92,6 +92,7 @@ const (
 	vmTraceCond    = "acme/e2e-trace-condition" // two traces, one whose condition holds and one whose condition does not
 	vmHeaders      = "acme/e2e-headers"         // script-processor reading the allowed request headers → trace
 	vmBadMessages  = "acme/e2e-bad-messages"    // script-processor returning messages the proxy cannot convert
+	vmRewrite      = "acme/e2e-script-rewrite"  // system-prompt → script-processor rewriting the messages → model
 	vmBadClaude    = "acme/e2e-bad-claude"      // the same, anthropic upstream
 )
 
@@ -433,13 +434,14 @@ func badMessagesMiddleware() *gormadapter.Middleware {
 	g := newGraph().
 		generator("gen").
 		plugin("script", "script-processor", string(mustJSON(map[string]any{
-			"script": badMessagesScript,
-			"inputs": []map[string]string{{"name": "request", "portType": "request"}},
+			"script":  badMessagesScript,
+			"inputs":  []map[string]string{{"name": "request", "portType": "request"}},
+			"outputs": []map[string]string{{"name": "request", "portType": "request"}},
 		}))).
 		node("llm", model.NodeTypeModel, model.ModelNodeData{Passthrough: true}).
 		sink("out").
 		edge("gen.request", "script.request").
-		edge("gen.request", "llm.request").
+		edge("script.request", "llm.request").
 		edge("llm.response", "out.response")
 	now := time.Now()
 	return &gormadapter.Middleware{
@@ -707,25 +709,43 @@ func virtualModelGraphs() map[string]*graph {
 		vmBadMessages: newGraph().
 			generator("gen").
 			plugin("script", "script-processor", string(mustJSON(map[string]any{
-				"script": badMessagesScript,
-				"inputs": []map[string]string{{"name": "request", "portType": "request"}},
+				"script":  badMessagesScript,
+				"inputs":  []map[string]string{{"name": "request", "portType": "request"}},
+				"outputs": []map[string]string{{"name": "request", "portType": "request"}},
 			}))).
 			modelNode("llm", modelFast).
 			sink("out").
 			edge("gen.request", "script.request").
-			edge("gen.request", "llm.request").
+			edge("script.request", "llm.request").
+			edge("llm.response", "out.response"),
+
+		// A script rewriting what the node before it rewrote.
+		vmRewrite: newGraph().
+			generator("gen").
+			plugin("sys", "system-prompt", `{"system_prompt":"Tu es l'assistant e2e."}`).
+			plugin("script", "script-processor", string(mustJSON(map[string]any{
+				"script":  `export func(ctx) { return { messages: ctx.request["messages"] + [{role: "user", content: "ajout du script"}] } }`,
+				"inputs":  []map[string]string{{"name": "request", "portType": "request"}},
+				"outputs": []map[string]string{{"name": "request", "portType": "request"}},
+			}))).
+			modelNode("llm", modelFast).
+			sink("out").
+			edge("gen.request", "sys.request").
+			edge("sys.request", "script.request").
+			edge("script.request", "llm.request").
 			edge("llm.response", "out.response"),
 
 		vmBadClaude: newGraph().
 			generator("gen").
 			plugin("script", "script-processor", string(mustJSON(map[string]any{
-				"script": badMessagesScript,
-				"inputs": []map[string]string{{"name": "request", "portType": "request"}},
+				"script":  badMessagesScript,
+				"inputs":  []map[string]string{{"name": "request", "portType": "request"}},
+				"outputs": []map[string]string{{"name": "request", "portType": "request"}},
 			}))).
 			modelNode("llm", modelClaudeDirect).
 			sink("out").
 			edge("gen.request", "script.request").
-			edge("gen.request", "llm.request").
+			edge("script.request", "llm.request").
 			edge("llm.response", "out.response"),
 
 		// Analysis plugins feeding one trace: their outputs become event
