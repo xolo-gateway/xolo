@@ -136,7 +136,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 
 > **Note:** `Model` does **not** contain just the model name — it contains the entire raw request body as JSON. Parse it to access fields such as `model`, `temperature`, `max_tokens`, etc. Downstream of a node that rewrites the body, such as the pseudonymizer, it holds the rewritten body, never the original one.
 
-> **The `request` port carries the request.** A node reads the request its `request` edge brings, whatever the order in which the edges were drawn. The host feeds the `request` output: the request that entered the node, with `ModifiedMessagesJson` in place of its messages when the plugin returned it. A plugin has nothing to emit on that port; one that emits a rewritten body there has its messages reach the model the same way. Only the messages do: the other fields of the body are for the next nodes. A node that rewrites the messages without being on the request path of the model gets the request refused, with an error naming the node.
+> **The `request` port carries the request.** A node reads the request its `request` edge brings, whatever the order in which the edges were drawn. The host feeds the `request` output: the request that entered the node, with `ModifiedMessagesJson` in place of its messages when the plugin returned it. A plugin has nothing to emit on that port; one that emits a rewritten body there has its messages reach the model the same way. Only the messages do, along with a top-level `system` prompt the plugin added or changed: the other fields of the body are for the next nodes. Returning the messages as received is not a rewrite. A node that rewrites the messages without being on the request path of the model gets the request refused, with an error naming the node.
 
 > **Read the messages and inputs through the SDK.** The host sends the request body once per call: `MessagesJson` is left empty while the messages are those of the body, and an input port that only repeats the body or the messages is left out of `InputsJson`. Call `pluginsdk.PreRequestMessages(in)` for the messages and `pluginsdk.PreRequestInputs(in)` for the inputs; they restore what was left out. Reading the raw fields would see no messages and miss ports. Since protocol version 3.
 
@@ -785,7 +785,8 @@ The `script-processor` plugin executes a [Tengo](https://github.com/d5/tengo) sc
 
 ```tengo
 export func(ctx) {
-    // ctx.request — full LLM request body (parsed JSON map)
+    // ctx.request — full LLM request body (parsed JSON map); its messages start
+    //               with the system prompt on the Anthropic Messages route
     // ctx.inputs  — connected input port values by name
 
     model := ctx.inputs["model_leger"]

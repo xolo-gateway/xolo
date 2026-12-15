@@ -20,7 +20,9 @@ Ce plugin ouvre son propre écran de configuration dans le panneau de droite.
 
 ## En pratique
 
-Le script reçoit `ctx.inputs`, `ctx.request` et `ctx.headers`, renvoie `{ outputs: {...} }` et peut réécrire les messages en renvoyant aussi `messages`. Un script qui réécrit les messages doit déclarer une sortie de type `request`, reliée au nœud suivant sur le chemin du modèle. Xolo alimente lui-même cette sortie avec la requête reçue et les messages renvoyés. Le script n'a rien à mettre dans `outputs` pour elle. Sans cette liaison, la requête est refusée.
+Le script reçoit `ctx.inputs`, `ctx.request` et `ctx.headers`, renvoie `{ outputs: {...} }` et peut réécrire les messages en renvoyant aussi `messages`. Un script qui réécrit les messages doit déclarer une sortie de type `request`, reliée au nœud suivant sur le chemin du modèle. Xolo alimente lui-même cette sortie avec la requête reçue et les messages renvoyés. Le script n'a rien à mettre dans `outputs` pour elle. Sans cette liaison, la requête est refusée, sauf si le script renvoie les messages à l'identique.
+
+`ctx.request["messages"]` contient les messages qui entrent dans le nœud. Sur la route Anthropic Messages, le prompt système du client en fait partie, en tête et avec le rôle `system`, comme sur la route chat completions. Un script qui ne le renvoie pas le retire de la requête.
 
 Ce nœud sert de recours pour tout ce que les nœuds déclaratifs ne couvrent pas. Un script qu'un `compare` et un `select` pourraient remplacer mérite d'être remplacé.
 

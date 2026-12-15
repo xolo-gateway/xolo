@@ -37,6 +37,8 @@ Ainsi, un `prompt-guard` relié à `generator.request` analyse le texte d'origin
 
 Un nœud qui réécrit les messages doit se trouver sur le chemin `request` qui mène au modèle. Sinon, le modèle recevrait le texte sans ses modifications, et en clair dans le cas du `pseudonymizer`. Xolo refuse alors la requête avec une erreur 500 qui nomme le nœud à relier.
 
+Un nœud qui renvoie les messages tels qu'il les a reçus ne réécrit rien : la requête passe. Un `pseudonymizer` mal relié laisse donc passer une requête sans donnée à masquer, et fait refuser la première qui en contient. Xolo le signale à chaque requête par un avertissement dans les journaux du serveur.
+
 Un nœud sans port d'entrée s'exécute au début. C'est le cas de `value`, `model_ref`, `sample` et `context`.
 
 Chaque nœud intégré accepte un libellé libre, dans le panneau de droite. Quand il est renseigné, la carte l'affiche à la place de son résumé calculé. « modèle selon complexité » sur un `select` ou « soirée ? » sur un `compare` disent ce que le nœud décide, là où « > 0,6 » dit seulement comment il est réglé. Sur un `trace`, le libellé devient aussi le message de l'événement.

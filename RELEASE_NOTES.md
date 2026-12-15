@@ -11,7 +11,9 @@ a `pseudonymizer` or a script read the rewritten one, request body included.
 messages.** A node that rewrites them must be on the `request` path that leads
 to the model. It used to apply from anywhere in the graph; left beside that
 path, every request it rewrites is now refused with a 500 naming the node,
-rather than sent to the model without its changes.
+rather than sent to the model without its changes. Returning the messages
+unchanged is not a rewrite: a `pseudonymizer` off that path only gets the
+requests it masks something in refused, and logs a warning at each request.
 
 - `script-processor`: its outputs could not be of type `request`, so **every
   script returning `messages` needs rewiring**. After the upgrade, add a
@@ -23,7 +25,12 @@ rather than sent to the model without its changes.
 
 - A third-party plugin that emitted a rewritten body on `request` without
   returning `ModifiedMessagesJson` now has its messages sent to the model, not
-  only shown to the next nodes.
+  only shown to the next nodes, with the top-level `system` prompt it added.
+- On the Anthropic Messages route, a script now finds the client's system
+  prompt at the head of `ctx.request["messages"]`, as on the chat completions
+  route. A script returning these messages used to drop it. Check the scripts
+  that rely on the position of a message, or add `ctx.request["system"]` back
+  themselves.
 
 No database migration, no change to the plugin protocol.
 
