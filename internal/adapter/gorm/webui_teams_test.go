@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	xologorm "github.com/xolo-gateway/xolo/internal/adapter/gorm"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
@@ -76,12 +77,16 @@ func newTeamPagesFixture(t *testing.T, store *xologorm.Store) teamPagesFixture {
 	require.NoError(t, store.CreateTeam(ctx, f.team))
 	require.NoError(t, store.SetTeamMember(ctx, f.team.ID(), leadMembership.ID(), []model.RoleID{f.leadRole.ID()}))
 
-	f.handler = memberships.Middleware(store, store)(webui.NewHandler(
+	f.handler = memberships.Middleware(store, store)(newTeamsWebUI(store).WithBudgetTransactions(store))
+	return f
+}
+
+func newTeamsWebUI(store *xologorm.Store) *webui.Handler {
+	return webui.NewHandler(
 		nil, store, store, store, store, store, store, store, store, store,
 		service.NewInvitationService(store), store, store, nil, nil, store, scopeTestSecretKey,
 		nil, nil, nil, store, store, store, store, 100, 100,
-	).WithTeams(store))
-	return f
+	).WithTeams(store)
 }
 
 func (f teamPagesFixture) do(t *testing.T, user model.User, method, path string, form url.Values) *httptest.ResponseRecorder {
@@ -175,6 +180,56 @@ func TestTeamPages(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, perms.InTeam(string(f.team.ID())))
 		require.False(t, perms.HasInTeam(string(f.team.ID()), rbac.PermMembersWrite))
+	})
+}
+
+// Under a split organization budget, the budget pages and the team binding
+// of an application keep the team envelopes reserved, checked in the
+// transaction that saves them (issue #299).
+func TestTeamPagesReserveEnvelopes(t *testing.T) {
+	eachBackend(t, func(t *testing.T, store *xologorm.Store) {
+		ctx := context.Background()
+		f := newTeamPagesFixture(t, store)
+		euros := func(v int64) *int64 { v *= 1_000_000; return &v }
+		org := model.NewQuota(model.QuotaScopeOrg, string(f.org.ID()), "EUR", nil, euros(1_000), nil)
+		org.SetCascade(model.QuotaCascadeSplit)
+		require.NoError(t, store.SetQuota(ctx, org))
+		rr := f.do(t, f.owner, http.MethodPost, "/orgs/acme/admin/teams/"+string(f.team.ID())+"/budget", url.Values{"monthly_budget": {"800"}})
+		require.Equal(t, http.StatusSeeOther, rr.Code, rr.Body.String())
+
+		// The team envelope leaves 200 out of teams.
+		outOfTeam := "/orgs/acme/admin/members/" + string(f.plainMembership.ID()) + "/quota/out-of-team"
+		rr = f.do(t, f.owner, http.MethodPost, outOfTeam, url.Values{"monthly_budget": {"300"}})
+		require.NotEqual(t, http.StatusSeeOther, rr.Code, "an out-of-team budget above the remainder is refused")
+		_, err := store.GetQuota(ctx, model.QuotaScopeOrgMember, model.OrgMemberScopeID(f.org.ID(), f.plain.ID()))
+		require.ErrorIs(t, err, port.ErrNotFound)
+		rr = f.do(t, f.owner, http.MethodPost, outOfTeam, url.Values{"monthly_budget": {"200"}})
+		require.Equal(t, http.StatusSeeOther, rr.Code, rr.Body.String())
+
+		// Unbinding an application with a budget moves it out of the team
+		// envelopes, past the organization budget.
+		app := model.NewApplication(f.org.ID(), "Bot", "", true)
+		require.NoError(t, store.CreateApplication(ctx, model.UpdateApplication(app, model.WithApplicationTeamID(f.team.ID()))))
+		require.NoError(t, store.SetQuota(ctx, model.NewQuota(model.QuotaScopeApplication, string(app.ID()), "EUR", nil, euros(100), nil)))
+		edit := "/orgs/acme/admin/applications/" + string(app.ID()) + "/edit"
+		rr = f.do(t, f.owner, http.MethodPost, edit, url.Values{"name": {"Bot"}, "active": {"on"}})
+		require.Equal(t, http.StatusUnprocessableEntity, rr.Code, rr.Body.String())
+		got, err := store.GetApplication(ctx, app.ID())
+		require.NoError(t, err)
+		require.Equal(t, f.team.ID(), got.TeamID(), "the binding is left as it was")
+	})
+}
+
+// With the teams but without the transactions their allocation checks run
+// in, a budget is not saved unchecked.
+func TestTeamPagesRequireBudgetTransactions(t *testing.T) {
+	eachBackend(t, func(t *testing.T, store *xologorm.Store) {
+		f := newTeamPagesFixture(t, store)
+		f.handler = memberships.Middleware(store, store)(newTeamsWebUI(store))
+		rr := f.do(t, f.owner, http.MethodPost, "/orgs/acme/admin/teams/"+string(f.team.ID())+"/budget", url.Values{"monthly_budget": {"100"}})
+		require.Equal(t, http.StatusInternalServerError, rr.Code)
+		_, err := store.GetQuota(context.Background(), model.QuotaScopeTeam, string(f.team.ID()))
+		require.ErrorIs(t, err, port.ErrNotFound)
 	})
 }
 

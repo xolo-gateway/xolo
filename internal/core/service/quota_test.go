@@ -14,9 +14,17 @@ import (
 // ── Fakes ─────────────────────────────────────────────────────────────────────
 
 type fakeQuotaStore struct {
-	userQuota model.Quota
-	orgQuota  model.Quota
-	appQuota  model.Quota
+	userQuota      model.Quota
+	orgQuota       model.Quota
+	appQuota       model.Quota
+	orgMemberQuota model.Quota
+	teamBudgets    model.Budgets
+	// keys records the scope ids read, by scope.
+	keys map[model.QuotaScope]string
+}
+
+func (f *fakeQuotaStore) SumTeamBudgets(context.Context, model.OrgID) (model.Budgets, error) {
+	return f.teamBudgets, nil
 }
 
 func (f *fakeQuotaStore) SetQuota(_ context.Context, _ model.Quota) error { return nil }
@@ -25,8 +33,17 @@ func (f *fakeQuotaStore) ListQuotas(context.Context, model.QuotaScope, []string)
 	return nil, nil
 }
 
-func (f *fakeQuotaStore) GetQuota(_ context.Context, scope model.QuotaScope, _ string) (model.Quota, error) {
+func (f *fakeQuotaStore) GetQuota(_ context.Context, scope model.QuotaScope, scopeID string) (model.Quota, error) {
+	if f.keys == nil {
+		f.keys = map[model.QuotaScope]string{}
+	}
+	f.keys[scope] = scopeID
 	switch scope {
+	case model.QuotaScopeOrgMember:
+		if f.orgMemberQuota == nil {
+			return nil, port.ErrNotFound
+		}
+		return f.orgMemberQuota, nil
 	case model.QuotaScopeUser:
 		if f.userQuota == nil {
 			return nil, port.ErrNotFound
@@ -344,5 +361,89 @@ func TestQuotaService_ResolveEffectiveQuota_CarriesOrgQuota(t *testing.T) {
 	}
 	if effective.DailyBudget == nil || *effective.DailyBudget != 800 {
 		t.Errorf("application daily budget = %v, want min(800, 1000) = 800", effective.DailyBudget)
+	}
+}
+
+// ── Out-of-team budgets (issue #299) ─────────────────────────────────────────
+
+func splitOrgQuota(monthly int64) model.Quota {
+	q := model.NewQuota(model.QuotaScopeOrg, "org-1", "EUR", nil, &monthly, nil)
+	q.SetCascade(model.QuotaCascadeSplit)
+	return q
+}
+
+func TestResolveOutOfTeamQuotasRemainder(t *testing.T) {
+	envelopes := int64(800)
+	store := &fakeQuotaStore{teamBudgets: model.Budgets{Monthly: &envelopes}}
+	svc := service.NewQuotaService(store, &fakeOrgProvider{org: &fakeOrg{}})
+
+	remainder, member, err := svc.ResolveOutOfTeamQuotas(context.Background(), splitOrgQuota(1000), "org-1", "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if remainder == nil || remainder.MonthlyBudget == nil || *remainder.MonthlyBudget != 200 {
+		t.Fatalf("remainder = %+v, want 200 monthly", remainder)
+	}
+	if remainder.DailyBudget != nil {
+		t.Fatalf("daily remainder = %d, want none", *remainder.DailyBudget)
+	}
+	if member != nil {
+		t.Fatalf("member = %+v, want none without own budget nor sharing", member)
+	}
+
+	// Envelopes above the budget leave nothing, never a negative remainder.
+	over := int64(1200)
+	store.teamBudgets = model.Budgets{Monthly: &over}
+	remainder, _, _ = svc.ResolveOutOfTeamQuotas(context.Background(), splitOrgQuota(1000), "org-1", "u1")
+	if *remainder.MonthlyBudget != 0 {
+		t.Fatalf("remainder = %d, want 0", *remainder.MonthlyBudget)
+	}
+
+	// Without a split cascade, the envelopes are not reserved.
+	free := model.NewQuota(model.QuotaScopeOrg, "org-1", "EUR", nil, ptr[int64](1000), nil)
+	remainder, _, _ = svc.ResolveOutOfTeamQuotas(context.Background(), free, "org-1", "u1")
+	if remainder != nil {
+		t.Fatalf("remainder = %+v, want none under a free cascade", remainder)
+	}
+}
+
+func TestResolveOutOfTeamQuotasMember(t *testing.T) {
+	envelopes := int64(400)
+	store := &fakeQuotaStore{teamBudgets: model.Budgets{Monthly: &envelopes}}
+	members := []model.Membership{&fakeMembership{}, &fakeMembership{}, &fakeMembership{}, &fakeMembership{}}
+	svc := service.NewQuotaService(store, &fakeOrgProvider{org: &fakeOrg{shareQuotaEqually: true}, members: members})
+
+	// Shared equally: the member gets its share of the remainder, not of the
+	// whole budget, and its personal budget no longer carries a share.
+	_, member, err := svc.ResolveOutOfTeamQuotas(context.Background(), splitOrgQuota(1000), "org-1", "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if member == nil || *member.MonthlyBudget != 150 {
+		t.Fatalf("member = %+v, want 600 / 4 = 150", member)
+	}
+	store.orgQuota = splitOrgQuota(1000)
+	effective, _, err := svc.ResolveEffectiveQuota(context.Background(), "u1", "org-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *effective.MonthlyBudget != 1000 {
+		t.Fatalf("personal budget = %d, want the organization one, the share moved out of teams", *effective.MonthlyBudget)
+	}
+	if store.keys[model.QuotaScopeUser] != "org-1:u1" {
+		t.Fatalf("personal budget read at %q, want it scoped by organization", store.keys[model.QuotaScopeUser])
+	}
+
+	// An own out-of-team budget wins over the share.
+	store.orgMemberQuota = model.NewQuota(model.QuotaScopeOrgMember, "org-1:u1", "EUR", nil, ptr[int64](50), nil)
+	_, member, _ = svc.ResolveOutOfTeamQuotas(context.Background(), splitOrgQuota(1000), "org-1", "u1")
+	if *member.MonthlyBudget != 50 {
+		t.Fatalf("member = %d, want its own 50", *member.MonthlyBudget)
+	}
+
+	// An application has no member budget.
+	_, member, _ = svc.ResolveOutOfTeamQuotas(context.Background(), splitOrgQuota(1000), "org-1", "")
+	if member != nil {
+		t.Fatalf("application member budget = %+v, want none", member)
 	}
 }

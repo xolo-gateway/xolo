@@ -607,7 +607,7 @@ only where shown.
 | `custom_role` | `{"name","description","permissions":[…]}` |
 | `team_settings` | `{"description","share_quota_equally","model_grants":[{"model_id","kind"}],"middleware_ids":[…],"member_roles":[{"user_id","role_ids":[…]}]}` |
 | `application` | `{"name","description","active","role_ids":[…],"team_id"}` |
-| `quota` | `{"scope","scope_id","currency","daily_budget","monthly_budget","yearly_budget"}`, budgets in microcents or `null` |
+| `quota` | `{"scope","scope_id","currency","daily_budget","monthly_budget","yearly_budget"}`, budgets in microcents or `null`, plus an optional `"cascade"` (`free`, `capped` or `split`; when omitted, `split` for a new organization quota, the current one for an existing organization quota, `free` otherwise) |
 | `alert` | `{"name","description","scope","owner_id","query","aggregation","window_seconds","comparator","threshold","for_seconds","enabled"}` |
 | `virtual_model` | `{"name","description","catalog_overrides","graph"}`, `catalog_overrides` `null` or `{"contextWindow","maxOutputTokens","capabilities"}`, as in the web UI |
 | `middleware` | `{"name","description","enabled","priority","applies_to_all","targets":[{"kind","id"}],"graph"}` |
@@ -622,8 +622,13 @@ only where shown.
 - **Parents.** Every reference is checked in the transaction of the write. A
   model grant designates a model of the organization (and, for an LLM model,
   a provider of the organization); `role_ids` are roles of the organization; a
-  quota caps an organization of the tenant, a member of the tenant or an
-  application of one of its organizations; the owner of an alert is an active
+  quota caps an organization of the tenant, an application or a team of one of
+  its organizations, a member of one of its organizations (scopes `user` and
+  `org_member`, `scope_id` `<organization_id>:<user_id>`, a bare user id is
+  `422`) or a member of a team (scope `team_member`, `scope_id`
+  `<team_id>:<user_id>`); binding an application to a team, or unbinding it,
+  is checked against the `split` cascade of its organization, which reserves
+  the team envelopes (issue #299); the owner of an alert is an active
   member of the organization, required for a `personal` alert. A missing or
   foreign parent is `404 parent_not_found`; a resource of another organization
   or tenant is `404 not_found`, like a missing one.

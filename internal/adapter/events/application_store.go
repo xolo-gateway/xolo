@@ -22,9 +22,7 @@ func (s *ApplicationStore) CreateApplication(ctx context.Context, app model.Appl
 	if err := s.ApplicationStore.CreateApplication(ctx, app); err != nil {
 		return err
 	}
-	emit(ctx, s.emitter, app.OrgID(), model.SeverityInfo, model.EventTypeApplicationCreated,
-		"Application créée : "+app.Name(),
-		map[string]string{"application_id": string(app.ID()), "application_name": app.Name()})
+	emitApplicationCreated(ctx, s.emitter, app)
 	return nil
 }
 
@@ -32,9 +30,7 @@ func (s *ApplicationStore) UpdateApplication(ctx context.Context, app model.Appl
 	if err := s.ApplicationStore.UpdateApplication(ctx, app); err != nil {
 		return err
 	}
-	emit(ctx, s.emitter, app.OrgID(), model.SeverityInfo, model.EventTypeApplicationUpdated,
-		"Application modifiée : "+app.Name(),
-		map[string]string{"application_id": string(app.ID()), "application_name": app.Name()})
+	emitApplicationUpdated(ctx, s.emitter, app)
 	return nil
 }
 
@@ -43,6 +39,25 @@ func (s *ApplicationStore) DeleteApplication(ctx context.Context, appID model.Ap
 	if err := s.ApplicationStore.DeleteApplication(ctx, appID); err != nil {
 		return err
 	}
+	emitApplicationDeleted(ctx, s.emitter, appID, existing)
+	return nil
+}
+
+func emitApplicationCreated(ctx context.Context, emitter port.EventEmitter, app model.Application) {
+	emit(ctx, emitter, app.OrgID(), model.SeverityInfo, model.EventTypeApplicationCreated,
+		"Application créée : "+app.Name(),
+		map[string]string{"application_id": string(app.ID()), "application_name": app.Name()})
+}
+
+func emitApplicationUpdated(ctx context.Context, emitter port.EventEmitter, app model.Application) {
+	emit(ctx, emitter, app.OrgID(), model.SeverityInfo, model.EventTypeApplicationUpdated,
+		"Application modifiée : "+app.Name(),
+		map[string]string{"application_id": string(app.ID()), "application_name": app.Name()})
+}
+
+// emitApplicationDeleted reports the deletion of appID; existing, read before
+// the deletion, names it when it was found.
+func emitApplicationDeleted(ctx context.Context, emitter port.EventEmitter, appID model.ApplicationID, existing model.Application) {
 	orgID := model.OrgID("")
 	attrs := map[string]string{"application_id": string(appID)}
 	msg := "Application supprimée"
@@ -51,8 +66,7 @@ func (s *ApplicationStore) DeleteApplication(ctx context.Context, appID model.Ap
 		attrs["application_name"] = existing.Name()
 		msg = "Application supprimée : " + existing.Name()
 	}
-	emit(ctx, s.emitter, orgID, model.SeverityWarning, model.EventTypeApplicationDeleted, msg, attrs)
-	return nil
+	emit(ctx, emitter, orgID, model.SeverityWarning, model.EventTypeApplicationDeleted, msg, attrs)
 }
 
 func tokenAttrs(token model.AuthToken) map[string]string {

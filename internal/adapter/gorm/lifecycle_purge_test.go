@@ -100,6 +100,38 @@ func TestDeletionExport(t *testing.T) {
 	})
 }
 
+// TestMemberDeletionExportsBudgetAudits exports the audited changes of the
+// budgets of a member, keyed by organization as by team, and those written
+// before migration 202612140001 under the bare user id.
+func TestMemberDeletionExportsBudgetAudits(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		base := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, base)
+		store := lifecycleStore(t, db)
+		user := string(fixture.user)
+		for id, scopeID := range map[string]string{
+			"audit-legacy": user,
+			"audit-org":    string(fixture.org) + ":" + user,
+			"audit-team":   "team-1:" + user,
+			"audit-other":  string(fixture.org) + ":someone-else",
+		} {
+			require.NoError(t, db.Create(&xologorm.MutationAudit{
+				ID: id, CreatedAt: time.Now(), Actor: "{}", TenantID: string(testTenantID), OrgID: string(fixture.org),
+				Resource: "quota", ResourceID: "q-" + id, Before: "null", After: `{"scope":"user","scope_id":"` + scopeID + `"}`,
+			}).Error)
+		}
+
+		_, err := store.FreezeResource(ctx, memberScope(testTenantID), user, model.MatchCondition{})
+		require.NoError(t, err)
+		export, _ := exportDeletion(t, store, memberScope(testTenantID), user)
+		for _, id := range []string{"q-audit-legacy", "q-audit-org", "q-audit-team"} {
+			require.Contains(t, string(export), id)
+		}
+		require.NotContains(t, string(export), "q-audit-other")
+	})
+}
+
 // TestConfirmDeletion confirms an export only under the explicit revision of
 // the deleted resource, and with the digest of its current export.
 func TestConfirmDeletion(t *testing.T) {
@@ -373,6 +405,14 @@ func TestPurgeMemberDetachesTeams(t *testing.T) {
 			Scope: model.QuotaScopeTeamMember, ScopeID: model.TeamMemberScopeID(model.TeamID(f.team), f.user), Currency: "EUR", MonthlyBudget: ptrTo(int64(100)),
 		})
 		require.NoError(t, err)
+		// Its out-of-team budget hangs from the member, not from the team:
+		// the purge retires it with the member's other resources.
+		outOfTeam := uuid.NewString()
+		_, err = svc.PutQuota(ctx, testTenantID, outOfTeam, noCondition, model.QuotaSettings{
+			Scope: model.QuotaScopeOrgMember, ScopeID: model.OrgMemberScopeID(fixture.org, f.user), Currency: "EUR", MonthlyBudget: ptrTo(int64(50)),
+		})
+		require.NoError(t, err)
+		require.Equal(t, int64(1), countRows(t, db, "provisioning_projections", "family = ? AND resource_key = ?", string(model.FamilyQuota), outOfTeam))
 		require.Equal(t, int64(1), countRows(t, db, "team_members", "team_id = ?", f.team))
 		require.Equal(t, int64(1), countRows(t, db, "team_member_roles", "team_id = ?", f.team))
 		store := lifecycleStore(t, db)
@@ -386,6 +426,9 @@ func TestPurgeMemberDetachesTeams(t *testing.T) {
 		require.Zero(t, countRows(t, db, "team_members", "team_id = ?", f.team))
 		require.Zero(t, countRows(t, db, "team_member_roles", "team_id = ?", f.team))
 		require.False(t, exists(t, db, "quota", budget), "the member budget leaves with it")
+		require.False(t, exists(t, db, "quota", outOfTeam), "the out-of-team budget leaves with it")
+		require.Zero(t, countRows(t, db, "provisioning_projections", "family = ? AND resource_key = ?", string(model.FamilyQuota), outOfTeam),
+			"no projection of the out-of-team budget survives the member")
 
 		item, err := svc.GetCommon(ctx, businessScopes(fixture, f)[f.team], f.team)
 		require.NoError(t, err)

@@ -353,15 +353,23 @@ func TestBusinessParents(t *testing.T) {
 		require.NoError(t, store.CreateTenant(ctx, foreignTenant))
 		stranger := model.NewUser(foreignTenant.ID(), "oidc", uuid.NewString(), "", "", true, model.PlatformRoleUser)
 		require.NoError(t, store.SaveUser(ctx, stranger))
-		_, err = svc.PutQuota(ctx, testTenantID, uuid.NewString(), noCondition, model.QuotaSettings{Scope: model.QuotaScopeUser, ScopeID: string(stranger.ID()), Currency: "EUR"})
+		_, err = svc.PutQuota(ctx, testTenantID, uuid.NewString(), noCondition, model.QuotaSettings{Scope: model.QuotaScopeUser, ScopeID: model.OrgMemberScopeID(fixture.org, stranger.ID()), Currency: "EUR"})
 		require.ErrorIs(t, err, port.ErrParentNotFound)
+		// A member budget is scoped by organization: a bare user id is
+		// refused, so is a member of another organization.
+		_, err = svc.PutQuota(ctx, testTenantID, uuid.NewString(), noCondition, model.QuotaSettings{Scope: model.QuotaScopeUser, ScopeID: string(fixture.user), Currency: "EUR"})
+		require.ErrorIs(t, err, port.ErrInvalid)
+		_, err = svc.PutQuota(ctx, testTenantID, uuid.NewString(), noCondition, model.QuotaSettings{Scope: model.QuotaScopeOrgMember, ScopeID: model.OrgMemberScopeID(fixture.org, other.user), Currency: "EUR"})
+		require.ErrorIs(t, err, port.ErrParentNotFound, "the member belongs to another organization")
+		_, err = svc.PutQuota(ctx, testTenantID, uuid.NewString(), noCondition, model.QuotaSettings{Scope: model.QuotaScopeOrgUnteamed, ScopeID: string(fixture.org), Currency: "EUR"})
+		require.ErrorIs(t, err, port.ErrInvalid, "the out-of-team counter carries no budget")
 
 		// A resource of another organization keeps its key: not found here.
 		_, err = svc.PutProvider(ctx, testTenantID, fixture.org, f.provider, noCondition, providerSettings("Thief", ptrTo("sk")))
 		require.ErrorIs(t, err, port.ErrNotFound)
 		_, err = svc.GetCommon(ctx, model.CommonScope{Family: model.FamilyProvider, TenantID: string(testTenantID), OrganizationID: string(fixture.org)}, f.provider)
 		require.ErrorIs(t, err, port.ErrNotFound)
-		_, err = svc.PutQuota(ctx, foreignTenant.ID(), f.quota, noCondition, model.QuotaSettings{Scope: model.QuotaScopeUser, ScopeID: string(stranger.ID()), Currency: "EUR"})
+		_, err = svc.PutQuota(ctx, foreignTenant.ID(), f.quota, noCondition, model.QuotaSettings{Scope: model.QuotaScopeUser, ScopeID: model.OrgMemberScopeID(fixture.org, stranger.ID()), Currency: "EUR"})
 		require.ErrorIs(t, err, port.ErrNotFound)
 
 		// Only a UUID creates a resource.
@@ -379,7 +387,7 @@ func TestBusinessQuota(t *testing.T) {
 		svc := businessService(store)
 		fixture := newOwnershipFixture(t, store)
 		key := uuid.NewString()
-		settings := model.QuotaSettings{Scope: model.QuotaScopeUser, ScopeID: string(fixture.user), Currency: "EUR", DailyBudget: ptrTo(int64(10))}
+		settings := model.QuotaSettings{Scope: model.QuotaScopeUser, ScopeID: model.OrgMemberScopeID(fixture.org, fixture.user), Currency: "EUR", DailyBudget: ptrTo(int64(10))}
 		_, err := svc.PutQuota(ctx, testTenantID, key, noCondition, settings)
 		require.NoError(t, err)
 		usage := xologorm.QuotaUsage{Scope: string(model.QuotaScopeUser), ScopeID: string(fixture.user), OrgID: string(fixture.org), Currency: "EUR", Day: "2026-10-08", Cost: 42}
@@ -398,6 +406,43 @@ func TestBusinessQuota(t *testing.T) {
 		require.ErrorIs(t, err, port.ErrNotAllowed)
 		_, err = svc.PutQuota(ctx, testTenantID, uuid.NewString(), noCondition, settings)
 		require.ErrorIs(t, err, port.ErrAlreadyExists)
+	})
+}
+
+// TestBusinessOrgQuotaCascadeDefault reserves the team envelopes of an
+// organization budget created without cascade, and keeps the cascade of one
+// changed without it (issue #299).
+func TestBusinessOrgQuotaCascadeDefault(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := newSeededStore(t, db)
+		svc := businessService(store)
+		fixture := newOwnershipFixture(t, store)
+		key := uuid.NewString()
+		settings := model.QuotaSettings{Scope: model.QuotaScopeOrg, ScopeID: string(fixture.org), Currency: "EUR", MonthlyBudget: ptrTo(int64(1_000))}
+		cascade := func() model.QuotaCascade {
+			t.Helper()
+			quota, err := store.GetQuota(ctx, model.QuotaScopeOrg, string(fixture.org))
+			require.NoError(t, err)
+			return quota.Cascade()
+		}
+
+		_, err := svc.PutQuota(ctx, testTenantID, key, noCondition, settings)
+		require.NoError(t, err)
+		require.Equal(t, model.QuotaCascadeSplit, cascade(), "a new organization budget reserves its team envelopes")
+		published := eventCount(t, db)
+		_, err = svc.PutQuota(ctx, testTenantID, key, noCondition, settings)
+		require.NoError(t, err)
+		require.Equal(t, published, eventCount(t, db), "a replay is a no-op")
+
+		free := settings
+		free.Cascade = model.QuotaCascadeFree
+		_, err = svc.PutQuota(ctx, testTenantID, key, noCondition, free)
+		require.NoError(t, err)
+		settings.MonthlyBudget = ptrTo(int64(2_000))
+		_, err = svc.PutQuota(ctx, testTenantID, key, noCondition, settings)
+		require.NoError(t, err)
+		require.Equal(t, model.QuotaCascadeFree, cascade(), "an omitted cascade keeps the current one")
 	})
 }
 

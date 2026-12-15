@@ -485,7 +485,9 @@ func (s *Store) RemoveTeamMember(ctx context.Context, id model.TeamID, membershi
 }
 
 // deleteTeamMembershipsWithin removes the team memberships of the selected
-// organization memberships, with their team roles and budgets.
+// organization memberships, with their team roles and budgets. The budgets of
+// the members inside their organization are their callers' to remove: a
+// purge reads their identifiers once the team memberships are gone.
 func deleteTeamMembershipsWithin(db *gorm.DB, membershipIDs *gorm.DB) error {
 	var rows []struct {
 		TeamID string
@@ -520,3 +522,26 @@ func (s *Store) ModelNamePrefixTaken(ctx context.Context, orgID model.OrgID, slu
 }
 
 var _ port.TeamStore = &Store{}
+
+// memberQuotaScopes are the scopes of the budgets of a member inside its
+// organization, both scoped by model.OrgMemberScopeID.
+var memberQuotaScopes = []string{string(model.QuotaScopeUser), string(model.QuotaScopeOrgMember)}
+
+// deleteMemberQuotasWithin removes the budgets of the selected organization
+// memberships inside their organization.
+func deleteMemberQuotasWithin(db *gorm.DB, membershipIDs *gorm.DB) error {
+	var rows []struct {
+		OrgID  string
+		UserID string
+	}
+	if err := db.Table("memberships").Select("org_id, user_id").Where("id IN (?)", membershipIDs).Scan(&rows).Error; err != nil {
+		return errors.WithStack(err)
+	}
+	for _, row := range rows {
+		if err := db.Where("scope IN ? AND scope_id = ?", memberQuotaScopes,
+			model.OrgMemberScopeID(model.OrgID(row.OrgID), model.UserID(row.UserID))).Delete(&Quota{}).Error; err != nil {
+			return errors.WithStack(err)
+		}
+	}
+	return nil
+}

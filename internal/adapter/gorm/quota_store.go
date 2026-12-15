@@ -102,4 +102,23 @@ func (s *Store) ListQuotas(ctx context.Context, scope model.QuotaScope, scopeIDs
 	return quotas, nil
 }
 
+// SumTeamBudgets implements port.QuotaStore. SUM leaves out the teams without
+// budget for a period, and is NULL when none has one.
+func (s *Store) SumTeamBudgets(ctx context.Context, orgID model.OrgID) (model.Budgets, error) {
+	var row struct {
+		Daily, Monthly, Yearly *int64
+	}
+	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {
+		return errors.WithStack(db.Table("quota").
+			Select("SUM(quota.daily_budget) AS daily, SUM(quota.monthly_budget) AS monthly, SUM(quota.yearly_budget) AS yearly").
+			Joins("JOIN teams ON teams.id = quota.scope_id").
+			Where("quota.scope = ? AND teams.org_id = ?", string(model.QuotaScopeTeam), string(orgID)).
+			Scan(&row).Error)
+	})
+	if err != nil {
+		return model.Budgets{}, err
+	}
+	return model.Budgets{Daily: row.Daily, Monthly: row.Monthly, Yearly: row.Yearly}, nil
+}
+
 var _ port.QuotaStore = &Store{}

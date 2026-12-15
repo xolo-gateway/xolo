@@ -30,16 +30,25 @@ Les budgets s'appliquent uniquement aux fournisseurs en mode **Pay-as-you-go**. 
 
 Les montants sont exprimés dans la devise de l'organisation, qui se choisit dans les Paramètres.
 
-Le réglage **Répartition entre les équipes** contrôle les enveloppes des équipes au moment où elles sont enregistrées. Il prend trois valeurs : libre, plafonnée (l'enveloppe de chaque équipe est au plus égale au budget de l'organisation) ou partagée (la somme des enveloppes des équipes est au plus égale au budget de l'organisation). Xolo refuse un budget qui ne respecte pas la règle, avec un message qui indique la période en cause.
+Le réglage **Répartition entre les équipes** contrôle les enveloppes des équipes au moment où elles sont enregistrées. Il prend trois valeurs :
+
+- **partagée**, proposée pour un nouveau budget : les enveloppes des équipes, les budgets hors équipe des membres et ceux des applications rattachées à aucune équipe totalisent au plus le budget de l'organisation. Les requêtes sans équipe s'arrêtent au reliquat, ce que les enveloppes laissent du budget ;
+- **plafonnée** : l'enveloppe de chaque équipe est au plus égale au budget de l'organisation ;
+- **libre** : aucune contrainte.
+
+Xolo refuse un budget qui ne respecte pas la règle, avec un message qui indique la période en cause. Voir [Réservation des enveloppes d'équipe](../decouvrir/budgets-et-quotas.md#reservation-des-enveloppes-dequipe) pour le détail.
+
+En répartition partagée, la page affiche la répartition du budget : la somme des enveloppes des équipes, celle des budgets hors équipe, le reliquat et la dépense hors équipe de la période. Une configuration enregistrée avant cette règle et qui la dépasse y est signalée. Xolo accepte encore les enregistrements qui ne l'aggravent pas.
 
 ## Hiérarchie des budgets
 
-Les budgets fonctionnent à quatre niveaux :
+Les budgets fonctionnent à cinq niveaux :
 
 | Niveau       | URL                                     | Description                     |
 | ------------ | ---------------------------------------- | -------------------------------- |
 | Organisation | `/orgs/{slug}/admin/quota`              | Budget global de l'organisation |
-| Membre       | `/orgs/{slug}/admin/members/{id}/quota` | Budget individuel d'un membre   |
+| Membre       | `/orgs/{slug}/admin/members/{id}/quota` | Budget personnel d'un membre dans l'organisation |
+| Membre hors équipe | `/orgs/{slug}/admin/members/{id}/quota/out-of-team` | Budget d'un membre pour ses requêtes sans équipe |
 | Équipe       | `/orgs/{slug}/admin/teams/{id}`         | Enveloppe d'une équipe          |
 | Membre dans une équipe | `/orgs/{slug}/admin/teams/{id}/members/{membershipID}` | Budget d'un membre dans une équipe |
 

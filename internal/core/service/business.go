@@ -111,6 +111,19 @@ func (s *ProvisioningService) PutApplication(ctx context.Context, tenantID model
 				return errors.WithStack(err)
 			}
 		}
+		if target.exists {
+			// Binding the application to a team, or unbinding it, moves its
+			// budget in or out of the allocation of the organization budget.
+			current, err := tx.tx.GetApplication(ctx, model.ApplicationID(key))
+			if err != nil {
+				return errors.WithStack(err)
+			}
+			if (current.TeamID() == "") != (v.TeamID == "") {
+				if err := CheckApplicationBinding(ctx, tx.tx, orgID, current.ID(), model.TeamID(v.TeamID)); err != nil {
+					return err
+				}
+			}
+		}
 		app := model.NewApplication(orgID, v.Name, v.Description, v.Active)
 		app.SetID(model.ApplicationID(key))
 		app.SetTeamID(model.TeamID(v.TeamID))
@@ -135,7 +148,7 @@ func (s *ProvisioningService) PutQuota(ctx context.Context, tenantID model.Tenan
 	}
 	switch v.Scope {
 	case model.QuotaScopeOrg, model.QuotaScopeTeam:
-	case model.QuotaScopeUser, model.QuotaScopeApplication, model.QuotaScopeTeamMember:
+	case model.QuotaScopeUser, model.QuotaScopeOrgMember, model.QuotaScopeApplication, model.QuotaScopeTeamMember:
 		// A cascade constrains children budgets: only an organization and a
 		// team have children.
 		if v.Cascade.Normalize() != model.QuotaCascadeFree {
@@ -144,6 +157,10 @@ func (s *ProvisioningService) PutQuota(ctx context.Context, tenantID model.Tenan
 	default:
 		return model.CommonItem{}, errors.WithStack(port.ErrInvalid)
 	}
+	// An organization budget without cascade reserves its team envelopes when
+	// it is created, and keeps its cascade when it is changed: a control plane
+	// that never sends one is not switched to split behind its back.
+	defaultOrgCascade := v.Scope == model.QuotaScopeOrg && v.Cascade == ""
 	v.Cascade = v.Cascade.Normalize()
 	for _, budget := range []*int64{v.DailyBudget, v.MonthlyBudget, v.YearlyBudget} {
 		if budget != nil && *budget < 0 {
@@ -152,6 +169,16 @@ func (s *ProvisioningService) PutQuota(ctx context.Context, tenantID model.Tenan
 	}
 	scope := model.CommonScope{Family: model.FamilyQuota, TenantID: string(tenantID)}
 	return s.PutCommon(ctx, scope, key, condition, func(ctx context.Context, tx *ProvisioningService) error {
+		if defaultOrgCascade {
+			v.Cascade = model.DefaultOrgCascade
+			current, err := tx.tx.GetQuota(ctx, v.Scope, v.ScopeID)
+			switch {
+			case err == nil:
+				v.Cascade = current.Cascade().Normalize()
+			case !errors.Is(err, port.ErrNotFound):
+				return errors.WithStack(err)
+			}
+		}
 		target, err := tx.businessTarget(ctx, scope, key, v, func() (string, error) {
 			// The tenant of an existing quota is the one of its projection:
 			// found in another scope, it is foreign.
@@ -476,17 +503,32 @@ func (tx *ProvisioningService) checkModelGrant(ctx context.Context, orgID model.
 }
 
 // checkQuotaScope asserts the capped principal belongs to the tenant: an
-// organization, a member, or an application of one of its organizations.
+// organization, a member of one of its organizations, or an application, a
+// team or a team member of one of them.
 func (tx *ProvisioningService) checkQuotaScope(ctx context.Context, tenantID model.TenantID, scope model.QuotaScope, scopeID string) error {
 	notFound := errors.Wrapf(port.ErrParentNotFound, "%s %q not found", scope, scopeID)
 	orgID := model.OrgID(scopeID)
 	switch scope {
-	case model.QuotaScopeUser:
-		user, err := tx.userStore.GetUserByID(ctx, model.UserID(scopeID))
+	case model.QuotaScopeUser, model.QuotaScopeOrgMember:
+		// A member budget is scoped "<org id>:<user id>": a bare user id, the
+		// scope before issue #299, is refused.
+		var userID model.UserID
+		var ok bool
+		if orgID, userID, ok = model.ParseOrgMemberScopeID(scopeID); !ok {
+			return errors.Wrapf(port.ErrInvalid, "invalid member scope %q, expected <organization id>:<user id>", scopeID)
+		}
+		user, err := tx.userStore.GetUserByID(ctx, userID)
 		if errors.Is(err, port.ErrNotFound) || (err == nil && (user.TenantID() != tenantID || user.Provider() == model.ApplicationProvider)) {
 			return notFound
 		}
-		return errors.WithStack(err)
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		if _, err := tx.orgStore.GetUserOrgMembership(ctx, userID, orgID); errors.Is(err, port.ErrNotFound) {
+			return notFound
+		} else if err != nil {
+			return errors.WithStack(err)
+		}
 	case model.QuotaScopeApplication:
 		app, err := tx.tx.GetApplication(ctx, model.ApplicationID(scopeID))
 		if errors.Is(err, port.ErrNotFound) {

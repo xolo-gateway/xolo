@@ -54,6 +54,15 @@ func (h *Handler) WithTeams(teams port.TeamStore) *Handler {
 	return h
 }
 
+// WithBudgetTransactions makes the organization pages check a budget, or the
+// team binding of an application, in the transaction that saves it, so two
+// concurrent saves can not both pass the allocation check. Required with
+// WithTeams: without it, those saves are refused.
+func (h *Handler) WithBudgetTransactions(transactions port.ProvisioningTransaction) *Handler {
+	h.orgHandler.SetBudgetTransactions(transactions)
+	return h
+}
+
 // WithOwnership gives the organization pages the write authority of each
 // family (XOLO_OWNERSHIP): their forms leave the fields the control plane owns
 // read-only.

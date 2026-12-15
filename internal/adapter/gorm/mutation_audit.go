@@ -404,8 +404,11 @@ func (r *mutationRecorder) trackDependents(kind, id string) error {
 		}
 		return r.trackQuota(model.QuotaScopeOrg, id)
 	case "membership":
-		// Removing a membership removes it from its teams, and its budgets
-		// inside them.
+		// Removing a membership removes its budgets in the organization, and
+		// it from its teams with its budgets inside them.
+		if err := r.trackMemberQuotas(id); err != nil {
+			return err
+		}
 		var teams []string
 		if err := r.db.Table("team_members").Where("membership_id = ?", id).Order("team_id").Pluck("team_id", &teams).Error; err != nil {
 			return err
@@ -453,7 +456,18 @@ func (r *mutationRecorder) trackDependents(kind, id string) error {
 		if err := trackIDs("personal_virtual_model", "user_id"); err != nil {
 			return err
 		}
-		return r.trackQuota(model.QuotaScopeUser, id)
+		// The budgets of its memberships are tracked with them; these are the
+		// ones a membership removed without them left.
+		var ids []string
+		if err := r.db.Table("quota").Where("scope IN ? AND scope_id LIKE ?", memberQuotaScopes, "%:"+id).Order("id").Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		for _, quota := range ids {
+			if err := r.track("quota", quota); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "application":
 		return r.trackQuota(model.QuotaScopeApplication, id)
 	case "provider":
@@ -491,6 +505,27 @@ func (r *mutationRecorder) trackDependents(kind, id string) error {
 		}
 		for _, team := range teams {
 			if err := r.track("team_settings", team); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// trackMemberQuotas designates the budgets of a membership inside its
+// organization, if any.
+func (r *mutationRecorder) trackMemberQuotas(membershipID string) error {
+	var rows []struct {
+		OrgID  string
+		UserID string
+	}
+	if err := r.db.Table("memberships").Select("org_id, user_id").Where("id = ?", membershipID).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		scopeID := model.OrgMemberScopeID(model.OrgID(row.OrgID), model.UserID(row.UserID))
+		for _, scope := range []model.QuotaScope{model.QuotaScopeUser, model.QuotaScopeOrgMember} {
+			if err := r.trackQuota(scope, scopeID); err != nil {
 				return err
 			}
 		}

@@ -767,3 +767,7 @@ func TestQuotaEnforcer_NoOrgQuotaOnFilePassesThroughQuotaService(t *testing.T) {
 }
 
 // no further helpers.
+
+func (r appQuotaResolver) ResolveOutOfTeamQuotas(context.Context, model.Quota, model.OrgID, model.UserID) (*model.EffectiveQuota, *model.EffectiveQuota, error) {
+	return nil, nil, nil
+}

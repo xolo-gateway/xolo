@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	_ "github.com/ncruces/go-sqlite3/embed"
@@ -9,6 +10,7 @@ import (
 	eventsAdapter "github.com/xolo-gateway/xolo/internal/adapter/events"
 	xologorm "github.com/xolo-gateway/xolo/internal/adapter/gorm"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/port"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	gormpkg "gorm.io/gorm"
 )
@@ -188,3 +190,52 @@ func TestApplicationStore_TokenEvents(t *testing.T) {
 // Tenancy is not what these tests exercise: they only need a stable, shared
 // owner so the tenant-scoped unique keys behave like the pre-tenant ones.
 const testTenantID = model.TenantID("11111111-1111-4111-8111-111111111111")
+
+// An application written in a provisioning transaction is reported as
+// events.ApplicationStore reports it, once the transaction commits.
+func TestProvisioningTransaction_ApplicationEvents(t *testing.T) {
+	backend := newStore(t)
+	emitter := &captureEmitter{}
+	transactions := eventsAdapter.NewProvisioningTransaction(backend, emitter)
+
+	ctx := withActor(context.Background())
+	org := model.NewOrganization(testTenantID, "acme", "Acme", "")
+	if err := backend.CreateOrg(ctx, org); err != nil {
+		t.Fatalf("CreateOrg: %v", err)
+	}
+	app := model.NewApplication(org.ID(), "CLI", "", true)
+	write := func(fn func(tx port.ProvisioningTx) error) error {
+		return transactions.WithProvisioningTransaction(ctx, fn)
+	}
+	if err := write(func(tx port.ProvisioningTx) error { return tx.CreateApplication(ctx, app) }); err != nil {
+		t.Fatalf("CreateApplication: %v", err)
+	}
+	if err := write(func(tx port.ProvisioningTx) error { return tx.UpdateApplication(ctx, app) }); err != nil {
+		t.Fatalf("UpdateApplication: %v", err)
+	}
+	failed := errors.New("refused")
+	if err := write(func(tx port.ProvisioningTx) error {
+		if err := tx.UpdateApplication(ctx, app); err != nil {
+			return err
+		}
+		return failed
+	}); !errors.Is(err, failed) {
+		t.Fatalf("rolled back update: %v", err)
+	}
+	if err := write(func(tx port.ProvisioningTx) error { return tx.DeleteApplication(ctx, app.ID()) }); err != nil {
+		t.Fatalf("DeleteApplication: %v", err)
+	}
+
+	want := []string{model.EventTypeApplicationCreated, model.EventTypeApplicationUpdated, model.EventTypeApplicationDeleted}
+	if len(emitter.events) != len(want) {
+		t.Fatalf("expected %d events, got %d", len(want), len(emitter.events))
+	}
+	for i, event := range emitter.events {
+		if event.Type() != want[i] || event.OrgID() != org.ID() {
+			t.Errorf("event %d: %q in %q, want %q in %q", i, event.Type(), event.OrgID(), want[i], org.ID())
+		}
+	}
+	if name := emitter.events[2].Attributes()["application_name"]; name != "CLI" {
+		t.Errorf("the deletion names the application: %q", name)
+	}
+}

@@ -11,11 +11,14 @@ Budgets work on several levels:
 | Level | Description |
 | --- | --- |
 | Organization | Overall budget of the organization |
-| Member | Individual budget of a member |
+| Member | Personal budget of a member in the organization, all requests included |
+| Member out of teams | Budget of a member for the requests they send to no team |
 | Team | Envelope of a [team](../organisation/equipes.md), all its members included |
 | Member in a team | Budget of a member for the requests they send to a team |
 
-A request attributed to a team is checked against every level on its path: the organization budget, the member's, the team's and the member's in the team. It is refused as soon as one of them is reached. A request attributed to the organization alone does not read the team levels.
+A request attributed to a team is checked against every level on its path: the organization budget, the member's, the team's and the member's in the team. It is refused as soon as one of them is reached. A request attributed to the organization alone does not read the team levels. It is checked against the member's out-of-team budget and, when the organization reserves its team envelopes, against what they leave of its budget (see [Reserving team envelopes](#reserving-team-envelopes)).
+
+A member's budgets apply to one organization. A member of several organizations has a separate budget in each.
 
 Each level can set a **daily**, **monthly** and/or **yearly** budget. A field left empty means "unlimited".
 
@@ -39,6 +42,8 @@ This rule only applies **to members without an individual quota**:
 
 > The share is recomputed automatically whenever the number of members changes.
 
+When the organization reserves its team envelopes, Xolo shares the remainder, not the whole budget. Each member's share then caps only their out-of-team spending, and applies only to members without an out-of-team budget of their own. With €1,000/month, two teams at €400 and 4 members, each member can spend €50/month outside the teams.
+
 A team has the same option, on its page: its envelope is then divided between its members without a budget of their own in the team.
 
 The division is an integer one, rounded down to the millionth of the currency unit: shared between 3 members, a €1 budget gives €0.333333 to each. The remainder cannot be spent.
@@ -51,23 +56,42 @@ The budget of an organization constrains those of its teams, and the budget of a
 
 | Rule | Effect |
 | --- | --- |
-| **Libre** (Free, default) | No constraint: only the limits checked on each request apply. |
+| **Libre** (Free) | No constraint: only the limits checked on each request apply. Default rule of a team. |
 | **Plafonnée** (Capped) | Each child budget is at most the parent's, period by period. Their sum may exceed it. |
-| **Partagée** (Split) | The sum of the child budgets does not exceed the parent's, period by period: the envelope is really shared. |
+| **Partagée** (Split) | The sum of the child budgets does not exceed the parent's, period by period: the envelope is really shared. Rule offered for a new organization budget. |
 
 Lowering a parent budget is therefore refused if the child budgets already saved no longer fit in it: lower them first.
 
 A child without a budget of its own for a period is not constrained: it stays bounded by the parent on each request.
 
+### Reserving team envelopes
+
+Requests with no team are common: the builtin **Member** role grants the organization's models, and applications bound to no team are charged to the organization alone. Without a reservation, that spending eats the budget the organization promised to its teams.
+
+When the organization budget uses the **split** distribution, the envelopes of its teams are reserved:
+
+- on save, the team envelopes, the members' out-of-team budgets and the budgets of the applications bound to no team add up to at most the organization budget. A member's personal budget, which also covers their spending in teams, takes no share: it is only capped by the organization budget;
+- on each request with no team, Xolo compares the organization's out-of-team spending with the remainder, that is the organization budget minus its team envelopes. Once the remainder is reached, requests with no team get a `429`, and the teams keep spending their envelopes. A member without an out-of-team budget, in an organization that does not share its budget, has no other out-of-team limit than this remainder, common to all.
+
+**Example**: an organization at €1,000/month, two teams at €400. The remainder is €200. Once €200 is spent outside the teams, members must go through a team, and each team can still spend its €400.
+
+Binding an application to a team, or unbinding it, moves its budget from one side of the sum to the other, so Xolo checks that change too.
+
+A configuration saved before this rule may exceed it. The organization's Budget page flags it, and Xolo only refuses the saves that make the overrun worse.
+
+The guarantee is an envelope, not a strict reservation. Xolo compares the spending already recorded: the request that crosses a limit goes through, as do concurrent requests while the counter stays under the limit, and the totals cache allows up to `XOLO_STORAGE_DATABASE_CACHE_QUOTA_TTL` of lag between replicas.
+
 ## Reading your own budget
 
 A user reads their own budget in an organization with `GET /api/v1/quota?organization=<orgID>`. The route accepts the same authentications as the proxy: user token, OIDC ID token or session. An application can therefore show its users their consumption by relaying their ID token.
 
-The response covers the user level only, that is the budget checked against the user's own counter:
+The response covers the user level, that is the budget checked against the user's own counter:
 
 - their personal quota when they have one (`"source": "personal"`);
-- otherwise their share of the organization budget, when the organization shares it equally (`"shared"`);
+- otherwise their share of the organization budget, when the organization shares it equally without reserving its team envelopes (`"shared"`);
 - otherwise no budget (`"none"`).
+
+The `out_of_team` field describes their out-of-team budget the same way, checked against their out-of-team spending only: their out-of-team budget when they have one (`"personal"`), otherwise their share of the remainder when the organization reserves its team envelopes and shares its budget (`"shared"`), otherwise none (`"none"`).
 
 Organization, team and team-member budgets have their own counters and are not returned. They may therefore block a request before the user's budget does.
 
@@ -82,6 +106,14 @@ When the organization budget is lower than the user's, requests stop at the orga
     "daily":   {"budget": 1000000, "spent": 120000, "remaining": 880000, "resets_at": "2026-10-14T00:00:00+02:00"},
     "monthly": {"budget": null, "spent": 2400000, "remaining": null, "resets_at": "2026-11-01T00:00:00+01:00"},
     "yearly":  {"budget": null, "spent": 9800000, "remaining": null, "resets_at": "2027-01-01T00:00:00+01:00"}
+  },
+  "out_of_team": {
+    "source": "none",
+    "periods": {
+      "daily":   {"budget": null, "spent": 40000, "remaining": null, "resets_at": "2026-10-14T00:00:00+02:00"},
+      "monthly": {"budget": null, "spent": 900000, "remaining": null, "resets_at": "2026-11-01T00:00:00+01:00"},
+      "yearly":  {"budget": null, "spent": 3100000, "remaining": null, "resets_at": "2027-01-01T00:00:00+01:00"}
+    }
   }
 }
 ```

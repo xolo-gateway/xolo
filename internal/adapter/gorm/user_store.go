@@ -518,8 +518,13 @@ func deleteUsersWithin(db *gorm.DB, userIDs []string) (int64, error) {
 	if err := db.Where("owner_id IN ?", userIDs).Delete(&AuthToken{}).Error; err != nil {
 		return 0, errors.WithStack(err)
 	}
-	if err := db.Where("scope = ? AND scope_id IN ?", string(model.QuotaScopeUser), userIDs).Delete(&Quota{}).Error; err != nil {
-		return 0, errors.WithStack(err)
+	// The budgets of a member are scoped "<org id>:<user id>": those of its
+	// memberships went with them, these are the ones left by a membership
+	// removed without them.
+	for _, id := range userIDs {
+		if err := db.Where("scope IN ? AND scope_id LIKE ?", memberQuotaScopes, "%:"+id).Delete(&Quota{}).Error; err != nil {
+			return 0, errors.WithStack(err)
+		}
 	}
 
 	result := db.Where("id IN ?", userIDs).Delete(&User{})

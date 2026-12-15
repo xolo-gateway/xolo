@@ -938,6 +938,13 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 				return nil
 			},
 		},
+		{
+			// Key the member budgets by organization and fill the out-of-team
+			// counters, for the reservation of the team envelopes (#299).
+			ID:       teamEnvelopesMigrationID,
+			Migrate:  migrateTeamEnvelopes,
+			Rollback: rollbackTeamEnvelopes,
+		},
 	}
 }
 

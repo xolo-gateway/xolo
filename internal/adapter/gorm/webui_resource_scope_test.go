@@ -79,7 +79,7 @@ func newScopeHTTPFixture(t *testing.T, store *xologorm.Store, org model.Organiza
 	must(store.CreateInvite(ctx, invite))
 	must(store.AddMember(ctx, member))
 	daily := int64(7654321)
-	must(store.SetQuota(ctx, model.NewQuota(model.QuotaScopeUser, string(user.ID()), "EUR", &daily, nil, nil)))
+	must(store.SetQuota(ctx, model.NewQuota(model.QuotaScopeUser, model.OrgMemberScopeID(member.OrgID(), user.ID()), "EUR", &daily, nil, nil)))
 	return scopeHTTPFixture{org, p, llm, vm, mw, invite, member}
 }
 
@@ -116,7 +116,7 @@ func scopeHTTPSnapshot(t *testing.T, store *xologorm.Store, f scopeHTTPFixture, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	quota, err := store.GetQuota(ctx, model.QuotaScopeUser, string(f.member.UserID()))
+	quota, err := store.GetQuota(ctx, model.QuotaScopeUser, model.OrgMemberScopeID(f.member.OrgID(), f.member.UserID()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +451,7 @@ func assertScopeHTTPSuccess(t *testing.T, store *xologorm.Store, f scopeHTTPFixt
 			t.Fatalf("invitation deletion: %v", err)
 		}
 	case "quota save":
-		q, err := store.GetQuota(ctx, model.QuotaScopeUser, string(f.member.UserID()))
+		q, err := store.GetQuota(ctx, model.QuotaScopeUser, model.OrgMemberScopeID(f.member.OrgID(), f.member.UserID()))
 		if err != nil {
 			t.Fatal(err)
 		}

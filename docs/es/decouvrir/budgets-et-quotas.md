@@ -11,11 +11,14 @@ Los presupuestos funcionan en varios niveles:
 | Nivel | Descripción |
 | --- | --- |
 | Organización | Presupuesto global de la organización |
-| Miembro | Presupuesto individual de un miembro |
+| Miembro | Presupuesto personal de un miembro en la organización, todas las solicitudes incluidas |
+| Miembro fuera de equipo | Presupuesto de un miembro para las solicitudes que no dirige a ningún equipo |
 | Equipo | Asignación de un [equipo](../organisation/equipes.md), todos sus miembros incluidos |
 | Miembro en un equipo | Presupuesto de un miembro para las solicitudes que dirige a un equipo |
 
-Una solicitud atribuida a un equipo se comprueba contra cada nivel de su camino: el presupuesto de la organización, el del miembro, el del equipo y el del miembro en el equipo. Se rechaza en cuanto se alcanza uno de ellos. Una solicitud atribuida solo a la organización no lee los niveles de equipo.
+Una solicitud atribuida a un equipo se comprueba contra cada nivel de su camino: el presupuesto de la organización, el del miembro, el del equipo y el del miembro en el equipo. Se rechaza en cuanto se alcanza uno de ellos. Una solicitud atribuida solo a la organización no lee los niveles de equipo. Se comprueba contra el presupuesto fuera de equipo del miembro y, cuando la organización reserva las asignaciones de sus equipos, contra lo que estas dejan de su presupuesto (véase [Reserva de las asignaciones de equipo](#reserva-de-las-asignaciones-de-equipo)).
+
+Los presupuestos de un miembro valen para una sola organización. Un miembro de varias organizaciones tiene un presupuesto distinto en cada una.
 
 Cada nivel puede definir un presupuesto **diario**, **mensual** y/o **anual**. Un campo vacío significa "ilimitado".
 
@@ -39,6 +42,8 @@ Esta regla solo se aplica **a los miembros sin cuota individual**:
 
 > El reparto se recalcula automáticamente cada vez que cambia el número de miembros.
 
+Cuando la organización reserva las asignaciones de sus equipos, Xolo reparte el remanente, no el presupuesto completo. La parte de cada miembro limita entonces solo su gasto fuera de equipo, y solo se aplica a los miembros sin presupuesto fuera de equipo propio. Con 1000 €/mes, dos equipos a 400 € y 4 miembros, cada miembro puede gastar 50 €/mes fuera de los equipos.
+
 Un equipo tiene la misma opción, en su página: su asignación se divide entonces entre sus miembros sin presupuesto propio en el equipo.
 
 La división es entera y se redondea hacia abajo, a la millonésima de la unidad monetaria: repartido entre 3 miembros, un presupuesto de 1 € da 0,333333 € a cada uno. El resto no se puede gastar.
@@ -51,23 +56,42 @@ El presupuesto de una organización limita los de sus equipos, y el de un equipo
 
 | Regla | Efecto |
 | --- | --- |
-| **Libre** (por defecto) | Ninguna restricción: solo se aplican los límites comprobados en cada solicitud. |
+| **Libre** | Ninguna restricción: solo se aplican los límites comprobados en cada solicitud. Regla por defecto de un equipo. |
 | **Plafonnée** (Limitada) | Cada presupuesto hijo es como máximo igual al del nivel superior, periodo por periodo. Su suma puede superarlo. |
-| **Partagée** (Repartida) | La suma de los presupuestos hijos no supera la del nivel superior, periodo por periodo: la asignación se reparte de verdad. |
+| **Partagée** (Repartida) | La suma de los presupuestos hijos no supera la del nivel superior, periodo por periodo: la asignación se reparte de verdad. Regla propuesta para un nuevo presupuesto de organización. |
 
 Por lo tanto, se rechaza reducir el presupuesto de un nivel superior si los presupuestos hijos ya guardados dejan de caber en él: primero hay que reducirlos.
 
 Un hijo sin presupuesto propio en un periodo no está limitado: sigue acotado por el nivel superior en cada solicitud.
 
+### Reserva de las asignaciones de equipo
+
+Las solicitudes sin equipo son habituales: el rol integrado **Miembro** da acceso a los modelos de la organización, y las aplicaciones no vinculadas a un equipo se imputan solo a la organización. Sin reserva, ese gasto consume el presupuesto que la organización prometió a sus equipos.
+
+Cuando el presupuesto de la organización usa el reparto **Partagée** (Repartida), las asignaciones de sus equipos quedan reservadas:
+
+- al guardar, las asignaciones de los equipos, los presupuestos fuera de equipo de los miembros y los presupuestos de las aplicaciones sin equipo suman como máximo el presupuesto de la organización. El presupuesto personal de un miembro, que cubre también su gasto en los equipos, no ocupa parte: solo queda limitado por el presupuesto de la organización;
+- en cada solicitud sin equipo, Xolo compara el gasto fuera de equipo de la organización con el remanente, es decir, el presupuesto de la organización menos las asignaciones de sus equipos. Una vez alcanzado el remanente, las solicitudes sin equipo reciben un `429`, y los equipos siguen gastando su asignación. Un miembro sin presupuesto fuera de equipo, en una organización que no reparte su presupuesto, no tiene otro límite fuera de equipo que ese remanente, común a todos.
+
+**Ejemplo**: una organización con 1000 €/mes y dos equipos a 400 €. El remanente es de 200 €. Una vez gastados 200 € fuera de los equipos, los miembros deben pasar por un equipo, y cada equipo puede seguir gastando sus 400 €.
+
+Vincular una aplicación a un equipo, o desvincularla, mueve su presupuesto de un lado a otro de la suma, así que Xolo comprueba también ese cambio.
+
+Una configuración guardada antes de esta regla puede superarla. La página Presupuesto de la organización lo indica, y Xolo solo rechaza los guardados que agravan el exceso.
+
+La garantía es una asignación, no una reserva estricta. Xolo compara el gasto ya registrado: la solicitud que cruza un límite pasa, al igual que las solicitudes concurrentes mientras el contador sigue por debajo del límite, y la caché de totales admite hasta `XOLO_STORAGE_DATABASE_CACHE_QUOTA_TTL` de retraso entre réplicas.
+
 ## Consultar su propio presupuesto
 
 Un usuario consulta su propio presupuesto en una organización con `GET /api/v1/quota?organization=<orgID>`. Esta ruta acepta las mismas autenticaciones que el proxy: token de usuario, ID token OIDC o sesión. Así, una aplicación puede mostrar a sus usuarios su consumo reenviando su ID token.
 
-La respuesta solo cubre el nivel del usuario, es decir, el presupuesto que se compara con su propio contador:
+La respuesta cubre el nivel del usuario, es decir, el presupuesto que se compara con su propio contador:
 
 - su cuota personal si la tiene (`"source": "personal"`);
-- si no, su parte del presupuesto de la organización, si esta lo reparte equitativamente (`"shared"`);
+- si no, su parte del presupuesto de la organización, si esta lo reparte equitativamente sin reservar las asignaciones de sus equipos (`"shared"`);
 - si no, ningún presupuesto (`"none"`).
+
+El campo `out_of_team` describe del mismo modo su presupuesto fuera de equipo, comparado solo con su gasto fuera de equipo: su presupuesto fuera de equipo si lo tiene (`"personal"`), si no su parte del remanente si la organización reserva las asignaciones de sus equipos y reparte su presupuesto (`"shared"`), si no ninguno (`"none"`).
 
 Los presupuestos de la organización, de los equipos y de los miembros de equipo tienen sus propios contadores y no se devuelven. Por lo tanto, pueden bloquear una solicitud antes que el presupuesto del usuario.
 
@@ -82,6 +106,14 @@ Cuando el presupuesto de la organización es inferior al del usuario, las solici
     "daily":   {"budget": 1000000, "spent": 120000, "remaining": 880000, "resets_at": "2026-10-14T00:00:00+02:00"},
     "monthly": {"budget": null, "spent": 2400000, "remaining": null, "resets_at": "2026-11-01T00:00:00+01:00"},
     "yearly":  {"budget": null, "spent": 9800000, "remaining": null, "resets_at": "2027-01-01T00:00:00+01:00"}
+  },
+  "out_of_team": {
+    "source": "none",
+    "periods": {
+      "daily":   {"budget": null, "spent": 40000, "remaining": null, "resets_at": "2026-10-14T00:00:00+02:00"},
+      "monthly": {"budget": null, "spent": 900000, "remaining": null, "resets_at": "2026-11-01T00:00:00+01:00"},
+      "yearly":  {"budget": null, "spent": 3100000, "remaining": null, "resets_at": "2027-01-01T00:00:00+01:00"}
+    }
   }
 }
 ```

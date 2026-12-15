@@ -362,6 +362,9 @@ func TestTeamUsageCounters(t *testing.T) {
 			{model.QuotaScopeUser, string(f.user.ID()), 350},
 			{model.QuotaScopeTeam, string(team.ID()), 250},
 			{model.QuotaScopeTeamMember, model.TeamMemberScopeID(team.ID(), f.user.ID()), 250},
+			// The record charged to no team feeds the out-of-team counters.
+			{model.QuotaScopeOrgUnteamed, string(f.org.ID()), 100},
+			{model.QuotaScopeOrgMember, model.OrgMemberScopeID(f.org.ID(), f.user.ID()), 100},
 		} {
 			got, err := store.SumQuotaCostSince(ctx, c.scope, c.id, f.org.ID(), since)
 			require.NoError(t, err)

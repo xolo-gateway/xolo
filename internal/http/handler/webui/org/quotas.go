@@ -13,8 +13,8 @@ import (
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
-	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
@@ -69,6 +69,14 @@ func (h *Handler) renderOrgQuotaPage(w http.ResponseWriter, r *http.Request, org
 		loadError = spendLoadError
 	}
 
+	allocation, err := h.orgAllocation(ctx, org)
+	if err != nil {
+		slog.ErrorContext(ctx, "could not load org budget allocation", slogx.Error(err))
+		if loadError == "" {
+			loadError = i18n.T(ctx, "org.flash.quotas.budget_unavailable")
+		}
+	}
+
 	vmodel := component.QuotaPageVModel{
 		Org:         org,
 		ScopeType:   "org",
@@ -80,6 +88,7 @@ func (h *Handler) renderOrgQuotaPage(w http.ResponseWriter, r *http.Request, org
 		YearlyCost:  yearlyCost,
 		LoadError:   loadError,
 		Error:       formErr,
+		Allocation:  allocation,
 		AppLayoutVModel: common.AppLayoutVModel{
 			User:         user,
 			SelectedItem: "org-" + orgSlug + "-quota",
@@ -126,7 +135,9 @@ func (h *Handler) saveOrgQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if existing == nil {
-		existing = model.NewQuota(model.QuotaScopeOrg, string(org.ID()), currency, nil, nil, nil)
+		fresh := model.NewQuota(model.QuotaScopeOrg, string(org.ID()), currency, nil, nil, nil)
+		fresh.SetCascade(model.DefaultOrgCascade)
+		existing = fresh
 	}
 	daily, monthly, yearly, fieldErrors := parseQuotaBudgetFields(r, existing)
 
@@ -158,76 +169,12 @@ func (h *Handler) saveOrgQuota(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getMemberQuotaPage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	user := httpCtx.User(ctx)
-	orgSlug := r.PathValue("orgSlug")
-	membershipID := r.PathValue("membershipID")
-
-	org, membership, err := h.resolveOrgAndMembership(ctx, orgSlug, membershipID)
+	org, membership, err := h.resolveOrgAndMembership(r.Context(), r.PathValue("orgSlug"), r.PathValue("membershipID"))
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(r.Context(), w, err)
 		return
 	}
-
-	existing, err := h.quotaStore.GetQuota(ctx, model.QuotaScopeUser, string(membership.UserID()))
-	loadError := ""
-	if err != nil && !errors.Is(err, port.ErrNotFound) {
-		slog.ErrorContext(ctx, "could not load member budget", slogx.Error(err))
-		loadError = i18n.T(ctx, "org.flash.quotas.budget_unavailable")
-	}
-
-	orgCurrency := org.Currency()
-	if orgCurrency == "" {
-		orgCurrency = model.DefaultCurrency
-	}
-	now := time.Now()
-	userIDs := []model.UserID{membership.UserID()}
-	dailyCost, dailyErr := h.loadOrgSpend(ctx, userIDs, org.ID(), startOfPeriod("day", now), orgCurrency)
-	monthlyCost, monthlyErr := h.loadOrgSpend(ctx, userIDs, org.ID(), startOfPeriod("month", now), orgCurrency)
-	yearlyCost, yearlyErr := h.loadOrgSpend(ctx, userIDs, org.ID(), startOfPeriod("year", now), orgCurrency)
-	spendLoadError := ""
-	for _, e := range []error{dailyErr, monthlyErr, yearlyErr} {
-		if e != nil {
-			slog.ErrorContext(ctx, "could not load member spend", slogx.Error(e))
-			spendLoadError = i18n.T(ctx, "org.flash.quotas.spend_unavailable")
-			break
-		}
-	}
-	switch {
-	case loadError != "" && spendLoadError != "":
-		loadError = loadError + " " + spendLoadError
-	case spendLoadError != "":
-		loadError = spendLoadError
-	}
-
-	vmodel := component.QuotaPageVModel{
-		Org:         org,
-		Membership:  membership,
-		ScopeType:   "user",
-		ScopeID:     string(membership.UserID()),
-		Quota:       existing,
-		Success:     r.URL.Query().Get("success"),
-		DailyCost:   dailyCost,
-		MonthlyCost: monthlyCost,
-		YearlyCost:  yearlyCost,
-		LoadError:   loadError,
-		AppLayoutVModel: common.AppLayoutVModel{
-			User:         user,
-			SelectedItem: "org-" + orgSlug + "-members",
-			Context:      common.ContextOrg,
-			ContextName:  org.Name(),
-			ContextSlug:  org.Slug(),
-			ContextOrgID: org.ID(),
-			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.members"), Href: "/orgs/" + orgSlug + "/admin/members"},
-				{Label: membership.User().DisplayName(), Href: ""},
-				{Label: i18n.T(ctx, "org.nav.budget"), Href: ""},
-			},
-		},
-	}
-
-	templ.Handler(component.QuotaPage(vmodel)).ServeHTTP(w, r)
+	h.renderMemberQuotaPage(w, r, org, membership, model.QuotaScopeUser, "")
 }
 
 func (h *Handler) saveMemberQuota(w http.ResponseWriter, r *http.Request) {
@@ -253,14 +200,15 @@ func (h *Handler) saveMemberQuota(w http.ResponseWriter, r *http.Request) {
 	}
 	// Load the existing quota so parseQuotaBudgetFields can preserve
 	// fields the operator did not touch on a partial POST (issue #88).
-	existing, err := h.quotaStore.GetQuota(ctx, model.QuotaScopeUser, string(membership.UserID()))
+	scopeID := model.OrgMemberScopeID(org.ID(), membership.UserID())
+	existing, err := h.quotaStore.GetQuota(ctx, model.QuotaScopeUser, scopeID)
 	if err != nil && !errors.Is(err, port.ErrNotFound) {
 		slog.ErrorContext(ctx, "could not load member budget for save", slogx.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
 	if existing == nil {
-		existing = model.NewQuota(model.QuotaScopeUser, string(membership.UserID()), currency, nil, nil, nil)
+		existing = model.NewQuota(model.QuotaScopeUser, scopeID, currency, nil, nil, nil)
 	}
 	daily, monthly, yearly, fieldErrors := parseQuotaBudgetFields(r, existing)
 
@@ -269,17 +217,168 @@ func (h *Handler) saveMemberQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	quota := model.NewQuota(model.QuotaScopeUser, string(membership.UserID()), currency, daily, monthly, yearly)
-	if err := h.quotaStore.SetQuota(ctx, quota); err != nil {
-		if webcommon.RejectLocked(w, r, err) {
-			return
-		}
-		slog.ErrorContext(ctx, "could not save member quota", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	quota := model.NewQuota(model.QuotaScopeUser, scopeID, currency, daily, monthly, yearly)
+	if !h.saveQuotaChecked(w, r, quota, func(msg string) { h.renderMemberQuotaPage(w, r, org, membership, model.QuotaScopeUser, msg) }) {
 		return
 	}
 
 	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/members/"+membershipID+"/quota?success=saved", http.StatusSeeOther)
+}
+
+// getMemberOutOfTeamQuotaPage renders the out-of-team budget of a member: the
+// cap of its spend made outside any team of the organization (issue #299).
+func (h *Handler) getMemberOutOfTeamQuotaPage(w http.ResponseWriter, r *http.Request) {
+	org, membership, err := h.resolveOrgAndMembership(r.Context(), r.PathValue("orgSlug"), r.PathValue("membershipID"))
+	if err != nil {
+		writeResourceLookupError(r.Context(), w, err)
+		return
+	}
+	h.renderMemberQuotaPage(w, r, org, membership, model.QuotaScopeOrgMember, "")
+}
+
+// saveMemberOutOfTeamQuota saves the out-of-team budget of a member once
+// checked against the allocation of the organization.
+func (h *Handler) saveMemberOutOfTeamQuota(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user := httpCtx.User(ctx)
+	orgSlug := r.PathValue("orgSlug")
+	membershipID := r.PathValue("membershipID")
+
+	org, membership, err := h.resolveOrgAndMembership(ctx, orgSlug, membershipID)
+	if err != nil {
+		writeResourceLookupError(ctx, w, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	currency := orgCurrency(org)
+	scopeID := model.OrgMemberScopeID(org.ID(), membership.UserID())
+	existing, err := h.optionalQuota(ctx, model.QuotaScopeOrgMember, scopeID)
+	if err != nil {
+		slog.ErrorContext(ctx, "could not load member out-of-team budget for save", slogx.Error(err))
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+	if existing == nil {
+		existing = model.NewQuota(model.QuotaScopeOrgMember, scopeID, currency, nil, nil, nil)
+	}
+	daily, monthly, yearly, fieldErrors := parseQuotaBudgetFields(r, existing)
+	if len(fieldErrors) > 0 {
+		h.renderQuotaFormError(w, r, ctx, user, org, quotaFormConfig{
+			Scope:        model.QuotaScopeOrgMember,
+			ScopeID:      scopeID,
+			Membership:   membership,
+			SelectedItem: "org-" + orgSlug + "-members",
+			LoadLog:      "member out-of-team budget",
+			SpendLoader: func(ctx context.Context, _ string) (int64, int64, int64, error) {
+				spend, err := h.scopeSpend(ctx, model.QuotaScopeOrgMember, scopeID, org.ID(), time.Now())
+				return spend[0], spend[1], spend[2], err
+			},
+			Breadcrumbs: memberQuotaBreadcrumbs(ctx, org, membership),
+			Existing:    existing,
+		}, fieldErrors)
+		return
+	}
+
+	quota := model.NewQuota(model.QuotaScopeOrgMember, scopeID, currency, daily, monthly, yearly)
+	if !h.saveQuotaChecked(w, r, quota, func(msg string) { h.renderMemberQuotaPage(w, r, org, membership, model.QuotaScopeOrgMember, msg) }) {
+		return
+	}
+	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/members/"+membershipID+"/quota/out-of-team?success=saved", http.StatusSeeOther)
+}
+
+// renderMemberQuotaPage renders the personal (user) or out-of-team
+// (org_member) budget of a member, with formErr explaining why a submitted
+// budget was refused.
+func (h *Handler) renderMemberQuotaPage(w http.ResponseWriter, r *http.Request, org model.Organization, membership model.Membership, scope model.QuotaScope, formErr string) {
+	ctx := r.Context()
+	scopeID := model.OrgMemberScopeID(org.ID(), membership.UserID())
+	existing, err := h.optionalQuota(ctx, scope, scopeID)
+	loadError := ""
+	if err != nil {
+		slog.ErrorContext(ctx, "could not load member budget", slogx.Error(err))
+		loadError = i18n.T(ctx, "org.flash.quotas.budget_unavailable")
+	}
+	var spend [3]int64
+	if scope == model.QuotaScopeOrgMember {
+		spend, err = h.scopeSpend(ctx, scope, scopeID, org.ID(), time.Now())
+	} else {
+		spend[0], spend[1], spend[2], err = h.loadMemberScopeSpend(ctx, org, membership, orgCurrency(org))
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "could not load member spend", slogx.Error(err))
+		if loadError != "" {
+			loadError += " "
+		}
+		loadError += i18n.T(ctx, "org.flash.quotas.spend_unavailable")
+	}
+	vmodel := component.QuotaPageVModel{
+		Org:         org,
+		Membership:  membership,
+		ScopeType:   string(scope),
+		ScopeID:     scopeID,
+		Quota:       existing,
+		Success:     r.URL.Query().Get("success"),
+		DailyCost:   spend[0],
+		MonthlyCost: spend[1],
+		YearlyCost:  spend[2],
+		LoadError:   loadError,
+		Error:       formErr,
+		AppLayoutVModel: common.AppLayoutVModel{
+			User:         httpCtx.User(ctx),
+			SelectedItem: "org-" + org.Slug() + "-members",
+			Context:      common.ContextOrg,
+			ContextName:  org.Name(),
+			ContextSlug:  org.Slug(),
+			ContextOrgID: org.ID(),
+			Breadcrumbs:  memberQuotaBreadcrumbs(ctx, org, membership),
+		},
+	}
+	if formErr != "" {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+	}
+	templ.Handler(component.QuotaPage(vmodel)).ServeHTTP(w, r)
+}
+
+func memberQuotaBreadcrumbs(ctx context.Context, org model.Organization, membership model.Membership) []common.BreadcrumbItem {
+	return []common.BreadcrumbItem{
+		{Label: org.Name(), Href: "/orgs/" + org.Slug() + "/usage"},
+		{Label: i18n.T(ctx, "org.nav.members"), Href: "/orgs/" + org.Slug() + "/admin/members"},
+		{Label: membership.User().DisplayName(), Href: ""},
+		{Label: i18n.T(ctx, "org.nav.budget"), Href: ""},
+	}
+}
+
+// orgAllocation returns the allocation of the organization budget shown on
+// its budget page, nil without teams or budget.
+func (h *Handler) orgAllocation(ctx context.Context, org model.Organization) (*component.QuotaAllocationVModel, error) {
+	if h.teamStore == nil {
+		return nil, nil
+	}
+	summary, err := service.SummarizeOrgAllocation(ctx, h.cascadeReader(), org.ID())
+	if err != nil {
+		return nil, err
+	}
+	if summary.Budget == [3]*int64{} {
+		return nil, nil
+	}
+	spent, err := h.scopeSpend(ctx, model.QuotaScopeOrgUnteamed, string(org.ID()), org.ID(), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	allocation := &component.QuotaAllocationVModel{
+		Budget:    summary.Budget,
+		Teams:     summary.Teams,
+		OutOfTeam: summary.OutOfTeam,
+		Remainder: summary.Remainder,
+		Spent:     spent,
+	}
+	for _, v := range summary.Violations {
+		allocation.Violations = append(allocation.Violations, cascadeViolationMessage(ctx, v, orgCurrency(org)))
+	}
+	return allocation, nil
 }
 
 // getApplicationQuotaPage renders the budget editor for one application. The
@@ -410,12 +509,18 @@ func (h *Handler) saveApplicationQuota(w http.ResponseWriter, r *http.Request) {
 	}
 
 	quota := model.NewQuota(model.QuotaScopeApplication, appID, currency, daily, monthly, yearly)
-	if err := h.quotaStore.SetQuota(ctx, quota); err != nil {
-		if webcommon.RejectLocked(w, r, err) {
-			return
-		}
-		slog.ErrorContext(ctx, "could not save application quota", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	if !h.saveQuotaChecked(w, r, quota, func(msg string) {
+		h.renderQuotaFormError(w, r, ctx, user, org, quotaFormConfig{
+			Scope: model.QuotaScopeApplication, ScopeID: appID, Application: app,
+			SelectedItem: "org-" + orgSlug + "-applications", LoadLog: "application budget",
+			SpendLoader: func(ctx context.Context, currency string) (int64, int64, int64, error) {
+				return loadApplicationScopeSpend(ctx, h.usageStore, org.ID(), model.ApplicationID(appID), currency)
+			},
+			Breadcrumbs: applicationQuotaBreadcrumbs(ctx, org, app),
+			Existing:    existing,
+			Error:       msg,
+		}, nil)
+	}) {
 		return
 	}
 
@@ -595,6 +700,9 @@ type quotaFormConfig struct {
 	// value meaning "no row on file" and is rendered as such by the
 	// template.
 	Existing model.Quota
+	// Error explains why the submitted budget was refused, besides the
+	// field errors.
+	Error string
 }
 
 // renderQuotaFormError re-renders the quota editor with HTTP 422 when
@@ -635,6 +743,8 @@ func (h *Handler) renderQuotaFormError(w http.ResponseWriter, r *http.Request, c
 		scopeType = "user"
 	case model.QuotaScopeApplication:
 		scopeType = "application"
+	case model.QuotaScopeOrgMember:
+		scopeType = "org_member"
 	}
 
 	vmodel := component.QuotaPageVModel{
@@ -648,6 +758,7 @@ func (h *Handler) renderQuotaFormError(w http.ResponseWriter, r *http.Request, c
 		MonthlyCost: monthlyCost,
 		YearlyCost:  yearlyCost,
 		LoadError:   loadError,
+		Error:       cfg.Error,
 		Submitted:   quotaFormSubmitted(r),
 		FieldErrors: fieldErrors,
 		AppLayoutVModel: common.AppLayoutVModel{
@@ -691,7 +802,7 @@ func (h *Handler) renderOrgQuotaFormError(w http.ResponseWriter, r *http.Request
 func (h *Handler) renderMemberQuotaFormError(w http.ResponseWriter, r *http.Request, ctx context.Context, user model.User, orgSlug string, org model.Organization, membership model.Membership, existing model.Quota, fieldErrors map[string]string) {
 	h.renderQuotaFormError(w, r, ctx, user, org, quotaFormConfig{
 		Scope:        model.QuotaScopeUser,
-		ScopeID:      string(membership.UserID()),
+		ScopeID:      model.OrgMemberScopeID(org.ID(), membership.UserID()),
 		Membership:   membership,
 		SelectedItem: "org-" + orgSlug + "-members",
 		LoadLog:      "member budget",
@@ -721,14 +832,19 @@ func (h *Handler) renderApplicationQuotaFormError(w http.ResponseWriter, r *http
 		SpendLoader: func(ctx context.Context, currency string) (int64, int64, int64, error) {
 			return loadApplicationScopeSpend(ctx, h.usageStore, org.ID(), model.ApplicationID(appID), currency)
 		},
-		Breadcrumbs: []common.BreadcrumbItem{
-			{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-			{Label: i18n.T(ctx, "org.nav.applications"), Href: "/orgs/" + orgSlug + "/admin/applications"},
-			{Label: app.Name(), Href: "/orgs/" + orgSlug + "/admin/applications/" + appID + "/edit"},
-			{Label: i18n.T(ctx, "org.nav.budget"), Href: ""},
-		},
-		Existing: existing,
+		Breadcrumbs: applicationQuotaBreadcrumbs(ctx, org, app),
+		Existing:    existing,
 	}, fieldErrors)
+}
+
+func applicationQuotaBreadcrumbs(ctx context.Context, org model.Organization, app model.Application) []common.BreadcrumbItem {
+	orgSlug, appID := org.Slug(), string(app.ID())
+	return []common.BreadcrumbItem{
+		{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
+		{Label: i18n.T(ctx, "org.nav.applications"), Href: "/orgs/" + orgSlug + "/admin/applications"},
+		{Label: app.Name(), Href: "/orgs/" + orgSlug + "/admin/applications/" + appID + "/edit"},
+		{Label: i18n.T(ctx, "org.nav.budget"), Href: ""},
+	}
 }
 
 // applicationSpend returns the PAYG spending attributed to one application

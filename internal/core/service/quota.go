@@ -126,7 +126,7 @@ func (s *QuotaService) ResolveEffectiveQuota(
 	userID model.UserID,
 	orgID model.OrgID,
 ) (*model.EffectiveQuota, model.Quota, error) {
-	userQuota, err := s.quotaStore.GetQuota(ctx, model.QuotaScopeUser, string(userID))
+	userQuota, err := s.quotaStore.GetQuota(ctx, model.QuotaScopeUser, model.OrgMemberScopeID(orgID, userID))
 	if err != nil && !errors.Is(err, port.ErrNotFound) {
 		return nil, nil, errors.WithStack(err)
 	}
@@ -161,8 +161,10 @@ func (s *QuotaService) ResolveEffectiveQuota(
 		effective.Currency = model.DefaultCurrency
 	}
 
-	// Sharing: distribute org quota equally only when user has no personal quota.
-	if !userHasPersonalQuota && org.ShareQuotaEqually() && orgQuota != nil {
+	// Sharing: distribute org quota equally only when user has no personal
+	// quota. Under a split cascade the share is the one of the out-of-team
+	// remainder, checked by ResolveOutOfTeamQuotas instead.
+	if !userHasPersonalQuota && org.ShareQuotaEqually() && orgQuota != nil && !reservesTeamEnvelopes(orgQuota) {
 		members, _, err := s.orgStore.ListOrgMembers(ctx, orgID, port.ListOrgMembersOptions{})
 		if err != nil {
 			return nil, nil, errors.WithStack(err)
@@ -209,7 +211,7 @@ func hasBudget(q model.Quota) bool {
 // share of it; otherwise no budget. Unlike ResolveEffectiveQuota, the result
 // is never capped by the organization budget, which has its own counter.
 func (s *QuotaService) ResolveUserQuota(ctx context.Context, userID model.UserID, orgID model.OrgID) (*model.UserQuota, error) {
-	userQuota, err := s.optionalQuota(ctx, model.QuotaScopeUser, string(userID))
+	userQuota, err := s.optionalQuota(ctx, model.QuotaScopeUser, model.OrgMemberScopeID(orgID, userID))
 	if err != nil {
 		return nil, err
 	}
@@ -232,6 +234,10 @@ func (s *QuotaService) ResolveUserQuota(ctx context.Context, userID model.UserID
 		return none, nil
 	}
 	none.Currency = orgQuota.Currency()
+	if reservesTeamEnvelopes(orgQuota) {
+		// The share is the one of the out-of-team remainder.
+		return none, nil
+	}
 
 	org, err := s.orgStore.GetOrgByID(ctx, orgID)
 	if err != nil {
@@ -254,6 +260,117 @@ func (s *QuotaService) ResolveUserQuota(ctx context.Context, userID model.UserID
 		DailyBudget:   divPtr(orgQuota.DailyBudget(), n),
 		MonthlyBudget: divPtr(orgQuota.MonthlyBudget(), n),
 		YearlyBudget:  divPtr(orgQuota.YearlyBudget(), n),
+	}, nil
+}
+
+// ResolveMemberOutOfTeamQuota returns the out-of-team budget of userID inside
+// orgID, the one its out-of-team counter is checked against (issue #299): its
+// own out-of-team budget when set; otherwise, when the organization reserves
+// the team envelopes and shares its budget equally, its share of the
+// remainder; otherwise no budget.
+func (s *QuotaService) ResolveMemberOutOfTeamQuota(ctx context.Context, userID model.UserID, orgID model.OrgID) (*model.UserQuota, error) {
+	orgQuota, err := s.optionalQuota(ctx, model.QuotaScopeOrg, string(orgID))
+	if err != nil {
+		return nil, err
+	}
+	_, member, err := s.ResolveOutOfTeamQuotas(ctx, orgQuota, orgID, userID)
+	if err != nil {
+		return nil, err
+	}
+	currency := model.DefaultCurrency
+	if orgQuota != nil {
+		currency = orgQuota.Currency()
+	}
+	if member == nil {
+		return &model.UserQuota{Source: model.UserQuotaNone, Currency: currency}, nil
+	}
+	source := model.UserQuotaShared
+	if own, err := s.optionalQuota(ctx, model.QuotaScopeOrgMember, model.OrgMemberScopeID(orgID, userID)); err != nil {
+		return nil, err
+	} else if hasBudget(own) {
+		source = model.UserQuotaPersonal
+	}
+	return &model.UserQuota{
+		Source:        source,
+		Currency:      member.Currency,
+		DailyBudget:   member.DailyBudget,
+		MonthlyBudget: member.MonthlyBudget,
+		YearlyBudget:  member.YearlyBudget,
+	}, nil
+}
+
+// reservesTeamEnvelopes reports whether the organization budget reserves the
+// envelopes of its teams: the spend made outside any team is then bounded by
+// what they leave of it (issue #299).
+func reservesTeamEnvelopes(orgQuota model.Quota) bool {
+	return hasBudget(orgQuota) && orgQuota.Cascade() == model.QuotaCascadeSplit
+}
+
+// ResolveOutOfTeamQuotas returns the budgets a request charged to no team is
+// checked against besides the others (issue #299): the out-of-team remainder
+// of the organization, nil unless its budget reserves the team envelopes; and
+// the out-of-team budget of userID, nil for an application (empty userID).
+//
+// The member budget is the member's own out-of-team budget when set;
+// otherwise, when the organization reserves the team envelopes and shares its
+// budget equally, the member's share of the remainder; otherwise nil.
+//
+// orgQuota is the organization budget the other resolvers returned, nil when
+// none: the remainder never costs a second read of it. The envelopes are read
+// from the team budgets, never computed from the team spend.
+func (s *QuotaService) ResolveOutOfTeamQuotas(ctx context.Context, orgQuota model.Quota, orgID model.OrgID, userID model.UserID) (remainder, member *model.EffectiveQuota, err error) {
+	if reservesTeamEnvelopes(orgQuota) {
+		envelopes, err := s.quotaStore.SumTeamBudgets(ctx, orgID)
+		if err != nil {
+			return nil, nil, errors.WithStack(err)
+		}
+		remainder = model.OutOfTeamRemainder(orgQuota, envelopes)
+	}
+	if userID == "" {
+		return remainder, nil, nil
+	}
+	own, err := s.optionalQuota(ctx, model.QuotaScopeOrgMember, model.OrgMemberScopeID(orgID, userID))
+	if err != nil {
+		return nil, nil, err
+	}
+	if hasBudget(own) {
+		return remainder, &model.EffectiveQuota{
+			Currency:      own.Currency(),
+			DailyBudget:   own.DailyBudget(),
+			MonthlyBudget: own.MonthlyBudget(),
+			YearlyBudget:  own.YearlyBudget(),
+		}, nil
+	}
+	if remainder == nil {
+		return nil, nil, nil
+	}
+	share, err := s.shareOf(ctx, orgID, remainder)
+	return remainder, share, err
+}
+
+// shareOf returns the equal share of budget of each member of the
+// organization, nil when it does not share its budget or has no member.
+func (s *QuotaService) shareOf(ctx context.Context, orgID model.OrgID, budget *model.EffectiveQuota) (*model.EffectiveQuota, error) {
+	org, err := s.orgStore.GetOrgByID(ctx, orgID)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	if !org.ShareQuotaEqually() {
+		return nil, nil
+	}
+	members, _, err := s.orgStore.ListOrgMembers(ctx, orgID, port.ListOrgMembersOptions{})
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	n := int64(len(members))
+	if n == 0 {
+		return nil, nil
+	}
+	return &model.EffectiveQuota{
+		Currency:      budget.Currency,
+		DailyBudget:   divPtr(budget.DailyBudget, n),
+		MonthlyBudget: divPtr(budget.MonthlyBudget, n),
+		YearlyBudget:  divPtr(budget.YearlyBudget, n),
 	}, nil
 }
 

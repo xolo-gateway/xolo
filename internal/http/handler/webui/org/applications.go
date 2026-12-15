@@ -16,6 +16,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
@@ -283,14 +284,16 @@ func (h *Handler) selectedOrgRoleIDs(ctx context.Context, orgID model.OrgID, raw
 }
 
 func (h *Handler) getEditApplicationPage(w http.ResponseWriter, r *http.Request) {
-	h.renderEditApplicationPage(w, r, "")
+	h.renderEditApplicationPage(w, r, "", "")
 }
 
 // renderEditApplicationPage renders the application form. createdToken carries
 // the clear-text value of a key that was just created, and is the only moment
 // it is ever displayed: stored keys are rendered masked, so a value not copied
 // here cannot be recovered afterwards.
-func (h *Handler) renderEditApplicationPage(w http.ResponseWriter, r *http.Request, createdToken string) {
+//
+// formErr explains why a submitted change was refused.
+func (h *Handler) renderEditApplicationPage(w http.ResponseWriter, r *http.Request, createdToken, formErr string) {
 	ctx := r.Context()
 	orgSlug := r.PathValue("orgSlug")
 	appID := r.PathValue("appID")
@@ -359,6 +362,7 @@ func (h *Handler) renderEditApplicationPage(w http.ResponseWriter, r *http.Reque
 		AssignedRoleIDs: assigned,
 		Teams:           teams,
 		IsNew:           false,
+		Error:           formErr,
 		QuotaSummary:    quotaSummary,
 		QuotaEditURL:    quotaEditURL,
 		QuotaLoadError:  quotaLoadError,
@@ -433,7 +437,7 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 	description := r.FormValue("description")
 	active := r.FormValue("active") == "on"
 
-	_, app, err := h.resolveOrgAndApplication(ctx, orgSlug, appID)
+	org, app, err := h.resolveOrgAndApplication(ctx, orgSlug, appID)
 	if err != nil {
 		writeApplicationLookupError(ctx, w, err)
 		return
@@ -450,15 +454,41 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-
 	updated := model.UpdateApplication(app,
 		model.WithApplicationName(name),
 		model.WithApplicationDescription(description),
 		model.WithApplicationActive(active),
 		model.WithApplicationTeamID(teamID),
 	)
+	renderBindingErr := func(msg string) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		h.renderEditApplicationPage(w, r, "", msg)
+	}
 
-	if err := h.applicationStore.UpdateApplication(ctx, updated); err != nil {
+	// Binding the application to a team, or unbinding it, moves its budget
+	// in or out of the allocation of the organization budget: checked in the
+	// transaction that saves the binding.
+	rebinds := (teamID == "") != (app.TeamID() == "") && h.teamStore != nil
+	switch {
+	case rebinds && h.budgetTx != nil:
+		err = h.budgetTx.WithProvisioningTransaction(ctx, func(tx port.ProvisioningTx) error {
+			if err := service.CheckApplicationBinding(ctx, tx, app.OrgID(), app.ID(), teamID); err != nil {
+				return err
+			}
+			return tx.UpdateApplication(ctx, updated)
+		})
+		var violation *service.CascadeViolation
+		if errors.As(err, &violation) {
+			renderBindingErr(cascadeViolationMessage(ctx, violation, orgCurrency(org)))
+			return
+		}
+	case rebinds:
+		h.requireBudgetTransactions(w, r)
+		return
+	default:
+		err = h.applicationStore.UpdateApplication(ctx, updated)
+	}
+	if err != nil {
 		if webcommon.RejectLocked(w, r, err) {
 			return
 		}
@@ -545,7 +575,7 @@ func (h *Handler) createApplicationToken(w http.ResponseWriter, r *http.Request)
 	// The value is rendered straight into the response rather than carried by a
 	// redirect: a query string would leak the key into access logs, browser
 	// history and Referer headers.
-	h.renderEditApplicationPage(w, r, tokenValue)
+	h.renderEditApplicationPage(w, r, tokenValue, "")
 }
 
 func (h *Handler) deleteApplicationToken(w http.ResponseWriter, r *http.Request) {

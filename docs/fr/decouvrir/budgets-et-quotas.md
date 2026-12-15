@@ -11,11 +11,14 @@ Les budgets fonctionnent à plusieurs niveaux :
 | Niveau | Description |
 | --- | --- |
 | Organisation | Budget global de l'organisation |
-| Membre | Budget individuel d'un membre |
+| Membre | Budget personnel d'un membre dans l'organisation, toutes requêtes confondues |
+| Membre hors équipe | Budget d'un membre pour les requêtes qu'il n'adresse à aucune équipe |
 | Équipe | Enveloppe d'une [équipe](../organisation/equipes.md), tous ses membres confondus |
 | Membre dans une équipe | Budget d'un membre pour les requêtes qu'il adresse à une équipe |
 
-Une requête attribuée à une équipe est vérifiée contre chaque niveau de son chemin : le budget de l'organisation, celui du membre, celui de l'équipe et celui du membre dans l'équipe. Elle est refusée dès que l'un d'eux est atteint. Une requête attribuée à l'organisation seule ne lit pas les niveaux d'équipe.
+Une requête attribuée à une équipe est vérifiée contre chaque niveau de son chemin : le budget de l'organisation, celui du membre, celui de l'équipe et celui du membre dans l'équipe. Elle est refusée dès que l'un d'eux est atteint. Une requête attribuée à l'organisation seule ne lit pas les niveaux d'équipe. Elle est vérifiée contre le budget hors équipe du membre et, quand l'organisation réserve les enveloppes de ses équipes, contre ce qu'elles laissent de son budget (voir [Réservation des enveloppes d'équipe](#reservation-des-enveloppes-dequipe)).
+
+Les budgets d'un membre valent pour une seule organisation. Un membre de plusieurs organisations a un budget distinct dans chacune.
 
 Chaque niveau peut définir un budget **journalier**, **mensuel** et/ou **annuel**. Un champ laissé vide signifie « illimité ».
 
@@ -39,6 +42,8 @@ Cette règle ne s'applique qu'aux membres sans quota individuel défini :
 
 > Xolo recalcule le partage à chaque modification du nombre de membres.
 
+Quand l'organisation réserve les enveloppes de ses équipes, Xolo partage le reliquat, et non le budget entier. La part de chaque membre limite alors ses seules dépenses hors équipe, et elle ne s'applique qu'aux membres sans budget hors équipe défini. Avec 1 000 €/mois, deux équipes à 400 € et 4 membres, chaque membre peut dépenser 50 €/mois hors équipe.
+
 Une équipe a la même option, sur sa page. Son enveloppe est alors divisée entre ses membres sans budget propre dans l'équipe.
 
 La division est entière et arrondie à l'inférieur, au millionième de l'unité monétaire près. Partagé entre 3 membres, un budget de 1 € donne 0,333333 € à chacun. Le reste ne peut pas être dépensé.
@@ -51,23 +56,42 @@ Le budget d'une organisation contraint ceux de ses équipes, et le budget d'une 
 
 | Règle | Effet |
 | --- | --- |
-| **Libre** (défaut) | Aucune contrainte. Seules les limites vérifiées à chaque requête s'appliquent. |
+| **Libre** | Aucune contrainte. Seules les limites vérifiées à chaque requête s'appliquent. Règle par défaut d'une équipe. |
 | **Plafonnée** | Chaque budget enfant est au plus égal à celui du parent, période par période. Leur somme peut le dépasser. |
-| **Partagée** | La somme des budgets enfants ne dépasse pas le budget du parent, période par période. L'enveloppe est répartie entre les enfants. |
+| **Partagée** | La somme des budgets enfants ne dépasse pas le budget du parent, période par période. L'enveloppe est répartie entre les enfants. Règle proposée pour un nouveau budget d'organisation. |
 
 Xolo refuse donc de baisser le budget d'un parent si les budgets enfants déjà enregistrés n'y tiennent plus. Il faut d'abord baisser ces derniers.
 
 Un enfant sans budget propre sur une période n'est pas contraint. Il reste borné par le parent à chaque requête.
 
+### Réservation des enveloppes d'équipe
+
+Les requêtes sans équipe sont courantes : le rôle intégré **Membre** donne accès aux modèles de l'organisation, et les applications non rattachées à une équipe sont imputées à l'organisation seule. Sans réservation, ces dépenses consomment le budget que l'organisation a promis à ses équipes.
+
+Quand le budget de l'organisation est en répartition **partagée**, les enveloppes de ses équipes lui sont réservées :
+
+- à l'enregistrement, les enveloppes des équipes, les budgets hors équipe des membres et les budgets des applications rattachées à aucune équipe totalisent au plus le budget de l'organisation. Un budget personnel de membre, qui couvre aussi ses dépenses dans les équipes, ne prend pas de part : il est seulement plafonné par le budget de l'organisation ;
+- à chaque requête sans équipe, Xolo compare les dépenses hors équipe de l'organisation au reliquat, c'est-à-dire au budget de l'organisation moins les enveloppes de ses équipes. Une fois le reliquat atteint, les requêtes sans équipe reçoivent un `429`, et les équipes continuent de dépenser leur enveloppe. Un membre sans budget hors équipe, dans une organisation qui ne partage pas son budget, n'a pas d'autre limite hors équipe que ce reliquat, commun à tous.
+
+**Exemple** : une organisation à 1 000 €/mois, deux équipes à 400 €. Le reliquat est de 200 €. Une fois 200 € dépensés hors équipe, les membres doivent passer par une équipe, et chaque équipe peut encore dépenser ses 400 €.
+
+Rattacher une application à une équipe, ou l'en détacher, déplace son budget d'un côté à l'autre de la somme. Xolo vérifie donc aussi ce changement.
+
+Une configuration enregistrée avant cette règle peut la dépasser. La page Budget de l'organisation le signale, et Xolo refuse seulement les enregistrements qui aggravent le dépassement.
+
+La garantie porte sur une enveloppe, pas sur une réservation stricte. Xolo compare les dépenses déjà enregistrées : la requête qui franchit une limite passe, comme les requêtes concurrentes tant que le compteur reste sous la limite, et le cache des totaux admet jusqu'à `XOLO_STORAGE_DATABASE_CACHE_QUOTA_TTL` de retard entre répliques.
+
 ## Consulter son propre budget
 
 Un utilisateur lit son propre budget dans une organisation avec `GET /api/v1/quota?organization=<orgID>`. Cette route accepte les mêmes authentifications que le proxy : jeton d'utilisateur, ID token OIDC ou session. Une application peut ainsi afficher à ses utilisateurs leur consommation en relayant leur ID token.
 
-La réponse ne porte que sur le niveau de l'utilisateur, c'est-à-dire le budget comparé à son propre compteur :
+La réponse porte sur le niveau de l'utilisateur, c'est-à-dire le budget comparé à son propre compteur :
 
 - son quota personnel s'il en a un (`"source": "personal"`) ;
-- sinon sa part du budget de l'organisation, si celle-ci le partage équitablement (`"shared"`) ;
+- sinon sa part du budget de l'organisation, si celle-ci le partage équitablement sans réserver les enveloppes de ses équipes (`"shared"`) ;
 - sinon aucun budget (`"none"`).
+
+Le champ `out_of_team` décrit de la même façon son budget hors équipe, comparé à ses seules dépenses hors équipe : son budget hors équipe s'il en a un (`"personal"`), sinon sa part du reliquat si l'organisation réserve les enveloppes de ses équipes et partage son budget (`"shared"`), sinon aucun (`"none"`).
 
 Les budgets de l'organisation, des équipes et des membres d'équipe ont leurs propres compteurs et ne sont pas renvoyés. Ils peuvent donc bloquer une requête avant le budget de l'utilisateur.
 
@@ -82,6 +106,14 @@ Quand le budget de l'organisation est inférieur à celui de l'utilisateur, les 
     "daily":   {"budget": 1000000, "spent": 120000, "remaining": 880000, "resets_at": "2026-10-14T00:00:00+02:00"},
     "monthly": {"budget": null, "spent": 2400000, "remaining": null, "resets_at": "2026-11-01T00:00:00+01:00"},
     "yearly":  {"budget": null, "spent": 9800000, "remaining": null, "resets_at": "2027-01-01T00:00:00+01:00"}
+  },
+  "out_of_team": {
+    "source": "none",
+    "periods": {
+      "daily":   {"budget": null, "spent": 40000, "remaining": null, "resets_at": "2026-10-14T00:00:00+02:00"},
+      "monthly": {"budget": null, "spent": 900000, "remaining": null, "resets_at": "2026-11-01T00:00:00+01:00"},
+      "yearly":  {"budget": null, "spent": 3100000, "remaining": null, "resets_at": "2027-01-01T00:00:00+01:00"}
+    }
   }
 }
 ```

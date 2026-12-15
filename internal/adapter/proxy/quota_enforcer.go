@@ -32,10 +32,16 @@ import (
 // ResolveTeamQuotas returns the budgets of the team levels of a request
 // attributed to a team: the team budget, and the member budget of the user
 // inside it (nil for an application). Each is checked against its own counter.
+//
+// ResolveOutOfTeamQuotas returns the budgets of the out-of-team levels of a
+// request charged to no team (issue #299): the remainder the team envelopes
+// leave of the organization budget, and the out-of-team budget of the user
+// (nil for an application). Each is checked against its own counter.
 type quotaResolver interface {
 	ResolveEffectiveQuota(ctx context.Context, userID model.UserID, orgID model.OrgID) (*model.EffectiveQuota, model.Quota, error)
 	ResolveEffectiveQuotaForApplication(ctx context.Context, appID model.ApplicationID, orgID model.OrgID) (*model.EffectiveQuota, model.Quota, error)
 	ResolveTeamQuotas(ctx context.Context, teamID model.TeamID, userID model.UserID) (model.Quota, *model.EffectiveQuota, error)
+	ResolveOutOfTeamQuotas(ctx context.Context, orgQuota model.Quota, orgID model.OrgID, userID model.UserID) (remainder, member *model.EffectiveQuota, err error)
 }
 
 // XoloQuotaEnforcer is a PreRequestHook that checks the effective budget quota
@@ -115,8 +121,10 @@ func (e *XoloQuotaEnforcer) PreRequest(ctx context.Context, req *genaiProxy.Prox
 	// share-by-members branch for a user with no personal quota. Skipping the
 	// whole call is exact and cheaper.
 	appID := ApplicationIDFromMeta(req.Metadata)
+	var orgQuota model.Quota
 	if appID != "" {
-		appQuota, orgQuota, err := e.quotaResolver.ResolveEffectiveQuotaForApplication(ctx, appID, orgID)
+		appQuota, resolvedOrg, err := e.quotaResolver.ResolveEffectiveQuotaForApplication(ctx, appID, orgID)
+		orgQuota = resolvedOrg
 		if err != nil {
 			return nil, errors.WithStack(err)
 		}
@@ -134,7 +142,8 @@ func (e *XoloQuotaEnforcer) PreRequest(ctx context.Context, req *genaiProxy.Prox
 		}
 	} else {
 		// ── Per-user quota check (effective = min of user quota and org quota) ──────
-		effectiveQuota, orgQuota, err := e.quotaResolver.ResolveEffectiveQuota(ctx, userID, orgID)
+		effectiveQuota, resolvedOrg, err := e.quotaResolver.ResolveEffectiveQuota(ctx, userID, orgID)
+		orgQuota = resolvedOrg
 		if err != nil {
 			return nil, errors.WithStack(err)
 		}
@@ -152,15 +161,39 @@ func (e *XoloQuotaEnforcer) PreRequest(ctx context.Context, req *genaiProxy.Prox
 		}
 	}
 
+	memberID := userID
+	if appID != "" {
+		// An application has no member budget in its team nor out of teams.
+		memberID = ""
+	}
+
+	// ── Out-of-team levels, for a request charged to no team ───────────────────
+	// The team envelopes are reserved: the spend made outside any team is
+	// checked against what they leave of the organization budget, and the
+	// member's against its own out-of-team budget (issue #299).
+	teamID := TeamIDFromMeta(req.Metadata)
+	if teamID == "" {
+		remainder, member, err := e.quotaResolver.ResolveOutOfTeamQuotas(ctx, orgQuota, orgID, memberID)
+		if err != nil {
+			return nil, errors.WithStack(err)
+		}
+		if remainder != nil {
+			if result, err := e.checkScope(ctx, model.QuotaScopeOrgUnteamed, string(orgID), orgID, now, remainder, "Organization out-of-team"); err != nil || result != nil {
+				return result, err
+			}
+		}
+		if member != nil {
+			if result, err := e.checkScope(ctx, model.QuotaScopeOrgMember, model.OrgMemberScopeID(orgID, memberID), orgID, now, member, "Member out-of-team"); err != nil || result != nil {
+				return result, err
+			}
+		}
+		return nil, nil
+	}
+
 	// ── Team levels, for a request attributed to a team ─────────────────────────
 	// Every level on the request's path is checked against its own counter: an
 	// organization or team budget would mean nothing otherwise.
-	if teamID := TeamIDFromMeta(req.Metadata); teamID != "" {
-		memberID := userID
-		if appID != "" {
-			// An application has no member budget in its team.
-			memberID = ""
-		}
+	{
 		teamQuota, member, err := e.quotaResolver.ResolveTeamQuotas(ctx, teamID, memberID)
 		if err != nil {
 			return nil, errors.WithStack(err)

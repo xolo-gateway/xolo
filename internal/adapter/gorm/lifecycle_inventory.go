@@ -71,15 +71,18 @@ var lifecycleTables = []lifecycleTable{
 	{table: "plugin_ui_configs", org: "CASE WHEN r.org_id NOT LIKE '~:%' THEN r.org_id END", member: "CASE WHEN r.org_id LIKE '~:%' THEN substr(r.org_id, 3) END", key: []string{"org_id", "plugin_name"}, unexported: true},
 	{table: "alerts", org: "r.org_id", member: "CASE WHEN r.scope = 'personal' THEN r.owner_id END", family: model.FamilyAlert},
 	{table: "alert_incidents", org: "r.org_id"},
-	// A team member budget is scoped "<team id>:<user id>". The LIKE patterns
-	// below match exactly only because no team or user id contains ":", "%" or
-	// "_" (they are xids or UUIDs): the ":" they anchor on is the separator. An
-	// id format allowing these characters must change them (see #143).
+	// A team member budget is scoped "<team id>:<user id>", a member budget in
+	// its organization "<org id>:<user id>". The LIKE patterns below match
+	// exactly only because no organization, team or user id contains ":", "%"
+	// or "_" (they are xids or UUIDs): the ":" they anchor on is the
+	// separator. An id format allowing these characters must change them (see
+	// #143). The user counter is scoped by the user id alone.
 	{table: "quota", org: "CASE WHEN r.scope = 'org' THEN r.scope_id WHEN r.scope = 'application' THEN (SELECT org_id FROM applications WHERE id = r.scope_id)" +
 		" WHEN r.scope = 'team' THEN (SELECT org_id FROM teams WHERE id = r.scope_id)" +
-		" WHEN r.scope = 'team_member' THEN (SELECT org_id FROM teams WHERE r.scope_id LIKE teams.id || ':%') END",
-		member: "CASE WHEN r.scope = 'user' THEN r.scope_id WHEN r.scope = 'team_member' THEN (SELECT users.id FROM users WHERE r.scope_id LIKE '%:' || users.id) END", family: model.FamilyQuota},
-	{table: "quota_usages", org: "r.org_id", member: "CASE WHEN r.scope = 'user' THEN r.scope_id WHEN r.scope = 'team_member' THEN (SELECT users.id FROM users WHERE r.scope_id LIKE '%:' || users.id) END", key: []string{"scope", "scope_id", "org_id", "currency", "day"}},
+		" WHEN r.scope = 'team_member' THEN (SELECT org_id FROM teams WHERE r.scope_id LIKE teams.id || ':%')" +
+		" WHEN r.scope IN ('user', 'org_member') THEN (SELECT organizations.id FROM organizations WHERE r.scope_id LIKE organizations.id || ':%') END",
+		member: "CASE WHEN r.scope IN ('user', 'org_member', 'team_member') THEN (SELECT users.id FROM users WHERE r.scope_id LIKE '%:' || users.id) END", family: model.FamilyQuota},
+	{table: "quota_usages", org: "r.org_id", member: "CASE WHEN r.scope = 'user' THEN r.scope_id WHEN r.scope IN ('org_member', 'team_member') THEN (SELECT users.id FROM users WHERE r.scope_id LIKE '%:' || users.id) END", key: []string{"scope", "scope_id", "org_id", "currency", "day"}},
 	{table: "usage_records", org: "r.org_id", member: "r.user_id"},
 	{table: "usage_traces", org: "r.org_id", member: "r.user_id", key: []string{"usage_record_id"}},
 	{table: "request_failures", org: "r.org_id", member: "r.user_id"},

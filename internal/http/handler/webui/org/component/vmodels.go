@@ -171,6 +171,24 @@ type QuotaPageVModel struct {
 	// HTML5 validation still gets a readable response (HTTP 422 with the
 	// form re-rendered) rather than a silent no-op save.
 	FieldErrors map[string]string
+	// Allocation describes, on the organization page, how its budget is
+	// allotted between the teams and the spend made outside them; nil
+	// elsewhere or without teams.
+	Allocation *QuotaAllocationVModel
+}
+
+// QuotaAllocationVModel is the allocation of an organization budget, period
+// by period in the order daily, monthly, yearly (issue #299).
+type QuotaAllocationVModel struct {
+	Budget    [3]*int64
+	Teams     [3]int64
+	OutOfTeam [3]int64
+	// Remainder is nil when the team envelopes are not reserved.
+	Remainder [3]*int64
+	// Spent is the spend made outside any team.
+	Spent [3]int64
+	// Violations explains the rules the allocation breaks as it stands.
+	Violations []string
 }
 
 type InvitesPageVModel struct {
