@@ -180,7 +180,11 @@ func enroll(ctx context.Context, enrollment *service.EnrollmentService, userStor
 	// A claim of a provider proving no issuer says nothing: on GitHub, the
 	// person writes their profile themselves.
 	if authnUser.Issuer != "" {
-		if compared, err := enrollment.ComparedClaims(ctx, tenantID); err == nil && len(compared) > 0 {
+		compared, err := enrollment.ComparedClaims(ctx, tenantID)
+		if err != nil {
+			slog.ErrorContext(ctx, "could not read the claims enrollment rules compare", slogx.Error(err))
+		}
+		if len(compared) > 0 {
 			claims, dropped := authnUser.ClaimSet(compared)
 			identity.Claims = claims
 			// A claim no rule compares matches none, whether kept or not.
@@ -194,20 +198,19 @@ func enroll(ctx context.Context, enrollment *service.EnrollmentService, userStor
 	if err != nil {
 		slog.ErrorContext(ctx, "could not apply enrollment rules", slogx.Error(err), slog.String("user", string(user.ID())))
 	}
-	for _, e := range enrollments {
-		if emitter == nil {
-			break
+	if emitter != nil {
+		for _, e := range enrollments {
+			emitter.Emit(ctx, model.NewEvent(model.EventSourcePlatform, model.EventTypeMemberEnrolled,
+				model.WithEventOrg(e.Rule.OrgID()),
+				model.WithEventUser(user.ID()),
+				model.WithEventSeverity(model.SeverityInfo),
+				model.WithEventMessage("Membre inscrit par la règle "+e.Rule.Name()),
+				model.WithEventAttribute("rule", string(e.Rule.ID())),
+				model.WithEventAttribute("rule_name", e.Rule.Name()),
+				model.WithEventAttribute("role", e.Role.Name()),
+				model.WithEventAttribute("activated", strconv.FormatBool(e.Activated)),
+			))
 		}
-		emitter.Emit(ctx, model.NewEvent(model.EventSourcePlatform, model.EventTypeMemberEnrolled,
-			model.WithEventOrg(e.Rule.OrgID()),
-			model.WithEventUser(user.ID()),
-			model.WithEventSeverity(model.SeverityInfo),
-			model.WithEventMessage("Membre inscrit par la règle "+e.Rule.Name()),
-			model.WithEventAttribute("rule", string(e.Rule.ID())),
-			model.WithEventAttribute("rule_name", e.Rule.Name()),
-			model.WithEventAttribute("role", e.Role.Name()),
-			model.WithEventAttribute("activated", strconv.FormatBool(e.Activated)),
-		))
 	}
 	// Only an activation writes the account, this request's or a concurrent
 	// one's: an enrollment writes its membership.
