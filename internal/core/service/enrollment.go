@@ -28,9 +28,6 @@ const (
 	// enrollmentActivationWindow bounds how long a rule that failed on the
 	// sign-in that created an account may still activate it.
 	enrollmentActivationWindow = time.Hour
-	// enrollmentInformedTTL bounds how long a replica takes the word that a
-	// user has nothing new to be told: every page they load asks.
-	enrollmentInformedTTL = time.Minute
 )
 
 // Enrollment is a membership a rule created.
@@ -50,8 +47,6 @@ type EnrollmentService struct {
 	transactions port.ProvisioningTransaction
 	rules        *expirable.LRU[model.TenantID, *tenantRules]
 	settled      *expirable.LRU[string, time.Time]
-	// informed holds the users told of every enrollment.
-	informed *expirable.LRU[model.UserID, struct{}]
 }
 
 // tenantRules are the active rules of a tenant, and the claim values they
@@ -67,7 +62,6 @@ func NewEnrollmentService(store port.EnrollmentStore, transactions port.Provisio
 		transactions: transactions,
 		rules:        expirable.NewLRU[model.TenantID, *tenantRules](enrollmentCacheSize, nil, enrollmentRulesTTL),
 		settled:      expirable.NewLRU[string, time.Time](enrollmentSettledSize, nil, enrollmentSettledTTL),
-		informed:     expirable.NewLRU[model.UserID, struct{}](enrollmentSettledSize, nil, enrollmentInformedTTL),
 	}
 }
 
@@ -238,20 +232,11 @@ func (s *EnrollmentService) Notices(ctx context.Context, userID model.UserID) ([
 }
 
 // HasUnacknowledgedNotice tells whether a rule made the user a member of an
-// organization they were not told about yet.
+// organization they were not told about yet. It reads the database every time:
+// another replica may have enrolled them a moment ago.
 func (s *EnrollmentService) HasUnacknowledgedNotice(ctx context.Context, userID model.UserID) (bool, error) {
-	if _, informed := s.informed.Get(userID); informed {
-		return false, nil
-	}
-	notices, err := s.Notices(ctx, userID)
-	if err != nil {
-		return false, err
-	}
-	if slices.ContainsFunc(notices, func(n model.EnrollmentNotice) bool { return !n.Acknowledged }) {
-		return true, nil
-	}
-	s.informed.Add(userID, struct{}{})
-	return false, nil
+	unacknowledged, err := s.store.HasUnacknowledgedEnrollment(ctx, userID)
+	return unacknowledged, errors.WithStack(err)
 }
 
 // AcknowledgeNotices records that the user was told of their enrollments.
@@ -259,7 +244,6 @@ func (s *EnrollmentService) AcknowledgeNotices(ctx context.Context, userID model
 	if err := s.store.AcknowledgeEnrollments(ctx, userID); err != nil {
 		return errors.WithStack(err)
 	}
-	s.informed.Add(userID, struct{}{})
 	return nil
 }
 
@@ -397,7 +381,6 @@ func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID,
 		s.settle(user, rule, enrollmentSettledTTL)
 		if result.enrollment != nil {
 			enrollments = append(enrollments, *result.enrollment)
-			s.informed.Remove(user.ID())
 		}
 	}
 	// No rule is left to retry: nothing will activate the account anymore.

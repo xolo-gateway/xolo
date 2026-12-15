@@ -224,3 +224,30 @@ func TestEnrollmentApprovalSkipsInactiveAndFrozenOrganizations(t *testing.T) {
 		require.False(t, saved.Approved())
 	})
 }
+
+// A replica that answered there was nothing to tell sends to the notice as
+// soon as another replica enrolled the member.
+func TestEnrollmentNoticeReachesEveryReplica(t *testing.T) {
+	eachBackend(t, func(t *testing.T, store *xologorm.Store) {
+		ctx := t.Context()
+		f := newEnrollmentFixture(t, store)
+		f.rule(t, model.EnrollmentKindClaim, "iss", enrollmentIssuer, model.RoleMember)
+		user := f.user(t, true)
+		replica := service.NewEnrollmentService(store, store)
+		unacknowledged, err := replica.HasUnacknowledgedNotice(ctx, user.ID())
+		require.NoError(t, err)
+		require.False(t, unacknowledged)
+
+		enrollments, _, err := f.service.Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
+		require.NoError(t, err)
+		require.Len(t, enrollments, 1)
+		unacknowledged, err = replica.HasUnacknowledgedNotice(ctx, user.ID())
+		require.NoError(t, err)
+		require.True(t, unacknowledged)
+
+		require.NoError(t, f.service.Leave(ctx, user, f.org.ID()))
+		unacknowledged, err = replica.HasUnacknowledgedNotice(ctx, user.ID())
+		require.NoError(t, err)
+		require.False(t, unacknowledged, "a membership that is gone is nothing to tell")
+	})
+}
