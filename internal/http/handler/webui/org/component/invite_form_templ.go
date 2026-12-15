@@ -515,7 +515,7 @@ func InviteForm(vmodel InviteFormVModel) templ.Component {
 									for _, r := range vmodel.OrgRoles {
 										label := r.Name()
 										if r.BuiltinKind() != "" {
-											label = BuiltinRoleLabel(ctx, r.BuiltinKind())
+											label = common.BuiltinRoleLabel(ctx, r.BuiltinKind())
 										}
 										templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, " ")
 										if templ_7745c5c3_Err != nil {

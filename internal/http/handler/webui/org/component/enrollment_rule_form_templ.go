@@ -639,7 +639,7 @@ func EnrollmentRuleFormPage(vmodel EnrollmentRuleFormVModel) templ.Component {
 								for _, r := range enrollableRoles(vmodel.OrgRoles) {
 									label := r.Name()
 									if r.BuiltinKind() != "" {
-										label = BuiltinRoleLabel(ctx, r.BuiltinKind())
+										label = common.BuiltinRoleLabel(ctx, r.BuiltinKind())
 									}
 									templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, " ")
 									if templ_7745c5c3_Err != nil {

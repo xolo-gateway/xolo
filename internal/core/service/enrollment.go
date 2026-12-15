@@ -180,7 +180,7 @@ func (s *EnrollmentService) SaveRule(ctx context.Context, tenantID model.TenantI
 		if existing.OrgID() != rule.OrgID() {
 			return errors.WithStack(port.ErrNotFound)
 		}
-		approved := approver || (existing.Approved() && !model.EnrollmentTargetChanged(existing, normalized))
+		approved := approver || (existing.Approved() && !model.EnrollmentApprovalLapses(existing, normalized))
 		return errors.WithStack(tx.UpdateEnrollmentRule(ctx, model.UpdateEnrollmentRule(normalized, model.WithEnrollmentRuleApproved(approved))))
 	})
 	if err != nil {

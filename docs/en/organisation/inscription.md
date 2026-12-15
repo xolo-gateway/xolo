@@ -28,7 +28,7 @@ A rule also applies to OIDC tokens presented directly to the API: a chat applica
 
 A rule an organization administrator creates stays **pending approval** and does not apply. A platform administrator checks that the domain or the claim belongs to the organization, then approves it from **Enrollment approvals** in the platform console (`/admin/enrollment-rules`) or from the rules page of the organization.
 
-Changing the condition of an approved rule (kind, claim name, domain or value) puts it back to pending. Changing its name or its role, or enabling it, needs no new approval. A rule a platform administrator creates or changes is approved at once, and so is a rule the provisioning API writes, unless it sends `"approved": false`.
+Changing the condition of an approved rule (kind, claim name, domain or value) or its role puts it back to pending: the approval covers whom the rule enrolls and the role it grants. Changing its name, or enabling it, needs no new approval. A rule a platform administrator creates or changes is approved at once, and so is a rule the provisioning API writes, unless it sends `"approved": false`.
 
 Without this approval, an organization administrator could bring into their organization the accounts of another company or of the whole identity provider, and disclose their data with no legal basis.
 

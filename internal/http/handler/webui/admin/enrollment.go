@@ -36,6 +36,7 @@ func (h *Handler) getEnrollmentRulesPage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	orgs := make(map[model.OrgID]model.Organization)
+	roleNames := make(map[model.OrgID]map[string]string)
 	for _, rule := range rules {
 		if _, known := orgs[rule.OrgID()]; known {
 			continue
@@ -46,6 +47,12 @@ func (h *Handler) getEnrollmentRulesPage(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		orgs[rule.OrgID()] = org
+		roles, err := h.roleStore.ListOrgRoles(ctx, rule.OrgID())
+		if err != nil {
+			webcommon.HandleError(w, r, errors.WithStack(err))
+			return
+		}
+		roleNames[rule.OrgID()] = common.EnrollmentRoleNames(ctx, roles)
 	}
 	templ.Handler(component.EnrollmentRulesPage(component.EnrollmentRulesPageVModel{
 		AppLayoutVModel: common.AppLayoutVModel{
@@ -58,8 +65,11 @@ func (h *Handler) getEnrollmentRulesPage(w http.ResponseWriter, r *http.Request)
 			},
 			Context: common.ContextPlatform,
 		},
-		Rules:   rules,
-		Orgs:    orgs,
+		Rules: rules,
+		Orgs:  orgs,
+		RoleName: func(rule model.EnrollmentRule) string {
+			return roleNames[rule.OrgID()][rule.Role()]
+		},
 		Success: r.URL.Query().Get("success"),
 	})).ServeHTTP(w, r)
 }

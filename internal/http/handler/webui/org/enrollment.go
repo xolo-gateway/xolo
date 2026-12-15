@@ -85,20 +85,7 @@ func (h *Handler) getEnrollmentRulesPage(w http.ResponseWriter, r *http.Request)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	names := make(map[string]string, len(roles))
-	for _, role := range roles {
-		label := role.Name()
-		if role.BuiltinKind() != "" {
-			label = component.BuiltinRoleLabel(ctx, role.BuiltinKind())
-		}
-		names[string(role.ID())] = label
-		switch role.BuiltinKind() {
-		case model.BuiltinKindMember:
-			names[model.RoleMember] = label
-		case model.BuiltinKindAdmin:
-			names[model.RoleOrgAdmin] = label
-		}
-	}
+	names := common.EnrollmentRoleNames(ctx, roles)
 	canWrite := common.HasPermission(ctx, org.ID(), rbac.PermInvitesWrite)
 	templ.Handler(component.EnrollmentRulesPage(component.EnrollmentRulesPageVModel{
 		AppLayoutVModel: h.enrollmentLayout(ctx, org, ""),

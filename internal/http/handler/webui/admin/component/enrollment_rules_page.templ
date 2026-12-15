@@ -14,7 +14,9 @@ type EnrollmentRulesPageVModel struct {
 	// Rules wait for an approval.
 	Rules   []model.EnrollmentRule
 	Orgs    map[model.OrgID]model.Organization
-	Success string
+	// RoleName labels the role a rule grants, which the approval covers.
+	RoleName func(rule model.EnrollmentRule) string
+	Success  string
 }
 
 templ EnrollmentRulesPage(vmodel EnrollmentRulesPageVModel) {
@@ -46,6 +48,9 @@ templ EnrollmentRulesPage(vmodel EnrollmentRulesPageVModel) {
 									{ i18n.T(ctx, "org.enrollment.col.condition") }
 								}
 								@table.Head() {
+									{ i18n.T(ctx, "org.enrollment.col.role") }
+								}
+								@table.Head() {
 									{ i18n.T(ctx, "admin.enrollment.col.updated") }
 								}
 								@table.Head()
@@ -67,6 +72,9 @@ templ EnrollmentRulesPage(vmodel EnrollmentRulesPageVModel) {
 										} else {
 											{ "@" + rule.Value() }
 										}
+									}
+									@table.Cell() {
+										{ vmodel.RoleName(rule) }
 									}
 									@table.Cell(table.CellProps{Class: "text-muted-foreground"}) {
 										{ rule.UpdatedAt().Format(i18n.T(ctx, "admin.enrollment.date_layout")) }
