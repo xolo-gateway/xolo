@@ -77,12 +77,16 @@ func newTeamPagesFixture(t *testing.T, store *xologorm.Store) teamPagesFixture {
 	require.NoError(t, store.CreateTeam(ctx, f.team))
 	require.NoError(t, store.SetTeamMember(ctx, f.team.ID(), leadMembership.ID(), []model.RoleID{f.leadRole.ID()}))
 
-	f.handler = memberships.Middleware(store, store)(webui.NewHandler(
+	f.handler = memberships.Middleware(store, store)(newTeamsWebUI(store).WithBudgetTransactions(store))
+	return f
+}
+
+func newTeamsWebUI(store *xologorm.Store) *webui.Handler {
+	return webui.NewHandler(
 		nil, store, store, store, store, store, store, store, store, store,
 		service.NewInvitationService(store), store, store, nil, nil, store, scopeTestSecretKey,
 		nil, nil, nil, store, store, store, store, 100, 100,
-	).WithTeams(store).WithBudgetTransactions(store))
-	return f
+	).WithTeams(store)
 }
 
 func (f teamPagesFixture) do(t *testing.T, user model.User, method, path string, form url.Values) *httptest.ResponseRecorder {
@@ -213,6 +217,19 @@ func TestTeamPagesReserveEnvelopes(t *testing.T) {
 		got, err := store.GetApplication(ctx, app.ID())
 		require.NoError(t, err)
 		require.Equal(t, f.team.ID(), got.TeamID(), "the binding is left as it was")
+	})
+}
+
+// With the teams but without the transactions their allocation checks run
+// in, a budget is not saved unchecked.
+func TestTeamPagesRequireBudgetTransactions(t *testing.T) {
+	eachBackend(t, func(t *testing.T, store *xologorm.Store) {
+		f := newTeamPagesFixture(t, store)
+		f.handler = memberships.Middleware(store, store)(newTeamsWebUI(store))
+		rr := f.do(t, f.owner, http.MethodPost, "/orgs/acme/admin/teams/"+string(f.team.ID())+"/budget", url.Values{"monthly_budget": {"100"}})
+		require.Equal(t, http.StatusInternalServerError, rr.Code)
+		_, err := store.GetQuota(context.Background(), model.QuotaScopeTeam, string(f.team.ID()))
+		require.ErrorIs(t, err, port.ErrNotFound)
 	})
 }
 

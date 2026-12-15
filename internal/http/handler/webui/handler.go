@@ -55,8 +55,9 @@ func (h *Handler) WithTeams(teams port.TeamStore) *Handler {
 }
 
 // WithBudgetTransactions makes the organization pages check a budget, or the
-// team binding of an application, in the transaction that saves it: two
-// concurrent saves can then not both pass the allocation check.
+// team binding of an application, in the transaction that saves it, so two
+// concurrent saves can not both pass the allocation check. Required with
+// WithTeams: without it, those saves are refused.
 func (h *Handler) WithBudgetTransactions(transactions port.ProvisioningTransaction) *Handler {
 	h.orgHandler.SetBudgetTransactions(transactions)
 	return h

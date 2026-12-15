@@ -27,9 +27,9 @@ func (h *Handler) SetTeams(teams port.TeamStore) {
 	h.teamStore = teams
 }
 
-// SetBudgetTransactions makes the allocation checks run in the transaction
-// that saves the budget or the application they check. Without it, the check
-// and the save are two calls, and two concurrent saves may both pass.
+// SetBudgetTransactions gives the transactions the allocation checks run in,
+// with the save of the budget or the application they check. The team pages
+// require them: without them, a budget or a team binding can not be saved.
 func (h *Handler) SetBudgetTransactions(transactions port.ProvisioningTransaction) {
 	h.budgetTx = transactions
 }
@@ -1043,29 +1043,33 @@ func (h *Handler) saveTeamMemberBudget(w http.ResponseWriter, r *http.Request) {
 // returns true when the budget was saved.
 func (h *Handler) saveQuotaChecked(w http.ResponseWriter, r *http.Request, quota model.Quota, renderErr func(string)) bool {
 	ctx := r.Context()
-	if h.budgetTx != nil {
-		err := h.budgetTx.WithProvisioningTransaction(ctx, func(tx port.ProvisioningTx) error {
-			if h.teamStore != nil {
-				if err := service.CheckQuotaCascade(ctx, tx, quota); err != nil {
-					return err
-				}
-			}
-			return tx.SetQuota(ctx, quota)
-		})
-		return !h.budgetWriteFailed(w, r, err, quota.Currency(), renderErr)
+	if h.teamStore == nil {
+		// Without teams, no allocation to keep: the checks read the teams.
+		return !h.budgetWriteFailed(w, r, h.quotaStore.SetQuota(ctx, quota), quota.Currency(), renderErr)
 	}
-	if !h.checkCascade(ctx, w, func() error { return service.CheckQuotaCascade(ctx, h.cascadeReader(), quota) }, quota.Currency(), renderErr) {
+	if !h.requireBudgetTransactions(w, r) {
 		return false
 	}
-	if err := h.quotaStore.SetQuota(ctx, quota); err != nil {
-		if webcommon.RejectLocked(w, r, err) {
-			return false
+	err := h.budgetTx.WithProvisioningTransaction(ctx, func(tx port.ProvisioningTx) error {
+		if err := service.CheckQuotaCascade(ctx, tx, quota); err != nil {
+			return err
 		}
-		slog.ErrorContext(ctx, "could not save budget", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-		return false
+		return tx.SetQuota(ctx, quota)
+	})
+	return !h.budgetWriteFailed(w, r, err, quota.Currency(), renderErr)
+}
+
+// requireBudgetTransactions answers 500 when the teams are enabled without
+// the transactions their allocation checks run in: checked apart from the
+// save, two concurrent saves could both pass. It returns true when they are
+// there.
+func (h *Handler) requireBudgetTransactions(w http.ResponseWriter, r *http.Request) bool {
+	if h.budgetTx != nil {
+		return true
 	}
-	return true
+	slog.ErrorContext(r.Context(), "budget transactions are not configured: the allocation can not be checked")
+	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	return false
 }
 
 // budgetWriteFailed answers the error of a checked save: a broken cascade
@@ -1086,27 +1090,6 @@ func (h *Handler) budgetWriteFailed(w http.ResponseWriter, r *http.Request, err 
 	}
 	slog.ErrorContext(ctx, "could not save budget", slogx.Error(err))
 	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-	return true
-}
-
-// checkCascade runs a cascade check. A broken cascade is explained through
-// renderErr; it returns true when the check passed.
-func (h *Handler) checkCascade(ctx context.Context, w http.ResponseWriter, check func() error, currency string, renderErr func(string)) bool {
-	if h.teamStore == nil {
-		// Without teams, no allocation to keep: the checks read the teams.
-		return true
-	}
-	err := check()
-	var violation *service.CascadeViolation
-	if errors.As(err, &violation) {
-		renderErr(cascadeViolationMessage(ctx, violation, currency))
-		return false
-	}
-	if err != nil {
-		slog.ErrorContext(ctx, "could not check budget cascade", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-		return false
-	}
 	return true
 }
 

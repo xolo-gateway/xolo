@@ -52,8 +52,8 @@ type Handler struct {
 	eventsDefaultPerOrg int
 	// teamStore enables the team pages, see SetTeams.
 	teamStore port.TeamStore
-	// budgetTx checks and saves the budgets in one transaction, see
-	// SetBudgetTransactions.
+	// budgetTx checks and saves the budgets in one transaction, required
+	// with the teams, see SetBudgetTransactions.
 	budgetTx port.ProvisioningTransaction
 	// catalog is the open model catalog providers import from, see
 	// SetCatalog.

@@ -467,7 +467,7 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 
 	// Binding the application to a team, or unbinding it, moves its budget
 	// in or out of the allocation of the organization budget: checked in the
-	// transaction that saves the binding when there is one.
+	// transaction that saves the binding.
 	rebinds := (teamID == "") != (app.TeamID() == "") && h.teamStore != nil
 	switch {
 	case rebinds && h.budgetTx != nil:
@@ -483,13 +483,8 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case rebinds:
-		check := func() error {
-			return service.CheckApplicationBinding(ctx, h.cascadeReader(), app.OrgID(), app.ID(), teamID)
-		}
-		if !h.checkCascade(ctx, w, check, orgCurrency(org), renderBindingErr) {
-			return
-		}
-		err = h.applicationStore.UpdateApplication(ctx, updated)
+		h.requireBudgetTransactions(w, r)
+		return
 	default:
 		err = h.applicationStore.UpdateApplication(ctx, updated)
 	}
