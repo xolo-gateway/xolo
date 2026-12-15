@@ -318,6 +318,46 @@ func TestPersonalPipelineModelsReportStoreErrors(t *testing.T) {
 	}
 }
 
+// A store error on the organization fails the picker: read as a missing or
+// suspended organization, it would answer a token, which has a single one, an
+// empty list. An organization that no longer exists is skipped.
+func TestPersonalPipelineModelsReportOrganizationErrors(t *testing.T) {
+	user := model.NewUser(testTenantID, model.ApplicationProvider, "app-1", "", "CI", true, "user")
+	for _, tc := range []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"store error", errors.New("store unavailable"), http.StatusInternalServerError},
+		{"unknown organization", port.ErrNotFound, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := api.NewHandler(&fakeProviderStoreForPicker{fakeProviderStoreForModels{}},
+				&failingOrgStore{err: tc.err},
+				&fakeVirtualModelStoreForModels{models: map[string][]model.VirtualModel{}},
+				&fakePersonalVMStore{},
+				nil, nil, nil, nil)
+			req := httptest.NewRequest(http.MethodGet, "/api/personal-models/pipeline-models", nil)
+			ctx := authn.SetContextUser(req.Context(), &authn.User{Provider: model.ApplicationProvider, Subject: "app-1", OrgID: "org-1"})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req.WithContext(httpCtx.SetUser(ctx, user)))
+			if rec.Code != tc.want {
+				t.Fatalf("expected %d, got %d: %s", tc.want, rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+// failingOrgStore fails the organization lookup of the picker with err.
+type failingOrgStore struct {
+	port.OrgStore
+	err error
+}
+
+func (s *failingOrgStore) GetOrgByID(ctx context.Context, id model.OrgID) (model.Organization, error) {
+	return nil, s.err
+}
+
 // fakePersonalVMStore exposes the PersonalVirtualModelStore reads of the
 // picker; the rest panic loudly.
 type fakePersonalVMStore struct {

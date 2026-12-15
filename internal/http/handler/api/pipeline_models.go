@@ -112,8 +112,9 @@ func (h *Handler) handlePersonalPipelineModels(w http.ResponseWriter, r *http.Re
 
 	// The organizations offered are resolved as GET /api/v1/models does: the
 	// one a token is in, which is the only one an application has (its shadow
-	// user is no member), else every organization of the member, for an OIDC
-	// session whose authn.User.OrgID is empty by design.
+	// user is no member), else every organization of the member, for an
+	// identity that names none: an OIDC session, or a bearer token of an
+	// identity provider.
 	var orgIDs []model.OrgID
 	if authnUser := authn.OptionalContextUser(ctx); authnUser != nil && authnUser.OrgID != "" {
 		orgIDs = []model.OrgID{model.OrgID(authnUser.OrgID)}
@@ -135,10 +136,20 @@ func (h *Handler) handlePersonalPipelineModels(w http.ResponseWriter, r *http.Re
 
 	for _, orgID := range orgIDs {
 		org, err := h.orgStore.GetOrgByID(ctx, orgID)
+		if errors.Is(err, port.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			// Read as a missing organization, the error would answer a token,
+			// which has a single one, an empty list.
+			slog.ErrorContext(ctx, "could not get organization", slogx.Error(err), slog.String("orgID", string(orgID)))
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
 		// The memberships only hold active organizations; the token's is
 		// read by ID, active or not, and a user token is not refused when its
 		// organization is suspended. The proxy refuses an inactive one.
-		if err != nil || !org.Active() {
+		if !org.Active() {
 			continue
 		}
 		perms, err := httpCtx.ResolvePermissions(ctx, org.ID())
