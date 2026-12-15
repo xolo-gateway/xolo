@@ -42,16 +42,39 @@ type requestFlow struct {
 	original requestValue
 	// emitted is the request each executed node leaves on its output ports.
 	emitted map[string]requestValue
-	// rewriters are the executed nodes that rewrote the messages.
-	rewriters []string
+	// rewrites are the messages the executed nodes returned.
+	rewrites []rewrite
+	// ports are the request ports the plugin nodes declare, by node: their
+	// configurations, which may hold a whole script, are decoded once.
+	ports map[string]nodePorts
+}
+
+// rewrite is the messages a node received and those it returned. They may hold
+// the same value: a node returning its messages as they came rewrites nothing.
+type rewrite struct {
+	nodeID, before, after string
+}
+
+// nodePorts is the plugin of a node and the request ports its configuration
+// declares.
+type nodePorts struct {
+	plugin          string
+	inputs, outputs []string
 }
 
 func newRequestFlow(graph *model.PipelineGraph, ec ExecutionContext) *requestFlow {
-	return &requestFlow{
+	flow := &requestFlow{
 		graph:    graph,
 		original: requestValue{body: ec.BodyJSON, messages: ec.MessagesJSON, bodyMessages: ec.BodyMessagesJSON},
 		emitted:  map[string]requestValue{},
+		ports:    map[string]nodePorts{},
 	}
+	for _, node := range graph.Nodes {
+		if node.Type == model.NodeTypePlugin {
+			flow.ports[node.ID] = declaredPorts(node)
+		}
+	}
+	return flow
 }
 
 // enter returns the request entering a node, and sets the inputs fed by an
@@ -61,7 +84,7 @@ func newRequestFlow(graph *model.PipelineGraph, ec ExecutionContext) *requestFlo
 func (f *requestFlow) enter(node model.PipelineNode, inputs map[string]interface{}) requestValue {
 	in, from := f.original, ""
 	for _, edge := range f.graph.Edges {
-		if edge.Target != node.ID || !f.carriesRequest(edge, node) {
+		if edge.Target != node.ID || !f.carriesRequest(edge) {
 			continue
 		}
 		value, ok := f.emitted[edge.Source]
@@ -86,9 +109,8 @@ func (f *requestFlow) leave(nodeID string, in requestValue, inputs, outputs map[
 	out := in
 	body, _ := outputs[requestPort].(string)
 	messages, _ := outputs[messagesPort].(string)
-	// A node passing its inputs through rewrites nothing.
-	rewrote := messages != "" && messages != inputs[messagesPort]
-	if messages == "" {
+	rewrote := messages != "" && messages != inputs[messagesPort] && messages != in.messages
+	if !rewrote {
 		// A plugin may emit the rewritten body alone.
 		if messages, rewrote = f.emittedMessages(body, in); rewrote {
 			body = withMessages(body, messages)
@@ -96,7 +118,7 @@ func (f *requestFlow) leave(nodeID string, in requestValue, inputs, outputs map[
 	}
 
 	if rewrote {
-		f.rewriters = append(f.rewriters, nodeID)
+		f.rewrites = append(f.rewrites, rewrite{nodeID, in.messages, messages})
 		out.messages = messages
 		out.rewriters = append(slices.Clone(in.rewriters), nodeID)
 	}
@@ -113,12 +135,13 @@ func (f *requestFlow) leave(nodeID string, in requestValue, inputs, outputs map[
 
 // emittedMessages returns the messages of a body a node emitted, and whether
 // they differ from those it received. The system prompt of the Messages route
-// is folded into them, as the host does for the incoming request.
+// is folded into them, as the host does for the incoming request, and so is
+// one the node added or changed: withMessages drops the field.
 func (f *requestFlow) emittedMessages(body string, in requestValue) (string, bool) {
 	if body == "" || body == in.body {
 		return "", false
 	}
-	var fields struct {
+	var fields, received struct {
 		System   json.RawMessage   `json:"system"`
 		Messages []json.RawMessage `json:"messages"`
 	}
@@ -126,7 +149,10 @@ func (f *requestFlow) emittedMessages(body string, in requestValue) (string, boo
 		return "", false
 	}
 	all := fields.Messages
-	folded := f.original.messages != f.original.bodyMessages
+	// A field the host did not fold is not a system prompt of the request,
+	// and a node leaving it as it came changes nothing.
+	_ = json.Unmarshal([]byte(in.body), &received)
+	folded := f.original.messages != f.original.bodyMessages || !sameJSON(string(fields.System), string(received.System))
 	if system := string(fields.System); folded && system != "" && system != "null" {
 		message, err := json.Marshal(map[string]any{"role": "system", "content": fields.System})
 		if err != nil {
@@ -138,54 +164,70 @@ func (f *requestFlow) emittedMessages(body string, in requestValue) (string, boo
 	if err != nil {
 		return "", false
 	}
-	var before, after any
-	if json.Unmarshal([]byte(in.messages), &before) == nil && json.Unmarshal(emitted, &after) == nil && reflect.DeepEqual(before, after) {
+	if sameJSON(string(emitted), in.messages) {
 		return "", false
 	}
 	return string(emitted), true
+}
+
+// sameJSON reports whether two JSON documents hold the same value, whatever
+// the order of their keys and their spacing.
+func sameJSON(a, b string) bool {
+	if a == b {
+		return true
+	}
+	var x, y any
+	return json.Unmarshal([]byte(a), &x) == nil && json.Unmarshal([]byte(b), &y) == nil && reflect.DeepEqual(x, y)
 }
 
 // checkModelInput refuses a request some node rewrote without the rewriting
 // reaching the model. Sending it would hand the model, silently, the text a
 // pseudonymizer exists to hide.
 func (f *requestFlow) checkModelInput(nodeID string, in requestValue) error {
-	for _, id := range f.rewriters {
+	for _, r := range f.rewrites {
 		// The model node itself is listed when the nested pipeline it ran
 		// rewrote the messages: that rewriting is what the model receives.
-		if id != nodeID && !slices.Contains(in.rewriters, id) {
-			return errors.Errorf("node %s rewrites the messages but is not on the request path of the model node %s, which would receive them without its changes; place it between the generator and the model, through its request output", id, nodeID)
+		if r.nodeID == nodeID || slices.Contains(in.rewriters, r.nodeID) {
+			continue
+		}
+		// Comparing the values decodes the whole conversation twice: only a
+		// node off the path is worth it.
+		if !sameJSON(r.before, r.after) {
+			return errors.Errorf("node %s rewrites the messages but is not on the request path of the model node %s, which would receive them without its changes; place it between the generator and the model, through its request output", r.nodeID, nodeID)
 		}
 	}
 	return nil
 }
 
-// carriesRequest reports whether an edge carries a request: one of its ends is
-// a request port, by name or as declared in the configuration of its node.
-func (f *requestFlow) carriesRequest(edge model.PipelineEdge, target model.PipelineNode) bool {
-	if edge.SourcePort == requestPort || edge.TargetPort == requestPort || edge.SourcePort == messagesPort {
-		return true
+// warnPseudonymizersOffPath logs the pseudonymizer nodes that are not on the
+// request path of the model node. Such a graph runs as long as they find
+// nothing to mask, and is refused at the first request they rewrite.
+func (f *requestFlow) warnPseudonymizersOffPath(ctx context.Context, nodeID string, ref model.PipelineGraphRef) {
+	for _, node := range f.graph.Nodes {
+		if f.ports[node.ID].plugin != pseudonymizerPlugin || f.downstreamOfAny(nodeID, []string{node.ID}) {
+			continue
+		}
+		slog.WarnContext(ctx, "pipeline: pseudonymizer is not on the request path of the model; a request it has something to mask in will be refused; place it between the generator and the model, through its request output",
+			slog.String("node", node.ID),
+			slog.String("graph_kind", string(ref.Kind)),
+			slog.String("graph_id", ref.ID))
 	}
-	_, inputs, _ := declaredPorts(target)
-	if slices.Contains(inputs, edge.TargetPort) {
-		return true
-	}
-	source := nodeByID(f.graph, edge.Source)
-	if source == nil {
-		return false
-	}
-	_, _, outputs := declaredPorts(*source)
-	return slices.Contains(outputs, edge.SourcePort)
 }
 
-// declaredPorts returns the plugin of a node, "" when it is not a plugin node,
-// and the request ports its configuration declares, as script-processor does.
-func declaredPorts(node model.PipelineNode) (plugin string, inputs, outputs []string) {
-	if node.Type != model.NodeTypePlugin {
-		return "", nil, nil
-	}
+// carriesRequest reports whether an edge carries a request: one of its ends is
+// a request port, by name or as declared in the configuration of its node.
+func (f *requestFlow) carriesRequest(edge model.PipelineEdge) bool {
+	return edge.SourcePort == requestPort || edge.TargetPort == requestPort || edge.SourcePort == messagesPort ||
+		slices.Contains(f.ports[edge.Target].inputs, edge.TargetPort) ||
+		slices.Contains(f.ports[edge.Source].outputs, edge.SourcePort)
+}
+
+// declaredPorts returns the plugin of a plugin node and the request ports its
+// configuration declares, as script-processor does.
+func declaredPorts(node model.PipelineNode) nodePorts {
 	data, err := parsePluginNodeData(node)
 	if err != nil {
-		return "", nil, nil
+		return nodePorts{}
 	}
 	type port struct {
 		Name     string `json:"name"`
@@ -198,7 +240,7 @@ func declaredPorts(node model.PipelineNode) (plugin string, inputs, outputs []st
 	// A plugin is free to give these fields another shape: it then declares
 	// no port.
 	if json.Unmarshal(data.Config, &config) != nil {
-		return data.PluginName, nil, nil
+		return nodePorts{plugin: data.PluginName}
 	}
 	names := func(ports []port) (out []string) {
 		for _, p := range ports {
@@ -208,7 +250,7 @@ func declaredPorts(node model.PipelineNode) (plugin string, inputs, outputs []st
 		}
 		return out
 	}
-	return data.PluginName, names(config.Inputs), names(config.Outputs)
+	return nodePorts{plugin: data.PluginName, inputs: names(config.Inputs), outputs: names(config.Outputs)}
 }
 
 // warnRawClassifiers logs the llm-classifier nodes that read a request no
@@ -217,7 +259,7 @@ func declaredPorts(node model.PipelineNode) (plugin string, inputs, outputs []st
 func (f *requestFlow) warnRawClassifiers(ctx context.Context, ref model.PipelineGraphRef) {
 	var pseudonymizers, classifiers []string
 	for _, node := range f.graph.Nodes {
-		switch plugin, _, _ := declaredPorts(node); plugin {
+		switch f.ports[node.ID].plugin {
 		case pseudonymizerPlugin:
 			pseudonymizers = append(pseudonymizers, node.ID)
 		case llmClassifierPlugin:
@@ -243,12 +285,8 @@ func (f *requestFlow) warnRawClassifiers(ctx context.Context, ref model.Pipeline
 func (f *requestFlow) downstreamOfAny(nodeID string, ancestors []string) bool {
 	seen := map[string]bool{nodeID: true}
 	for queue := []string{nodeID}; len(queue) > 0; queue = queue[1:] {
-		node := nodeByID(f.graph, queue[0])
-		if node == nil {
-			continue
-		}
 		for _, edge := range f.graph.Edges {
-			if edge.Target != node.ID || seen[edge.Source] || !f.carriesRequest(edge, *node) {
+			if edge.Target != queue[0] || seen[edge.Source] || !f.carriesRequest(edge) {
 				continue
 			}
 			if slices.Contains(ancestors, edge.Source) {

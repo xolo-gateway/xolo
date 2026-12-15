@@ -159,6 +159,7 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 			if err := flow.checkModelInput(node.ID, request); err != nil {
 				return nil, err
 			}
+			flow.warnPseudonymizersOffPath(ctx, node.ID, ec.Graph)
 			resolvedClient := result.ResolvedClient
 			for _, decorate := range decorators {
 				resolvedClient = decorate(resolvedClient)

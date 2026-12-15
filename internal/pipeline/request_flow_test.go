@@ -273,11 +273,7 @@ func TestRequestFlow_NestedPipeline(t *testing.T) {
 func TestRequestFlow_WarnsRawClassifier(t *testing.T) {
 	for source, warned := range map[string]bool{"gen": true, "pseudo": false} {
 		t.Run(source, func(t *testing.T) {
-			var logs bytes.Buffer
-			previous := slog.Default()
-			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-			defer slog.SetDefault(previous)
-
+			logs := captureLogs(t)
 			graph := pipelinetest.NewGraph().Generator("gen").
 				Plugin("pseudo", "pseudonymizer").Plugin("cls", "llm-classifier").
 				ModelWithProxy("mdl", "org/m").Sink("sink").
@@ -321,6 +317,19 @@ func TestRequestFlow_EmittedBodyAlone(t *testing.T) {
 			`{"system":"hidden","messages":` + flowRewritten + `}`,
 			`[{"content":"hidden","role":"system"},{"role":"user","content":"ANON"}]`, false, false,
 		},
+		"system prompt the request did not have": {
+			flowBody, flowRaw, `{"system":"policy","messages":` + flowRaw + `}`,
+			`[{"content":"policy","role":"system"},{"role":"user","content":"Jean"}]`, false, false,
+		},
+		"system prompt the request did not have, off the model path": {
+			flowBody, flowRaw, `{"system":"policy","messages":` + flowRaw + `}`, "", true, true,
+		},
+		// The chat completions route has no such field: the host never made it
+		// a message, and a node leaving it alone does not either.
+		"system field the host did not fold": {
+			`{"system":"stray","messages":` + flowRaw + `}`, flowRaw,
+			`{"system":"stray","temperature":1,"messages":` + flowRaw + `}`, flowRaw, true, false,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			source := "emitter"
@@ -346,4 +355,109 @@ func TestRequestFlow_EmittedBodyAlone(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A node of a nested pipeline may add a system prompt to a request its parent
+// rewrote, which no longer holds one as a field.
+func TestRequestFlow_EmittedSystemPromptInNestedPipeline(t *testing.T) {
+	exec, err := runNested(t, pipelinetest.ModifiedMessages(flowRewritten), pipelinetest.JSONPreRequest(func(map[string]any) map[string]any {
+		return map[string]any{"request": `{"system":"policy","messages":` + flowRewritten + `}`}
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"content":"policy","role":"system"},{"role":"user","content":"ANON"}]`
+	if exec.FinalMessagesJSON != want {
+		t.Errorf("model messages = %s, want %s", exec.FinalMessagesJSON, want)
+	}
+}
+
+// Resolving a virtual model whose pipeline changes nothing rewrites nothing.
+func TestRequestFlow_NestedPipelinePassingThrough(t *testing.T) {
+	same := pipelinetest.ModifiedMessages(flowRaw)
+	exec, err := runNested(t, same, same)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exec.FinalMessagesJSON != flowRaw {
+		t.Errorf("model messages = %s, want the original ones", exec.FinalMessagesJSON)
+	}
+}
+
+// runNested runs a virtual model holding the node "inner", called from a graph
+// holding the node "outer" before its model.
+func runNested(t *testing.T, outer, inner *pipelinetest.PluginClient) (*pipeline.ForwardExecution, error) {
+	t.Helper()
+	graph := func(plugin, proxyName string) *model.PipelineGraph {
+		return pipelinetest.NewGraph().Generator("gen").Plugin(plugin, plugin).ModelWithProxy("mdl", proxyName).Sink("sink").
+			Edge("gen", "request", plugin, "request").
+			Edge(plugin, "request", "mdl", "request").
+			Edge("mdl", "response", "sink", "response").Build()
+	}
+	vm := model.NewVirtualModel("test-org", "vm", "")
+	vm.SetGraph(graph("inner", "org/m"))
+	h := pipelinetest.New(
+		pipelinetest.WithPlugins(pipelinetest.NewPluginProvider().
+			Register("outer", pipelinetest.PreRequestDescriptor("outer"), outer).
+			Register("inner", pipelinetest.PreRequestDescriptor("inner"), inner)),
+		pipelinetest.WithModelResolver(pipelinetest.NewModelResolver().WithResponse("org/m", "ok")),
+		pipelinetest.WithVirtualModelStore(pipelinetest.NewVirtualModelStore(vm)))
+	return h.Engine().RunForward(context.Background(), graph("outer", "test-org/vm"), flowEC())
+}
+
+// A node returning the messages it received rewrites nothing, wherever it
+// stands. A pseudonymizer does so when it finds nothing to mask: the request
+// goes through, and a warning says that the next one may not.
+func TestRequestFlow_SameMessagesOffTheModelPath(t *testing.T) {
+	for name, tc := range map[string]struct {
+		plugin, messages string
+		warned           bool
+	}{
+		"identical":           {"script-processor", flowRaw, false},
+		"other serialization": {"script-processor", `[ {"content":"Jean", "role":"user"} ]`, false},
+		"pseudonymizer":       {"pseudonymizer", flowRaw, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, onPath := range []bool{false, true} {
+				logs := captureLogs(t)
+				source := "gen"
+				if onPath {
+					source = "node"
+				}
+				graph := pipelinetest.NewGraph().Generator("gen").Plugin("node", tc.plugin).
+					ModelWithProxy("mdl", "org/m").Sink("sink").
+					Edge("gen", "request", "node", "request").
+					Edge(source, "request", "mdl", "request").
+					Edge("mdl", "response", "sink", "response").Build()
+				h := pipelinetest.New(
+					pipelinetest.WithPlugins(pipelinetest.NewPluginProvider().
+						Register(tc.plugin, pipelinetest.PreRequestDescriptor(tc.plugin), pipelinetest.ModifiedMessages(tc.messages))),
+					pipelinetest.WithModelResolver(pipelinetest.NewModelResolver().WithResponse("org/m", "ok")))
+				exec, err := h.Engine().RunForward(context.Background(), graph, flowEC())
+				if err != nil {
+					t.Fatalf("on path %v: %v", onPath, err)
+				}
+				want := flowRaw
+				if onPath {
+					want = tc.messages
+				}
+				if exec.FinalMessagesJSON != want {
+					t.Errorf("on path %v: model messages = %s, want %s", onPath, exec.FinalMessagesJSON, want)
+				}
+				if got, want := strings.Contains(logs.String(), "node=node"), tc.warned && !onPath; got != want {
+					t.Errorf("on path %v: warned = %v, want %v; logs: %s", onPath, got, want, logs.String())
+				}
+			}
+		})
+	}
+}
+
+// captureLogs redirects the default logger for the duration of the test.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &logs
 }
