@@ -946,7 +946,7 @@
   "org.enrollment.form.kind.claim": "Claim OIDC",
   "org.enrollment.form.kind_help": "Un dominio solo vale para un correo que el proveedor de identidad afirma verificado. Un claim solo vale para un proveedor que demuestra su emisor.",
   "org.enrollment.form.claim": "Nombre del claim",
-  "org.enrollment.form.claim_help": "Solo para una condición sobre un claim.",
+  "org.enrollment.form.claim_help": "Solo para una condición sobre un claim. Una persona que ya inició sesión en la interfaz web solo se compara con ella en su siguiente inicio de sesión.",
   "org.enrollment.form.value": "Dominio o valor del claim",
   "org.enrollment.form.role": "Rol",
   "org.enrollment.form.enabled": "Activada",

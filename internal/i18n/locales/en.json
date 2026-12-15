@@ -946,7 +946,7 @@
   "org.enrollment.form.kind.claim": "OIDC claim",
   "org.enrollment.form.kind_help": "A domain only applies to an email the identity provider asserts as verified. A claim only applies to a provider proving its issuer.",
   "org.enrollment.form.claim": "Claim name",
-  "org.enrollment.form.claim_help": "Only for a claim condition.",
+  "org.enrollment.form.claim_help": "Only for a claim condition. Someone already signed in to the web UI is only matched against it at their next sign-in.",
   "org.enrollment.form.value": "Domain or claim value",
   "org.enrollment.form.role": "Role",
   "org.enrollment.form.enabled": "Enabled",
