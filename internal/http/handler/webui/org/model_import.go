@@ -49,7 +49,12 @@ func discoverProviderModels(ctx context.Context, providerType, baseURL, apiKey s
 	if opts == nil {
 		return nil, errors.New(i18n.T(ctx, "org.errors.model_import.cannot_list", providerType))
 	}
+	return listProviderModels(ctx, name, opts)
+}
 
+// listProviderModels lists the models served by the provider that opts, its
+// discovery options, describe.
+func listProviderModels(ctx context.Context, name provider.Name, opts any) ([]llm.ModelInfo, error) {
 	client, err := provider.Create(ctx, func(o *provider.Options) error {
 		o.Discovery = &provider.ResolvedClientOptions{Provider: name, Specific: opts}
 		return nil
@@ -61,7 +66,7 @@ func discoverProviderModels(ctx context.Context, providerType, baseURL, apiKey s
 
 	discovery, ok := client.(llm.DiscoveryClient)
 	if !ok {
-		return nil, errors.New(i18n.T(ctx, "org.errors.model_import.cannot_list", providerType))
+		return nil, errors.New(i18n.T(ctx, "org.errors.model_import.cannot_list", string(name)))
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, modelDiscoveryTimeout)
@@ -137,13 +142,7 @@ func (h *Handler) loadProviderCatalog(ctx context.Context, org model.Organizatio
 	if err != nil {
 		slog.WarnContext(ctx, "could not list provider models",
 			slog.String("provider", string(p.ID())), slogx.Error(err))
-		// The message helps fix a wrong URL or key. It never shows the key,
-		// should an upstream echo it.
-		msg := err.Error()
-		if apiKey != "" {
-			msg = strings.ReplaceAll(msg, apiKey, i18n.T(ctx, "org.errors.model_import.key_masked"))
-		}
-		return nil, i18n.T(ctx, "org.errors.model_import.discovery_failed", msg), nil
+		return nil, i18n.T(ctx, "org.errors.model_import.discovery_failed", upstreamErrorMessage(ctx, err, apiKey)), nil
 	}
 
 	existing, err := h.providerStore.ListLLMModels(ctx, org.ID())
@@ -160,6 +159,16 @@ func (h *Handler) loadProviderCatalog(ctx context.Context, org model.Organizatio
 		names:      names,
 	}
 	return catalog, "", nil
+}
+
+// upstreamErrorMessage words an error of the provider for the page: it helps
+// fix a wrong URL or key. It never shows the key, should an upstream echo it.
+func upstreamErrorMessage(ctx context.Context, err error, apiKey string) string {
+	msg := err.Error()
+	if apiKey != "" {
+		msg = strings.ReplaceAll(msg, apiKey, i18n.T(ctx, "org.errors.model_import.key_masked"))
+	}
+	return msg
 }
 
 // orgModelNames are the names a new model of the organization cannot take.
