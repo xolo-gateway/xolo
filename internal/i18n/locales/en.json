@@ -1272,6 +1272,8 @@
   "org.errors.providers.type_required": "Select a provider type.",
   "org.errors.providers.type_unknown": "Unknown provider type: %s. Choose a type from the list.",
   "org.errors.providers.ratio_range": "expected a value between 0 and 100, got %q",
+  "org.errors.providers.constraint_token_budget": "constraint \"%s\": token cap: %s",
+  "org.errors.providers.not_a_token_count": "invalid value %q: expected a whole number of tokens (e.g. 10000000)",
   "org.errors.providers.constraint_value_budget": "constraint \"%s\": value cap: %s",
   "org.errors.providers.constraint_reserve_ratio": "constraint \"%s\": guaranteed reserve: %s",
   "org.errors.providers.constraint_pace_slack": "constraint \"%s\": pace tolerance: %s",

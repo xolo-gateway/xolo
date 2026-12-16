@@ -1272,6 +1272,8 @@
   "org.errors.providers.type_required": "Seleccione un tipo de proveedor.",
   "org.errors.providers.type_unknown": "Tipo de proveedor desconocido: %s. Elija un tipo de la lista.",
   "org.errors.providers.ratio_range": "se esperaba un valor entre 0 y 100, se recibió %q",
+  "org.errors.providers.constraint_token_budget": "restricción \"%s\": límite de tokens: %s",
+  "org.errors.providers.not_a_token_count": "valor no válido %q: se espera un número entero de tokens (p. ej. 10000000)",
   "org.errors.providers.constraint_value_budget": "restricción \"%s\": límite de valor: %s",
   "org.errors.providers.constraint_reserve_ratio": "restricción \"%s\": reserva garantizada: %s",
   "org.errors.providers.constraint_pace_slack": "restricción \"%s\": tolerancia de ritmo: %s",

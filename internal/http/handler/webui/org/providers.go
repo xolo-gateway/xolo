@@ -677,7 +677,9 @@ func parseSubscriptionPlanFromForm(r *http.Request) (*model.SubscriptionPlan, er
 			if d, err := time.ParseDuration(r.FormValue(prefix + "duration")); err == nil && d > 0 {
 				c.Duration = model.PlanDuration(d)
 			}
-			if tb := parsePlanTokenBudget(r.FormValue(prefix + "token_budget")); tb != nil {
+			if tb, err := parsePlanTokenBudget(r.FormValue(prefix + "token_budget")); err != nil {
+				fail(errors.New(i18n.T(ctx, "org.errors.providers.constraint_token_budget", c.Label, localizedError(ctx, err))))
+			} else if tb != nil {
 				c.TokenBudget = tb
 			}
 			if vb, err := parseBudgetField(r.FormValue(prefix + "value_budget")); err != nil {
@@ -884,16 +886,24 @@ func parsePlanModelBudgets(text string) (map[string]model.PlanBudget, error) {
 	return budgets, nil
 }
 
-func parsePlanTokenBudget(v string) *int64 {
+// parsePlanTokenBudget parses a token budget field. Like parseBudgetField,
+// empty means nil (no cap), 0 is a strict zero cap, and anything else that is
+// not a whole number of tokens is an error the operator must see.
+func parsePlanTokenBudget(v string) (*int64, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
-		return nil
+		return nil, nil
 	}
 	n, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || n <= 0 {
-		return nil
+	switch {
+	case n < 0:
+		return nil, formError{key: "org.errors.quotas.negative", args: []any{v}}
+	case errors.Is(err, strconv.ErrRange):
+		return nil, formError{key: "org.errors.quotas.too_large", args: []any{v, strconv.FormatInt(math.MaxInt64, 10)}}
+	case err != nil:
+		return nil, formError{key: "org.errors.providers.not_a_token_count", args: []any{v}}
 	}
-	return &n
+	return &n, nil
 }
 
 func parseCostField(v string) int64 {
@@ -1122,7 +1132,11 @@ func parseKeyOverridesFromForm(r *http.Request, prefix, keyLabel string, plan *m
 			o.ValueBudget = vb
 		}
 		if c.TokenBudget != nil {
-			o.TokenBudget = parsePlanTokenBudget(r.FormValue(op + "token_budget"))
+			tb, err := parsePlanTokenBudget(r.FormValue(op + "token_budget"))
+			if err != nil {
+				return nil, fail(err)
+			}
+			o.TokenBudget = tb
 		}
 		if c.Scope == model.PlanScopeModel || c.Scope == model.PlanScopeShared {
 			budgets, err := parsePlanModelBudgets(r.FormValue(op + "model_budgets"))

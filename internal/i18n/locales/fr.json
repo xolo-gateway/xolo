@@ -1272,6 +1272,8 @@
   "org.errors.providers.type_required": "Sélectionnez un type de fournisseur.",
   "org.errors.providers.type_unknown": "Type de fournisseur inconnu : %s. Choisissez un type de la liste.",
   "org.errors.providers.ratio_range": "valeur attendue entre 0 et 100, reçu %q",
+  "org.errors.providers.constraint_token_budget": "contrainte « %s » : plafond tokens : %s",
+  "org.errors.providers.not_a_token_count": "valeur invalide %q : nombre entier de tokens attendu (ex. 10000000)",
   "org.errors.providers.constraint_value_budget": "contrainte « %s » : plafond valeur: %s",
   "org.errors.providers.constraint_reserve_ratio": "contrainte « %s » : réserve garantie: %s",
   "org.errors.providers.constraint_pace_slack": "contrainte « %s » : tolérance de rythme: %s",
