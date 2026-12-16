@@ -140,7 +140,19 @@ Ni modèle virtuel ni middleware ne s'appliquent à une décision (voir [Nature 
 
 ## Tester la connexion
 
-Après avoir créé un fournisseur, utilisez le bouton **Tester la connexion** pour vérifier que Xolo peut communiquer avec lui.
+Après avoir créé un fournisseur, utilisez le bouton **Tester la connexion** pour vérifier que Xolo peut communiquer avec lui. Le test porte sur les réglages **enregistrés** : enregistrez vos modifications avant de le lancer.
+
+Xolo demande au fournisseur la liste de ses modèles, une requête gratuite, et attend 10 secondes au plus. Certains serveurs donnent cette liste sans contrôler la clé. Xolo la redemande donc avec une clé volontairement invalide, `xolo-invalid-key` : si elle est refusée, c'est que la vôtre a bien été acceptée. Ce refus peut apparaître dans les journaux du fournisseur. Pour OpenRouter, dont la liste est publique, Xolo interroge à la place l'endpoint `/key` avec votre clé.
+
+| Résultat                               | Signification                                                                                                                                                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Connexion réussie**                  | Le fournisseur a listé ses modèles et accepté la clé API.                                                                                                                                                          |
+| **Connexion non entièrement vérifiée** | Le serveur est joignable, mais il ne liste pas ses modèles (URL de base erronée, ou liste non prise en charge), il ne contrôle pas la clé, le contrôle de la clé n'a pas abouti, ou le type ne permet pas le test. |
+| **Échec de la connexion**              | Le fournisseur est injoignable, a refusé la clé ou a répondu par une erreur.                                                                                                                                       |
+
+Un serveur sans clé, comme un Ollama local, donne toujours **Connexion non entièrement vérifiée**.
+
+Un fournisseur `typesafe` ne peut pas être testé : son API n'offre que des décisions, facturées. Appelez l'un de ses modèles pour vérifier sa configuration.
 
 ## Fournisseurs en abonnement : plan et répartition
 
