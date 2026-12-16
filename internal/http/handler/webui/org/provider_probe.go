@@ -1,0 +1,265 @@
+package org
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/a-h/templ"
+	"github.com/bornholm/genai/llm/provider"
+	"github.com/bornholm/genai/llm/provider/openrouter"
+	"github.com/bornholm/go-x/slogx"
+	"github.com/pkg/errors"
+	xologenai "github.com/xolo-gateway/xolo/internal/adapter/genai"
+	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/crypto"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
+	"github.com/xolo-gateway/xolo/internal/i18n"
+)
+
+// providerProbeTimeout bounds a connection test: someone is waiting for it.
+const providerProbeTimeout = 10 * time.Second
+
+// maxProbeDetail bounds the upstream error shown to the administrator, in
+// runes: a wrong base URL may answer with a whole HTML page.
+const maxProbeDetail = 300
+
+// invalidProbeKey is a key no provider issued: one that lists its models with
+// it does not check the keys there.
+const invalidProbeKey = "xolo-invalid-key"
+
+// keyCheck is what a connection test learned about the API key.
+type keyCheck int
+
+const (
+	// keyUnknown is a check that could not conclude.
+	keyUnknown keyCheck = iota
+	keyAccepted
+	keyRefused
+	// keyIgnored is a provider that answers whatever the key.
+	keyIgnored
+)
+
+// testProvider runs the connection test of a saved provider and renders its
+// result as a fragment. The status is 200 whatever the result, as the test
+// itself ran.
+func (h *Handler) testProvider(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	_, p, err := h.resolveOrgAndProvider(ctx, r.PathValue("orgSlug"), r.PathValue("providerID"))
+	if err != nil {
+		writeResourceLookupError(ctx, w, err)
+		return
+	}
+
+	var result component.ProviderTestResult
+	apiKey, err := crypto.Decrypt(h.secretKey, p.APIKey())
+	if err != nil {
+		slog.ErrorContext(ctx, "could not decrypt provider API key",
+			slog.String("provider", string(p.ID())), slogx.Error(err))
+		result = component.ProviderTestResult{
+			Outcome: component.ProviderTestFailed,
+			Message: i18n.T(ctx, "org.provider_test.key_unreadable"),
+		}
+	} else {
+		result = testProviderConnection(ctx, p.Type(), p.BaseURL(), apiKey, p.RequestHeaders())
+	}
+
+	templ.Handler(component.ProviderTestResultAlert(result)).ServeHTTP(w, r)
+}
+
+// testProviderConnection lists the models of the provider, a free request
+// that goes through its base URL, key and headers, checks that the key counted
+// for something, and words what it learned.
+func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey string, headers *model.ProviderRequestHeaders) component.ProviderTestResult {
+	name := provider.Name(providerType)
+	opts := newProviderOptions(provider.NewDiscoveryProviderOptions, name, baseURL, apiKey, "", headers)
+	if opts == nil {
+		if !model.IsKnownProviderType(providerType) {
+			return component.ProviderTestResult{
+				Outcome: component.ProviderTestFailed,
+				Message: unknownProviderTypeMessage(ctx, providerType),
+			}
+		}
+		// Such as typesafe, whose only endpoint bills a decision.
+		return component.ProviderTestResult{
+			Outcome: component.ProviderTestInconclusive,
+			Message: i18n.T(ctx, "org.provider_test.unverifiable", providerType),
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, providerProbeTimeout)
+	defer cancel()
+
+	// Each SDK has its own error type: the status is read on the transport
+	// they all go through.
+	var status atomic.Int32
+	common := xologenai.CommonOptions(opts)
+	if common != nil {
+		common.Transport = recordStatus(common.Transport, &status)
+	}
+
+	host := displayHost(baseURL)
+	models, err := listProviderModels(ctx, name, opts)
+	if err != nil {
+		slog.WarnContext(ctx, "provider connection test failed",
+			slog.String("type", providerType), slog.Int("status", int(status.Load())), slogx.Error(err))
+		return failedProbe(ctx, host, int(status.Load()), err, apiKey)
+	}
+
+	// A list proves nothing about the key by itself: some servers give it to
+	// anyone.
+	check := keyUnknown
+	if common != nil && apiKey != "" {
+		if name == openrouter.Name {
+			check = checkOpenRouterKey(ctx, common)
+		} else {
+			check = checkKeyIsRequired(ctx, name, opts, common, &status)
+		}
+	}
+
+	result := component.ProviderTestResult{Outcome: component.ProviderTestInconclusive}
+	listed := i18n.T(ctx, "org.import.listed_count", len(models))
+	switch check {
+	case keyAccepted:
+		result.Outcome = component.ProviderTestSucceeded
+		result.Message = i18n.T(ctx, "org.provider_test.success", host, listed)
+	case keyRefused:
+		result.Outcome = component.ProviderTestFailed
+		result.Message = i18n.T(ctx, "org.provider_test.key_refused", host, int(status.Load()))
+	case keyIgnored:
+		result.Message = i18n.T(ctx, "org.provider_test.key_ignored", host, listed)
+	default:
+		result.Message = i18n.T(ctx, "org.provider_test.key_unchecked", host, listed)
+	}
+	return result
+}
+
+// checkKeyIsRequired lists the models again with an invalid key, after the
+// provider listed them with its own: a refusal shows that the provider checks
+// the keys, so that it accepted the first one. It replaces the key of common,
+// the options embedded in opts.
+func checkKeyIsRequired(ctx context.Context, name provider.Name, opts any, common *provider.CommonOptions, status *atomic.Int32) keyCheck {
+	common.APIKey = invalidProbeKey
+	status.Store(0)
+	_, err := listProviderModels(ctx, name, opts)
+	switch {
+	case err == nil:
+		return keyIgnored
+	case isKeyRefusal(int(status.Load()), err):
+		return keyAccepted
+	default:
+		slog.WarnContext(ctx, "could not check that the provider requires a key",
+			slog.String("type", string(name)), slog.Int("status", int(status.Load())), slogx.Error(err))
+		return keyUnknown
+	}
+}
+
+// failedProbe words a model list that failed. status is the last one the
+// provider answered, 0 when it never did.
+func failedProbe(ctx context.Context, host string, status int, err error, apiKey string) component.ProviderTestResult {
+	result := component.ProviderTestResult{
+		Outcome: component.ProviderTestFailed,
+		Detail:  truncateRunes(upstreamErrorMessage(ctx, err, apiKey), maxProbeDetail),
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		result.Message = i18n.T(ctx, "org.provider_test.timeout", host, int(providerProbeTimeout.Seconds()))
+	case status == 0:
+		result.Message = i18n.T(ctx, "org.provider_test.unreachable", host)
+	case isKeyRefusal(status, err):
+		result.Message = i18n.T(ctx, "org.provider_test.key_refused", host, status)
+	case status == http.StatusNotFound, status == http.StatusMethodNotAllowed, status == http.StatusNotImplemented:
+		// A compatible server may not list its models and still work.
+		result.Outcome = component.ProviderTestInconclusive
+		result.Message = i18n.T(ctx, "org.provider_test.list_unsupported", host, status)
+	case status >= 200 && status < 300:
+		result.Message = i18n.T(ctx, "org.provider_test.unexpected_answer", host)
+	default:
+		result.Message = i18n.T(ctx, "org.provider_test.http_error", host, status)
+	}
+	return result
+}
+
+// isKeyRefusal reports whether the provider refused the key, from the status
+// and the error of a request. Gemini refuses one with a 400, which only its
+// body tells from another bad request.
+func isKeyRefusal(status int, err error) bool {
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return true
+	case http.StatusBadRequest:
+		return err != nil && strings.Contains(err.Error(), "API_KEY_INVALID")
+	}
+	return false
+}
+
+// checkOpenRouterKey asks OpenRouter about the key itself (GET /key), as it
+// lists its models to anyone.
+func checkOpenRouterKey(ctx context.Context, common *provider.CommonOptions) keyCheck {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(common.BaseURL, "/")+"/key", nil)
+	if err != nil {
+		slog.WarnContext(ctx, "could not check the OpenRouter key", slogx.Error(errors.WithStack(err)))
+		return keyUnknown
+	}
+	req.Header.Set("Authorization", "Bearer "+common.APIKey)
+	res, err := common.HTTPClient(http.DefaultClient).Do(req)
+	if err != nil {
+		slog.WarnContext(ctx, "could not check the OpenRouter key", slogx.Error(errors.WithStack(err)))
+		return keyUnknown
+	}
+	defer res.Body.Close()
+	switch {
+	case res.StatusCode == http.StatusOK:
+		return keyAccepted
+	case isKeyRefusal(res.StatusCode, nil):
+		return keyRefused
+	default:
+		return keyUnknown
+	}
+}
+
+// recordStatus adds to the transport wrapper next, which may be nil, the
+// recording of the last response status.
+func recordStatus(next func(http.RoundTripper) http.RoundTripper, status *atomic.Int32) func(http.RoundTripper) http.RoundTripper {
+	return func(rt http.RoundTripper) http.RoundTripper {
+		if next != nil {
+			if wrapped := next(rt); wrapped != nil {
+				rt = wrapped
+			}
+		}
+		return roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			res, err := rt.RoundTrip(req)
+			if err == nil {
+				status.Store(int32(res.StatusCode))
+			}
+			return res, err
+		})
+	}
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// displayHost is the scheme and host of a base URL, without the credentials
+// it may hold.
+func displayHost(baseURL string) string {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Host == "" {
+		return baseURL
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+func truncateRunes(s string, limit int) string {
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	return string(runes[:limit]) + "…"
+}

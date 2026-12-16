@@ -346,7 +346,8 @@ func TestWebUIResourceIsolation(t *testing.T) {
 									case "quota read":
 										wantText = "PRIVATE-MEMBER"
 									case "provider test":
-										wantText = "Connection successful"
+										// The upstream of this test checks no key.
+										wantText = "répond de même à une clé invalide"
 									case "model import page":
 										wantText = "PRIVATE-UPSTREAM"
 									case "model import preview":
