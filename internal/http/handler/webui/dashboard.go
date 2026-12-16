@@ -783,12 +783,11 @@ func gaugeFill(cu orgcomponent.SubscriptionConstraintUsage) float64 {
 	return fill
 }
 
+// ratio is how much of a budget is used. A zero budget is full before any
+// use, as the enforcer refuses every request it applies to.
 func ratio(used, budget int64) float64 {
 	if budget <= 0 {
-		if used > 0 {
-			return 1
-		}
-		return 0
+		return 1
 	}
 	return float64(used) / float64(budget)
 }
@@ -1078,15 +1077,16 @@ func applyFairShare(
 // fairShareConstraint returns a copy of the constraint whose budgets (token, value,
 // concurrency) are divided by the member count, matching the per-user fair-share the
 // enforcer applies. When the member count is not positive, the constraint is unchanged.
+// A zero budget stays zero: it is a strict cap, not a share too small to show.
 func fairShareConstraint(c model.PlanConstraint, memberCount int64) model.PlanConstraint {
 	if memberCount <= 1 {
 		return c
 	}
-	if c.TokenBudget != nil {
+	if c.TokenBudget != nil && *c.TokenBudget > 0 {
 		v := max(*c.TokenBudget/memberCount, 1)
 		c.TokenBudget = &v
 	}
-	if c.ValueBudget != nil {
+	if c.ValueBudget != nil && *c.ValueBudget > 0 {
 		v := max(*c.ValueBudget/memberCount, 1)
 		c.ValueBudget = &v
 	}

@@ -150,11 +150,11 @@ func newSubscriptionGaugeRow(cu SubscriptionConstraintUsage) subscriptionGaugeRo
 		return row
 	}
 
-	hasTokens := c.TokenBudget != nil && *c.TokenBudget > 0
-	hasValue := c.ValueBudget != nil && *c.ValueBudget > 0
-	tokens := subscriptionGaugeRow{Kind: gaugeTokens, Pct: clampPct(cu.TokensUsed, budgetOrZero(c.TokenBudget)), Mode: cu.TokenMode,
+	hasTokens := c.TokenBudget != nil
+	hasValue := c.ValueBudget != nil
+	tokens := subscriptionGaugeRow{Kind: gaugeTokens, Pct: budgetPct(cu.TokensUsed, c.TokenBudget), Mode: cu.TokenMode,
 		SharePct: sharePct(cu.TokenMode, cu.TokensUsed, cu.TokenShare)}
-	value := subscriptionGaugeRow{Kind: gaugeValue, Pct: clampPct(cu.ValueUsed, budgetOrZero(c.ValueBudget)), Mode: cu.ValueMode,
+	value := subscriptionGaugeRow{Kind: gaugeValue, Pct: budgetPct(cu.ValueUsed, c.ValueBudget), Mode: cu.ValueMode,
 		SharePct: sharePct(cu.ValueMode, cu.ValueUsed, cu.ValueShare)}
 	switch {
 	case hasTokens && hasValue:
@@ -191,11 +191,16 @@ func widenedFairShare(mode model.FairShareMode) bool {
 	return mode == model.FairShareModeOpen || mode == model.FairShareModeOpenPaced || mode == model.FairShareModeHappyHour
 }
 
-func budgetOrZero(b *int64) int64 {
-	if b == nil {
+// budgetPct is how much of a budget is used. A zero budget is a strict cap,
+// full before any use: the enforcer refuses every request it applies to.
+func budgetPct(used int64, budget *int64) int {
+	switch {
+	case budget == nil:
 		return 0
+	case *budget <= 0:
+		return 100
 	}
-	return *b
+	return clampPct(used, *budget)
 }
 
 // finish sorts the rows, settles the shared gauge kind and folds the least

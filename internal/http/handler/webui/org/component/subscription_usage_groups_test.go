@@ -138,6 +138,33 @@ func TestGroupSubscriptionConstraints_MixedKindsAreSaidPerRow(t *testing.T) {
 	}
 }
 
+// A zero budget is a strict cap: its gauge is full, used or not, and never
+// takes the wording of a window without budget.
+func TestNewSubscriptionGaugeRow_ZeroBudgetIsFull(t *testing.T) {
+	budget := func(v int64) *int64 { return &v }
+	cases := map[string]struct {
+		tokens, value *int64
+		used          int64
+		want          subscriptionGaugeKind
+	}{
+		"tokens unused":               {tokens: budget(0), want: gaugeTokens},
+		"tokens used":                 {tokens: budget(0), used: 50, want: gaugeTokens},
+		"value unused":                {value: budget(0), want: gaugeValue},
+		"zero tokens next to a value": {tokens: budget(0), value: budget(1_000), want: gaugeTokens},
+		"zero value next to tokens":   {tokens: budget(1_000), value: budget(0), want: gaugeValue},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			cu := perModelUsage("5h", 0, "m", tc.used)
+			cu.Constraint.TokenBudget, cu.Constraint.ValueBudget = tc.tokens, tc.value
+			row := newSubscriptionGaugeRow(cu)
+			if row.Kind != tc.want || row.Pct != 100 {
+				t.Errorf("gauge = (%v, %d%%), want (%v, 100%%)", row.Kind, row.Pct, tc.want)
+			}
+		})
+	}
+}
+
 func TestSubscriptionUsageSection_SaysTheSharedInformationOnce(t *testing.T) {
 	var usages []SubscriptionConstraintUsage
 	for _, m := range []string{"m1", "m2", "m3", "m4", "m5"} {
