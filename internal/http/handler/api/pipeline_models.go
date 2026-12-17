@@ -11,6 +11,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	"github.com/xolo-gateway/xolo/internal/http/middleware/authn"
 )
 
 // pipelineModelOption is one entry of the model picker in the pipeline editor.
@@ -66,7 +67,9 @@ func (h *Handler) handlePipelineModels(w http.ResponseWriter, r *http.Request) {
 // a virtual model that charges a team, only the organization of that team
 // offers models, those of the team plus the organization-wide access: the
 // proxy refuses the requests to any other organization, and every request
-// while the owner is no longer in the team (see proxy.TeamScopeHook).
+// while the owner is no longer in the team (see proxy.TeamScopeHook). A token
+// only offers the models of its organization, and a token bound to a team
+// those of that team, whatever the virtual model charges.
 func (h *Handler) handlePersonalPipelineModels(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
@@ -107,14 +110,46 @@ func (h *Handler) handlePersonalPipelineModels(w http.ResponseWriter, r *http.Re
 		}
 	}
 
-	memberships, err := h.orgStore.GetUserMemberships(ctx, user.ID())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	for _, m := range memberships {
-		org, err := h.orgStore.GetOrgByID(ctx, m.OrgID())
+	// The organizations offered are resolved as GET /api/v1/models does: the
+	// one a token is in, which is the only one an application has (its shadow
+	// user is no member), else every organization of the member, for an
+	// identity that names none: an OIDC session, or a bearer token of an
+	// identity provider.
+	var orgIDs []model.OrgID
+	if authnUser := authn.OptionalContextUser(ctx); authnUser != nil && authnUser.OrgID != "" {
+		orgIDs = []model.OrgID{model.OrgID(authnUser.OrgID)}
+		if authnUser.TeamID != "" {
+			// A token bound to a team charges it in place of the team the
+			// virtual model picked (see proxy.TeamScopeHook).
+			charged = model.TeamID(authnUser.TeamID)
+		}
+	} else {
+		memberships, err := h.orgStore.GetUserMemberships(ctx, user.ID())
 		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		for _, m := range memberships {
+			orgIDs = append(orgIDs, m.OrgID())
+		}
+	}
+
+	for _, orgID := range orgIDs {
+		org, err := h.orgStore.GetOrgByID(ctx, orgID)
+		if errors.Is(err, port.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			// Read as a missing organization, the error would answer a token,
+			// which has a single one, an empty list.
+			slog.ErrorContext(ctx, "could not get organization", slogx.Error(err), slog.String("orgID", string(orgID)))
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		// The memberships only hold active organizations; the token's is
+		// read by ID, active or not, and a user token is not refused when its
+		// organization is suspended. The proxy refuses an inactive one.
+		if !org.Active() {
 			continue
 		}
 		perms, err := httpCtx.ResolvePermissions(ctx, org.ID())
