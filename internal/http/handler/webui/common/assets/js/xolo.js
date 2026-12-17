@@ -382,8 +382,13 @@
       if (entry.context_window) setValue("context_window", entry.context_window);
       if (entry.output_window) setValue("output_window", entry.output_window);
       if (entry.active_params) setValue("active_params", entry.active_params);
-      if (entry.tokens_per_sec_low) setValue("tokens_per_sec_low", entry.tokens_per_sec_low);
-      if (entry.tokens_per_sec_high) setValue("tokens_per_sec_high", entry.tokens_per_sec_high);
+      // "low" feeds the low energy scenario: it is the fastest throughput,
+      // whatever the order of the catalog.
+      let fast = entry.tokens_per_sec_low;
+      let slow = entry.tokens_per_sec_high;
+      if (fast && slow && fast < slow) [fast, slow] = [slow, fast];
+      if (fast) setValue("tokens_per_sec_low", fast);
+      if (slow) setValue("tokens_per_sec_high", slow);
 
       if ((entry.prompt_cost != null || entry.completion_cost != null) && !button.dataset.currency) {
         // Un fournisseur sans devise ne reçoit pas de prix : ils seraient

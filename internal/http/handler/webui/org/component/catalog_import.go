@@ -32,8 +32,8 @@ func catalogFieldLabels(ctx context.Context, currency string) string {
 		"prompt_cost":         i18n.T(ctx, "org.model.prompt_cost", currency),
 		"cached_prompt_cost":  i18n.T(ctx, "org.model.cached_prompt_cost", currency),
 		"completion_cost":     i18n.T(ctx, "org.model.completion_cost", currency),
-		"tokens_per_sec_low":  i18n.T(ctx, "org.model.throughput_min"),
-		"tokens_per_sec_high": i18n.T(ctx, "org.model.throughput_max"),
+		"tokens_per_sec_low":  i18n.T(ctx, "org.model.throughput_max"),
+		"tokens_per_sec_high": i18n.T(ctx, "org.model.throughput_min"),
 	}
 	data, err := json.Marshal(labels)
 	if err != nil {
