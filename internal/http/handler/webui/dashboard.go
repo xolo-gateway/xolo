@@ -795,8 +795,16 @@ func ratio(used, budget int64) float64 {
 // gaugeFreeAt is when a closed gauge frees up: once its share has room again,
 // at the reset of a fixed window or, on a sliding window, when its oldest
 // usage leaves it, and once its cooldown ends. It reports false when one of
-// them is unknown.
+// them is unknown, or when the gauge never frees up: a zero budget refuses
+// every request in every window. The allocator grants at least 1 of any other
+// budget, so a zero one here is the plan's own cap, not a used up share.
 func gaugeFreeAt(cu orgcomponent.SubscriptionConstraintUsage, now time.Time) (time.Time, bool) {
+	if b := cu.Constraint.TokenBudget; b != nil && *b <= 0 {
+		return time.Time{}, false
+	}
+	if b := cu.Constraint.ValueBudget; b != nil && *b <= 0 {
+		return time.Time{}, false
+	}
 	free := now
 	if gaugeFill(cu) >= 1 {
 		switch {
