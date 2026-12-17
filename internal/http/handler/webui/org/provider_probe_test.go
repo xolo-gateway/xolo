@@ -155,6 +155,10 @@ func TestTestProviderConnection_ChecksTheOpenRouterKey(t *testing.T) {
 		if got.Outcome != want {
 			t.Errorf("key status %d: got %+v, want outcome %d", keyStatus, got, want)
 		}
+		// The status shown is the one of /key, not of the model list.
+		if want == component.ProviderTestFailed && !strings.Contains(got.Message, "HTTP 401") {
+			t.Errorf("message = %q, want the status of the key check", got.Message)
+		}
 	}
 }
 

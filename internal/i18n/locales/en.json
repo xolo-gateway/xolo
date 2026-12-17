@@ -525,7 +525,7 @@
   "org.provider_test.title_inconclusive": "Connection not fully verified",
   "org.provider_test.title_failed": "Connection failed",
   "org.provider_test.success": "%s answered and accepted the API key: %s.",
-  "org.provider_test.key_ignored": "%s answered (%s), but it answers an invalid key just the same: the API key could not be verified. This is normal for a server that requires no key.",
+  "org.provider_test.key_ignored": "%s answered (%s), but it answers an invalid key just the same: the API key could not be verified. This is normal for a server that requires no key, or that authenticates through a configured header.",
   "org.provider_test.key_unchecked": "%s answered (%s), but Xolo could not check the API key.",
   "org.provider_test.unverifiable": "Xolo cannot test a provider of type %s: its API has no free request to check the URL and the key with. Call one of its models to make sure it works.",
   "org.provider_test.key_unreadable": "The stored API key could not be decrypted. Enter it again and save.",

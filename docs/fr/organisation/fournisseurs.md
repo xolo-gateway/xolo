@@ -150,7 +150,7 @@ Xolo demande au fournisseur la liste de ses modèles, une requête gratuite, et 
 | **Connexion non entièrement vérifiée** | Le serveur est joignable, mais il ne liste pas ses modèles (URL de base erronée, ou liste non prise en charge), il ne contrôle pas la clé, le contrôle de la clé n'a pas abouti, ou le type ne permet pas le test. |
 | **Échec de la connexion**              | Le fournisseur est injoignable, a refusé la clé ou a répondu par une erreur.                                                                                                                                       |
 
-Un serveur sans clé, comme un Ollama local, donne toujours **Connexion non entièrement vérifiée**.
+Un serveur sans clé, comme un Ollama local, ou qui authentifie par un en-tête configuré, donne toujours **Connexion non entièrement vérifiée**.
 
 Un fournisseur `typesafe` ne peut pas être testé : son API n'offre que des décisions, facturées. Appelez l'un de ses modèles pour vérifier sa configuration.
 

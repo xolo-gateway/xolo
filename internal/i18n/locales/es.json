@@ -525,7 +525,7 @@
   "org.provider_test.title_inconclusive": "Conexión no verificada por completo",
   "org.provider_test.title_failed": "Error de conexión",
   "org.provider_test.success": "%s respondió y aceptó la clave API: %s.",
-  "org.provider_test.key_ignored": "%s respondió (%s), pero responde igual a una clave no válida: no se pudo verificar la clave API. Es normal en un servidor que no exige clave.",
+  "org.provider_test.key_ignored": "%s respondió (%s), pero responde igual a una clave no válida: no se pudo verificar la clave API. Es normal en un servidor que no exige clave, o que autentica mediante una cabecera configurada.",
   "org.provider_test.key_unchecked": "%s respondió (%s), pero Xolo no pudo comprobar la clave API.",
   "org.provider_test.unverifiable": "Xolo no puede probar un proveedor de tipo %s: su API no ofrece ninguna petición gratuita para comprobar la URL y la clave. Llame a uno de sus modelos para asegurarse de que funciona.",
   "org.provider_test.key_unreadable": "No se pudo descifrar la clave API guardada. Introdúzcala de nuevo y guarde.",

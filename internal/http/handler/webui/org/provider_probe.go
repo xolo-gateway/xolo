@@ -113,10 +113,10 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 
 	// A list proves nothing about the key by itself: some servers give it to
 	// anyone.
-	check := keyUnknown
+	check, keyStatus := keyUnknown, 0
 	if common != nil && apiKey != "" {
 		if name == openrouter.Name {
-			check = checkOpenRouterKey(ctx, common)
+			check, keyStatus = checkOpenRouterKey(ctx, common)
 		} else {
 			check = checkKeyIsRequired(ctx, name, opts, common, &status)
 		}
@@ -129,8 +129,10 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 		result.Outcome = component.ProviderTestSucceeded
 		result.Message = i18n.T(ctx, "org.provider_test.success", host, listed)
 	case keyRefused:
+		// Only OpenRouter gets here: the other types refuse the key when
+		// listing the models, see failedProbe.
 		result.Outcome = component.ProviderTestFailed
-		result.Message = i18n.T(ctx, "org.provider_test.key_refused", host, int(status.Load()))
+		result.Message = i18n.T(ctx, "org.provider_test.key_refused", host, keyStatus)
 	case keyIgnored:
 		result.Message = i18n.T(ctx, "org.provider_test.key_ignored", host, listed)
 	default:
@@ -199,27 +201,28 @@ func isKeyRefusal(status int, err error) bool {
 }
 
 // checkOpenRouterKey asks OpenRouter about the key itself (GET /key), as it
-// lists its models to anyone.
-func checkOpenRouterKey(ctx context.Context, common *provider.CommonOptions) keyCheck {
+// lists its models to anyone. It also returns the status of the answer, 0
+// without one.
+func checkOpenRouterKey(ctx context.Context, common *provider.CommonOptions) (keyCheck, int) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(common.BaseURL, "/")+"/key", nil)
 	if err != nil {
 		slog.WarnContext(ctx, "could not check the OpenRouter key", slogx.Error(errors.WithStack(err)))
-		return keyUnknown
+		return keyUnknown, 0
 	}
 	req.Header.Set("Authorization", "Bearer "+common.APIKey)
 	res, err := common.HTTPClient(http.DefaultClient).Do(req)
 	if err != nil {
 		slog.WarnContext(ctx, "could not check the OpenRouter key", slogx.Error(errors.WithStack(err)))
-		return keyUnknown
+		return keyUnknown, 0
 	}
 	defer res.Body.Close()
 	switch {
 	case res.StatusCode == http.StatusOK:
-		return keyAccepted
+		return keyAccepted, res.StatusCode
 	case isKeyRefusal(res.StatusCode, nil):
-		return keyRefused
+		return keyRefused, res.StatusCode
 	default:
-		return keyUnknown
+		return keyUnknown, res.StatusCode
 	}
 }
 
