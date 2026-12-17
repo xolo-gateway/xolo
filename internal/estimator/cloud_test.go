@@ -239,3 +239,24 @@ func TestMethodDivergence(t *testing.T) {
 	t.Logf("70B, 1000+500 tokens: TDP_mid=%.4f mWh, FLOP_mid=%.4f mWh, ratio=%.2f",
 		r.TDPMidWh*1000, r.FLOPMidWh*1000, ratio)
 }
+
+func TestCloudEstimator_ThroughputOrder(t *testing.T) {
+	ce := NewCloudEstimator(TierHyperscaler)
+	req := InferenceRequest{InputTokens: 1000, OutputTokens: 500}
+
+	want := ce.EstimateFromParams(70e9, req, 100, 30)
+	if got := ce.EstimateFromParams(70e9, req, 30, 100); got != want {
+		t.Errorf("débits inversés : got %+v, want %+v", got, want)
+	}
+	if want.Low.DurationMs >= want.High.DurationMs {
+		t.Errorf("durée basse %.0f ms >= durée haute %.0f ms", want.Low.DurationMs, want.High.DurationMs)
+	}
+
+	// Un seul débit fourni, du mauvais côté du débit auto-estimé (~37 et ~18 tok/s à 70B).
+	for _, tps := range [][2]float64{{0, 100}, {10, 0}} {
+		r := ce.EstimateFromParams(70e9, req, tps[0], tps[1])
+		if r.Low.DurationMs >= r.High.DurationMs {
+			t.Errorf("débits %v : durée basse %.0f ms >= durée haute %.0f ms", tps, r.Low.DurationMs, r.High.DurationMs)
+		}
+	}
+}

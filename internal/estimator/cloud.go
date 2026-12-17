@@ -178,7 +178,9 @@ func NewCloudEstimator(tier CloudTier, opts ...CloudEstimatorOption) *CloudEstim
 
 // EstimateFromParams estime la consommation pour un modèle dont on connaît
 // (ou estime) le nombre de paramètres actifs.
-// tokPerSecLow/High : débit tokens/s connu (0 = auto-estimation heuristique).
+// tokPerSecLow/High : débit tokens/s connu des scénarios d'énergie basse (optimiste,
+// débit le plus rapide) et haute (pessimiste, débit le plus lent) ; 0 = auto-estimation
+// heuristique. Deux débits fournis dans l'ordre inverse sont remis dans l'ordre.
 func (ce *CloudEstimator) EstimateFromParams(
 	activeParams float64,
 	req InferenceRequest,
@@ -195,6 +197,10 @@ func (ce *CloudEstimator) EstimateFromParams(
 	}
 	if tokPerSecHigh <= 0 {
 		tokPerSecHigh = estimateTokensPerSec(activeParams, false) // pessimiste = plus lent
+	}
+	// Le scénario optimiste est toujours le plus rapide, quel que soit l'ordre de saisie.
+	if tokPerSecLow < tokPerSecHigh {
+		tokPerSecLow, tokPerSecHigh = tokPerSecHigh, tokPerSecLow
 	}
 
 	totalTokens := float64(req.TotalTokens())

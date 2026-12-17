@@ -15,7 +15,7 @@ Sur le [tableau de bord](../utilisation/tableau-de-bord.md), cette estimation al
 | `activeParams` | Configuration du modèle | Nombre de paramètres actifs par token (ex : 7 milliards pour un 7B) |
 | `inputTokens` | Requête API | Tokens envoyés au modèle (prompt) |
 | `outputTokens` | Réponse API | Tokens générés par le modèle (complétion) |
-| `tokPerSecLow/High` | Configuration ou heuristique | Débit de génération en tokens/s (optionnel) |
+| `tokPerSecLow/High` | Configuration ou heuristique | Débit de génération en tokens/s (optionnel) : `Low` est le débit max (scénario optimiste), `High` le débit min (scénario pessimiste). Saisis dans l'ordre inverse, ils sont remis dans l'ordre |
 | `cloudTier` | Configuration du fournisseur | Catégorie d'infrastructure (hyperscaler, cloud majeur, petit fournisseur) |
 
 ## Étape 1 — Estimation du débit de tokens (tokens/s)

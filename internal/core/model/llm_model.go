@@ -90,6 +90,8 @@ type LLMModel interface {
 	// Used for energy estimation.
 	ActiveParams() int64
 	// TokensPerSecLow/High : known decode throughput in tokens/s (0 = auto-estimate).
+	// They are named after the energy scenario they feed: Low is the fast
+	// throughput (low energy), High the slow one (high energy).
 	TokensPerSecLow() float64
 	TokensPerSecHigh() float64
 	// Capabilities
