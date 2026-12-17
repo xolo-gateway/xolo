@@ -357,6 +357,46 @@ func TestRequestFlow_EmittedBodyAlone(t *testing.T) {
 	}
 }
 
+// The messages a plugin returns win over those of the body it emits beside
+// them: the next node must not find the original text in that body.
+func TestRequestFlow_EmittedBodyHoldsTheReturnedMessages(t *testing.T) {
+	var body, messages string
+	plugins := pipelinetest.NewPluginProvider().
+		Register("emitter", pipelinetest.PreRequestDescriptor("emitter"), pipelinetest.JSONPreRequest(func(map[string]any) map[string]any {
+			return map[string]any{
+				"request":       `{"system":"Jean","temperature":0.1,"messages":` + flowRaw + `}`,
+				"messages_json": flowRewritten,
+			}
+		})).
+		Register("probe", pipelinetest.PreRequestDescriptor("probe"), &pipelinetest.PluginClient{
+			PreRequestFunc: func(_ context.Context, in *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
+				body, messages = in.GetModel(), pluginsdk.PreRequestMessages(in)
+				return &proto.PreRequestOutput{Allowed: true}, nil
+			},
+		})
+	graph := pipelinetest.NewGraph().Generator("gen").Plugin("emitter", "emitter").Plugin("probe", "probe").
+		ModelWithProxy("mdl", "org/m").Sink("sink").
+		Edge("gen", "request", "emitter", "request").
+		Edge("emitter", "request", "probe", "request").
+		Edge("probe", "request", "mdl", "request").
+		Edge("mdl", "response", "sink", "response").Build()
+	h := pipelinetest.New(pipelinetest.WithPlugins(plugins),
+		pipelinetest.WithModelResolver(pipelinetest.NewModelResolver().WithResponse("org/m", "ok")))
+	exec, err := h.Engine().RunForward(context.Background(), graph, flowEC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(body, "Jean") || !strings.Contains(body, "ANON") || !strings.Contains(body, `"temperature":0.1`) {
+		t.Errorf("next node body = %s, want the returned messages and the other emitted fields", body)
+	}
+	if messages != flowRewritten {
+		t.Errorf("next node messages = %s, want the returned ones", messages)
+	}
+	if exec.FinalMessagesJSON != flowRewritten {
+		t.Errorf("model messages = %s, want the returned ones", exec.FinalMessagesJSON)
+	}
+}
+
 // A node of a nested pipeline may add a system prompt to a request its parent
 // rewrote, which no longer holds one as a field.
 func TestRequestFlow_EmittedSystemPromptInNestedPipeline(t *testing.T) {

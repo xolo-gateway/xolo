@@ -112,9 +112,7 @@ func (f *requestFlow) leave(nodeID string, in requestValue, inputs, outputs map[
 	rewrote := messages != "" && messages != inputs[messagesPort] && messages != in.messages
 	if !rewrote {
 		// A plugin may emit the rewritten body alone.
-		if messages, rewrote = f.emittedMessages(body, in); rewrote {
-			body = withMessages(body, messages)
-		}
+		messages, rewrote = f.emittedMessages(body, in)
 	}
 
 	if rewrote {
@@ -122,12 +120,15 @@ func (f *requestFlow) leave(nodeID string, in requestValue, inputs, outputs map[
 		out.messages = messages
 		out.rewriters = append(slices.Clone(in.rewriters), nodeID)
 	}
-	switch {
-	case body != "" && body != in.body:
+	if body != "" {
 		out.body = body
-		out.bodyMessages = pluginsdk.BodyMessages(body)
-	case rewrote:
-		out.body = withMessages(in.body, messages)
+	}
+	if rewrote {
+		// The messages win over those of an emitted body, which may still hold
+		// the text the node rewrote.
+		out.body = withMessages(out.body, messages)
+	}
+	if out.body != in.body {
 		out.bodyMessages = pluginsdk.BodyMessages(out.body)
 	}
 	f.emitted[nodeID] = out
@@ -311,6 +312,9 @@ func withMessages(body, messages string) string {
 		// Never fall back on the original body: it holds the text the node
 		// rewrote.
 		fields = map[string]json.RawMessage{}
+	}
+	if _, ok := fields["system"]; !ok && string(fields["messages"]) == messages {
+		return body
 	}
 	fields["messages"] = json.RawMessage(messages)
 	delete(fields, "system")
