@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"github.com/bornholm/go-x/slogx"
+	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/catalog"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
-	"github.com/xolo-gateway/xolo/internal/http/middleware/authn"
 	"github.com/xolo-gateway/xolo/internal/plugin"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
@@ -196,46 +196,31 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 	filterParams := r.URL.Query().Get("supported_parameters")
 	filterModalities := r.URL.Query().Get("output_modalities")
 
-	var orgIDs []model.OrgID
-
-	// Resolve the scope in this order:
-	//   1. OrgID stamped on the authn context by the token authenticator
-	//      (authn.User.OrgID). This is the same source the proxy path uses
-	//      via XoloAuthExtractor, and is the only one populated for an
-	//      application's shadow user — which has no membership. Reading it
-	//      directly here mirrors the proxy's answer to "which org is this
-	//      token in" for callers like GET /api/v1/models.
-	//   2. The full set of org memberships (e.g. a user authenticated via
-	//      an OIDC session, whose authn.User.OrgID is empty by design).
-	var (
-		orgID model.OrgID
-		// bound is the team the token is bound to: it only sees the names
-		// qualified with that team.
-		bound model.TeamID
-	)
-	if authnUser := authn.OptionalContextUser(ctx); authnUser != nil {
-		orgID = model.OrgID(authnUser.OrgID)
-		if orgID != "" {
-			bound = model.TeamID(authnUser.TeamID)
-		}
+	// The token's organization, else every organization of the member (see
+	// callerScope). A token bound to a team only sees the names qualified
+	// with that team.
+	scope, err := h.resolveCallerScope(ctx)
+	if errors.Is(err, errNoCaller) {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
 	}
-	if orgID != "" {
-		orgIDs = []model.OrgID{orgID}
-	} else {
-		user := httpCtx.User(ctx)
-		if user == nil {
-			writeError(w, http.StatusUnauthorized, "unauthorized")
-			return
-		}
-		memberships, err := h.orgStore.GetUserMemberships(ctx, user.ID())
-		if err != nil {
-			slog.ErrorContext(ctx, "could not fetch user memberships", slogx.Error(err))
-			writeError(w, http.StatusInternalServerError, "internal server error")
-			return
-		}
-		for _, m := range memberships {
-			orgIDs = append(orgIDs, m.OrgID())
-		}
+	if err != nil {
+		slog.ErrorContext(ctx, "could not resolve the caller's organizations", slogx.Error(err))
+		writeError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+	bound := scope.team
+	// The proxy refuses the models of a suspended organization: they are not
+	// listed (issue #337).
+	orgs, err := h.activeOrgs(ctx, scope.orgIDs())
+	if err != nil {
+		slog.ErrorContext(ctx, "could not get the caller's organizations", slogx.Error(err))
+		writeError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+	orgIDs := make([]model.OrgID, 0, len(orgs))
+	for _, org := range orgs {
+		orgIDs = append(orgIDs, org.ID())
 	}
 
 	// Local model names in a personal virtual model resolve against the
@@ -252,12 +237,8 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 
 	data := make([]openRouterModel, 0)
 	canUsePersonalVM := false
-	for _, orgID := range orgIDs {
-		org, err := h.orgStore.GetOrgByID(ctx, orgID)
-		if err != nil {
-			slog.WarnContext(ctx, "could not get org for models listing", slogx.Error(err), slog.String("orgID", string(orgID)))
-			continue
-		}
+	for _, org := range orgs {
+		orgID := org.ID()
 		perms, err := httpCtx.ResolvePermissions(ctx, orgID)
 		if err != nil {
 			slog.WarnContext(ctx, "could not resolve permissions", slogx.Error(err), slog.String("orgID", string(orgID)))

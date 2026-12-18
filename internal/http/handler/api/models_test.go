@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -312,6 +313,65 @@ func TestHandleModels_UnauthenticatedReturns401(t *testing.T) {
 		t.Fatalf("expected 401, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestHandleModels_OrganizationErrors pins how GET /api/v1/models reads the
+// organization of a token (issue #337), as the personal pipeline picker does:
+// a suspended or missing organization lists nothing, the proxy refusing it,
+// and a store error answers 500 instead of an empty list.
+func TestHandleModels_OrganizationErrors(t *testing.T) {
+	org := model.NewOrganization(testTenantID, "acme", "ACME", "")
+	llm := model.NewLLMModel(model.NewProviderID(), org.ID(), "gpt-4o", "openai/gpt-4o", "", 100, 200)
+	for _, tc := range []struct {
+		name     string
+		orgStore port.OrgStore
+		want     int
+	}{
+		{"suspended organization", &fakeOrgStoreForModels{orgsByID: map[string]model.Organization{string(org.ID()): suspendedOrg{org}}}, http.StatusOK},
+		{"unknown organization", &failingOrgStore{err: port.ErrNotFound}, http.StatusOK},
+		{"store error", &failingOrgStore{err: errors.New("store unavailable")}, http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := api.NewHandler(
+				&fakeProviderStoreForModels{enabledModels: map[string][]model.LLMModel{string(org.ID()): {llm}}},
+				tc.orgStore,
+				&fakeVirtualModelStoreForModels{models: map[string][]model.VirtualModel{}},
+				nil, nil, nil, nil, nil,
+			)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/models", nil)
+			ctx := authn.SetContextUser(req.Context(), &authn.User{Provider: model.ApplicationProvider, Subject: "app-1", OrgID: string(org.ID())})
+			ctx = httpCtx.SetPermissionResolver(ctx, func(context.Context, model.OrgID) (rbac.PermissionSet, error) {
+				t.Error("permissions resolved for an organization that must be left out")
+				return rbac.NewPermissionSet([]string{string(rbac.PermModelUseOrg)}, nil), nil
+			})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req.WithContext(ctx))
+			if rec.Code != tc.want {
+				t.Fatalf("expected %d, got %d: %s", tc.want, rec.Code, rec.Body.String())
+			}
+			if tc.want != http.StatusOK {
+				return
+			}
+			var resp struct {
+				Data []struct {
+					ID string `json:"id"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			if len(resp.Data) != 0 {
+				t.Fatalf("expected no model, got %+v", resp.Data)
+			}
+		})
+	}
+}
+
+// suspendedOrg is an organization a platform administrator suspended.
+type suspendedOrg struct {
+	model.Organization
+}
+
+func (suspendedOrg) Active() bool { return false }
 
 // fakeOrgStoreForModels implements the OrgStore methods handleModels calls:
 // GetOrgByID and GetUserMemberships. Other OrgStore methods panic loudly if

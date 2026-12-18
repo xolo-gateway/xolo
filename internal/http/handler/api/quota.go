@@ -9,7 +9,6 @@ import (
 	"github.com/bornholm/go-x/slogx"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
-	"github.com/xolo-gateway/xolo/internal/http/middleware/authn"
 )
 
 type userQuotaResolver interface {
@@ -150,27 +149,29 @@ func (h *Handler) quotaPeriods(ctx context.Context, target *quotaPeriods, quota 
 func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.OrgID, int, string) {
 	ctx := r.Context()
 	requested := model.OrgID(r.URL.Query().Get("organization"))
-	var orgID model.OrgID
-	if authnUser := authn.OptionalContextUser(ctx); authnUser != nil && authnUser.OrgID != "" {
-		orgID = model.OrgID(authnUser.OrgID)
-		if requested != "" && requested != orgID {
+	scope, err := h.resolveCallerScope(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "could not resolve the caller's organizations", slogx.Error(err))
+		return "", http.StatusInternalServerError, "internal server error"
+	}
+	orgID := requested
+	memberships := scope.memberships
+	if scope.tokenOrg != "" {
+		if requested != "" && requested != scope.tokenOrg {
 			return "", http.StatusNotFound, "organization not found"
 		}
-	} else {
-		orgID = requested
-	}
-
-	// Only active memberships of active organizations are returned. The
-	// memberships middleware already loaded them, unless its query failed.
-	memberships := httpCtx.Memberships(ctx)
-	if memberships == nil {
-		var err error
-		memberships, err = h.orgStore.GetUserMemberships(ctx, userID)
+		orgID = scope.tokenOrg
+		// The budget is a member's: the token's organization must also be
+		// one of the user's memberships.
+		memberships, err = h.userMemberships(ctx, userID)
 		if err != nil {
 			slog.ErrorContext(ctx, "could not fetch user memberships", slogx.Error(err))
 			return "", http.StatusInternalServerError, "internal server error"
 		}
 	}
+
+	// Only active memberships of active organizations are returned: a
+	// suspended organization has no budget to report.
 	if orgID == "" {
 		if len(memberships) != 1 {
 			return "", http.StatusBadRequest, "missing organization parameter"
