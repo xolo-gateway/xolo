@@ -3,8 +3,10 @@ package org
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -524,6 +526,106 @@ func TestParsePlanRatioField(t *testing.T) {
 	}
 }
 
+// invalidTokenBudgets are the token budgets a form must refuse. "1e6" is one a
+// browser lets through: a number input accepts the notation and posts it as is.
+var invalidTokenBudgets = []string{"abc", "-1", "1.5", "1e6", "99999999999999999999", "-99999999999999999999"}
+
+func TestParseSubscriptionPlanFromForm_TokenBudget(t *testing.T) {
+	parse := func(value string) (*model.SubscriptionPlan, error) {
+		return parseSubscriptionPlanFromForm(makeRequest(map[string]string{
+			"plan_label":            "Pro",
+			"plan_constraint_count": "1",
+			"plan_c0_kind":          "rolling_window",
+			"plan_c0_label":         "5h",
+			"plan_c0_duration":      "5h",
+			"plan_c0_token_budget":  value,
+			"plan_c0_value_budget":  "20",
+		}))
+	}
+
+	for _, value := range invalidTokenBudgets {
+		t.Run(value, func(t *testing.T) {
+			plan, err := parse(value)
+			if err == nil {
+				t.Fatalf("token_budget = %q accepted, want a validation error", value)
+			}
+			if !strings.Contains(err.Error(), "5h") || !strings.Contains(err.Error(), value) {
+				t.Errorf("error = %q, want it to name the constraint and the value", err)
+			}
+			if plan == nil || len(plan.Constraints) != 1 || plan.Constraints[0].ValueBudget == nil {
+				t.Errorf("plan = %+v, want the fields that were readable", plan)
+			}
+		})
+	}
+
+	// Out of range is said as such in both directions, not as a sign error.
+	for value, want := range map[string]string{
+		"99999999999999999999":  "dépasse le maximum supporté",
+		"-99999999999999999999": "dépasse le maximum supporté",
+		"-1":                    "doit être positif ou nul",
+	} {
+		t.Run("says why "+value, func(t *testing.T) {
+			if _, err := parse(value); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %v, want it to say %q", err, want)
+			}
+		})
+	}
+
+	// 0 is a strict zero cap, as for value_budget; only an empty field lifts it.
+	for value, want := range map[string]*int64{"": nil, " ": nil, "0": new(int64)} {
+		t.Run("accepts "+strconv.Quote(value), func(t *testing.T) {
+			plan, err := parse(value)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got := plan.Constraints[0].TokenBudget; !reflect.DeepEqual(got, want) {
+				t.Errorf("token budget = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestParseProviderKeysFromForm_TokenBudgetOverride(t *testing.T) {
+	stored := []model.ProviderKey{{ID: "k2", Label: "member 2", APIKey: "encrypted-2"}}
+	budget := int64(1_000)
+	plan := &model.SubscriptionPlan{Constraints: []model.PlanConstraint{
+		{Kind: model.ConstraintRollingWindow, Label: "5h", Duration: model.PlanDuration(5 * time.Hour), TokenBudget: &budget},
+	}}
+	parse := func(value string) ([]model.ProviderKey, error) {
+		return parseProviderKeysFromForm(makeRequest(map[string]string{
+			"provider_key_count":              "1",
+			"provider_key_k0_id":              "k2",
+			"provider_key_k0_label":           "member 2",
+			"provider_key_k0_o0_label":        "5h",
+			"provider_key_k0_o0_token_budget": value,
+		}), "", stored, plan)
+	}
+
+	for _, value := range invalidTokenBudgets {
+		t.Run(value, func(t *testing.T) {
+			_, err := parse(value)
+			if err == nil {
+				t.Fatalf("token_budget = %q accepted, want a validation error", value)
+			}
+			if !strings.Contains(err.Error(), "member 2") || !strings.Contains(err.Error(), "5h") {
+				t.Errorf("error = %q, want it to name the key and the window", err)
+			}
+		})
+	}
+
+	keys, err := parse("0")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := keys[0].Overrides["5h"].TokenBudget; got == nil || *got != 0 {
+		t.Errorf("override = %v, want a strict zero cap", got)
+	}
+
+	if keys, err = parse(""); err != nil || len(keys[0].Overrides) != 0 {
+		t.Errorf("overrides = %+v, err = %v, want the plan's budget kept", keys, err)
+	}
+}
+
 func TestParseSubscriptionPlanFromForm_InvalidTuningIsReported(t *testing.T) {
 	// The form is the only writer of a plan: a typo must be shown, not swallowed.
 	// Reverting to the default in silence leaves the operator believing they set
@@ -866,4 +968,76 @@ func TestParseModelAPIFromForm(t *testing.T) {
 			}
 		})
 	}
+}
+
+// savedProviderStore records the providers the edit form saves.
+type savedProviderStore struct {
+	*modelFormStore
+	providers []model.Provider
+}
+
+func (s *savedProviderStore) SaveProvider(_ context.Context, p model.Provider) error {
+	s.providers = append(s.providers, p)
+	return nil
+}
+
+// TestUpdateProvider_TokenBudget posts the whole edit form: a refused token
+// budget must reach the operator and leave the stored plan alone.
+func TestUpdateProvider_TokenBudget(t *testing.T) {
+	post := func(t *testing.T, planBudget, keyBudget string) (*httptest.ResponseRecorder, *savedProviderStore) {
+		t.Helper()
+		h, s, tenant := importFixture(t, "https://example.test/v1", "sk")
+		s.provider.(*model.BaseProvider).SetExtraAPIKeys([]model.ProviderKey{{ID: "k2", Label: "member 2", APIKey: "encrypted-2"}})
+		store := &savedProviderStore{modelFormStore: s}
+		h.providerStore = store
+		rr := httptest.NewRecorder()
+		h.updateProvider(rr, importRequest(t, s, tenant, http.MethodPost, url.Values{
+			"name":                            {"OpenCode Go"},
+			"provider_type":                   {"openai"},
+			"currency":                        {"USD"},
+			"active":                          {"on"},
+			"billing_mode":                    {"subscription"},
+			"plan_label":                      {"as typed"},
+			"plan_constraint_count":           {"1"},
+			"plan_c0_kind":                    {"rolling_window"},
+			"plan_c0_label":                   {"5h"},
+			"plan_c0_duration":                {"5h"},
+			"plan_c0_token_budget":            {planBudget},
+			"provider_key_count":              {"1"},
+			"provider_key_k0_id":              {"k2"},
+			"provider_key_k0_label":           {"member 2"},
+			"provider_key_k0_o0_label":        {"5h"},
+			"provider_key_k0_o0_token_budget": {keyBudget},
+		}))
+		return rr, store
+	}
+
+	for name, budgets := range map[string][2]string{"plan": {"1e6", ""}, "key override": {"1000", "1e6"}} {
+		t.Run("refuses an invalid "+name+" budget", func(t *testing.T) {
+			rr, store := post(t, budgets[0], budgets[1])
+			if rr.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want 422", rr.Code)
+			}
+			if len(store.providers) != 0 {
+				t.Error("the provider was saved despite the invalid budget")
+			}
+			page := rr.Body.String()
+			if !strings.Contains(page, "nombre entier de tokens attendu") || !strings.Contains(page, "1e6") {
+				t.Error("the page does not say which value is refused and why")
+			}
+			if !strings.Contains(page, `value="as typed"`) {
+				t.Error("the page lost the plan as typed")
+			}
+		})
+	}
+
+	t.Run("saves 0 as a strict cap", func(t *testing.T) {
+		rr, store := post(t, "0", "")
+		if rr.Code != http.StatusSeeOther || len(store.providers) != 1 {
+			t.Fatalf("status = %d, %d providers saved, want a redirect and one", rr.Code, len(store.providers))
+		}
+		if got := store.providers[0].SubscriptionPlan().Constraints[0].TokenBudget; got == nil || *got != 0 {
+			t.Errorf("token budget = %v, want 0", got)
+		}
+	})
 }

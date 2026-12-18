@@ -156,3 +156,18 @@ func (c *countingReader) SumPlanUsageSince(ctx context.Context, scope model.Plan
 	c.planSums++
 	return c.stubPlanUsageReader.SumPlanUsageSince(ctx, scope, since)
 }
+
+// A zero budget is a strict cap, which the static share must not turn into a
+// budget of one nor the key picker take for an unused one.
+func TestZeroBudgetStaysAStrictCapOnTheDashboard(t *testing.T) {
+	var zero int64
+	c := fairShareConstraint(model.PlanConstraint{
+		Kind: model.ConstraintRollingWindow, TokenBudget: &zero, ValueBudget: &zero,
+	}, 20)
+	if *c.TokenBudget != 0 || *c.ValueBudget != 0 {
+		t.Errorf("budgets = %d tokens, %d value, want both kept at 0", *c.TokenBudget, *c.ValueBudget)
+	}
+	if fill := gaugeFill(orgcomponent.SubscriptionConstraintUsage{Constraint: c}); fill != 1 {
+		t.Errorf("fill = %v, want 1: every request is refused", fill)
+	}
+}

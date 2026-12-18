@@ -167,6 +167,9 @@ Recopiez dans le champ « Reset dans » la durée qu'affiche l'écran du fournis
 par exemple `4h29m`. Xolo la convertit en une date de réinitialisation fixe, de
 sorte que ses fenêtres coïncident avec les réinitialisations réelles du forfait.
 
+Un budget laissé vide est illimité. Un budget à `0` est un plafond strict : la
+contrainte refuse toutes les requêtes auxquelles elle s'applique.
+
 ### Décompte par modèle
 
 Une fenêtre se décompte de trois façons, au choix dans son champ **Décompte** :

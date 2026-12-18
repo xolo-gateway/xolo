@@ -138,6 +138,33 @@ func TestGroupSubscriptionConstraints_MixedKindsAreSaidPerRow(t *testing.T) {
 	}
 }
 
+// A zero budget is a strict cap: its gauge is full, used or not, and never
+// takes the wording of a window without budget.
+func TestNewSubscriptionGaugeRow_ZeroBudgetIsFull(t *testing.T) {
+	budget := func(v int64) *int64 { return &v }
+	cases := map[string]struct {
+		tokens, value *int64
+		used          int64
+		want          subscriptionGaugeKind
+	}{
+		"tokens unused":               {tokens: budget(0), want: gaugeTokens},
+		"tokens used":                 {tokens: budget(0), used: 50, want: gaugeTokens},
+		"value unused":                {value: budget(0), want: gaugeValue},
+		"zero tokens next to a value": {tokens: budget(0), value: budget(1_000), want: gaugeTokens},
+		"zero value next to tokens":   {tokens: budget(1_000), value: budget(0), want: gaugeValue},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			cu := perModelUsage("5h", 0, "m", tc.used)
+			cu.Constraint.TokenBudget, cu.Constraint.ValueBudget = tc.tokens, tc.value
+			row := newSubscriptionGaugeRow(cu)
+			if row.Kind != tc.want || row.Pct != 100 {
+				t.Errorf("gauge = (%v, %d%%), want (%v, 100%%)", row.Kind, row.Pct, tc.want)
+			}
+		})
+	}
+}
+
 func TestSubscriptionUsageSection_SaysTheSharedInformationOnce(t *testing.T) {
 	var usages []SubscriptionConstraintUsage
 	for _, m := range []string{"m1", "m2", "m3", "m4", "m5"} {
@@ -338,6 +365,34 @@ func TestSharePct(t *testing.T) {
 	} {
 		if got := sharePct(tc.mode, tc.used, tc.share); got != tc.want {
 			t.Errorf("%s: sharePct = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A zero budget refuses every request in every window: no countdown may
+// promise room back, neither the reset of a fixed window nor the ageing out of
+// a sliding one.
+func TestSubscriptionUsage_AZeroBudgetGivesNoCountdown(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	usage := func(budget int64, anchored bool) SubscriptionConstraintUsage {
+		cu := perModelUsage("5h", budget, "m", 50)
+		cu.Constraint.Scope = ""
+		cu.Anchored, cu.ResetAt, cu.OldestUsage = anchored, now.Add(time.Hour), now.Add(-time.Hour)
+		return cu
+	}
+	// A context without a language renders French.
+	for budget, wantCountdown := range map[int64]bool{0: false, 100: true} {
+		g := groupSubscriptionConstraints([]SubscriptionConstraintUsage{usage(budget, false)})[0]
+		figures := strings.Join(subscriptionGaugeFigures(ctx, g, g.Rows[0]), " | ")
+		if got := strings.Contains(figures, "se libère dans"); got != wantCountdown {
+			t.Errorf("budget %d, sliding window: figures = %q, want a release countdown: %v", budget, figures, wantCountdown)
+		}
+
+		g = groupSubscriptionConstraints([]SubscriptionConstraintUsage{usage(budget, true)})[0]
+		timing := subscriptionGroupTiming(ctx, g)
+		if got := strings.Contains(timing, "réinitialisation dans"); got != wantCountdown || !strings.HasPrefix(timing, "Fenêtre fixe de") {
+			t.Errorf("budget %d, fixed window: timing = %q, want a reset countdown: %v", budget, timing, wantCountdown)
 		}
 	}
 }
