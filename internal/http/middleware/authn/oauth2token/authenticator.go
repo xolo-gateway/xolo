@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -61,8 +60,7 @@ func WithHTTPClient(c *http.Client) OptionFunc {
 	return func(o *Options) { o.HTTPClient = c }
 }
 
-// cachedIdentity is a previously-resolved identity, kept until ExpiresAt. A
-// nil user is a token every provider refused.
+// cachedIdentity is a previously-resolved identity, kept until ExpiresAt.
 type cachedIdentity struct {
 	user      *authn.User
 	expiresAt time.Time
@@ -75,6 +73,10 @@ type Handler struct {
 	options   Options
 	client    *http.Client
 	cache     *expirable.LRU[string, cachedIdentity]
+	// refusals holds the tokens every provider refused. It is apart from
+	// cache so that bogus tokens, which anyone can send, only ever evict
+	// other refusals, never a cached identity.
+	refusals *expirable.LRU[string, struct{}]
 	// inflight shares one validation between the concurrent requests that
 	// carry the same uncached token.
 	inflight singleflight.Group
@@ -121,8 +123,24 @@ func NewHandler(providers []Provider, funcs ...OptionFunc) *Handler {
 		client:    opts.HTTPClient,
 		// The expirable LRU evicts on its own TTL; we also store a per-entry
 		// expiry so short-lived tokens are dropped before the LRU TTL elapses.
-		cache: expirable.NewLRU[string, cachedIdentity](opts.CacheSize, nil, opts.CacheTTL),
+		cache:    expirable.NewLRU[string, cachedIdentity](opts.CacheSize, nil, opts.CacheTTL),
+		refusals: expirable.NewLRU[string, struct{}](opts.CacheSize, nil, opts.CacheTTL),
 	}
+}
+
+// cached returns the cached answer for a token: its identity, or nil for a
+// refusal. ok is false when the token must be validated.
+func (h *Handler) cached(key string) (user *authn.User, ok bool) {
+	if entry, found := h.cache.Get(key); found {
+		if time.Now().Before(entry.expiresAt) {
+			return entry.user, true
+		}
+		h.cache.Remove(key)
+	}
+	if _, refused := h.refusals.Get(key); refused {
+		return nil, true
+	}
+	return nil, false
 }
 
 func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (*authn.User, error) {
@@ -132,17 +150,19 @@ func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (*authn.U
 	}
 
 	key := cacheKey(token)
-	if entry, ok := h.cache.Get(key); ok {
-		if time.Now().Before(entry.expiresAt) {
-			return entry.user, nil
-		}
-		h.cache.Remove(key)
+	if user, ok := h.cached(key); ok {
+		return user, nil
 	}
 
 	// The validation outlives the request that started it: the others
 	// waiting on it must not fail because that one was cancelled.
 	ctx := context.WithoutCancel(r.Context())
 	user, err, _ := h.inflight.Do(key, func() (any, error) {
+		// A validation that completed since the lookup above has cached
+		// its answer: do not ask the providers again.
+		if user, ok := h.cached(key); ok {
+			return user, nil
+		}
 		return h.validate(ctx, token, key)
 	})
 	if err != nil {
@@ -155,6 +175,11 @@ func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (*authn.U
 // the first provider that accepts the token, else a refusal. When none
 // accepts it and one could not answer, the token may be valid: validate
 // returns authn.ErrUnavailable, and caches nothing.
+//
+// The timeout bounds the whole validation, not each provider: past it, the
+// client must receive the 503 before its own deadline, however many providers
+// there are. A provider that answers slowly therefore leaves less time to the
+// next ones, which then count as unavailable.
 func (h *Handler) validate(ctx context.Context, token, key string) (*authn.User, error) {
 	ctx, cancel := context.WithTimeout(ctx, h.options.Timeout)
 	defer cancel()
@@ -197,11 +222,12 @@ func (h *Handler) validate(ctx context.Context, token, key string) (*authn.User,
 	}
 
 	if unavailable != nil {
-		return nil, fmt.Errorf("oauth2token: %w: %w", authn.ErrUnavailable, unavailable)
+		// Retrying before another validation could complete is pointless.
+		return nil, &authn.UnavailableError{Err: errors.Wrap(unavailable, "oauth2token"), RetryAfter: h.options.Timeout}
 	}
 	// Every provider refused the token: a request carrying it again is
 	// refused without calling them.
-	h.cache.Add(key, cachedIdentity{expiresAt: time.Now().Add(h.options.CacheTTL)})
+	h.refusals.Add(key, struct{}{})
 	return nil, nil
 }
 

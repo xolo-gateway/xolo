@@ -2,6 +2,7 @@ package oauth2token
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -44,11 +45,15 @@ func TestAuthenticate_ProviderFailureIsUnavailable(t *testing.T) {
 			if !errors.Is(err, authn.ErrUnavailable) {
 				t.Fatalf("user=%v err=%v, want authn.ErrUnavailable", user, err)
 			}
+			var unavailable *authn.UnavailableError
+			if !errors.As(err, &unavailable) || unavailable.RetryAfter != 100*time.Millisecond {
+				t.Errorf("err=%v, want a retry hint of the validation timeout", err)
+			}
 			if elapsed := time.Since(start); elapsed > 2*time.Second {
 				t.Errorf("validation took %s, want it bounded by the timeout", elapsed)
 			}
 			// Nothing is cached: the next request asks again.
-			if _, ok := h.cache.Get(cacheKey("good")); ok {
+			if _, ok := h.cached(cacheKey("good")); ok {
 				t.Error("an unchecked token must not be cached")
 			}
 		})
@@ -118,8 +123,15 @@ func TestAuthenticate_SharesConcurrentValidations(t *testing.T) {
 			errs <- err
 		}()
 	}
-	// Let every request reach the shared validation before it completes.
+	// Let the requests reach the shared validation before it completes. One
+	// arriving after it completed finds the cached answer: either way, the
+	// provider is called once.
+	deadline := time.Now().Add(5 * time.Second)
 	for atomic.LoadInt32(&calls) == 0 {
+		if time.Now().After(deadline) {
+			close(release)
+			t.Fatal("the provider was never called")
+		}
 		time.Sleep(time.Millisecond)
 	}
 	time.Sleep(50 * time.Millisecond)
@@ -133,5 +145,29 @@ func TestAuthenticate_SharesConcurrentValidations(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&calls); got != 1 {
 		t.Errorf("expected one introspection call for %d concurrent requests, got %d", n, got)
+	}
+}
+
+// TestAuthenticate_RefusalsDoNotEvictIdentities checks that bogus tokens,
+// which anyone can send, do not evict a cached identity: the valid token is
+// not introspected again.
+func TestAuthenticate_RefusalsDoNotEvictIdentities(t *testing.T) {
+	srv, calls := newIntrospectionServer(t, map[string]any{"active": true, "sub": "user-123"})
+	h := NewHandler([]Provider{{ID: "idp", IntrospectionURL: srv.URL, ClientID: "xolo"}}, WithCacheSize(2))
+
+	if user, err := h.Authenticate(nil, requestWithToken("good")); err != nil || user == nil {
+		t.Fatalf("user=%v err=%v", user, err)
+	}
+	for i := range 5 {
+		if user, err := h.Authenticate(nil, requestWithToken(fmt.Sprintf("bogus-%d", i))); err != nil || user != nil {
+			t.Fatalf("bogus %d: user=%v err=%v, want a refusal", i, user, err)
+		}
+	}
+	before := atomic.LoadInt32(calls)
+	if user, err := h.Authenticate(nil, requestWithToken("good")); err != nil || user == nil {
+		t.Fatalf("user=%v err=%v", user, err)
+	}
+	if got := atomic.LoadInt32(calls); got != before {
+		t.Errorf("the valid token was introspected again after refusals filled the cache")
 	}
 }

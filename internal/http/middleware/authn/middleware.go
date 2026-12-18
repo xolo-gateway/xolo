@@ -3,7 +3,10 @@ package authn
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/pkg/errors"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
@@ -22,9 +25,33 @@ var (
 	ErrUnavailable = errors.New("authentication unavailable")
 )
 
-// unavailableRetryAfter is the Retry-After, in seconds, of the 503 answered
-// when a credential could not be checked.
-const unavailableRetryAfter = "5"
+// defaultRetryAfter is the Retry-After of the 503 answered when a credential
+// could not be checked, unless the authenticator tells another.
+const defaultRetryAfter = 5 * time.Second
+
+// UnavailableError is an ErrUnavailable that tells when a retry may succeed.
+type UnavailableError struct {
+	Err error
+	// RetryAfter is how long a client should wait before retrying; zero
+	// means defaultRetryAfter.
+	RetryAfter time.Duration
+}
+
+func (e *UnavailableError) Error() string {
+	return fmt.Sprintf("%s: %v", ErrUnavailable, e.Err)
+}
+
+func (e *UnavailableError) Unwrap() []error { return []error{ErrUnavailable, e.Err} }
+
+// retryAfter is the Retry-After header value, in whole seconds, for err.
+func retryAfter(err error) string {
+	wait := defaultRetryAfter
+	var unavailable *UnavailableError
+	if errors.As(err, &unavailable) && unavailable.RetryAfter > 0 {
+		wait = unavailable.RetryAfter
+	}
+	return strconv.Itoa(int(math.Ceil(wait.Seconds())))
+}
 
 type Authenticator interface {
 	Authenticate(w http.ResponseWriter, r *http.Request) (*User, error)
@@ -108,7 +135,7 @@ func authenticate(next http.Handler, onUnauthorized func(w http.ResponseWriter, 
 		// optional authentication still treats it as signed out.
 		if unavailable != nil && !optional {
 			metrics.AuthUnavailable.Inc()
-			w.Header().Set("Retry-After", unavailableRetryAfter)
+			w.Header().Set("Retry-After", retryAfter(unavailable))
 			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 			return
 		}

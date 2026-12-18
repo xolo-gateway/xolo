@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 type fixedAuthenticator struct{ user *User }
@@ -49,6 +50,15 @@ func TestOptionalLetsSignedOutRequestsThrough(t *testing.T) {
 	}
 }
 
+// refusingAuthenticator answers the refusal itself, as an authenticator
+// rejecting a credential with its own response does.
+type refusingAuthenticator struct{}
+
+func (refusingAuthenticator) Authenticate(w http.ResponseWriter, _ *http.Request) (*User, error) {
+	http.Error(w, "forbidden", http.StatusForbidden)
+	return nil, ErrSkipRequest
+}
+
 type unavailableAuthenticator struct{}
 
 func (unavailableAuthenticator) Authenticate(http.ResponseWriter, *http.Request) (*User, error) {
@@ -68,6 +78,9 @@ func TestMiddlewareTellsUnavailableFromRefused(t *testing.T) {
 		{"refused", []Authenticator{fixedAuthenticator{nil}}, http.StatusUnauthorized},
 		{"unavailable", []Authenticator{unavailableAuthenticator{}, fixedAuthenticator{nil}}, http.StatusServiceUnavailable},
 		{"unavailable, accepted otherwise", []Authenticator{unavailableAuthenticator{}, fixedAuthenticator{jane}}, http.StatusOK},
+		// A refusal a later authenticator answers itself is not masked by
+		// the 503.
+		{"unavailable, refused otherwise", []Authenticator{unavailableAuthenticator{}, refusingAuthenticator{}}, http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			onUnauthorized := func(w http.ResponseWriter, r *http.Request) {
@@ -80,8 +93,8 @@ func TestMiddlewareTellsUnavailableFromRefused(t *testing.T) {
 			if rec.Code != tc.want {
 				t.Fatalf("got %d, want %d", rec.Code, tc.want)
 			}
-			if tc.want == http.StatusServiceUnavailable && rec.Header().Get("Retry-After") == "" {
-				t.Error("a 503 must tell when to retry")
+			if tc.want == http.StatusServiceUnavailable && rec.Header().Get("Retry-After") != "5" {
+				t.Errorf("Retry-After = %q, want the default 5", rec.Header().Get("Retry-After"))
 			}
 		})
 	}
@@ -93,5 +106,23 @@ func TestMiddlewareTellsUnavailableFromRefused(t *testing.T) {
 		ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
 	if got != "signed out" {
 		t.Fatalf("optional authentication: got %q, want signed out", got)
+	}
+}
+
+func TestRetryAfterFollowsTheAuthenticator(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{ErrUnavailable, "5"},
+		{&UnavailableError{Err: errors.New("down"), RetryAfter: 1500 * time.Millisecond}, "2"},
+		{fmt.Errorf("wrapped: %w", &UnavailableError{Err: errors.New("down"), RetryAfter: 30 * time.Second}), "30"},
+	} {
+		if got := retryAfter(tc.err); got != tc.want {
+			t.Errorf("retryAfter(%v) = %q, want %q", tc.err, got, tc.want)
+		}
+	}
+	if !errors.Is(&UnavailableError{Err: errors.New("down")}, ErrUnavailable) {
+		t.Error("an UnavailableError must be an ErrUnavailable")
 	}
 }
