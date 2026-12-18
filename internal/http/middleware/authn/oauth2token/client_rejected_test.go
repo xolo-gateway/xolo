@@ -11,8 +11,8 @@ import (
 )
 
 // newRejectingIntrospectionServer returns an introspection endpoint that
-// refuses every client with status, as a Gitea whose web authentication
-// stops the request before the introspection does.
+// answers every request with status: with 401, as a Gitea whose web
+// authentication stops the request before the introspection does.
 func newRejectingIntrospectionServer(t *testing.T, status int) (*httptest.Server, *int32) {
 	t.Helper()
 	var calls int32
@@ -31,7 +31,7 @@ func TestAuthenticate_UserInfoReplacesARejectingIntrospection(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			introspection, introspections := newRejectingIntrospectionServer(t, status)
-			userInfo, _ := newUserInfoServer(t, map[string]any{"sub": "3", "email": "jane@example.com", "preferred_username": "jane"})
+			userInfo, userInfos := newUserInfoServer(t, map[string]any{"sub": "3", "email": "jane@example.com", "preferred_username": "jane"})
 			h := NewHandler([]Provider{{ID: "gitea", Issuer: "https://forge.example.com/", IntrospectionURL: introspection.URL, UserInfoURL: userInfo.URL, ClientID: "xolo"}})
 
 			user, err := h.Authenticate(nil, requestWithToken("good"))
@@ -46,8 +46,15 @@ func TestAuthenticate_UserInfoReplacesARejectingIntrospection(t *testing.T) {
 			if err != nil || user != nil {
 				t.Fatalf("user=%v err=%v, want a refusal", user, err)
 			}
-			if *introspections != 2 {
-				t.Errorf("%d introspections, want one per token", *introspections)
+			if *introspections != 2 || *userInfos != 2 {
+				t.Errorf("%d introspections and %d userinfo calls, want one each per token", *introspections, *userInfos)
+			}
+			// The refusal is cached: the expired token asks nothing more.
+			if user, err := h.Authenticate(nil, requestWithToken("expired")); err != nil || user != nil {
+				t.Fatalf("user=%v err=%v, want a refusal", user, err)
+			}
+			if *introspections != 2 || *userInfos != 2 {
+				t.Errorf("%d introspections and %d userinfo calls, want the refusal served from the cache", *introspections, *userInfos)
 			}
 		})
 	}
@@ -55,14 +62,17 @@ func TestAuthenticate_UserInfoReplacesARejectingIntrospection(t *testing.T) {
 
 // Without a UserInfo endpoint, or when the provider requires a scope or an
 // audience UserInfo does not expose, a token the introspection could not
-// check stays unchecked.
+// check stays unchecked. So does a token whose introspection failed for
+// another reason than refusing the client: the provider may be down.
 func TestAuthenticate_RejectingIntrospectionWithoutReplacementIsUnavailable(t *testing.T) {
 	introspection, _ := newRejectingIntrospectionServer(t, http.StatusUnauthorized)
+	failing, _ := newRejectingIntrospectionServer(t, http.StatusInternalServerError)
 	userInfo, userInfos := newUserInfoServer(t, map[string]any{"sub": "3"})
 	for name, provider := range map[string]Provider{
-		"no userinfo":       {ID: "gitea", IntrospectionURL: introspection.URL, ClientID: "xolo"},
-		"required scope":    {ID: "gitea", IntrospectionURL: introspection.URL, UserInfoURL: userInfo.URL, ClientID: "xolo", RequiredScope: "xolo"},
-		"required audience": {ID: "gitea", IntrospectionURL: introspection.URL, UserInfoURL: userInfo.URL, ClientID: "xolo", RequiredAudience: "xolo"},
+		"failing introspection": {ID: "gitea", IntrospectionURL: failing.URL, UserInfoURL: userInfo.URL, ClientID: "xolo"},
+		"no userinfo":           {ID: "gitea", IntrospectionURL: introspection.URL, ClientID: "xolo"},
+		"required scope":        {ID: "gitea", IntrospectionURL: introspection.URL, UserInfoURL: userInfo.URL, ClientID: "xolo", RequiredScope: "xolo"},
+		"required audience":     {ID: "gitea", IntrospectionURL: introspection.URL, UserInfoURL: userInfo.URL, ClientID: "xolo", RequiredAudience: "xolo"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := NewHandler([]Provider{provider})
