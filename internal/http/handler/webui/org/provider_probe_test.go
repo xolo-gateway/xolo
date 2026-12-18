@@ -223,7 +223,12 @@ func TestTestProviderConnection_ChecksTheOpenRouterKey(t *testing.T) {
 		body   string
 		want   component.ProviderTestOutcome
 	}{
-		{http.StatusOK, `{"data":{"label":"sk-or-v1-abc","limit":null}}`, component.ProviderTestSucceeded},
+		{http.StatusOK, `{"data":{"label":"sk-or-v1-abc","limit":null,"usage":0}}`, component.ProviderTestSucceeded},
+		// A JSON answer, but not OpenRouter's description of a key.
+		{http.StatusOK, `{"data":{}}`, component.ProviderTestInconclusive},
+		{http.StatusOK, `{"data":{"foo":1}}`, component.ProviderTestInconclusive},
+		{http.StatusOK, `{"data":{"label":"x","usage":"none"}}`, component.ProviderTestInconclusive},
+		{http.StatusOK, `{"data":[{"id":"m"}]}`, component.ProviderTestInconclusive},
 		// Another server behind the base URL, such as a login page.
 		{http.StatusOK, `<html>Sign in</html>`, component.ProviderTestInconclusive},
 		{http.StatusOK, `{"error":"no"}`, component.ProviderTestInconclusive},

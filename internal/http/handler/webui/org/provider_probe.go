@@ -219,26 +219,33 @@ func isKeyRefusal(status int, err error) bool {
 // checkOpenRouterKey asks OpenRouter about the key itself (GET /key), as it
 // lists its models to anyone. It also returns the status of the answer, 0
 // without one. Only its JSON answer accepts the key: a base URL that leads to
-// another server may answer 200 as well.
+// another server may answer 200 as well. Its label and usage are always
+// there, so an answer without them is not one.
 func checkOpenRouterKey(ctx context.Context, common *provider.CommonOptions) (keyCheck, int) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(common.BaseURL, "/")+"/key", nil)
 	if err != nil {
-		slog.WarnContext(ctx, "could not check the OpenRouter key", slogx.Error(errors.WithStack(err)))
+		slog.WarnContext(ctx, "could not check the OpenRouter key",
+			slog.String("error", upstreamErrorMessage(ctx, err, common.APIKey)))
 		return keyUnknown, 0
 	}
 	req.Header.Set("Authorization", "Bearer "+common.APIKey)
 	res, err := common.HTTPClient(http.DefaultClient).Do(req)
 	if err != nil {
-		slog.WarnContext(ctx, "could not check the OpenRouter key", slogx.Error(errors.WithStack(err)))
+		slog.WarnContext(ctx, "could not check the OpenRouter key",
+			slog.String("error", upstreamErrorMessage(ctx, err, common.APIKey)))
 		return keyUnknown, 0
 	}
 	defer res.Body.Close()
 	switch {
 	case res.StatusCode == http.StatusOK:
 		var answer struct {
-			Data map[string]any `json:"data"`
+			Data *struct {
+				Label *string  `json:"label"`
+				Usage *float64 `json:"usage"`
+			} `json:"data"`
 		}
-		if err := json.NewDecoder(io.LimitReader(res.Body, maxKeyAnswer)).Decode(&answer); err != nil || answer.Data == nil {
+		err = json.NewDecoder(io.LimitReader(res.Body, maxKeyAnswer)).Decode(&answer)
+		if err != nil || answer.Data == nil || answer.Data.Label == nil || answer.Data.Usage == nil {
 			slog.WarnContext(ctx, "OpenRouter answered the key check with something else than a key")
 			return keyUnknown, res.StatusCode
 		}
