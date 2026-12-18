@@ -26,6 +26,10 @@ requests it masks something in refused, and logs a warning at each request.
 - A third-party plugin that emitted a rewritten body on `request` without
   returning `ModifiedMessagesJson` now has its messages sent to the model, not
   only shown to the next nodes, with the top-level `system` prompt it added.
+- A plugin now works on the messages of the request it receives on its
+  `request` port. A `messages_json` input no longer replaces them: it reaches
+  the plugin as an ordinary input. It could hand a node text that never went
+  through the `pseudonymizer` of its request path, and send it to the model.
 - On the Anthropic Messages route, a script now finds the client's system
   prompt at the head of `ctx.request["messages"]`, as on the chat completions
   route. A script returning these messages used to drop it. Check the scripts

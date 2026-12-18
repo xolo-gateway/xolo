@@ -217,10 +217,11 @@ func (e *PluginExecutor) forwardPreRequest(
 	inputs map[string]interface{},
 	ec ExecutionContext,
 ) (*ForwardResult, error) {
-	messagesJSON, _ := inputs["messages_json"].(string)
-	if messagesJSON == "" {
-		messagesJSON = ec.MessagesJSON
-	}
+	// The messages are those of the request the node works on, never those of
+	// a messages_json input: a node reading the messages another edge brings
+	// would work on text the request it emits never went through, past a
+	// pseudonymizer for instance. Such an input is an input like any other.
+	messagesJSON := ec.MessagesJSON
 
 	in := &proto.PreRequestInput{
 		Ctx:          reqCtx,
@@ -264,10 +265,11 @@ func (e *PluginExecutor) forwardResolveModel(
 	inputs map[string]interface{},
 	ec ExecutionContext,
 ) (*ForwardResult, error) {
-	messagesJSON, _ := inputs["messages_json"].(string)
-	if messagesJSON == "" {
-		messagesJSON = ec.MessagesJSON
-	}
+	// The messages are those of the request the node works on, never those of
+	// a messages_json input: a node reading the messages another edge brings
+	// would work on text the request it emits never went through, past a
+	// pseudonymizer for instance. Such an input is an input like any other.
+	messagesJSON := ec.MessagesJSON
 
 	out, err := client.ResolveModel(ctx, &proto.ResolveModelInput{
 		Ctx:             reqCtx,

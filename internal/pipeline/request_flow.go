@@ -143,11 +143,13 @@ func precedes(a, b string) bool {
 
 // leave records the request a node emits: the one it received, or the one it
 // rewrote.
-func (f *requestFlow) leave(nodeID string, in requestValue, inputs, outputs map[string]interface{}) {
+func (f *requestFlow) leave(nodeID string, in requestValue, outputs map[string]interface{}) {
 	out := in
 	body, _ := outputs[requestPort].(string)
 	messages, _ := outputs[messagesPort].(string)
-	rewrote := messages != "" && messages != inputs[messagesPort] && messages != in.messages
+	// A rewrite is messages other than those of the request the node worked
+	// on, whatever its inputs hold.
+	rewrote := messages != "" && messages != in.messages
 	if !rewrote {
 		// A plugin may emit the rewritten body alone.
 		messages, rewrote = f.emittedMessages(body, in)

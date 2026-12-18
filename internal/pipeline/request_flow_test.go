@@ -476,6 +476,87 @@ func TestRequestFlow_RequestPortWinsOverAMessagesEdge(t *testing.T) {
 	}
 }
 
+// A node works on the messages of its request, not on those a messages_json
+// input brings beside it: they never went through the pseudonymizer of its
+// request path, which would otherwise let them reach the model.
+func TestRequestFlow_MessagesInputDoesNotReplaceTheRequest(t *testing.T) {
+	read := ""
+	plugins := pipelinetest.NewPluginProvider().
+		Register("rewriter", pipelinetest.PreRequestDescriptor("rewriter"), pipelinetest.ModifiedMessages(flowRewritten)).
+		Register("passthrough", pipelinetest.PreRequestDescriptor("passthrough"), &pipelinetest.PluginClient{
+			PreRequestFunc: func(context.Context, *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
+				return &proto.PreRequestOutput{Allowed: true}, nil
+			},
+		}).
+		Register("appender", pipelinetest.PreRequestDescriptor("appender"), &pipelinetest.PluginClient{
+			PreRequestFunc: func(_ context.Context, in *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
+				read = pluginsdk.PreRequestMessages(in)
+				return &proto.PreRequestOutput{Allowed: true, ModifiedMessagesJson: strings.TrimSuffix(read, "]") + `,{"role":"user","content":"added"}]`}, nil
+			},
+		})
+	graph := pipelinetest.NewGraph().Generator("gen").
+		Plugin("rewriter", "rewriter").Plugin("passthrough", "passthrough").Plugin("appender", "appender").
+		ModelWithProxy("mdl", "org/m").Sink("sink").
+		Edge("gen", "request", "rewriter", "request").
+		Edge("gen", "request", "passthrough", "request").
+		Edge("rewriter", "request", "appender", "request").
+		Edge("passthrough", "messages_json", "appender", "messages_json").
+		Edge("appender", "request", "mdl", "request").
+		Edge("mdl", "response", "sink", "response").Build()
+	h := pipelinetest.New(pipelinetest.WithPlugins(plugins),
+		pipelinetest.WithModelResolver(pipelinetest.NewModelResolver().WithResponse("org/m", "ok")))
+	exec, err := h.Engine().RunForward(context.Background(), graph, flowEC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read != flowRewritten {
+		t.Errorf("appender messages = %s, want those of its request", read)
+	}
+	if strings.Contains(exec.FinalMessagesJSON, "Jean") || !strings.Contains(exec.FinalMessagesJSON, "added") {
+		t.Errorf("model messages = %s, want the rewritten ones and the addition", exec.FinalMessagesJSON)
+	}
+}
+
+// A node returning the messages a messages_json input brings rewrites the
+// messages of its request: it is followed, not ignored.
+func TestRequestFlow_ReturningAMessagesInputIsARewrite(t *testing.T) {
+	plugins := pipelinetest.NewPluginProvider().
+		Register("rewriter", pipelinetest.PreRequestDescriptor("rewriter"), pipelinetest.ModifiedMessages(flowRewritten)).
+		Register("passthrough", pipelinetest.PreRequestDescriptor("passthrough"), &pipelinetest.PluginClient{
+			PreRequestFunc: func(context.Context, *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
+				return &proto.PreRequestOutput{Allowed: true}, nil
+			},
+		}).
+		Register("copier", pipelinetest.PreRequestDescriptor("copier"), &pipelinetest.PluginClient{
+			PreRequestFunc: func(_ context.Context, in *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
+				inputs, err := pluginsdk.PreRequestInputs(in)
+				if err != nil {
+					return nil, err
+				}
+				copied, _ := inputs["messages_json"].(string)
+				return &proto.PreRequestOutput{Allowed: true, ModifiedMessagesJson: copied}, nil
+			},
+		})
+	graph := pipelinetest.NewGraph().Generator("gen").
+		Plugin("rewriter", "rewriter").Plugin("passthrough", "passthrough").Plugin("copier", "copier").
+		ModelWithProxy("mdl", "org/m").Sink("sink").
+		Edge("gen", "request", "rewriter", "request").
+		Edge("gen", "request", "passthrough", "request").
+		Edge("rewriter", "request", "copier", "request").
+		Edge("passthrough", "messages_json", "copier", "messages_json").
+		Edge("copier", "request", "mdl", "request").
+		Edge("mdl", "response", "sink", "response").Build()
+	h := pipelinetest.New(pipelinetest.WithPlugins(plugins),
+		pipelinetest.WithModelResolver(pipelinetest.NewModelResolver().WithResponse("org/m", "ok")))
+	exec, err := h.Engine().RunForward(context.Background(), graph, flowEC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exec.FinalMessagesJSON != flowRaw {
+		t.Errorf("model messages = %s, want those the node returned", exec.FinalMessagesJSON)
+	}
+}
+
 // A node of a nested pipeline may add a system prompt to a request its parent
 // rewrote, which no longer holds one as a field.
 func TestRequestFlow_EmittedSystemPromptInNestedPipeline(t *testing.T) {

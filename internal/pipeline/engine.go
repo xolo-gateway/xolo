@@ -133,7 +133,7 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 			vc.Set(node.ID, port, val)
 		}
 
-		flow.leave(node.ID, request, inputs, result.OutputValues)
+		flow.leave(node.ID, request, result.OutputValues)
 
 		for _, tool := range result.Tools {
 			if err := addTool(toolNodes, tool.Name(), node.ID); err != nil {
