@@ -397,6 +397,43 @@ func TestRequestFlow_EmittedBodyHoldsTheReturnedMessages(t *testing.T) {
 	}
 }
 
+// An edge from the messages output of a node carries the messages, whatever
+// the name of the input it feeds.
+func TestRequestFlow_MessagesEdgeIntoAnotherPort(t *testing.T) {
+	var got any
+	plugins := pipelinetest.NewPluginProvider().
+		Register("rewriter", pipelinetest.PreRequestDescriptor("rewriter"), pipelinetest.ModifiedMessages(flowRewritten)).
+		Register("probe", pipelinetest.PreRequestDescriptor("probe"), &pipelinetest.PluginClient{
+			PreRequestFunc: func(_ context.Context, in *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
+				inputs, err := pluginsdk.PreRequestInputs(in)
+				if err != nil {
+					return nil, err
+				}
+				got = inputs["msgs"]
+				return &proto.PreRequestOutput{Allowed: true}, nil
+			},
+		})
+	graph := pipelinetest.NewGraph().Generator("gen").Plugin("rewriter", "rewriter").Plugin("probe", "probe").
+		ModelWithProxy("mdl", "org/m").Sink("sink").
+		Edge("gen", "request", "rewriter", "request").
+		Edge("rewriter", "request", "probe", "request").
+		Edge("rewriter", "messages_json", "probe", "msgs").
+		Edge("probe", "request", "mdl", "request").
+		Edge("mdl", "response", "sink", "response").Build()
+	h := pipelinetest.New(pipelinetest.WithPlugins(plugins),
+		pipelinetest.WithModelResolver(pipelinetest.NewModelResolver().WithResponse("org/m", "ok")))
+	exec, err := h.Engine().RunForward(context.Background(), graph, flowEC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != flowRewritten {
+		t.Errorf("msgs input = %v, want the rewritten messages", got)
+	}
+	if exec.FinalMessagesJSON != flowRewritten {
+		t.Errorf("model messages = %s, want the rewritten ones", exec.FinalMessagesJSON)
+	}
+}
+
 // A node of a nested pipeline may add a system prompt to a request its parent
 // rewrote, which no longer holds one as a field.
 func TestRequestFlow_EmittedSystemPromptInNestedPipeline(t *testing.T) {

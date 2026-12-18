@@ -91,7 +91,8 @@ func (f *requestFlow) enter(node model.PipelineNode, inputs map[string]interface
 		if !ok {
 			continue
 		}
-		if edge.TargetPort == messagesPort {
+		// An edge from or to a messages port carries the messages alone.
+		if edge.TargetPort == messagesPort || edge.SourcePort == messagesPort {
 			inputs[edge.TargetPort] = value.messages
 		} else {
 			inputs[edge.TargetPort] = value.body
