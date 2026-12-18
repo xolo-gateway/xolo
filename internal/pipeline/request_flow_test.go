@@ -571,6 +571,51 @@ func TestRequestFlow_SameMessagesOffTheModelPath(t *testing.T) {
 	}
 }
 
+// The warnings follow the edge a node takes its request from: an edge bringing
+// the pseudonymized messages beside the original request does not count.
+func TestRequestFlow_WarningsFollowTheRequestEdge(t *testing.T) {
+	passthrough := &pipelinetest.PluginClient{
+		PreRequestFunc: func(context.Context, *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
+			return &proto.PreRequestOutput{Allowed: true}, nil
+		},
+	}
+	for name, tc := range map[string]struct {
+		pseudo  proto.XoloPluginClient
+		target  string
+		warning string
+	}{
+		"classifier":    {pipelinetest.ModifiedMessages(flowRewritten), "cls", "node=cls"},
+		"pseudonymizer": {passthrough, "mdl", "node=pseudo"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := captureLogs(t)
+			b := pipelinetest.NewGraph().Generator("gen").
+				Plugin("pseudo", "pseudonymizer").Plugin("cls", "llm-classifier").
+				ModelWithProxy("mdl", "org/m").Sink("sink").
+				Edge("gen", "request", "pseudo", "request").
+				Edge("gen", "request", "cls", "request").
+				Edge("pseudo", "messages_json", tc.target, "msgs")
+			if tc.target == "cls" {
+				b = b.Edge("pseudo", "request", "mdl", "request")
+			} else {
+				b = b.Edge("gen", "request", "mdl", "request")
+			}
+			graph := b.Edge("mdl", "response", "sink", "response").Build()
+			h := pipelinetest.New(
+				pipelinetest.WithPlugins(pipelinetest.NewPluginProvider().
+					Register("pseudonymizer", pipelinetest.PreRequestDescriptor("pseudonymizer"), tc.pseudo).
+					Register("llm-classifier", pipelinetest.PreRequestDescriptor("llm-classifier"), passthrough)),
+				pipelinetest.WithModelResolver(pipelinetest.NewModelResolver().WithResponse("org/m", "ok")))
+			if _, err := h.Engine().RunForward(context.Background(), graph, flowEC()); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(logs.String(), tc.warning) {
+				t.Errorf("no warning for %s; logs: %s", tc.warning, logs.String())
+			}
+		})
+	}
+}
+
 // captureLogs redirects the default logger for the duration of the test.
 func captureLogs(t *testing.T) *bytes.Buffer {
 	t.Helper()

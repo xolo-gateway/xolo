@@ -78,12 +78,8 @@ func newRequestFlow(graph *model.PipelineGraph, ec ExecutionContext) *requestFlo
 }
 
 // enter returns the request entering a node, and sets the inputs fed by an
-// edge carrying a request. A node works on the request its request ports
-// receive: the one named "request", or else the first by name, so that the
-// order in which the edges were drawn does not matter. An edge carrying the
-// messages alone is the request only of a node without a request edge.
+// edge carrying a request.
 func (f *requestFlow) enter(node model.PipelineNode, inputs map[string]interface{}) requestValue {
-	in, from, fromRequestPort := f.original, "", false
 	for _, edge := range f.graph.Edges {
 		if edge.Target != node.ID || !f.carriesRequest(edge) {
 			continue
@@ -92,22 +88,51 @@ func (f *requestFlow) enter(node model.PipelineNode, inputs map[string]interface
 		if !ok {
 			continue
 		}
-		// An edge from or to a messages port carries the messages alone.
-		messagesOnly := edge.TargetPort == messagesPort || edge.SourcePort == messagesPort
-		if messagesOnly {
+		if messagesOnly(edge) {
 			inputs[edge.TargetPort] = value.messages
 		} else {
 			inputs[edge.TargetPort] = value.body
 		}
-		isRequestPort := !messagesOnly && (edge.TargetPort == requestPort || slices.Contains(f.ports[node.ID].inputs, edge.TargetPort))
-		if fromRequestPort && !isRequestPort {
+	}
+	edge, ok := f.requestEdge(node.ID, func(id string) bool {
+		_, ran := f.emitted[id]
+		return ran
+	})
+	if !ok {
+		return f.original
+	}
+	return f.emitted[edge.Source]
+}
+
+// requestEdge returns the edge a node takes its request from, among those
+// whose source ran when ran is given. It is one of its request ports: the one
+// named "request", or else the first by name, so that the order in which the
+// edges were drawn does not matter. An edge carrying the messages alone is
+// taken only by a node without a request edge. The warnings walk the graph
+// through the same edges, so that they describe what the nodes read.
+func (f *requestFlow) requestEdge(nodeID string, ran func(string) bool) (model.PipelineEdge, bool) {
+	var chosen model.PipelineEdge
+	found, chosenIsRequestPort := false, false
+	for _, edge := range f.graph.Edges {
+		if edge.Target != nodeID || !f.carriesRequest(edge) || (ran != nil && !ran(edge.Source)) {
 			continue
 		}
-		if from == "" || isRequestPort != fromRequestPort || precedes(edge.TargetPort, from) {
-			in, from, fromRequestPort = value, edge.TargetPort, isRequestPort
+		isRequestPort := !messagesOnly(edge) &&
+			(edge.TargetPort == requestPort || slices.Contains(f.ports[nodeID].inputs, edge.TargetPort))
+		if found && chosenIsRequestPort && !isRequestPort {
+			continue
+		}
+		if !found || isRequestPort != chosenIsRequestPort || precedes(edge.TargetPort, chosen.TargetPort) {
+			chosen, found, chosenIsRequestPort = edge, true, isRequestPort
 		}
 	}
-	return in
+	return chosen, found
+}
+
+// messagesOnly reports whether an edge, from or to a messages port, carries
+// the messages alone.
+func messagesOnly(edge model.PipelineEdge) bool {
+	return edge.TargetPort == messagesPort || edge.SourcePort == messagesPort
 }
 
 // precedes reports whether the request of port a is preferred to that of port
@@ -295,22 +320,20 @@ func (f *requestFlow) warnRawClassifiers(ctx context.Context, ref model.Pipeline
 }
 
 // downstreamOfAny reports whether the request entering a node went through one
-// of the given nodes.
+// of the given nodes, following the edge each node takes its request from.
 func (f *requestFlow) downstreamOfAny(nodeID string, ancestors []string) bool {
 	seen := map[string]bool{nodeID: true}
-	for queue := []string{nodeID}; len(queue) > 0; queue = queue[1:] {
-		for _, edge := range f.graph.Edges {
-			if edge.Target != queue[0] || seen[edge.Source] || !f.carriesRequest(edge) {
-				continue
-			}
-			if slices.Contains(ancestors, edge.Source) {
-				return true
-			}
-			seen[edge.Source] = true
-			queue = append(queue, edge.Source)
+	for {
+		edge, ok := f.requestEdge(nodeID, nil)
+		if !ok || seen[edge.Source] {
+			return false
 		}
+		if slices.Contains(ancestors, edge.Source) {
+			return true
+		}
+		seen[edge.Source] = true
+		nodeID = edge.Source
 	}
-	return false
 }
 
 // withMessages returns body holding the given messages. The top-level system
