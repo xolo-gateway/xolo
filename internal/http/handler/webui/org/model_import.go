@@ -140,8 +140,9 @@ func (h *Handler) loadProviderCatalog(ctx context.Context, org model.Organizatio
 
 	discovered, err := discoverProviderModels(ctx, p.Type(), p.BaseURL(), apiKey, p.RequestHeaders())
 	if err != nil {
+		// The error may quote the key, as on the page.
 		slog.WarnContext(ctx, "could not list provider models",
-			slog.String("provider", string(p.ID())), slogx.Error(err))
+			slog.String("provider", string(p.ID())), slog.String("error", upstreamErrorMessage(ctx, err, apiKey)))
 		return nil, i18n.T(ctx, "org.errors.model_import.discovery_failed", upstreamErrorMessage(ctx, err, apiKey)), nil
 	}
 
