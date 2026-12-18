@@ -522,6 +522,11 @@ func TestAcceptCatalogValue_TakesTheCatalogPairWhenAThroughputCrossesTheOther(t 
 	edited.TokensPerSecLow, edited.TokensPerSecHigh = 100, 30
 	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
 
+	// The panel tells that taking the max takes the catalog's min too.
+	divergences := CatalogDivergences(store.models[id], origins.origins[id])
+	if len(divergences) != 2 || divergences[0].Field != "tokens_per_sec_low" || divergences[0].Also != "tokens_per_sec_high" || divergences[0].AlsoCatalog != "10" || divergences[1].Also != "" {
+		t.Fatalf("divergences = %+v, want the max taking the min 10 too, and the min alone", divergences)
+	}
 	if err := AcceptCatalogValue(ctx, store, p, store.models[id], origins.origins[id], "tokens_per_sec_low"); err != nil {
 		t.Fatal(err)
 	}
@@ -577,5 +582,27 @@ func TestCatalogFollower_KeepsAThroughputThatWouldCrossTheOperatorsOther(t *test
 	}
 	if max, min := throughputsOf(store, id); max != 20 || min != 10 {
 		t.Fatalf("throughputs = max %v / min %v, want the catalog's 20 / 10", max, min)
+	}
+}
+
+// A catalog giving one throughput only: taking it across the operator's other
+// one clears that one, to be derived from the taken one, and the panel says
+// so beforehand.
+func TestAcceptCatalogValue_ClearsTheOtherThroughputTheCatalogDoesNotGive(t *testing.T) {
+	ctx := context.Background()
+	store, origins, p, id := importedFromCatalog(t, throughputRelease("v1", 20, 0), "USD", nil)
+	edited := model.BundleModelOf(store.models[id])
+	edited.TokensPerSecLow, edited.TokensPerSecHigh = 100, 30
+	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
+
+	divergences := CatalogDivergences(store.models[id], origins.origins[id])
+	if len(divergences) != 2 || divergences[0].Also != "tokens_per_sec_high" || divergences[0].AlsoCatalog != "0" || divergences[1].Also != "" {
+		t.Fatalf("divergences = %+v, want the max clearing the min, and the min alone", divergences)
+	}
+	if err := AcceptCatalogValue(ctx, store, p, store.models[id], origins.origins[id], "tokens_per_sec_low"); err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 20 || min != 0 {
+		t.Fatalf("throughputs = max %v / min %v, want 20 / 0", max, min)
 	}
 }

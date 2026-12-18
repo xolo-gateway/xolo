@@ -741,6 +741,8 @@
   "org.model.catalog.value.tokens_per_sec_low": "Rendimiento máximo",
   "org.model.catalog.value.tokens_per_sec_high": "Rendimiento mínimo",
   "org.model.catalog.accept": "Usar el valor del catálogo",
+  "org.model.catalog.also": "También toma «%s» del catálogo (%s): si no, el rendimiento máximo quedaría por debajo del mínimo.",
+  "org.model.catalog.also_unset": "También borra «%s», que el catálogo no da: se deducirá del otro rendimiento.",
   "org.model.catalog.detach": "Dejar de seguir el catálogo",
   "org.model.catalog.estimated": "estimado",
   "org.model.catalog.refused": "El valor del catálogo no se puede aplicar a este modelo: la API que indica no sirve el tipo del modelo.",

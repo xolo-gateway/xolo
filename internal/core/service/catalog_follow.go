@@ -251,6 +251,12 @@ type CatalogDivergence struct {
 	Field   string
 	Current string
 	Catalog string
+	// Also names the other value that taking this one writes too, empty when
+	// there is none: a throughput that would cross the other one takes the
+	// catalog's pair. AlsoCatalog is the value written, "0" when the catalog
+	// gives none.
+	Also        string
+	AlsoCatalog string
 }
 
 // CatalogDivergences lists the values of m that differ from the catalog
@@ -262,7 +268,15 @@ func CatalogDivergences(m model.LLMModel, origin model.CatalogOrigin) []CatalogD
 		if v.same(current, origin.Applied) {
 			continue
 		}
-		divergences = append(divergences, CatalogDivergence{Field: v.name, Current: displayValue(v.get(current)), Catalog: displayValue(v.get(origin.Applied))})
+		d := CatalogDivergence{Field: v.name, Current: displayValue(v.get(current)), Catalog: displayValue(v.get(origin.Applied))}
+		taken := current
+		v.set(&taken, origin.Applied)
+		for _, w := range catalogValues {
+			if w.name != v.name && !w.same(taken, current) {
+				d.Also, d.AlsoCatalog = w.name, displayValue(w.get(taken))
+			}
+		}
+		divergences = append(divergences, d)
 	}
 	return divergences
 }

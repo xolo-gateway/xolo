@@ -741,6 +741,8 @@
   "org.model.catalog.value.tokens_per_sec_low": "Débit maximal",
   "org.model.catalog.value.tokens_per_sec_high": "Débit minimal",
   "org.model.catalog.accept": "Utiliser la valeur du catalogue",
+  "org.model.catalog.also": "Reprend aussi « %s » du catalogue (%s) : sinon le débit maximal passerait sous le débit minimal.",
+  "org.model.catalog.also_unset": "Efface aussi « %s », que le catalogue ne donne pas : il sera déduit de l'autre débit.",
   "org.model.catalog.detach": "Ne plus suivre le catalogue",
   "org.model.catalog.estimated": "estimé",
   "org.model.catalog.refused": "La valeur du catalogue ne peut pas s'appliquer à ce modèle : l'API qu'elle désigne ne sert pas le type du modèle.",
