@@ -59,26 +59,68 @@ var catalogValues = []catalogValue{
 	wholeField(BundleFieldActiveParams),
 	// The throughputs are read in the order of the energy scenarios they feed,
 	// as the model form shows them, whatever the order they were saved in.
-	{"tokens_per_sec_low", BundleFieldThroughput,
-		func(m model.ProviderBundleModel) any { low, _ := orderedThroughputs(m); return low },
-		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) {
-			low, high := orderedThroughputs(*d)
-			low, _ = orderedThroughputs(s)
-			d.TokensPerSecLow, d.TokensPerSecHigh = low, high
-		}},
-	{"tokens_per_sec_high", BundleFieldThroughput,
-		func(m model.ProviderBundleModel) any { _, high := orderedThroughputs(m); return high },
-		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) {
-			low, high := orderedThroughputs(*d)
-			_, high = orderedThroughputs(s)
-			d.TokensPerSecLow, d.TokensPerSecHigh = low, high
-		}},
+	throughputValue("tokens_per_sec_low", true),
+	throughputValue("tokens_per_sec_high", false),
 	wholeField(BundleFieldCapabilities),
 	wholeField(BundleFieldAPI),
 }
 
 func orderedThroughputs(m model.ProviderBundleModel) (low, high float64) {
 	return model.OrderThroughputs(m.TokensPerSecLow, m.TokensPerSecHigh)
+}
+
+// throughputValue is the catalog value of one throughput bound: the max,
+// TokensPerSecLow, when isMax is true, else the min, TokensPerSecHigh. Writing
+// it keeps the other bound, unless the written one would cross it: the pair
+// would then be saved swapped, the written value in the other energy
+// scenario, so the catalog's pair is written whole.
+func throughputValue(name string, isMax bool) catalogValue {
+	return catalogValue{name, BundleFieldThroughput,
+		func(m model.ProviderBundleModel) any {
+			low, high := orderedThroughputs(m)
+			if isMax {
+				return low
+			}
+			return high
+		},
+		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) {
+			low, high := orderedThroughputs(*d)
+			catalogLow, catalogHigh := orderedThroughputs(s)
+			if isMax {
+				low = catalogLow
+			} else {
+				high = catalogHigh
+			}
+			if low > 0 && high > 0 && low < high {
+				low, high = catalogLow, catalogHigh
+			}
+			d.TokensPerSecLow, d.TokensPerSecHigh = low, high
+		}}
+}
+
+// keepChangedThroughputs drops from take, the values following the catalog
+// writes to current, a throughput bound that would cross the other bound,
+// which the operator changed: written, it would replace the operator's value.
+// It returns the values to write and the number dropped.
+func keepChangedThroughputs(take []string, current, applied model.ProviderBundleModel) ([]string, int) {
+	written := current
+	for _, name := range take {
+		v, _ := lookupCatalogValue(name)
+		v.set(&written, applied)
+	}
+	var kept []string
+	dropped := 0
+	for _, name := range take {
+		other := map[string]string{"tokens_per_sec_low": "tokens_per_sec_high", "tokens_per_sec_high": "tokens_per_sec_low"}[name]
+		if other != "" && !slices.Contains(take, other) {
+			if v, _ := lookupCatalogValue(other); !v.same(written, current) {
+				dropped++
+				continue
+			}
+		}
+		kept = append(kept, name)
+	}
+	return kept, dropped
 }
 
 func lookupCatalogValue(name string) (catalogValue, bool) {
@@ -505,6 +547,8 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 			}
 			v.set(&origin.Applied, applied)
 		}
+		take, dropped := keepChangedThroughputs(take, current, applied)
+		report.Kept += dropped
 		next[m.ID()] = origin
 		if len(take) > 0 {
 			writes = append(writes, catalogFieldWrite{model: m, values: applied, fields: take})

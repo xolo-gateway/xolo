@@ -498,3 +498,84 @@ func TestCatalogDivergences_ReadsReversedThroughputsInOrder(t *testing.T) {
 		t.Fatalf("throughputs = %v / %v, want 120 / 30", bm.TokensPerSecLow, bm.TokensPerSecHigh)
 	}
 }
+
+// throughputRelease is followRelease with the offering's throughputs max and
+// min.
+func throughputRelease(version string, max, min float64) *catalog.Catalog {
+	c := followRelease(version, 2, 6, 128_000)
+	c.Providers[0].Offerings[0].Throughput = &catalog.Throughput{Low: max, High: min}
+	return c
+}
+
+// throughputsOf is the max and min throughputs of the model id.
+func throughputsOf(store *memoryProviderStore, id model.LLMModelID) (float64, float64) {
+	return model.OrderThroughputs(store.models[id].TokensPerSecLow(), store.models[id].TokensPerSecHigh())
+}
+
+// Taking one throughput that crosses the other one takes the catalog's pair:
+// kept, the other one would have been swapped with it when saved, the value
+// taken in the other energy scenario.
+func TestAcceptCatalogValue_TakesTheCatalogPairWhenAThroughputCrossesTheOther(t *testing.T) {
+	ctx := context.Background()
+	store, origins, p, id := importedFromCatalog(t, throughputRelease("v1", 20, 10), "USD", nil)
+	edited := model.BundleModelOf(store.models[id])
+	edited.TokensPerSecLow, edited.TokensPerSecHigh = 100, 30
+	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
+
+	if err := AcceptCatalogValue(ctx, store, p, store.models[id], origins.origins[id], "tokens_per_sec_low"); err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 20 || min != 10 {
+		t.Fatalf("throughputs = max %v / min %v, want the catalog's 20 / 10", max, min)
+	}
+	if divergences := CatalogDivergences(store.models[id], origins.origins[id]); len(divergences) != 0 {
+		t.Fatalf("divergences = %+v, want none", divergences)
+	}
+
+	// A throughput that stays on its side keeps the other one.
+	edited = model.BundleModelOf(store.models[id])
+	edited.TokensPerSecLow, edited.TokensPerSecHigh = 100, 5
+	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
+	if err := AcceptCatalogValue(ctx, store, p, store.models[id], origins.origins[id], "tokens_per_sec_low"); err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 20 || min != 5 {
+		t.Fatalf("throughputs = max %v / min %v, want the catalog's max 20 and the operator's min 5", max, min)
+	}
+}
+
+// Following the catalog does not take a throughput that would cross the
+// other one the operator changed: the operator's value is kept, and the
+// catalog's offered.
+func TestCatalogFollower_KeepsAThroughputThatWouldCrossTheOperatorsOther(t *testing.T) {
+	ctx := context.Background()
+	store, origins, p, id := importedFromCatalog(t, throughputRelease("v1", 100, 30), "USD", nil)
+	edited := model.BundleModelOf(store.models[id])
+	edited.TokensPerSecHigh = 50
+	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
+
+	report, err := NewCatalogFollower(store, origins, nil).Follow(ctx, throughputRelease("v2", 40, 30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 100 || min != 50 {
+		t.Fatalf("throughputs = max %v / min %v, want the model's 100 / 50 kept", max, min)
+	}
+	if report.Fields != 0 || report.Kept != 1 {
+		t.Fatalf("report = %+v, want the max kept", report)
+	}
+	divergences := CatalogDivergences(store.models[id], origins.origins[id])
+	if len(divergences) != 2 {
+		t.Fatalf("divergences = %+v, want both throughputs offered", divergences)
+	}
+
+	// Both bounds moved by the catalog, the operator's untouched, are taken
+	// together, even when the new max is below the old min.
+	store, origins, _, id = importedFromCatalog(t, throughputRelease("v1", 100, 30), "USD", nil)
+	if _, err := NewCatalogFollower(store, origins, nil).Follow(ctx, throughputRelease("v2", 20, 10)); err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 20 || min != 10 {
+		t.Fatalf("throughputs = max %v / min %v, want the catalog's 20 / 10", max, min)
+	}
+}
