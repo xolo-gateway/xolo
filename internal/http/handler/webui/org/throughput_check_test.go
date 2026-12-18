@@ -17,10 +17,12 @@ import (
 // memoryThroughputChecks is a port.ThroughputCheckStore in memory.
 type memoryThroughputChecks struct {
 	ids     []model.LLMModelID
+	listed  int
 	cleared []model.LLMModelID
 }
 
 func (s *memoryThroughputChecks) ListThroughputChecks(context.Context, model.OrgID) ([]model.LLMModelID, error) {
+	s.listed++
 	return s.ids, nil
 }
 
@@ -34,14 +36,15 @@ const throughputCheckNotice = "affiché maintenant en Débit max (tok/s) : 60"
 // throughputCheckFixture is a handler with one model saved with a lone
 // throughput of 60, stored in tokens_per_sec_low: it shows as the max
 // throughput, and is on the list to check.
-func throughputCheckFixture(t *testing.T, perms rbac.PermissionSet) (*Handler, func() *http.Request) {
+func throughputCheckFixture(t *testing.T, perms rbac.PermissionSet) (*Handler, *memoryThroughputChecks, func() *http.Request) {
 	t.Helper()
 	h, s, tenant := importFixture(t, "https://api.example.com/v1", "sk")
 	m := model.NewLLMModel(s.provider.ID(), s.org.ID(), "large", "large-latest", "", 0, 0)
 	m.SetTokensPerSecLow(60)
 	s.created = append(s.created, m)
-	h.SetThroughputChecks(&memoryThroughputChecks{ids: []model.LLMModelID{m.ID()}})
-	return h, func() *http.Request {
+	checks := &memoryThroughputChecks{ids: []model.LLMModelID{m.ID()}}
+	h.SetThroughputChecks(checks)
+	return h, checks, func() *http.Request {
 		req := importRequest(t, s, tenant, http.MethodGet, nil)
 		req.SetPathValue("modelID", string(m.ID()))
 		return req.WithContext(httpCtx.SetPermissionResolver(req.Context(), func(context.Context, model.OrgID) (rbac.PermissionSet, error) {
@@ -51,7 +54,7 @@ func throughputCheckFixture(t *testing.T, perms rbac.PermissionSet) (*Handler, f
 }
 
 func TestModelForm_AsksToCheckALoneThroughput(t *testing.T) {
-	h, request := throughputCheckFixture(t, rbac.OwnerPermissionSet())
+	h, _, request := throughputCheckFixture(t, rbac.OwnerPermissionSet())
 	rr := httptest.NewRecorder()
 	h.getEditModelPage(rr, request())
 	if rr.Code != http.StatusOK {
@@ -69,7 +72,7 @@ func TestModelForm_AsksToCheckALoneThroughput(t *testing.T) {
 }
 
 func TestModelForm_DoesNotAskAReaderToCheckAThroughput(t *testing.T) {
-	h, request := throughputCheckFixture(t, rbac.NewPermissionSet([]string{string(rbac.PermProvidersRead)}, nil))
+	h, checks, request := throughputCheckFixture(t, rbac.NewPermissionSet([]string{string(rbac.PermProvidersRead)}, nil))
 	rr := httptest.NewRecorder()
 	h.getEditModelPage(rr, request())
 	if page := stdhtml.UnescapeString(rr.Body.String()); strings.Contains(page, throughputCheckNotice) {
@@ -80,10 +83,13 @@ func TestModelForm_DoesNotAskAReaderToCheckAThroughput(t *testing.T) {
 	if page := stdhtml.UnescapeString(rr.Body.String()); strings.Contains(page, "Débit à vérifier") {
 		t.Error("a reader sees no mark")
 	}
+	if checks.listed != 0 {
+		t.Errorf("listed the checks %d times for a reader, want none", checks.listed)
+	}
 }
 
 func TestModelForm_AsksNothingWithoutAThroughputCheck(t *testing.T) {
-	h, request := throughputCheckFixture(t, rbac.OwnerPermissionSet())
+	h, _, request := throughputCheckFixture(t, rbac.OwnerPermissionSet())
 	h.SetThroughputChecks(&memoryThroughputChecks{})
 	rr := httptest.NewRecorder()
 	h.getEditModelPage(rr, request())

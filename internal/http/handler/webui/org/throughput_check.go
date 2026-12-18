@@ -6,14 +6,17 @@ import (
 
 	"github.com/bornholm/go-x/slogx"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/rbac"
+	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 )
 
 // throughputCheckSet returns the models of the organization whose throughput
-// the operator is asked to check. A failed read shows none: the request is a
+// the operator is asked to check. Only a member who can save the models is
+// asked: a reader gets none. A failed read shows none: the request is a
 // reminder, the pages work without it.
 func (h *Handler) throughputCheckSet(ctx context.Context, orgID model.OrgID) map[model.LLMModelID]bool {
-	if h.throughputChecks == nil {
+	if h.throughputChecks == nil || !common.HasPermission(ctx, orgID, rbac.PermProvidersWrite) {
 		return nil
 	}
 	ids, err := h.throughputChecks.ListThroughputChecks(ctx, orgID)
