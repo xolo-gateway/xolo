@@ -799,10 +799,7 @@ func ratio(used, budget int64) float64 {
 // every request in every window. The allocator grants at least 1 of any other
 // budget, so a zero one here is the plan's own cap, not a used up share.
 func gaugeFreeAt(cu orgcomponent.SubscriptionConstraintUsage, now time.Time) (time.Time, bool) {
-	if b := cu.Constraint.TokenBudget; b != nil && *b <= 0 {
-		return time.Time{}, false
-	}
-	if b := cu.Constraint.ValueBudget; b != nil && *b <= 0 {
+	if cu.Constraint.ZeroCapped() {
 		return time.Time{}, false
 	}
 	free := now
