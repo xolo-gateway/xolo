@@ -115,6 +115,25 @@ func TestRequestFlow_SideNodeReadsItsEdge(t *testing.T) {
 	}
 }
 
+// Two edges bringing a request to the same input are refused, whatever the
+// order in which they were drawn: the node would read the last one.
+func TestRequestFlow_RefusesTwoEdgesIntoOneInput(t *testing.T) {
+	for name, edges := range map[string][]flowEdge{
+		"generator edge first": {request("gen", "guard"), request("rewriter", "guard"), request("gen", "rewriter"), request("rewriter", "mdl")},
+		"rewriter edge first":  {request("gen", "rewriter"), request("rewriter", "guard"), request("gen", "guard"), request("rewriter", "mdl")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run := runFlow(t, flowEC(), edges...)
+			if run.err == nil || !strings.Contains(run.err.Error(), "node guard receives a request on its request input") {
+				t.Fatalf("err = %v, want the two edges into guard refused", run.err)
+			}
+			if len(run.messages) != 0 {
+				t.Errorf("nodes ran: %v, want none", run.messages)
+			}
+		})
+	}
+}
+
 // Downstream of a rewrite, through a node that rewrites nothing too, neither
 // the messages nor the body hold the original text.
 func TestRequestFlow_DownstreamOfRewrite(t *testing.T) {

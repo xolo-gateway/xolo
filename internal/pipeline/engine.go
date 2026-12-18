@@ -81,6 +81,9 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 	toolNodes := map[string]string{}
 	var decorators []func(llm.Client) llm.Client
 	flow := newRequestFlow(graph, ec)
+	if err := flow.checkSharedPorts(); err != nil {
+		return nil, err
+	}
 	flow.warnRawClassifiers(ctx, ec.Graph)
 
 	// Seed the generator node's output.

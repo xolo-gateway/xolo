@@ -22,6 +22,11 @@ requests it masks something in refused, and logs a warning at each request.
   always sends the original text to its model; it could receive the
   pseudonymized one. Connect it to the `pseudonymizer` unless its model may
   read that text. Such a graph logs a warning at each request.
+- A node input that receives a request from several edges, for instance a
+  `prompt-guard` connected to both the generator and the `pseudonymizer` on its
+  `request` input, now gets every request refused with a 500 naming the node:
+  it read the request of the edge drawn last. Keep one of these edges, usually
+  the one from the `pseudonymizer`.
 
 - A third-party plugin that emitted a rewritten body on `request` without
   returning `ModifiedMessagesJson` now has its messages sent to the model, not

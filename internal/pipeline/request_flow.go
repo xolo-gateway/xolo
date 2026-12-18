@@ -77,6 +77,29 @@ func newRequestFlow(graph *model.PipelineGraph, ec ExecutionContext) *requestFlo
 	return flow
 }
 
+// checkSharedPorts refuses a graph where several edges bring a request to the
+// same input of a node: the node would read the one drawn last, which nothing
+// on the canvas shows.
+func (f *requestFlow) checkSharedPorts() error {
+	type port struct{ node, name string }
+	sources := map[port]model.PipelineEdge{}
+	for _, edge := range f.graph.Edges {
+		if !f.carriesRequest(edge) {
+			continue
+		}
+		key := port{edge.Target, edge.TargetPort}
+		first, ok := sources[key]
+		if !ok {
+			sources[key] = edge
+			continue
+		}
+		if first.Source != edge.Source || first.SourcePort != edge.SourcePort {
+			return errors.Errorf("node %s receives a request on its %s input from both %s and %s; keep one of these edges", edge.Target, edge.TargetPort, first.Source, edge.Source)
+		}
+	}
+	return nil
+}
+
 // enter returns the request entering a node, and sets the inputs fed by an
 // edge carrying a request.
 func (f *requestFlow) enter(node model.PipelineNode, inputs map[string]interface{}) requestValue {

@@ -35,6 +35,8 @@ Un nœud lit la requête qui arrive par sa liaison `request`, et elle seule. L'o
 
 Ainsi, un `prompt-guard` relié à `generator.request` analyse le texte d'origine. Relié à `pseudonymizer.request`, il analyse le texte pseudonymisé.
 
+Une entrée `request` ne reçoit qu'une seule liaison. Un nœud relié à la fois à `generator.request` et à `pseudonymizer.request` sur la même entrée lirait la requête de la liaison tracée en dernier : Xolo refuse la requête avec une erreur 500 qui nomme le nœud et son entrée. Gardez la liaison qui amène la requête voulue, en général celle du `pseudonymizer`.
+
 Un nœud qui réécrit les messages doit se trouver sur le chemin `request` qui mène au modèle. Sinon, le modèle recevrait le texte sans ses modifications, et en clair dans le cas du `pseudonymizer`. Xolo refuse alors la requête avec une erreur 500 qui nomme le nœud à relier.
 
 Un nœud qui renvoie les messages tels qu'il les a reçus ne réécrit rien : la requête passe. Un `pseudonymizer` mal relié laisse donc passer une requête sans donnée à masquer, et fait refuser la première qui en contient. Xolo le signale à chaque requête par un avertissement dans les journaux du serveur.
