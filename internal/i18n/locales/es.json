@@ -569,7 +569,7 @@
   "org.model.active_params": "Parámetros activos (miles de millones)",
   "org.model.throughput_min": "Rendimiento mín. (tok/s)",
   "org.model.throughput_max": "Rendimiento máx. (tok/s)",
-  "org.model.eco_estimate_help": "Velocidad de generación del modelo, usada para estimar la energía: cuanto más baja es, mayor es la energía estimada. Deje 0 para una estimación automática.",
+  "org.model.eco_estimate_help": "Velocidad de generación del modelo, usada para estimar la energía: cuanto más baja es, mayor es la energía estimada. Si solo se indica uno, el otro se deduce de él (el máximo es el doble del mínimo). Deje ambos en 0 para estimarlos según el tamaño del modelo.",
   "org.model.qos": "Calidad de servicio",
   "org.model.token_limit": "Límite de tokens (chat completion)",
   "org.model.token_limit_max": "Tokens máximos por intervalo",

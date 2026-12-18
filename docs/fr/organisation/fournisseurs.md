@@ -511,8 +511,8 @@ Seuls ces quatre champs sont retirés. L'en-tête `anthropic-beta` d'une requêt
 | Champ                  | Description                                 |
 | ---------------------- | ------------------------------------------- |
 | **Params actifs (Md)** | Nombre de paramètres du modèle en milliards |
-| **Débit min**          | Vitesse de génération la plus basse, en tokens/s : elle donne le haut de la fourchette d'énergie. 0 : moitié du débit nominal estimé d'après la taille du modèle |
-| **Débit max**          | Vitesse de génération la plus élevée, en tokens/s : elle donne le bas de la fourchette d'énergie. 0 : débit nominal estimé |
+| **Débit min**          | Vitesse de génération la plus basse, en tokens/s : elle donne le haut de la fourchette d'énergie. 0 : la moitié du débit max, ou, si les deux sont à 0, la moitié du débit nominal estimé d'après la taille du modèle |
+| **Débit max**          | Vitesse de génération la plus élevée, en tokens/s : elle donne le bas de la fourchette d'énergie. 0 : le double du débit min, ou, si les deux sont à 0, le débit nominal estimé |
 
 #### Accès à l'API
 

@@ -569,7 +569,7 @@
   "org.model.active_params": "Active params (B)",
   "org.model.throughput_min": "Min throughput (tok/s)",
   "org.model.throughput_max": "Max throughput (tok/s)",
-  "org.model.eco_estimate_help": "Generation speed of the model, used to estimate its energy: the lower it is, the higher the estimated energy. Leave at 0 for an automatic estimate.",
+  "org.model.eco_estimate_help": "Generation speed of the model, used to estimate its energy: the lower it is, the higher the estimated energy. When only one is set, the other is derived from it (the maximum is twice the minimum). Leave both at 0 to estimate them from the size of the model.",
   "org.model.qos": "Quality of service",
   "org.model.token_limit": "Token limit (chat completion)",
   "org.model.token_limit_max": "Max tokens per interval",

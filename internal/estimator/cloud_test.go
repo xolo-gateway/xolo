@@ -252,11 +252,20 @@ func TestCloudEstimator_ThroughputOrder(t *testing.T) {
 		t.Errorf("durée basse %.0f ms >= durée haute %.0f ms", want.Low.DurationMs, want.High.DurationMs)
 	}
 
-	// Un seul débit fourni, du mauvais côté du débit auto-estimé (~37 et ~18 tok/s à 70B).
-	for _, tps := range [][2]float64{{0, 100}, {10, 0}} {
-		r := ce.EstimateFromParams(70e9, req, tps[0], tps[1])
-		if r.Low.DurationMs >= r.High.DurationMs {
-			t.Errorf("débits %v : durée basse %.0f ms >= durée haute %.0f ms", tps, r.Low.DurationMs, r.High.DurationMs)
+	// Un débit fourni seul garde son scénario, même du mauvais côté du débit
+	// auto-estimé (~37 et ~18 tok/s à 70B) : l'autre en est déduit.
+	for _, tc := range []struct {
+		name            string
+		low, high       float64
+		wantLow, wantHi float64
+	}{
+		{name: "débit min seul", high: 60, wantLow: 120, wantHi: 60},
+		{name: "débit max seul", low: 10, wantLow: 10, wantHi: 5},
+	} {
+		got := ce.EstimateFromParams(70e9, req, tc.low, tc.high)
+		want := ce.EstimateFromParams(70e9, req, tc.wantLow, tc.wantHi)
+		if got != want {
+			t.Errorf("%s : got %+v, want %+v", tc.name, got, want)
 		}
 	}
 }

@@ -569,7 +569,7 @@
   "org.model.active_params": "Params actifs (Md)",
   "org.model.throughput_min": "Débit min (tok/s)",
   "org.model.throughput_max": "Débit max (tok/s)",
-  "org.model.eco_estimate_help": "Vitesse de génération du modèle, utilisée pour estimer l'énergie : plus elle est basse, plus l'énergie estimée est élevée. Laisser à 0 pour une estimation automatique.",
+  "org.model.eco_estimate_help": "Vitesse de génération du modèle, utilisée pour estimer l'énergie : plus elle est basse, plus l'énergie estimée est élevée. Si un seul débit est renseigné, l'autre en est déduit (le max vaut le double du min). Laisser les deux à 0 pour les estimer d'après la taille du modèle.",
   "org.model.qos": "Qualité de service",
   "org.model.token_limit": "Limite de tokens (chat completion)",
   "org.model.token_limit_max": "Tokens max par intervalle",
