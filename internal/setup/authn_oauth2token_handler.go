@@ -27,6 +27,9 @@ func getOAuth2TokenAuthnHandlerFromConfig(_ context.Context, conf *config.Config
 	opts := []oauth2token.OptionFunc{
 		oauth2token.WithCacheSize(conf.HTTP.Authn.OAuth2Token.CacheSize),
 	}
+	if conf.HTTP.Authn.OAuth2Token.Timeout > 0 {
+		opts = append(opts, oauth2token.WithTimeout(conf.HTTP.Authn.OAuth2Token.Timeout))
+	}
 	if conf.HTTP.Authn.OAuth2Token.CacheTTL > 0 {
 		opts = append(opts, oauth2token.WithCacheTTL(conf.HTTP.Authn.OAuth2Token.CacheTTL))
 	}
