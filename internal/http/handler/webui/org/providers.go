@@ -572,6 +572,12 @@ func parseIntField(v string) int64 {
 	return n
 }
 
+// parseThroughputFields reads the throughputs of the model form, in the order
+// of the energy scenarios they feed.
+func parseThroughputFields(r *http.Request) (low, high float64) {
+	return model.OrderThroughputs(parseFloat64Field(r.FormValue("tokens_per_sec_low")), parseFloat64Field(r.FormValue("tokens_per_sec_high")))
+}
+
 func parseFloat64Field(v string) float64 {
 	f, err := strconv.ParseFloat(v, 64)
 	if err != nil || f < 0 {
@@ -1283,8 +1289,9 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	m.SetContextWindow(parseIntField(r.FormValue("context_window")))
 	m.SetOutputWindow(parseIntField(r.FormValue("output_window")))
 	m.SetActiveParams(parseActiveParamsField(r.FormValue("active_params")))
-	m.SetTokensPerSecLow(parseFloat64Field(r.FormValue("tokens_per_sec_low")))
-	m.SetTokensPerSecHigh(parseFloat64Field(r.FormValue("tokens_per_sec_high")))
+	tokensPerSecLow, tokensPerSecHigh := parseThroughputFields(r)
+	m.SetTokensPerSecLow(tokensPerSecLow)
+	m.SetTokensPerSecHigh(tokensPerSecHigh)
 	m.SetCapabilities(model.ModelCapabilities{
 		Tools:     r.FormValue("cap_tools") == "on",
 		Vision:    r.FormValue("cap_vision") == "on",
@@ -1455,6 +1462,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	tokensPerSecLow, tokensPerSecHigh := parseThroughputFields(r)
 	updated := &updatedLLMModelAdapter{
 		id:                          existing.ID(),
 		providerID:                  existing.ProviderID(),
@@ -1470,8 +1478,8 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		contextWindow:               parseIntField(r.FormValue("context_window")),
 		outputWindow:                parseIntField(r.FormValue("output_window")),
 		activeParams:                parseActiveParamsField(r.FormValue("active_params")),
-		tokensPerSecLow:             parseFloat64Field(r.FormValue("tokens_per_sec_low")),
-		tokensPerSecHigh:            parseFloat64Field(r.FormValue("tokens_per_sec_high")),
+		tokensPerSecLow:             tokensPerSecLow,
+		tokensPerSecHigh:            tokensPerSecHigh,
 		capabilities: model.ModelCapabilities{
 			Tools:     r.FormValue("cap_tools") == "on",
 			Vision:    r.FormValue("cap_vision") == "on",

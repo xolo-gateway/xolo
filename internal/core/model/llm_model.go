@@ -183,6 +183,17 @@ func (m *BaseLLMModel) SetExtraBody(v map[string]any)           { m.extraBody = 
 func (m *BaseLLMModel) SetAPIType(v string)                     { m.apiType = v }
 func (m *BaseLLMModel) SetBaseURL(v string)                     { m.baseURL = v }
 func (m *BaseLLMModel) SetActiveParams(v int64)                 { m.activeParams = v }
+// OrderThroughputs returns the throughputs of a model in the order of the
+// energy scenarios they feed: low, the fastest, then high, the slowest. A
+// pair given in the other order is swapped; a pair with an unset value (0)
+// is returned as is, since a lone value says nothing of the other.
+func OrderThroughputs(low, high float64) (float64, float64) {
+	if low > 0 && high > 0 && low < high {
+		return high, low
+	}
+	return low, high
+}
+
 func (m *BaseLLMModel) SetTokensPerSecLow(v float64)            { m.tokensPerSecLow = v }
 func (m *BaseLLMModel) SetTokensPerSecHigh(v float64)           { m.tokensPerSecHigh = v }
 

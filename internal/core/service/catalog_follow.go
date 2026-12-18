@@ -57,16 +57,28 @@ var catalogValues = []catalogValue{
 		func(m model.ProviderBundleModel) any { return m.OutputWindow },
 		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) { d.OutputWindow = s.OutputWindow }},
 	wholeField(BundleFieldActiveParams),
+	// The throughputs are read in the order of the energy scenarios they feed,
+	// as the model form shows them, whatever the order they were saved in.
 	{"tokens_per_sec_low", BundleFieldThroughput,
-		func(m model.ProviderBundleModel) any { return m.TokensPerSecLow },
-		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) { d.TokensPerSecLow = s.TokensPerSecLow }},
-	{"tokens_per_sec_high", BundleFieldThroughput,
-		func(m model.ProviderBundleModel) any { return m.TokensPerSecHigh },
+		func(m model.ProviderBundleModel) any { low, _ := orderedThroughputs(m); return low },
 		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) {
-			d.TokensPerSecHigh = s.TokensPerSecHigh
+			low, high := orderedThroughputs(*d)
+			low, _ = orderedThroughputs(s)
+			d.TokensPerSecLow, d.TokensPerSecHigh = low, high
+		}},
+	{"tokens_per_sec_high", BundleFieldThroughput,
+		func(m model.ProviderBundleModel) any { _, high := orderedThroughputs(m); return high },
+		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) {
+			low, high := orderedThroughputs(*d)
+			_, high = orderedThroughputs(s)
+			d.TokensPerSecLow, d.TokensPerSecHigh = low, high
 		}},
 	wholeField(BundleFieldCapabilities),
 	wholeField(BundleFieldAPI),
+}
+
+func orderedThroughputs(m model.ProviderBundleModel) (low, high float64) {
+	return model.OrderThroughputs(m.TokensPerSecLow, m.TokensPerSecHigh)
 }
 
 func lookupCatalogValue(name string) (catalogValue, bool) {

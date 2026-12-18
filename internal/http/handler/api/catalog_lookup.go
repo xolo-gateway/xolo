@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/xolo-gateway/xolo/internal/catalog"
+	"github.com/xolo-gateway/xolo/internal/core/model"
 )
 
 // CatalogPrefill is what the model form can pre-fill from the open model
@@ -99,7 +100,7 @@ func catalogPrefill(c *catalog.Catalog, found catalog.Prefill, providerType, bas
 			outputWindow = o.OutputWindow
 		}
 		if o.Throughput != nil {
-			out.TokensPerSecLow, out.TokensPerSecHigh = o.Throughput.Low, o.Throughput.High
+			out.TokensPerSecLow, out.TokensPerSecHigh = model.OrderThroughputs(o.Throughput.Low, o.Throughput.High)
 		}
 		// The API is pre-filled when it is not the provider's own, by the rule
 		// of the catalog import: the same model either way. Only an offering

@@ -189,10 +189,7 @@ func throughputBounds(vmodel ModelFormVModel) (slow, fast float64) {
 	if vmodel.IsNew || vmodel.Model == nil {
 		return 0, 0
 	}
-	slow, fast = vmodel.Model.TokensPerSecHigh(), vmodel.Model.TokensPerSecLow()
-	if slow > 0 && fast > 0 && slow > fast {
-		return fast, slow
-	}
+	fast, slow = model.OrderThroughputs(vmodel.Model.TokensPerSecLow(), vmodel.Model.TokensPerSecHigh())
 	return slow, fast
 }
 

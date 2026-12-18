@@ -471,3 +471,30 @@ func (s *detachingOrigins) ListCatalogTrackedModels(ctx context.Context) ([]mode
 	delete(s.origins, s.id)
 	return tracked, err
 }
+
+// A model saved with its throughputs in the reverse order, before they were
+// ordered (#159), is compared to the catalog in the order the model form
+// shows: the same bounds are no divergence, and taking one of them keeps the
+// other.
+func TestCatalogDivergences_ReadsReversedThroughputsInOrder(t *testing.T) {
+	reversed := &model.BaseLLMModel{}
+	reversed.SetTokensPerSecLow(30)
+	reversed.SetTokensPerSecHigh(100)
+	origin := model.CatalogOrigin{Applied: model.BundleModelOf(reversed)}
+	origin.Applied.TokensPerSecLow, origin.Applied.TokensPerSecHigh = 100, 30
+	if divergences := CatalogDivergences(reversed, origin); len(divergences) != 0 {
+		t.Fatalf("divergences = %+v, want none", divergences)
+	}
+
+	origin.Applied.TokensPerSecLow = 120
+	divergences := CatalogDivergences(reversed, origin)
+	if len(divergences) != 1 || divergences[0].Field != "tokens_per_sec_low" || divergences[0].Current != "100" {
+		t.Fatalf("divergences = %+v, want the max throughput, 100 against 120", divergences)
+	}
+	v, _ := lookupCatalogValue("tokens_per_sec_low")
+	bm := model.BundleModelOf(reversed)
+	v.set(&bm, origin.Applied)
+	if bm.TokensPerSecLow != 120 || bm.TokensPerSecHigh != 30 {
+		t.Fatalf("throughputs = %v / %v, want 120 / 30", bm.TokensPerSecLow, bm.TokensPerSecHigh)
+	}
+}

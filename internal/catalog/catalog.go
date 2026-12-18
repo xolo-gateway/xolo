@@ -419,7 +419,7 @@ func (c *Catalog) BundleModel(p *Provider, o Offering) model.ProviderBundleModel
 		bm.OutputWindow = o.OutputWindow.Value
 	}
 	if o.Throughput != nil {
-		bm.TokensPerSecLow, bm.TokensPerSecHigh = o.Throughput.Low, o.Throughput.High
+		bm.TokensPerSecLow, bm.TokensPerSecHigh = model.OrderThroughputs(o.Throughput.Low, o.Throughput.High)
 	}
 	return bm
 }

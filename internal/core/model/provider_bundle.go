@@ -238,17 +238,18 @@ func BundleModelOf(m LLMModel) ProviderBundleModel {
 			Input:  PricePerMillion(m.PromptCostPer1KTokens()),
 			Output: PricePerMillion(m.CompletionCostPer1KTokens()),
 		},
-		ContextWindow:    m.ContextWindow(),
-		OutputWindow:     m.OutputWindow(),
-		ActiveParams:     m.ActiveParams(),
-		TokensPerSecLow:  m.TokensPerSecLow(),
-		TokensPerSecHigh: m.TokensPerSecHigh(),
-		Capabilities:     m.Capabilities(),
-		APIType:          m.APIType(),
-		BaseURL:          m.BaseURL(),
-		TokenLimit:       m.TokenLimitConfig(),
-		ExtraBody:        m.ExtraBody(),
+		ContextWindow: m.ContextWindow(),
+		OutputWindow:  m.OutputWindow(),
+		ActiveParams:  m.ActiveParams(),
+		Capabilities:  m.Capabilities(),
+		APIType:       m.APIType(),
+		BaseURL:       m.BaseURL(),
+		TokenLimit:    m.TokenLimitConfig(),
+		ExtraBody:     m.ExtraBody(),
 	}
+	// A model saved before the throughputs were ordered is read in order, so
+	// that the catalog and the bundle compare the same bounds as the form shows.
+	bm.TokensPerSecLow, bm.TokensPerSecHigh = OrderThroughputs(m.TokensPerSecLow(), m.TokensPerSecHigh())
 	// CachedPromptCostPer1KTokens falls back on the prompt cost: only a
 	// cached price of its own is exported.
 	if cached := m.CachedPromptCostPer1KTokens(); cached != m.PromptCostPer1KTokens() {
@@ -376,6 +377,7 @@ func NewLLMModelFromBundle(id LLMModelID, providerID ProviderID, orgID OrgID, cr
 	if bm.Prices.CachedInput > 0 {
 		cached = MicrocentsPer1K(bm.Prices.CachedInput)
 	}
+	tokensPerSecLow, tokensPerSecHigh := OrderThroughputs(bm.TokensPerSecLow, bm.TokensPerSecHigh)
 	return &BaseLLMModel{
 		id:                          id,
 		providerID:                  providerID,
@@ -391,8 +393,8 @@ func NewLLMModelFromBundle(id LLMModelID, providerID ProviderID, orgID OrgID, cr
 		contextWindow:               bm.ContextWindow,
 		outputWindow:                bm.OutputWindow,
 		activeParams:                bm.ActiveParams,
-		tokensPerSecLow:             bm.TokensPerSecLow,
-		tokensPerSecHigh:            bm.TokensPerSecHigh,
+		tokensPerSecLow:             tokensPerSecLow,
+		tokensPerSecHigh:            tokensPerSecHigh,
 		capabilities:                bm.Capabilities,
 		createdAt:                   createdAt,
 		updatedAt:                   time.Now(),
