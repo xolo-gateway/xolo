@@ -471,3 +471,157 @@ func (s *detachingOrigins) ListCatalogTrackedModels(ctx context.Context) ([]mode
 	delete(s.origins, s.id)
 	return tracked, err
 }
+
+// A model saved with its throughputs in the reverse order, before they were
+// ordered (#159), is compared to the catalog in the order the model form
+// shows: the same bounds are no divergence, and taking one of them keeps the
+// other.
+func TestCatalogDivergences_ReadsReversedThroughputsInOrder(t *testing.T) {
+	reversed := &model.BaseLLMModel{}
+	reversed.SetTokensPerSecLow(30)
+	reversed.SetTokensPerSecHigh(100)
+	origin := model.CatalogOrigin{Applied: model.BundleModelOf(reversed)}
+	origin.Applied.TokensPerSecLow, origin.Applied.TokensPerSecHigh = 100, 30
+	if divergences := CatalogDivergences(reversed, origin); len(divergences) != 0 {
+		t.Fatalf("divergences = %+v, want none", divergences)
+	}
+
+	origin.Applied.TokensPerSecLow = 120
+	divergences := CatalogDivergences(reversed, origin)
+	if len(divergences) != 1 || divergences[0].Field != "tokens_per_sec_low" || divergences[0].Current != "100" {
+		t.Fatalf("divergences = %+v, want the max throughput, 100 against 120", divergences)
+	}
+	v, _ := lookupCatalogValue("tokens_per_sec_low")
+	bm := model.BundleModelOf(reversed)
+	v.set(&bm, origin.Applied)
+	if bm.TokensPerSecLow != 120 || bm.TokensPerSecHigh != 30 {
+		t.Fatalf("throughputs = %v / %v, want 120 / 30", bm.TokensPerSecLow, bm.TokensPerSecHigh)
+	}
+}
+
+// throughputRelease is followRelease with the offering's throughputs max and
+// min.
+func throughputRelease(version string, max, min float64) *catalog.Catalog {
+	c := followRelease(version, 2, 6, 128_000)
+	c.Providers[0].Offerings[0].Throughput = &catalog.Throughput{Low: max, High: min}
+	return c
+}
+
+// throughputsOf is the max and min throughputs of the model id.
+func throughputsOf(store *memoryProviderStore, id model.LLMModelID) (float64, float64) {
+	return model.OrderThroughputs(store.models[id].TokensPerSecLow(), store.models[id].TokensPerSecHigh())
+}
+
+// Taking one throughput that crosses the other one takes the catalog's pair:
+// kept, the other one would have been swapped with it when saved, the value
+// taken in the other energy scenario.
+func TestAcceptCatalogValue_TakesTheCatalogPairWhenAThroughputCrossesTheOther(t *testing.T) {
+	ctx := context.Background()
+	store, origins, p, id := importedFromCatalog(t, throughputRelease("v1", 20, 10), "USD", nil)
+	edited := model.BundleModelOf(store.models[id])
+	edited.TokensPerSecLow, edited.TokensPerSecHigh = 100, 30
+	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
+
+	// The panel tells that taking the max takes the catalog's min too.
+	divergences := CatalogDivergences(store.models[id], origins.origins[id])
+	if len(divergences) != 2 || divergences[0].Field != "tokens_per_sec_low" || divergences[0].Also != "tokens_per_sec_high" || divergences[0].AlsoCatalog != "10" || divergences[1].Also != "" {
+		t.Fatalf("divergences = %+v, want the max taking the min 10 too, and the min alone", divergences)
+	}
+	if err := AcceptCatalogValue(ctx, store, p, store.models[id], origins.origins[id], "tokens_per_sec_low"); err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 20 || min != 10 {
+		t.Fatalf("throughputs = max %v / min %v, want the catalog's 20 / 10", max, min)
+	}
+	if divergences := CatalogDivergences(store.models[id], origins.origins[id]); len(divergences) != 0 {
+		t.Fatalf("divergences = %+v, want none", divergences)
+	}
+
+	// A throughput that stays on its side keeps the other one.
+	edited = model.BundleModelOf(store.models[id])
+	edited.TokensPerSecLow, edited.TokensPerSecHigh = 100, 5
+	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
+	if err := AcceptCatalogValue(ctx, store, p, store.models[id], origins.origins[id], "tokens_per_sec_low"); err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 20 || min != 5 {
+		t.Fatalf("throughputs = max %v / min %v, want the catalog's max 20 and the operator's min 5", max, min)
+	}
+}
+
+// Following the catalog does not take a throughput that would cross the
+// other one the operator changed: the operator's value is kept, and the
+// catalog's offered.
+func TestCatalogFollower_KeepsAThroughputThatWouldCrossTheOperatorsOther(t *testing.T) {
+	ctx := context.Background()
+	store, origins, p, id := importedFromCatalog(t, throughputRelease("v1", 100, 30), "USD", nil)
+	edited := model.BundleModelOf(store.models[id])
+	edited.TokensPerSecHigh = 50
+	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
+
+	report, err := NewCatalogFollower(store, origins, nil).Follow(ctx, throughputRelease("v2", 40, 30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 100 || min != 50 {
+		t.Fatalf("throughputs = max %v / min %v, want the model's 100 / 50 kept", max, min)
+	}
+	if report.Fields != 0 || report.Kept != 1 {
+		t.Fatalf("report = %+v, want the max kept", report)
+	}
+	divergences := CatalogDivergences(store.models[id], origins.origins[id])
+	if len(divergences) != 2 {
+		t.Fatalf("divergences = %+v, want both throughputs offered", divergences)
+	}
+
+	// Both bounds moved by the catalog, the operator's untouched, are taken
+	// together, even when the new max is below the old min.
+	store, origins, _, id = importedFromCatalog(t, throughputRelease("v1", 100, 30), "USD", nil)
+	if _, err := NewCatalogFollower(store, origins, nil).Follow(ctx, throughputRelease("v2", 20, 10)); err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 20 || min != 10 {
+		t.Fatalf("throughputs = max %v / min %v, want the catalog's 20 / 10", max, min)
+	}
+}
+
+// A catalog giving one throughput only: taking it across the operator's other
+// one clears that one, to be derived from the taken one, and the panel says
+// so beforehand.
+func TestAcceptCatalogValue_ClearsTheOtherThroughputTheCatalogDoesNotGive(t *testing.T) {
+	ctx := context.Background()
+	store, origins, p, id := importedFromCatalog(t, throughputRelease("v1", 20, 0), "USD", nil)
+	edited := model.BundleModelOf(store.models[id])
+	edited.TokensPerSecLow, edited.TokensPerSecHigh = 100, 30
+	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
+
+	divergences := CatalogDivergences(store.models[id], origins.origins[id])
+	if len(divergences) != 2 || divergences[0].Also != "tokens_per_sec_high" || divergences[0].AlsoCatalog != "0" || divergences[1].Also != "" {
+		t.Fatalf("divergences = %+v, want the max clearing the min, and the min alone", divergences)
+	}
+	if err := AcceptCatalogValue(ctx, store, p, store.models[id], origins.origins[id], "tokens_per_sec_low"); err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 20 || min != 0 {
+		t.Fatalf("throughputs = max %v / min %v, want 20 / 0", max, min)
+	}
+}
+
+// Only a throughput carries the note of another value taken: taking the
+// catalog's input price, equal to the model's cached price, makes the cached
+// price read as none, without writing it.
+func TestCatalogDivergences_NotesNoOtherValueForAPrice(t *testing.T) {
+	store, origins, p, id := importedFromCatalog(t, followRelease("v1", 1, 6, 128_000), "USD", nil)
+	edited := model.BundleModelOf(store.models[id])
+	edited.Prices = model.ModelPrices{Input: 2, CachedInput: 1, Output: 6}
+	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
+	divergences := CatalogDivergences(store.models[id], origins.origins[id])
+	if len(divergences) == 0 {
+		t.Fatal("want the input price diverging")
+	}
+	for _, d := range divergences {
+		if d.Also != "" || d.AlsoCatalog != "" {
+			t.Errorf("divergence %+v notes another value taken", d)
+		}
+	}
+}

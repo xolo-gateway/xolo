@@ -170,9 +170,14 @@ var bundleModelFields = []bundleModelField{
 		}},
 	{BundleFieldActiveParams, func(m model.ProviderBundleModel) any { return m.ActiveParams },
 		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) { d.ActiveParams = s.ActiveParams }},
-	{BundleFieldThroughput, func(m model.ProviderBundleModel) any { return [2]float64{m.TokensPerSecLow, m.TokensPerSecHigh} },
+	// The throughputs are compared and written in the order of the energy
+	// scenarios they feed, whatever the order of the bundle (#159).
+	{BundleFieldThroughput, func(m model.ProviderBundleModel) any {
+		low, high := model.OrderThroughputs(m.TokensPerSecLow, m.TokensPerSecHigh)
+		return [2]float64{low, high}
+	},
 		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) {
-			d.TokensPerSecLow, d.TokensPerSecHigh = s.TokensPerSecLow, s.TokensPerSecHigh
+			d.TokensPerSecLow, d.TokensPerSecHigh = model.OrderThroughputs(s.TokensPerSecLow, s.TokensPerSecHigh)
 		}},
 	{BundleFieldCapabilities, func(m model.ProviderBundleModel) any { return m.Capabilities },
 		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) { d.Capabilities = s.Capabilities }},

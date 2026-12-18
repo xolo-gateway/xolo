@@ -12,7 +12,7 @@ Un fournisseur expose un ou plusieurs **modèles**. Chaque modèle est décrit p
 - sa nature, qui fixe les routes auxquelles il répond : complétion (`/chat/completions`, `/messages`), embeddings (`/embeddings`) ou décision (`/decisions`) ;
 - ses capacités (outils, vision, raisonnement, audio) ;
 - sa tarification (coût par million de tokens, en prompt, en cache, en complétion) ;
-- ses caractéristiques physiques (paramètres actifs, débit min/max) utilisées pour l'estimation énergétique.
+- ses caractéristiques physiques (paramètres actifs, débit min/max) utilisées pour l'estimation énergétique : le débit max alimente le scénario optimiste, le débit min le scénario pessimiste (voir [Estimation énergétique](estimation-energetique.md)).
 
 Les utilisateurs consomment un modèle sous la forme `{org-slug}/{nom-proxy}`.
 

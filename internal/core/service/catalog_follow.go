@@ -57,16 +57,70 @@ var catalogValues = []catalogValue{
 		func(m model.ProviderBundleModel) any { return m.OutputWindow },
 		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) { d.OutputWindow = s.OutputWindow }},
 	wholeField(BundleFieldActiveParams),
-	{"tokens_per_sec_low", BundleFieldThroughput,
-		func(m model.ProviderBundleModel) any { return m.TokensPerSecLow },
-		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) { d.TokensPerSecLow = s.TokensPerSecLow }},
-	{"tokens_per_sec_high", BundleFieldThroughput,
-		func(m model.ProviderBundleModel) any { return m.TokensPerSecHigh },
-		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) {
-			d.TokensPerSecHigh = s.TokensPerSecHigh
-		}},
+	// The throughputs are read in the order of the energy scenarios they feed,
+	// as the model form shows them, whatever the order they were saved in.
+	throughputValue("tokens_per_sec_low", true),
+	throughputValue("tokens_per_sec_high", false),
 	wholeField(BundleFieldCapabilities),
 	wholeField(BundleFieldAPI),
+}
+
+func orderedThroughputs(m model.ProviderBundleModel) (low, high float64) {
+	return model.OrderThroughputs(m.TokensPerSecLow, m.TokensPerSecHigh)
+}
+
+// throughputValue is the catalog value of one throughput bound: the max,
+// TokensPerSecLow, when isMax is true, else the min, TokensPerSecHigh. Writing
+// it keeps the other bound, unless the written one would cross it: the pair
+// would then be saved swapped, the written value in the other energy
+// scenario, so the catalog's pair is written whole.
+func throughputValue(name string, isMax bool) catalogValue {
+	return catalogValue{name, BundleFieldThroughput,
+		func(m model.ProviderBundleModel) any {
+			low, high := orderedThroughputs(m)
+			if isMax {
+				return low
+			}
+			return high
+		},
+		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) {
+			low, high := orderedThroughputs(*d)
+			catalogLow, catalogHigh := orderedThroughputs(s)
+			if isMax {
+				low = catalogLow
+			} else {
+				high = catalogHigh
+			}
+			if low > 0 && high > 0 && low < high {
+				low, high = catalogLow, catalogHigh
+			}
+			d.TokensPerSecLow, d.TokensPerSecHigh = low, high
+		}}
+}
+
+// keepChangedThroughputs drops from take, the values following the catalog
+// writes to current, a throughput bound that would cross the other bound,
+// which the operator changed: written, it would replace the operator's value.
+// It returns the values to write and the number dropped.
+func keepChangedThroughputs(take []string, current, applied model.ProviderBundleModel) ([]string, int) {
+	written := current
+	for _, name := range take {
+		v, _ := lookupCatalogValue(name)
+		v.set(&written, applied)
+	}
+	var kept []string
+	dropped := 0
+	for _, name := range take {
+		other := map[string]string{"tokens_per_sec_low": "tokens_per_sec_high", "tokens_per_sec_high": "tokens_per_sec_low"}[name]
+		if other != "" && !slices.Contains(take, other) {
+			if v, _ := lookupCatalogValue(other); !v.same(written, current) {
+				dropped++
+				continue
+			}
+		}
+		kept = append(kept, name)
+	}
+	return kept, dropped
 }
 
 func lookupCatalogValue(name string) (catalogValue, bool) {
@@ -197,6 +251,12 @@ type CatalogDivergence struct {
 	Field   string
 	Current string
 	Catalog string
+	// Also names the other throughput that taking this one writes too, empty
+	// when there is none: a throughput that would cross the other one takes
+	// the catalog's pair. AlsoCatalog is the value written, "0" when the
+	// catalog gives none.
+	Also        string
+	AlsoCatalog string
 }
 
 // CatalogDivergences lists the values of m that differ from the catalog
@@ -208,9 +268,30 @@ func CatalogDivergences(m model.LLMModel, origin model.CatalogOrigin) []CatalogD
 		if v.same(current, origin.Applied) {
 			continue
 		}
-		divergences = append(divergences, CatalogDivergence{Field: v.name, Current: displayValue(v.get(current)), Catalog: displayValue(v.get(origin.Applied))})
+		d := CatalogDivergence{Field: v.name, Current: displayValue(v.get(current)), Catalog: displayValue(v.get(origin.Applied))}
+		d.Also, d.AlsoCatalog = otherThroughputTaken(v, current, origin.Applied)
+		divergences = append(divergences, d)
 	}
 	return divergences
+}
+
+// otherThroughputTaken is the other throughput, and its value, that taking
+// the catalog's value v from applied writes to current too; empty when v is
+// no throughput or writes it alone. Only the throughputs are compared: the
+// getter of another value can read differently without being written, as a
+// cached price equal to the input price reads as none.
+func otherThroughputTaken(v catalogValue, current, applied model.ProviderBundleModel) (string, string) {
+	if v.group != BundleFieldThroughput {
+		return "", ""
+	}
+	taken := current
+	v.set(&taken, applied)
+	for _, w := range catalogValues {
+		if w.group == BundleFieldThroughput && w.name != v.name && !w.same(taken, current) {
+			return w.name, displayValue(w.get(taken))
+		}
+	}
+	return "", ""
 }
 
 // CatalogEstimated reports whether the model form field formField of m holds
@@ -493,6 +574,8 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 			}
 			v.set(&origin.Applied, applied)
 		}
+		take, dropped := keepChangedThroughputs(take, current, applied)
+		report.Kept += dropped
 		next[m.ID()] = origin
 		if len(take) > 0 {
 			writes = append(writes, catalogFieldWrite{model: m, values: applied, fields: take})

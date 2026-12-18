@@ -511,7 +511,8 @@ Seuls ces quatre champs sont retirés. L'en-tête `anthropic-beta` d'une requêt
 | Champ                  | Description                                 |
 | ---------------------- | ------------------------------------------- |
 | **Params actifs (Md)** | Nombre de paramètres du modèle en milliards |
-| **Débit min/max**      | Vitesse de génération estimée (tokens/s)    |
+| **Débit min**          | Vitesse de génération la plus basse, en tokens/s : elle donne le haut de la fourchette d'énergie. 0 : la moitié du débit max, ou, si les deux sont à 0, la moitié du débit nominal estimé d'après la taille du modèle |
+| **Débit max**          | Vitesse de génération la plus élevée, en tokens/s : elle donne le bas de la fourchette d'énergie. 0 : le double du débit min, ou, si les deux sont à 0, le débit nominal estimé |
 
 #### Accès à l'API
 
@@ -579,7 +580,7 @@ Chaque prix, chaque fenêtre et chaque borne de débit est suivi séparément. M
 
 Pour un fournisseur dans une autre devise que le catalogue, un prix que le catalogue change est converti au taux du jour. Un prix qu'il ne change pas reste celui de l'import, même si le taux bouge. Sans taux de change, le fournisseur est laissé en l'état jusqu'à la relecture suivante. Un modèle dont le catalogue ne liste plus l'offre garde ses valeurs. Les écritures passent par les mêmes contrôles qu'un import. Un changement d'API qui ne servirait plus le type du modèle est donc refusé.
 
-Le formulaire d'un modèle suivi présente un encart **Suivi du catalogue**. Il rappelle l'entrée et la version suivies, et liste les champs qui diffèrent du catalogue avec les deux valeurs. Le bouton **Utiliser la valeur du catalogue** applique celle du catalogue. **Ne plus suivre le catalogue** détache le modèle, qui garde alors ses valeurs. Les champs dont la valeur est une estimation du catalogue, et que vous n'avez pas modifiés, portent le badge **estimé**.
+Le formulaire d'un modèle suivi présente un encart **Suivi du catalogue**. Il rappelle l'entrée et la version suivies, et liste les champs qui diffèrent du catalogue avec les deux valeurs. Le bouton **Utiliser la valeur du catalogue** applique celle du catalogue. Pour les débits, si la valeur reprise passait de l'autre côté du débit gardé (un débit max sous le débit min), les deux débits du catalogue sont repris ensemble, et l'encart l'annonce sous la ligne ; un débit que le catalogue ne donne pas est alors effacé et déduit de l'autre. Le suivi automatique, lui, ne reprend pas un tel débit si vous avez modifié l'autre : l'écart reste proposé. **Ne plus suivre le catalogue** détache le modèle, qui garde alors ses valeurs. Les champs dont la valeur est une estimation du catalogue, et que vous n'avez pas modifiés, portent le badge **estimé**.
 
 Le suivi tourne en tâche de fond sur chaque instance, à l'intervalle de relecture du catalogue (`XOLO_CATALOG_REFRESH_INTERVAL`). Le réglage `XOLO_CATALOG_FOLLOW=false` le désactive sans retirer l'import. Seuls les modèles importés depuis le catalogue sont suivis, ceux d'un bundle ou du pré-remplissage ne le sont pas. Le forfait du fournisseur n'est pas suivi.
 

@@ -23,7 +23,7 @@ func lookupCatalog() *catalog.Catalog {
 		{Model: "haiku", ModelID: "haiku", APIType: "anthropic", BaseURL: "https://acme.test/anthropic/v1", Prices: catalog.Prices{Input: 1, Output: 5, Provenance: published}},
 		{Model: "glm", ModelID: "glm-cheap", Prices: catalog.Prices{Input: 0.1, CachedInput: 0.01, Output: 0.2, Provenance: estimated},
 			ContextWindow: &catalog.Count{Value: 64_000, Provenance: published},
-			Throughput:    &catalog.Throughput{Low: 40, High: 80, Provenance: estimated}},
+			Throughput:    &catalog.Throughput{Low: 40, High: 20, Provenance: estimated}},
 	}}
 	p.Xolo.Type, p.Xolo.BaseURL = "openai", "https://acme.test/v1"
 	return &catalog.Catalog{Kind: catalog.Kind, Format: catalog.Format, Version: "test",

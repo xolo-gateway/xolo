@@ -6,6 +6,7 @@ import (
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/icon"
+	"github.com/xolo-gateway/xolo/internal/core/service"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
 
@@ -34,6 +35,9 @@ templ modelCatalogPanel(vmodel ModelFormVModel, readonly bool) {
 								<span class="font-medium">{ catalogValueLabel(ctx, d.Field) }</span>
 								{ " " }
 								<span class="text-muted-foreground">{ i18n.T(ctx, "org.model.catalog.values", d.Current, d.Catalog) }</span>
+								if d.Also != "" {
+									<span class="block text-xs text-muted-foreground">{ catalogAlsoNote(ctx, d) }</span>
+								}
 							</span>
 							if !readonly {
 								<form method="POST" action={ templ.SafeURL(baseURL + "/accept") }>
@@ -83,6 +87,15 @@ func catalogValueLabel(ctx context.Context, name string) string {
 		return i18n.T(ctx, key)
 	}
 	return providerBundleFieldLabel(ctx, name)
+}
+
+// catalogAlsoNote tells which other value taking the catalog's value of d
+// writes too.
+func catalogAlsoNote(ctx context.Context, d service.CatalogDivergence) string {
+	if d.AlsoCatalog == "0" {
+		return i18n.T(ctx, "org.model.catalog.also_unset", catalogValueLabel(ctx, d.Also))
+	}
+	return i18n.T(ctx, "org.model.catalog.also", catalogValueLabel(ctx, d.Also), d.AlsoCatalog)
 }
 
 func catalogEstimated(vmodel ModelFormVModel, fields ...string) bool {

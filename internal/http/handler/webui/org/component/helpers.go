@@ -171,6 +171,28 @@ func formatActiveParamsBillions(v int64) string {
 	return strconv.FormatFloat(float64(v)/1e9, 'f', -1, 64)
 }
 
+// minThroughput and maxThroughput are the throughputs the model form shows, 0
+// when unset. The slowest one feeds the high energy scenario and the fastest
+// one the low energy scenario (see model.LLMModel), so the minimum is
+// TokensPerSecHigh. A model saved with the two reversed is shown in order.
+func minThroughput(vmodel ModelFormVModel) float64 {
+	slow, _ := throughputBounds(vmodel)
+	return slow
+}
+
+func maxThroughput(vmodel ModelFormVModel) float64 {
+	_, fast := throughputBounds(vmodel)
+	return fast
+}
+
+func throughputBounds(vmodel ModelFormVModel) (slow, fast float64) {
+	if vmodel.IsNew || vmodel.Model == nil {
+		return 0, 0
+	}
+	fast, slow = model.OrderThroughputs(vmodel.Model.TokensPerSecLow(), vmodel.Model.TokensPerSecHigh())
+	return slow, fast
+}
+
 func formatBudgetField(v int64) string {
 	// v is microcents; convert to the display unit (e.g. EUR/USD) with full precision.
 	// Use 'f' format with prec=-1 so strconv uses the minimum number of digits needed

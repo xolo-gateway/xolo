@@ -178,7 +178,11 @@ func NewCloudEstimator(tier CloudTier, opts ...CloudEstimatorOption) *CloudEstim
 
 // EstimateFromParams estime la consommation pour un modèle dont on connaît
 // (ou estime) le nombre de paramètres actifs.
-// tokPerSecLow/High : débit tokens/s connu (0 = auto-estimation heuristique).
+// tokPerSecLow/High : débit tokens/s connu des scénarios d'énergie basse (optimiste,
+// débit le plus rapide) et haute (pessimiste, débit le plus lent) ; 0 = auto-estimation
+// heuristique. Deux débits fournis dans l'ordre inverse sont remis dans l'ordre ;
+// un débit fourni seul garde son scénario, et l'autre en est déduit (le pessimiste
+// vaut la moitié de l'optimiste, comme dans l'auto-estimation).
 func (ce *CloudEstimator) EstimateFromParams(
 	activeParams float64,
 	req InferenceRequest,
@@ -189,11 +193,17 @@ func (ce *CloudEstimator) EstimateFromParams(
 		return CloudEnergyRange{Low: zero, High: zero, Mid: zero}
 	}
 
-	// Auto-estimation du débit si non fourni.
-	if tokPerSecLow <= 0 {
-		tokPerSecLow = estimateTokensPerSec(activeParams, true) // optimiste = plus rapide
-	}
-	if tokPerSecHigh <= 0 {
+	switch {
+	case tokPerSecLow > 0 && tokPerSecHigh > 0:
+		// Le scénario optimiste est toujours le plus rapide, quel que soit l'ordre de saisie.
+		tokPerSecLow, tokPerSecHigh = math.Max(tokPerSecLow, tokPerSecHigh), math.Min(tokPerSecLow, tokPerSecHigh)
+	case tokPerSecLow > 0:
+		tokPerSecHigh = tokPerSecLow * pessimisticThroughputRatio
+	case tokPerSecHigh > 0:
+		tokPerSecLow = tokPerSecHigh / pessimisticThroughputRatio
+	default:
+		// Auto-estimation du débit si non fourni.
+		tokPerSecLow = estimateTokensPerSec(activeParams, true)   // optimiste = plus rapide
 		tokPerSecHigh = estimateTokensPerSec(activeParams, false) // pessimiste = plus lent
 	}
 
@@ -289,6 +299,9 @@ func flopEfficiencyRange(tier CloudTier) (low, high float64) {
 	}
 }
 
+// pessimisticThroughputRatio est le rapport du débit pessimiste au débit optimiste.
+const pessimisticThroughputRatio = 0.5
+
 // estimateTokensPerSec heuristique : 200 / bParams^0.4, soit 7B→~92 tok/s, 70B→~37, 400B→~18.
 // optimistic=true retourne une vitesse nominale, false retourne 50% de la vitesse nominale.
 func estimateTokensPerSec(activeParams float64, optimistic bool) float64 {
@@ -297,7 +310,7 @@ func estimateTokensPerSec(activeParams float64, optimistic bool) float64 {
 	if optimistic {
 		return base
 	}
-	return base * 0.5
+	return base * pessimisticThroughputRatio
 }
 
 // decodeDuration retourne la durée decode en secondes (séquentiel).
