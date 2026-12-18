@@ -78,11 +78,12 @@ func newRequestFlow(graph *model.PipelineGraph, ec ExecutionContext) *requestFlo
 }
 
 // enter returns the request entering a node, and sets the inputs fed by an
-// edge carrying a request. A node with several request ports works on the one
-// named "request", or else the first by name, so that the order in which the
-// edges were drawn does not matter.
+// edge carrying a request. A node works on the request its request ports
+// receive: the one named "request", or else the first by name, so that the
+// order in which the edges were drawn does not matter. An edge carrying the
+// messages alone is the request only of a node without a request edge.
 func (f *requestFlow) enter(node model.PipelineNode, inputs map[string]interface{}) requestValue {
-	in, from := f.original, ""
+	in, from, fromRequestPort := f.original, "", false
 	for _, edge := range f.graph.Edges {
 		if edge.Target != node.ID || !f.carriesRequest(edge) {
 			continue
@@ -92,16 +93,27 @@ func (f *requestFlow) enter(node model.PipelineNode, inputs map[string]interface
 			continue
 		}
 		// An edge from or to a messages port carries the messages alone.
-		if edge.TargetPort == messagesPort || edge.SourcePort == messagesPort {
+		messagesOnly := edge.TargetPort == messagesPort || edge.SourcePort == messagesPort
+		if messagesOnly {
 			inputs[edge.TargetPort] = value.messages
 		} else {
 			inputs[edge.TargetPort] = value.body
 		}
-		if from == "" || edge.TargetPort == requestPort || (from != requestPort && edge.TargetPort <= from) {
-			in, from = value, edge.TargetPort
+		isRequestPort := !messagesOnly && (edge.TargetPort == requestPort || slices.Contains(f.ports[node.ID].inputs, edge.TargetPort))
+		if fromRequestPort && !isRequestPort {
+			continue
+		}
+		if from == "" || isRequestPort != fromRequestPort || precedes(edge.TargetPort, from) {
+			in, from, fromRequestPort = value, edge.TargetPort, isRequestPort
 		}
 	}
 	return in
+}
+
+// precedes reports whether the request of port a is preferred to that of port
+// b: the port named "request", or else the first by name.
+func precedes(a, b string) bool {
+	return a == requestPort || (b != requestPort && a <= b)
 }
 
 // leave records the request a node emits: the one it received, or the one it

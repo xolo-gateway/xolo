@@ -434,6 +434,48 @@ func TestRequestFlow_MessagesEdgeIntoAnotherPort(t *testing.T) {
 	}
 }
 
+// A node works on the request its request port receives, never on the one of
+// a node feeding it messages alone, whatever the name of either port.
+func TestRequestFlow_RequestPortWinsOverAMessagesEdge(t *testing.T) {
+	for _, port := range []string{"a_msgs", "z_msgs"} {
+		t.Run(port, func(t *testing.T) {
+			read := ""
+			plugins := pipelinetest.NewPluginProvider().
+				Register("rewriter", pipelinetest.PreRequestDescriptor("rewriter"), pipelinetest.ModifiedMessages(flowRewritten)).
+				Register("other", pipelinetest.PreRequestDescriptor("other"), pipelinetest.ModifiedMessages(`[{"role":"user","content":"OTHER"}]`)).
+				Register("probe", pipelinetest.PreRequestDescriptor("probe"), &pipelinetest.PluginClient{
+					PreRequestFunc: func(_ context.Context, in *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
+						read = pluginsdk.PreRequestMessages(in)
+						return &proto.PreRequestOutput{Allowed: true}, nil
+					},
+				})
+			graph := pipelinetest.NewGraph().Generator("gen").Plugin("rewriter", "rewriter").Plugin("other", "other").Plugin("probe", "probe").
+				ModelWithProxy("mdl", "org/m").Sink("sink").
+				Edge("gen", "request", "rewriter", "request").
+				Edge("gen", "request", "other", "request").
+				Edge("other", "messages_json", "probe", port).
+				Edge("rewriter", "request", "probe", "req").
+				Edge("probe", "request", "mdl", "request").
+				Edge("mdl", "response", "sink", "response").Build()
+			for i := range graph.Nodes {
+				if graph.Nodes[i].ID == "probe" {
+					graph.Nodes[i].Data = []byte(`{"pluginName":"probe","config":{"inputs":[{"name":"req","portType":"request"}]}}`)
+				}
+			}
+			h := pipelinetest.New(pipelinetest.WithPlugins(plugins),
+				pipelinetest.WithModelResolver(pipelinetest.NewModelResolver().WithResponse("org/m", "ok")))
+			_, err := h.Engine().RunForward(context.Background(), graph, flowEC())
+			if read != flowRewritten {
+				t.Errorf("probe messages = %s, want those of its request port", read)
+			}
+			// The other node rewrote messages that never reach the model.
+			if err == nil || !strings.Contains(err.Error(), "node other rewrites") {
+				t.Errorf("err = %v, want the other node refused", err)
+			}
+		})
+	}
+}
+
 // A node of a nested pipeline may add a system prompt to a request its parent
 // rewrote, which no longer holds one as a field.
 func TestRequestFlow_EmittedSystemPromptInNestedPipeline(t *testing.T) {
