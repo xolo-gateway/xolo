@@ -110,6 +110,10 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 	}
 
 	host := displayHost(baseURL)
+	if baseURL == "" {
+		// Allowed by the Provisionning API: the SDK picks its own, if any.
+		host = i18n.T(ctx, "org.provider_test.default_host")
+	}
 	secrets := providerSecrets(apiKey, baseURL, headers)
 	models, err := listProviderModels(ctx, name, opts)
 	if err != nil {
@@ -127,7 +131,7 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 		if name == openrouter.Name {
 			check, keyStatus = checkOpenRouterKey(ctx, common, secrets)
 		} else {
-			check = checkKeyIsRequired(ctx, name, opts, common, &status, secrets)
+			check, keyStatus = checkKeyIsRequired(ctx, name, opts, common, &status, secrets)
 		}
 	}
 
@@ -144,8 +148,13 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 		result.Message = i18n.T(ctx, "org.provider_test.key_refused", host, keyStatus)
 	case keyIgnored:
 		result.Message = i18n.T(ctx, "org.provider_test.key_ignored", host, listed)
-	default:
-		result.Message = i18n.T(ctx, "org.provider_test.key_unchecked", host, listed)
+	case keyUnknown:
+		// A 2xx that could not settle the check would read as a success.
+		if keyStatus >= http.StatusMultipleChoices {
+			result.Message = i18n.T(ctx, "org.provider_test.key_unchecked_status", host, listed, keyStatus)
+		} else {
+			result.Message = i18n.T(ctx, "org.provider_test.key_unchecked", host, listed)
+		}
 	}
 	return result
 }
@@ -153,24 +162,26 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 // checkKeyIsRequired lists the models again with an invalid key, after the
 // provider listed them with its own: a refusal shows that the provider checks
 // the keys, so that it accepted the first one. It replaces the key of common,
-// the options embedded in opts, and masks secrets in what it logs.
+// the options embedded in opts, and masks secrets in what it logs. It also
+// returns the status of the answer, 0 without one.
 //
 // Only a refusal that names the key counts: a 403 may as well come from a
 // firewall or a throttle that the first request triggered.
-func checkKeyIsRequired(ctx context.Context, name provider.Name, opts any, common *provider.CommonOptions, status *atomic.Int32, secrets []string) keyCheck {
+func checkKeyIsRequired(ctx context.Context, name provider.Name, opts any, common *provider.CommonOptions, status *atomic.Int32, secrets []string) (keyCheck, int) {
 	common.APIKey = invalidProbeKey
 	status.Store(0)
 	_, err := listProviderModels(ctx, name, opts)
+	answered := int(status.Load())
 	switch {
 	case err == nil:
-		return keyIgnored
-	case isKeyRefusal(int(status.Load()), err):
-		return keyAccepted
+		return keyIgnored, answered
+	case isKeyRefusal(answered, err):
+		return keyAccepted, answered
 	default:
 		slog.WarnContext(ctx, "could not check that the provider requires a key",
-			slog.String("type", string(name)), slog.Int("status", int(status.Load())),
+			slog.String("type", string(name)), slog.Int("status", answered),
 			slog.String("error", upstreamErrorMessage(ctx, err, secrets)))
-		return keyUnknown
+		return keyUnknown, answered
 	}
 }
 
@@ -224,7 +235,7 @@ func isKeyRefusal(status int, err error) bool {
 // well. Its label and usage are always there, so an answer without them is
 // not one.
 func checkOpenRouterKey(ctx context.Context, common *provider.CommonOptions, secrets []string) (keyCheck, int) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(common.BaseURL, "/")+"/key", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, openRouterKeyURL(common.BaseURL), nil)
 	if err != nil {
 		slog.WarnContext(ctx, "could not check the OpenRouter key",
 			slog.String("error", upstreamErrorMessage(ctx, err, secrets)))
@@ -257,6 +268,19 @@ func checkOpenRouterKey(ctx context.Context, common *provider.CommonOptions, sec
 	default:
 		return keyUnknown, res.StatusCode
 	}
+}
+
+// openRouterKeyURL is the URL of the key endpoint under baseURL. An empty one
+// stands for the default of genai, which lists the models there.
+func openRouterKeyURL(baseURL string) string {
+	if baseURL == "" {
+		if defaults := provider.NewDiscoveryProviderOptions(openrouter.Name); defaults != nil {
+			if common := xologenai.CommonOptions(defaults); common != nil {
+				baseURL = common.BaseURL
+			}
+		}
+	}
+	return strings.TrimSuffix(baseURL, "/") + "/key"
 }
 
 // recordStatus adds to the transport wrapper next, which may be nil, the

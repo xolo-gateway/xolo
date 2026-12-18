@@ -527,6 +527,8 @@
   "org.provider_test.success": "%s a répondu et a accepté la clé API : %s.",
   "org.provider_test.key_ignored": "%s a répondu (%s), mais répond de même à une clé invalide : la clé API n'a pas pu être vérifiée. C'est normal pour un serveur qui n'exige pas de clé, ou qui authentifie par un en-tête configuré.",
   "org.provider_test.key_unchecked": "%s a répondu (%s), mais Xolo n'a pas pu vérifier la clé API.",
+  "org.provider_test.key_unchecked_status": "%s a répondu (%s), mais Xolo n'a pas pu vérifier la clé API (HTTP %d).",
+  "org.provider_test.default_host": "L'adresse par défaut du fournisseur",
   "org.provider_test.unverifiable": "Xolo ne peut pas tester un fournisseur de type %s : son API n'offre aucune requête gratuite pour vérifier l'URL et la clé. Appelez l'un de ses modèles pour vous assurer qu'il fonctionne.",
   "org.provider_test.key_unreadable": "La clé API enregistrée n'a pas pu être déchiffrée. Saisissez-la de nouveau et enregistrez.",
   "org.provider_test.key_refused": "%s a refusé la clé API (HTTP %d). Vérifiez la clé et ses droits.",

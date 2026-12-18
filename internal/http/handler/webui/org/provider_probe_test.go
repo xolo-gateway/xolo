@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -64,10 +65,12 @@ func TestTestProviderConnection_ChecksThatTheKeyCounts(t *testing.T) {
 			{"accepted, refusals are 400", "sk-good", 400, geminiRefusal, component.ProviderTestSucceeded, "a accepté la clé API"},
 			{"refused with a 400", "sk-bad", 400, geminiRefusal, component.ProviderTestFailed, "a refusé la clé API (HTTP 400)"},
 			{"ignored", "sk-good", 200, oneModel, component.ProviderTestInconclusive, "répond de même à une clé invalide"},
-			{"check rate limited", "sk-good", 429, `{}`, component.ProviderTestInconclusive, "n'a pas pu vérifier la clé API"},
-			{"check answered by an unrelated 400", "sk-good", 400, `{}`, component.ProviderTestInconclusive, "n'a pas pu vérifier la clé API"},
+			{"check rate limited", "sk-good", 429, `{}`, component.ProviderTestInconclusive, "n'a pas pu vérifier la clé API (HTTP 429)"},
+			{"check answered by an unrelated 400", "sk-good", 400, `{}`, component.ProviderTestInconclusive, "n'a pas pu vérifier la clé API (HTTP 400)"},
 			// A firewall or a throttle may answer it: it says nothing of the key.
-			{"check answered by a 403", "sk-good", 403, `{}`, component.ProviderTestInconclusive, "n'a pas pu vérifier la clé API"},
+			{"check answered by a 403", "sk-good", 403, `{}`, component.ProviderTestInconclusive, "n'a pas pu vérifier la clé API (HTTP 403)"},
+			// A page answered with a 200: its status would read as a success.
+			{"check answered by a page", "sk-good", 200, `<html>`, component.ProviderTestInconclusive, "n'a pas pu vérifier la clé API."},
 		} {
 			t.Run(providerType+"/"+tc.name, func(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -260,6 +263,30 @@ func TestTestProviderConnection_MasksTheBaseURLCredentials(t *testing.T) {
 	}
 }
 
+// An OpenRouter provider without a base URL lists the models at genai's
+// default: its key is checked there too.
+func TestOpenRouterKeyURL(t *testing.T) {
+	for baseURL, want := range map[string]string{
+		"":                             "https://openrouter.ai/api/v1/key",
+		"http://proxy.local/api/v1/":   "http://proxy.local/api/v1/key",
+		"https://openrouter.ai/api/v1": "https://openrouter.ai/api/v1/key",
+	} {
+		if got := openRouterKeyURL(baseURL); got != want {
+			t.Errorf("openRouterKeyURL(%q) = %q, want %q", baseURL, got, want)
+		}
+	}
+}
+
+// A provider without a base URL, which the Provisionning API allows, is not
+// named by an empty host.
+func TestTestProviderConnection_NamesAnEmptyBaseURL(t *testing.T) {
+	// openai-go has no default: the request fails without leaving the host.
+	got := testProviderConnection(context.Background(), "openai", "", "sk-test", nil)
+	if !strings.HasPrefix(got.Message, "L'adresse par défaut du fournisseur ") {
+		t.Errorf("message = %q, want it to name the default address", got.Message)
+	}
+}
+
 // A secret that holds another is masked whole.
 func TestUpstreamErrorMessage_MasksTheLongestSecretFirst(t *testing.T) {
 	got := upstreamErrorMessage(context.Background(), errors.New("echo sk-abc-123"), []string{"sk-abc", "sk-abc-123", ""})
@@ -327,8 +354,15 @@ func TestTestProviderConnection_ChecksTheOpenRouterKey(t *testing.T) {
 		if got.Outcome != want {
 			t.Errorf("key status %d %s: got %+v, want outcome %d", keyStatus, tc.body, got, want)
 		}
-		// The status shown is the one of /key, not of the model list.
-		if want == component.ProviderTestFailed && !strings.Contains(got.Message, "HTTP 401") {
+		// The status shown is the one of /key, not of the model list, and
+		// only when it tells something: a 200 that is not a key would read
+		// as a success.
+		switch {
+		case keyStatus == http.StatusOK && want != component.ProviderTestSucceeded:
+			if strings.Contains(got.Message, "HTTP") {
+				t.Errorf("message = %q, want no status", got.Message)
+			}
+		case keyStatus != http.StatusOK && !strings.Contains(got.Message, fmt.Sprintf("(HTTP %d)", keyStatus)):
 			t.Errorf("message = %q, want the status of the key check", got.Message)
 		}
 	}
