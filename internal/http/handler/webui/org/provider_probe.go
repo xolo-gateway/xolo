@@ -110,7 +110,7 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 	}
 
 	host := displayHost(baseURL)
-	secrets := providerSecrets(apiKey, headers)
+	secrets := providerSecrets(apiKey, baseURL, headers)
 	models, err := listProviderModels(ctx, name, opts)
 	if err != nil {
 		// The error may quote the key, as on the page.

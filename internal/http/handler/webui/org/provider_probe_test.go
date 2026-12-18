@@ -236,6 +236,30 @@ func TestTestProviderConnection_MasksTheCredentialHeaders(t *testing.T) {
 	}
 }
 
+// The credentials of a base URL, which some SDKs quote with the request URL,
+// are masked on the page and in the logs, whatever the type.
+func TestTestProviderConnection_MasksTheBaseURLCredentials(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	server, _ := answering(t, http.StatusUnauthorized, `{"error":{"message":"no"}}`)
+	for _, providerType := range model.ProviderTypes() {
+		for _, userinfo := range []string{"user:pa55word@", "us%40er:pa%2Fss@", "tok3n-only@"} {
+			logs.Reset()
+			baseURL := strings.Replace(server.URL, "http://", "http://"+userinfo, 1) + "/v1"
+			got := testProviderConnection(context.Background(), providerType, baseURL, "sk-test", nil)
+			shown := got.Message + got.Detail + logs.String()
+			for _, secret := range []string{"pa55word", "pa%2Fss", "pa/ss", "tok3n-only"} {
+				if strings.Contains(shown, secret) {
+					t.Errorf("%s with %s: %q is shown: %s", providerType, userinfo, secret, shown)
+				}
+			}
+		}
+	}
+}
+
 // A secret that holds another is masked whole.
 func TestUpstreamErrorMessage_MasksTheLongestSecretFirst(t *testing.T) {
 	got := upstreamErrorMessage(context.Background(), errors.New("echo sk-abc-123"), []string{"sk-abc", "sk-abc-123", ""})

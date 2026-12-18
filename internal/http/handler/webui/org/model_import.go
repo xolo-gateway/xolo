@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -141,7 +142,7 @@ func (h *Handler) loadProviderCatalog(ctx context.Context, org model.Organizatio
 	discovered, err := discoverProviderModels(ctx, p.Type(), p.BaseURL(), apiKey, p.RequestHeaders())
 	if err != nil {
 		// The error may quote the key, as on the page.
-		msg := upstreamErrorMessage(ctx, err, providerSecrets(apiKey, p.RequestHeaders()))
+		msg := upstreamErrorMessage(ctx, err, providerSecrets(apiKey, p.BaseURL(), p.RequestHeaders()))
 		slog.WarnContext(ctx, "could not list provider models",
 			slog.String("provider", string(p.ID())), slog.String("error", msg))
 		return nil, i18n.T(ctx, "org.errors.model_import.discovery_failed", msg), nil
@@ -180,9 +181,26 @@ func upstreamErrorMessage(ctx context.Context, err error, secrets []string) stri
 }
 
 // providerSecrets are what an error of the provider must not show: its API
-// key, and the values of its headers that likely carry a credential.
-func providerSecrets(apiKey string, headers *model.ProviderRequestHeaders) []string {
-	return append([]string{apiKey}, headers.CredentialValues()...)
+// key, the credentials of its base URL, and the values of its headers that
+// likely carry a credential.
+func providerSecrets(apiKey, baseURL string, headers *model.ProviderRequestHeaders) []string {
+	secrets := append([]string{apiKey}, headers.CredentialValues()...)
+	return append(secrets, baseURLCredentials(baseURL)...)
+}
+
+// baseURLCredentials are the credentials of a base URL: its user info as the
+// URL writes it, which some SDKs quote in their errors, and its password, or
+// its user name without one, as a token may stand there.
+func baseURLCredentials(baseURL string) []string {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.User == nil {
+		return nil
+	}
+	credentials := []string{u.User.String()}
+	if password, ok := u.User.Password(); ok {
+		return append(credentials, password)
+	}
+	return append(credentials, u.User.Username())
 }
 
 // orgModelNames are the names a new model of the organization cannot take.
