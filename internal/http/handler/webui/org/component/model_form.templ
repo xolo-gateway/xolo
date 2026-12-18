@@ -310,32 +310,7 @@ templ ModelForm(vmodel ModelFormVModel) {
 											@input.Input(input.Props{ID: "active_params", Name: "active_params", Type: "number", Placeholder: "7", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
 										}
 									</div>
-									<div class="space-y-2">
-										<div class="flex items-center gap-2">
-											@form.Label(form.LabelProps{For: "tokens_per_sec_high"}) {
-												{ i18n.T(ctx, "org.model.throughput_min") }
-											}
-											@catalogEstimatedBadge(vmodel, "tokens_per_sec_high")
-										</div>
-										if v := minThroughput(vmodel); v > 0 {
-											@input.Input(input.Props{ID: "tokens_per_sec_high", Name: "tokens_per_sec_high", Type: "number", Value: strconv.FormatFloat(v, 'f', -1, 64), Placeholder: "30", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
-										} else {
-											@input.Input(input.Props{ID: "tokens_per_sec_high", Name: "tokens_per_sec_high", Type: "number", Placeholder: "30", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
-										}
-									</div>
-									<div class="space-y-2">
-										<div class="flex items-center gap-2">
-											@form.Label(form.LabelProps{For: "tokens_per_sec_low"}) {
-												{ i18n.T(ctx, "org.model.throughput_max") }
-											}
-											@catalogEstimatedBadge(vmodel, "tokens_per_sec_low")
-										</div>
-										if v := maxThroughput(vmodel); v > 0 {
-											@input.Input(input.Props{ID: "tokens_per_sec_low", Name: "tokens_per_sec_low", Type: "number", Value: strconv.FormatFloat(v, 'f', -1, 64), Placeholder: "100", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
-										} else {
-											@input.Input(input.Props{ID: "tokens_per_sec_low", Name: "tokens_per_sec_low", Type: "number", Placeholder: "100", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
-										}
-									</div>
+									@modelThroughputFields(vmodel, readonly)
 								</div>
 								@form.Description() {
 									{ i18n.T(ctx, "org.model.eco_estimate_help") }
@@ -496,4 +471,36 @@ templ ModelForm(vmodel ModelFormVModel) {
 			</form>
 		</div>
 	}
+}
+
+// modelThroughputFields are the model form's throughputs. Min throughput is
+// the slowest one, which feeds the high energy scenario: tokens_per_sec_high;
+// max throughput is tokens_per_sec_low.
+templ modelThroughputFields(vmodel ModelFormVModel, readonly bool) {
+	<div class="space-y-2">
+		<div class="flex items-center gap-2">
+			@form.Label(form.LabelProps{For: "tokens_per_sec_high"}) {
+				{ i18n.T(ctx, "org.model.throughput_min") }
+			}
+			@catalogEstimatedBadge(vmodel, "tokens_per_sec_high")
+		</div>
+		if v := minThroughput(vmodel); v > 0 {
+			@input.Input(input.Props{ID: "tokens_per_sec_high", Name: "tokens_per_sec_high", Type: "number", Value: strconv.FormatFloat(v, 'f', -1, 64), Placeholder: "30", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
+		} else {
+			@input.Input(input.Props{ID: "tokens_per_sec_high", Name: "tokens_per_sec_high", Type: "number", Placeholder: "30", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
+		}
+	</div>
+	<div class="space-y-2">
+		<div class="flex items-center gap-2">
+			@form.Label(form.LabelProps{For: "tokens_per_sec_low"}) {
+				{ i18n.T(ctx, "org.model.throughput_max") }
+			}
+			@catalogEstimatedBadge(vmodel, "tokens_per_sec_low")
+		</div>
+		if v := maxThroughput(vmodel); v > 0 {
+			@input.Input(input.Props{ID: "tokens_per_sec_low", Name: "tokens_per_sec_low", Type: "number", Value: strconv.FormatFloat(v, 'f', -1, 64), Placeholder: "100", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
+		} else {
+			@input.Input(input.Props{ID: "tokens_per_sec_low", Name: "tokens_per_sec_low", Type: "number", Placeholder: "100", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
+		}
+	</div>
 }
