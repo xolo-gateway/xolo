@@ -53,10 +53,16 @@ type OAuth2Token struct {
 	// for providers whose discovery document exposes an introspection or
 	// userinfo endpoint with client credentials.
 	Enabled bool `env:"ENABLED" envDefault:"false"`
-	// CacheTTL bounds how long a successful validation result is cached (keyed
-	// by the token). Capped further by the token's own `exp` when known. Keep it
-	// short to limit the window during which a revoked token stays accepted.
+	// CacheTTL bounds how long a validation result is cached (keyed by the
+	// token), a refusal included. A successful one is capped further by the
+	// token's own `exp` when known. Keep it short to limit the window during
+	// which a revoked token stays accepted.
 	CacheTTL time.Duration `env:"CACHE_TTL" envDefault:"60s"`
+	// Timeout bounds the validation of a token by the identity providers.
+	// Past it, the request answers 503 rather than 401 (unless another
+	// authenticator accepts it): keep it below the timeout of the API
+	// clients, so they can tell a provider that failed from a refused token.
+	Timeout time.Duration `env:"TIMEOUT" envDefault:"5s"`
 	// CacheSize is the maximum number of validation results kept in memory.
 	CacheSize int `env:"CACHE_SIZE" envDefault:"1024"`
 }

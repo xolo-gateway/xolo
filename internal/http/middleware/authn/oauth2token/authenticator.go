@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -12,26 +13,32 @@ import (
 	"strings"
 	"time"
 
-	"github.com/xolo-gateway/xolo/internal/http/middleware/authn"
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/pkg/errors"
+	"github.com/xolo-gateway/xolo/internal/http/middleware/authn"
+	"golang.org/x/sync/singleflight"
 )
 
 var errInvalidToken = errors.New("invalid token")
 
-// defaultHTTPClient bounds each call to the provider: one that hangs would
-// otherwise hold every request carrying an opaque token, http.DefaultClient
-// having no timeout.
-var defaultHTTPClient = &http.Client{Timeout: 10 * time.Second}
+// DefaultTimeout bounds the validation of a token by the providers. It is
+// short enough that a client giving up after 10 seconds receives the 503 of
+// an unreachable provider rather than its own timeout (issue #342).
+const DefaultTimeout = 5 * time.Second
 
 // Options configures a Handler.
 type Options struct {
-	// CacheTTL bounds how long a positive introspection result is cached.
+	// CacheTTL bounds how long a validation result, a refusal included, is
+	// cached.
 	CacheTTL time.Duration
 	// CacheSize is the maximum number of cached results.
 	CacheSize int
+	// Timeout bounds the whole validation of a token: the calls to every
+	// provider, UserInfo enrichment included. A provider that hangs would
+	// otherwise hold every request carrying an opaque token.
+	Timeout time.Duration
 	// HTTPClient is used for introspection and userinfo requests (defaults to
-	// defaultHTTPClient, which times out after 10 seconds).
+	// http.DefaultClient: Timeout bounds the calls).
 	HTTPClient *http.Client
 }
 
@@ -45,11 +52,17 @@ func WithCacheSize(n int) OptionFunc {
 	return func(o *Options) { o.CacheSize = n }
 }
 
+// WithTimeout bounds the validation of a token by the providers.
+func WithTimeout(d time.Duration) OptionFunc {
+	return func(o *Options) { o.Timeout = d }
+}
+
 func WithHTTPClient(c *http.Client) OptionFunc {
 	return func(o *Options) { o.HTTPClient = c }
 }
 
-// cachedIdentity is a previously-resolved identity, kept until ExpiresAt.
+// cachedIdentity is a previously-resolved identity, kept until ExpiresAt. A
+// nil user is a token every provider refused.
 type cachedIdentity struct {
 	user      *authn.User
 	expiresAt time.Time
@@ -62,6 +75,9 @@ type Handler struct {
 	options   Options
 	client    *http.Client
 	cache     *expirable.LRU[string, cachedIdentity]
+	// inflight shares one validation between the concurrent requests that
+	// carry the same uncached token.
+	inflight singleflight.Group
 }
 
 // introspectionResponse is the subset of RFC 7662 fields we consume.
@@ -83,7 +99,8 @@ func NewHandler(providers []Provider, funcs ...OptionFunc) *Handler {
 	opts := Options{
 		CacheTTL:   60 * time.Second,
 		CacheSize:  1024,
-		HTTPClient: defaultHTTPClient,
+		Timeout:    DefaultTimeout,
+		HTTPClient: http.DefaultClient,
 	}
 	for _, f := range funcs {
 		f(&opts)
@@ -91,8 +108,11 @@ func NewHandler(providers []Provider, funcs ...OptionFunc) *Handler {
 	if opts.CacheSize <= 0 {
 		opts.CacheSize = 1024
 	}
+	if opts.Timeout <= 0 {
+		opts.Timeout = DefaultTimeout
+	}
 	if opts.HTTPClient == nil {
-		opts.HTTPClient = defaultHTTPClient
+		opts.HTTPClient = http.DefaultClient
 	}
 
 	return &Handler{
@@ -119,7 +139,27 @@ func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (*authn.U
 		h.cache.Remove(key)
 	}
 
-	ctx := r.Context()
+	// The validation outlives the request that started it: the others
+	// waiting on it must not fail because that one was cancelled.
+	ctx := context.WithoutCancel(r.Context())
+	user, err, _ := h.inflight.Do(key, func() (any, error) {
+		return h.validate(ctx, token, key)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return user.(*authn.User), nil
+}
+
+// validate asks each provider in turn, and caches its answer: the identity of
+// the first provider that accepts the token, else a refusal. When none
+// accepts it and one could not answer, the token may be valid: validate
+// returns authn.ErrUnavailable, and caches nothing.
+func (h *Handler) validate(ctx context.Context, token, key string) (*authn.User, error) {
+	ctx, cancel := context.WithTimeout(ctx, h.options.Timeout)
+	defer cancel()
+
+	var unavailable error
 	for _, provider := range h.providers {
 		// Prefer introspection (validates scope/audience/active state); fall back
 		// to userinfo for providers without an introspection endpoint (e.g. Auth0).
@@ -141,11 +181,14 @@ func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (*authn.U
 			if errors.Is(err, errInvalidToken) {
 				continue
 			}
-			// Transport / endpoint failure: don't fail the whole chain, let
-			// other authenticators (or the 401 fallback) handle it.
+			// Transport / endpoint failure: another provider may still
+			// accept the token.
 			slog.WarnContext(ctx, "oauth2token: token validation failed",
 				slog.String("provider", provider.ID),
 				slog.Any("error", err))
+			if unavailable == nil {
+				unavailable = errors.Wrapf(err, "provider %s", provider.ID)
+			}
 			continue
 		}
 
@@ -153,6 +196,12 @@ func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (*authn.U
 		return user, nil
 	}
 
+	if unavailable != nil {
+		return nil, fmt.Errorf("oauth2token: %w: %w", authn.ErrUnavailable, unavailable)
+	}
+	// Every provider refused the token: a request carrying it again is
+	// refused without calling them.
+	h.cache.Add(key, cachedIdentity{expiresAt: time.Now().Add(h.options.CacheTTL)})
 	return nil, nil
 }
 
