@@ -114,6 +114,12 @@ func PersonalNavGroups(ctx context.Context, selected string) []NavGroup {
 	account := NavGroup{Title: i18n.T(ctx, "nav.group.account"), Items: []NavEntry{
 		{Label: i18n.T(ctx, "nav.profile"), Href: BaseURLString(ctx, WithPath("/profile")), Icon: icon.User, Active: selected == "profile"},
 	}}
+	if httpCtx.EnrollmentEnabled(ctx) {
+		account.Items = append(account.Items, NavEntry{
+			Label: i18n.T(ctx, "nav.my_enrollments"), Href: BaseURLString(ctx, WithPath("/profile/enrollments")),
+			Icon: icon.UserCheck, Active: selected == "enrollments",
+		})
+	}
 
 	return []NavGroup{space, account}
 }
@@ -133,6 +139,12 @@ func PlatformNavGroups(ctx context.Context, selected string) []NavGroup {
 		{Label: i18n.T(ctx, "nav.exchange_rates"), Href: BaseURLString(ctx, WithPath("/admin/exchange-rates")), Icon: icon.RefreshCw, Active: selected == "exchange-rates"},
 		{Label: i18n.T(ctx, "nav.plugins"), Href: BaseURLString(ctx, WithPath("/admin/plugins")), Icon: icon.Plug, Active: selected == "plugins"},
 	}}
+	if httpCtx.EnrollmentEnabled(ctx) {
+		administration.Items = append(administration.Items, NavEntry{
+			Label: i18n.T(ctx, "nav.enrollment_approvals"), Href: BaseURLString(ctx, WithPath("/admin/enrollment-rules")),
+			Icon: icon.ShieldCheck, Active: selected == "enrollment-rules",
+		})
+	}
 
 	return []NavGroup{supervision, administration}
 }
@@ -187,6 +199,11 @@ func OrgNavGroups(ctx context.Context, slug string, orgID model.OrgID, selected 
 	if HasPermissionInAnyTeam(ctx, orgID, rbac.PermInvitesRead) {
 		governance.Items = append(governance.Items, NavEntry{
 			Label: i18n.T(ctx, "nav.invitations"), Href: href("/admin/invites"), Icon: icon.Mail, Active: selected == prefix+"invites",
+		})
+	}
+	if httpCtx.EnrollmentEnabled(ctx) && HasPermission(ctx, orgID, rbac.PermInvitesRead) {
+		governance.Items = append(governance.Items, NavEntry{
+			Label: i18n.T(ctx, "nav.enrollment"), Href: href("/admin/enrollment-rules"), Icon: icon.UserCheck, Active: selected == prefix+"enrollment",
 		})
 	}
 	gateway := NavGroup{Title: i18n.T(ctx, "nav.group.gateway")}
