@@ -22,7 +22,9 @@ Sur le [tableau de bord](../utilisation/tableau-de-bord.md), cette estimation al
 
 Le débit de génération (tokens par seconde) détermine la durée de la requête, et donc l'énergie calculée par la méthode TDP (_Thermal Design Power_, la puissance nominale du matériel), décrite à l'étape 3.
 
-Si l'administrateur n'a pas fourni de valeur, Xolo utilise une **heuristique empirique** fondée sur la taille du modèle :
+Les débits saisis par l'administrateur (débit max pour le scénario optimiste, débit min pour le scénario pessimiste) sont utilisés tels quels, remis dans l'ordre s'ils ont été saisis à l'envers. Si un seul est renseigné, l'autre en est déduit avec le même rapport de 0,5 que ci-dessous : le débit min vaut la moitié du débit max, le débit max le double du débit min.
+
+Si les deux débits sont à 0, Xolo utilise une **heuristique empirique** fondée sur la taille du modèle :
 
 ```
 tps_base = 200 / (bParams ^ 0.4)
