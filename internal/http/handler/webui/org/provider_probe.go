@@ -2,6 +2,8 @@ package org
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -27,6 +29,10 @@ const providerProbeTimeout = 10 * time.Second
 // maxProbeDetail bounds the upstream error shown to the administrator, in
 // runes: a wrong base URL may answer with a whole HTML page.
 const maxProbeDetail = 300
+
+// maxKeyAnswer bounds the answer of OpenRouter's /key read by the test, in
+// bytes: a few hundred are expected.
+const maxKeyAnswer = 64 << 10
 
 // invalidProbeKey is a key no provider issued: one that lists its models with
 // it does not check the keys there.
@@ -106,8 +112,10 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 	host := displayHost(baseURL)
 	models, err := listProviderModels(ctx, name, opts)
 	if err != nil {
+		// The error may quote the key, as on the page.
 		slog.WarnContext(ctx, "provider connection test failed",
-			slog.String("type", providerType), slog.Int("status", int(status.Load())), slogx.Error(err))
+			slog.String("type", providerType), slog.Int("status", int(status.Load())),
+			slog.String("error", upstreamErrorMessage(ctx, err, apiKey)))
 		return failedProbe(ctx, host, int(status.Load()), err, apiKey)
 	}
 
@@ -118,7 +126,7 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 		if name == openrouter.Name {
 			check, keyStatus = checkOpenRouterKey(ctx, common)
 		} else {
-			check = checkKeyIsRequired(ctx, name, opts, common, &status)
+			check = checkKeyIsRequired(ctx, name, opts, common, &status, apiKey)
 		}
 	}
 
@@ -144,8 +152,11 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 // checkKeyIsRequired lists the models again with an invalid key, after the
 // provider listed them with its own: a refusal shows that the provider checks
 // the keys, so that it accepted the first one. It replaces the key of common,
-// the options embedded in opts.
-func checkKeyIsRequired(ctx context.Context, name provider.Name, opts any, common *provider.CommonOptions, status *atomic.Int32) keyCheck {
+// the options embedded in opts, and masks apiKey in what it logs.
+//
+// Only a refusal that names the key counts: a 403 may as well come from a
+// firewall or a throttle that the first request triggered.
+func checkKeyIsRequired(ctx context.Context, name provider.Name, opts any, common *provider.CommonOptions, status *atomic.Int32, apiKey string) keyCheck {
 	common.APIKey = invalidProbeKey
 	status.Store(0)
 	_, err := listProviderModels(ctx, name, opts)
@@ -156,7 +167,8 @@ func checkKeyIsRequired(ctx context.Context, name provider.Name, opts any, commo
 		return keyAccepted
 	default:
 		slog.WarnContext(ctx, "could not check that the provider requires a key",
-			slog.String("type", string(name)), slog.Int("status", int(status.Load())), slogx.Error(err))
+			slog.String("type", string(name)), slog.Int("status", int(status.Load())),
+			slog.String("error", upstreamErrorMessage(ctx, err, apiKey)))
 		return keyUnknown
 	}
 }
@@ -175,6 +187,9 @@ func failedProbe(ctx context.Context, host string, status int, err error, apiKey
 		result.Message = i18n.T(ctx, "org.provider_test.unreachable", host)
 	case isKeyRefusal(status, err):
 		result.Message = i18n.T(ctx, "org.provider_test.key_refused", host, status)
+	case status == http.StatusForbidden:
+		// A missing permission, a firewall or a ban as much as the key.
+		result.Message = i18n.T(ctx, "org.provider_test.access_denied", host, status)
 	case status == http.StatusNotFound, status == http.StatusMethodNotAllowed, status == http.StatusNotImplemented:
 		// A compatible server may not list its models and still work.
 		result.Outcome = component.ProviderTestInconclusive
@@ -189,10 +204,11 @@ func failedProbe(ctx context.Context, host string, status int, err error, apiKey
 
 // isKeyRefusal reports whether the provider refused the key, from the status
 // and the error of a request. Gemini refuses one with a 400, which only its
-// body tells from another bad request.
+// body tells from another bad request. A 403 is not one: it also answers a
+// missing permission or a network block.
 func isKeyRefusal(status int, err error) bool {
 	switch status {
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusUnauthorized:
 		return true
 	case http.StatusBadRequest:
 		return err != nil && strings.Contains(err.Error(), "API_KEY_INVALID")
@@ -202,7 +218,8 @@ func isKeyRefusal(status int, err error) bool {
 
 // checkOpenRouterKey asks OpenRouter about the key itself (GET /key), as it
 // lists its models to anyone. It also returns the status of the answer, 0
-// without one.
+// without one. Only its JSON answer accepts the key: a base URL that leads to
+// another server may answer 200 as well.
 func checkOpenRouterKey(ctx context.Context, common *provider.CommonOptions) (keyCheck, int) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(common.BaseURL, "/")+"/key", nil)
 	if err != nil {
@@ -218,6 +235,13 @@ func checkOpenRouterKey(ctx context.Context, common *provider.CommonOptions) (ke
 	defer res.Body.Close()
 	switch {
 	case res.StatusCode == http.StatusOK:
+		var answer struct {
+			Data map[string]any `json:"data"`
+		}
+		if err := json.NewDecoder(io.LimitReader(res.Body, maxKeyAnswer)).Decode(&answer); err != nil || answer.Data == nil {
+			slog.WarnContext(ctx, "OpenRouter answered the key check with something else than a key")
+			return keyUnknown, res.StatusCode
+		}
 		return keyAccepted, res.StatusCode
 	case isKeyRefusal(res.StatusCode, nil):
 		return keyRefused, res.StatusCode

@@ -1,12 +1,16 @@
 package org
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
@@ -60,6 +64,8 @@ func TestTestProviderConnection_ChecksThatTheKeyCounts(t *testing.T) {
 			{"ignored", "sk-good", 200, oneModel, component.ProviderTestInconclusive, "répond de même à une clé invalide"},
 			{"check rate limited", "sk-good", 429, `{}`, component.ProviderTestInconclusive, "n'a pas pu vérifier la clé API"},
 			{"check answered by an unrelated 400", "sk-good", 400, `{}`, component.ProviderTestInconclusive, "n'a pas pu vérifier la clé API"},
+			// A firewall or a throttle may answer it: it says nothing of the key.
+			{"check answered by a 403", "sk-good", 403, `{}`, component.ProviderTestInconclusive, "n'a pas pu vérifier la clé API"},
 		} {
 			t.Run(providerType+"/"+tc.name, func(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +98,7 @@ func TestTestProviderConnection_ContactsEveryFormType(t *testing.T) {
 				message string
 			}{
 				{http.StatusUnauthorized, `{"error":{"message":"no"}}`, component.ProviderTestFailed, "a refusé la clé API (HTTP 401)"},
-				{http.StatusForbidden, `{"error":{"message":"no"}}`, component.ProviderTestFailed, "a refusé la clé API (HTTP 403)"},
+				{http.StatusForbidden, `{"error":{"message":"no"}}`, component.ProviderTestFailed, "a refusé l'accès (HTTP 403)"},
 				{http.StatusNotFound, `not found`, component.ProviderTestInconclusive, "HTTP 404"},
 				{http.StatusServiceUnavailable, `down`, component.ProviderTestFailed, "HTTP 503"},
 				{http.StatusOK, `<html>`, component.ProviderTestFailed, "pas par une liste de modèles"},
@@ -126,6 +132,84 @@ func TestTestProviderConnection_Unreachable(t *testing.T) {
 	}
 }
 
+// A provider that does not answer in time is not taken for an unreachable
+// one, whatever the SDK wraps the deadline in.
+func TestTestProviderConnection_TimesOut(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+
+	for _, providerType := range model.ProviderTypes() {
+		if providerType == "typesafe" {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		got := testProviderConnection(ctx, providerType, server.URL+"/v1", "sk-test", nil)
+		cancel()
+		if got.Outcome != component.ProviderTestFailed || !strings.Contains(got.Message, "n'a pas répondu en 10 secondes") {
+			t.Errorf("%s: got %+v, want the timeout", providerType, got)
+		}
+	}
+}
+
+// A long upstream error is cut after the key was masked: no part of it is
+// left at the cut.
+func TestTestProviderConnection_TruncatesAMaskedError(t *testing.T) {
+	const key = "sk-secret-0123456789"
+	server, _ := answering(t, http.StatusUnauthorized, `{"error":{"message":"`+strings.Repeat(key+" ", 100)+`"}}`)
+	got := testProviderConnection(context.Background(), "openai", server.URL, key, nil)
+
+	if n := utf8.RuneCountInString(got.Detail); n == 0 || n > maxProbeDetail+1 {
+		t.Errorf("detail of %d runes, want at most %d: %q", n, maxProbeDetail+1, got.Detail)
+	}
+	// Truncating before masking would leave the start of a key at the cut.
+	cut := strings.TrimSuffix(got.Detail, "…")
+	for i := 2; i <= len(key); i++ {
+		if strings.Contains(got.Detail, key) || strings.HasSuffix(cut, key[:i]) {
+			t.Fatalf("the detail shows part of the key: %q", got.Detail)
+		}
+	}
+}
+
+// The key an upstream quotes in its error is masked in the logs too, on the
+// first list as on the key check.
+func TestTestProviderConnection_LogsNoKey(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	// Quotes the key it was sent, and refuses it unless it is sk-good.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if keyOf(r) == "sk-good" && r.Header.Get("X-Pass") == "" {
+			_, _ = w.Write([]byte(oneModel))
+			return
+		}
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"message":"key sk-good, invalid ` + keyOf(r) + `"}}`))
+	}))
+	defer server.Close()
+
+	testProviderConnection(context.Background(), "openai", server.URL, "sk-good", nil)
+	testProviderConnection(context.Background(), "openai", server.URL, "sk-good",
+		&model.ProviderRequestHeaders{Headers: map[string]string{"X-Pass": "1"}})
+
+	if !strings.Contains(logs.String(), "provider connection test failed") ||
+		!strings.Contains(logs.String(), "could not check that the provider requires a key") {
+		t.Fatalf("both failures should be logged: %s", logs.String())
+	}
+	if strings.Contains(logs.String(), "sk-good") {
+		t.Errorf("the key is in the logs: %s", logs.String())
+	}
+}
+
 func TestTestProviderConnection_UnknownType(t *testing.T) {
 	if got := testProviderConnection(context.Background(), "nope", "http://127.0.0.1:9", "k", nil); got.Outcome != component.ProviderTestFailed {
 		t.Errorf("got %+v, want a failure", got)
@@ -134,17 +218,27 @@ func TestTestProviderConnection_UnknownType(t *testing.T) {
 
 // OpenRouter lists its models whatever the key: only /key tells.
 func TestTestProviderConnection_ChecksTheOpenRouterKey(t *testing.T) {
-	for keyStatus, want := range map[int]component.ProviderTestOutcome{
-		http.StatusOK:           component.ProviderTestSucceeded,
-		http.StatusUnauthorized: component.ProviderTestFailed,
-		http.StatusNotFound:     component.ProviderTestInconclusive,
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   component.ProviderTestOutcome
+	}{
+		{http.StatusOK, `{"data":{"label":"sk-or-v1-abc","limit":null}}`, component.ProviderTestSucceeded},
+		// Another server behind the base URL, such as a login page.
+		{http.StatusOK, `<html>Sign in</html>`, component.ProviderTestInconclusive},
+		{http.StatusOK, `{"error":"no"}`, component.ProviderTestInconclusive},
+		{http.StatusUnauthorized, `{}`, component.ProviderTestFailed},
+		{http.StatusForbidden, `{}`, component.ProviderTestInconclusive},
+		{http.StatusNotFound, `{}`, component.ProviderTestInconclusive},
 	} {
+		keyStatus, want := tc.status, tc.want
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/api/v1/key" {
 				if r.Header.Get("Authorization") != "Bearer sk-or" || r.Header.Get("X-Extra") != "1" {
 					t.Errorf("headers = %v, want the key and the provider's headers", r.Header)
 				}
 				w.WriteHeader(keyStatus)
+				_, _ = w.Write([]byte(tc.body))
 				return
 			}
 			_, _ = w.Write([]byte(`{"data":[{"id":"m"}]}`))
@@ -153,7 +247,7 @@ func TestTestProviderConnection_ChecksTheOpenRouterKey(t *testing.T) {
 		got := testProviderConnection(context.Background(), "openrouter", server.URL+"/api/v1", "sk-or", headers)
 		server.Close()
 		if got.Outcome != want {
-			t.Errorf("key status %d: got %+v, want outcome %d", keyStatus, got, want)
+			t.Errorf("key status %d %s: got %+v, want outcome %d", keyStatus, tc.body, got, want)
 		}
 		// The status shown is the one of /key, not of the model list.
 		if want == component.ProviderTestFailed && !strings.Contains(got.Message, "HTTP 401") {

@@ -530,6 +530,7 @@
   "org.provider_test.unverifiable": "Xolo no puede probar un proveedor de tipo %s: su API no ofrece ninguna petición gratuita para comprobar la URL y la clave. Llame a uno de sus modelos para asegurarse de que funciona.",
   "org.provider_test.key_unreadable": "No se pudo descifrar la clave API guardada. Introdúzcala de nuevo y guarde.",
   "org.provider_test.key_refused": "%s rechazó la clave API (HTTP %d). Compruebe la clave y sus permisos.",
+  "org.provider_test.access_denied": "%s denegó el acceso (HTTP %d). Compruebe la clave API y sus permisos, y que ningún cortafuegos bloquee a Xolo.",
   "org.provider_test.list_unsupported": "%s es accesible pero no lista sus modelos en esta URL (HTTP %d). Compruebe la URL base; si es correcta, este servidor no admite la lista y la clave API no se ha comprobado.",
   "org.provider_test.unexpected_answer": "%s respondió, pero no con una lista de modelos. Compruebe la URL base.",
   "org.provider_test.http_error": "%s respondió con un error (HTTP %d).",

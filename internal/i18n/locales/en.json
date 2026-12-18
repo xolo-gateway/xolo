@@ -530,6 +530,7 @@
   "org.provider_test.unverifiable": "Xolo cannot test a provider of type %s: its API has no free request to check the URL and the key with. Call one of its models to make sure it works.",
   "org.provider_test.key_unreadable": "The stored API key could not be decrypted. Enter it again and save.",
   "org.provider_test.key_refused": "%s refused the API key (HTTP %d). Check the key and its permissions.",
+  "org.provider_test.access_denied": "%s denied access (HTTP %d). Check the API key and its permissions, and that no firewall blocks Xolo.",
   "org.provider_test.list_unsupported": "%s is reachable but does not list its models at this URL (HTTP %d). Check the base URL; if it is right, this server does not support the list and the API key was not checked.",
   "org.provider_test.unexpected_answer": "%s answered, but not with a list of models. Check the base URL.",
   "org.provider_test.http_error": "%s answered with an error (HTTP %d).",
