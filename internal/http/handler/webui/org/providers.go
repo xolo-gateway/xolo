@@ -564,33 +564,105 @@ func (h *Handler) getNewModelPage(w http.ResponseWriter, r *http.Request) {
 	templ.Handler(component.ModelForm(vmodel)).ServeHTTP(w, r)
 }
 
-func parseIntField(v string) int64 {
-	n, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || n < 0 {
-		return 0
-	}
-	return n
+// modelNumbers are the numeric fields of the model form, in the units stored.
+type modelNumbers struct {
+	promptCost, cachedPromptCost, completionCost int64
+	contextWindow, outputWindow, activeParams    int64
+	tokensPerSecLow, tokensPerSecHigh            float64
 }
 
-func parseFloat64Field(v string) float64 {
-	f, err := strconv.ParseFloat(v, 64)
-	if err != nil || f < 0 {
-		return 0
+// parseModelNumbersFromForm reads the numeric fields of the model form. An
+// empty field is 0, which the form shows as unknown; one the form cannot read
+// is an error naming the field, rather than a 0 saved in its place: a cost of
+// 0 is a free model. The first unreadable field is reported, in form order.
+func parseModelNumbersFromForm(r *http.Request, currency string) (modelNumbers, error) {
+	ctx := r.Context()
+	var (
+		n        modelNumbers
+		firstErr error
+	)
+	field := func(name, label string, parse func(string) error) {
+		if err := parse(r.FormValue(name)); err != nil && firstErr == nil {
+			firstErr = errors.New(i18n.T(ctx, "org.errors.models.field", label, localizedError(ctx, err)))
+		}
 	}
-	return f
+	whole := func(dst *int64) func(string) error {
+		return func(v string) (err error) { *dst, err = parseModelWholeNumber(v); return err }
+	}
+	scaled := func(dst *int64, unit float64) func(string) error {
+		return func(v string) error {
+			f, err := parseModelNumber(v)
+			if err != nil {
+				return err
+			}
+			// float64(math.MaxInt64) is 2^63, the first value an int64
+			// cannot hold: below it, the conversion is exact enough and safe.
+			if f*unit >= float64(math.MaxInt64) {
+				return formError{key: "org.errors.models.too_large", args: []any{strings.TrimSpace(v)}}
+			}
+			*dst = int64(f * unit)
+			return nil
+		}
+	}
+	decimal := func(dst *float64) func(string) error {
+		return func(v string) (err error) { *dst, err = parseModelNumber(v); return err }
+	}
+
+	field("context_window", i18n.T(ctx, "org.model.context_window"), whole(&n.contextWindow))
+	field("output_window", i18n.T(ctx, "org.model.output_window"), whole(&n.outputWindow))
+	// A cost is typed per million tokens and stored in microcents per thousand.
+	field("prompt_cost", i18n.T(ctx, "org.model.prompt_cost", currency), scaled(&n.promptCost, 1_000))
+	field("cached_prompt_cost", i18n.T(ctx, "org.model.cached_prompt_cost", currency), scaled(&n.cachedPromptCost, 1_000))
+	field("completion_cost", i18n.T(ctx, "org.model.completion_cost", currency), scaled(&n.completionCost, 1_000))
+	// Active parameters are typed in billions.
+	field("active_params", i18n.T(ctx, "org.model.active_params"), scaled(&n.activeParams, 1e9))
+	field("tokens_per_sec_low", i18n.T(ctx, "org.model.throughput_min"), decimal(&n.tokensPerSecLow))
+	field("tokens_per_sec_high", i18n.T(ctx, "org.model.throughput_max"), decimal(&n.tokensPerSecHigh))
+	if firstErr != nil {
+		return modelNumbers{}, firstErr
+	}
+	return n, nil
 }
 
-// parseActiveParamsField parses a billions value (e.g. "7" for 7B) into raw int64.
-// Returns 0 if the input is empty or invalid.
-func parseActiveParamsField(v string) int64 {
+// parseModelNumber reads a decimal field of the model form: empty is 0,
+// anything else a finite number of at least 0.
+func parseModelNumber(v string) (float64, error) {
+	v = strings.TrimSpace(v)
 	if v == "" {
-		return 0
+		return 0, nil
 	}
 	f, err := strconv.ParseFloat(v, 64)
-	if err != nil || f <= 0 {
-		return 0
+	switch {
+	case err != nil && !errors.Is(err, strconv.ErrRange), math.IsNaN(f):
+		return 0, formError{key: "org.errors.models.not_a_number", args: []any{v}}
+	// Out of range in either direction, like the whole numbers.
+	case math.IsInf(f, 0):
+		return 0, formError{key: "org.errors.models.too_large", args: []any{v}}
+	case f < 0:
+		return 0, formError{key: "org.errors.models.negative", args: []any{v}}
 	}
-	return int64(f * 1e9)
+	return f, nil
+}
+
+// parseModelWholeNumber reads a whole number of the model form, a number of
+// tokens: empty is 0, anything else an integer of at least 0.
+func parseModelWholeNumber(v string) (int64, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	switch {
+	// Out of range in either direction is said as such: ParseInt clamps a
+	// negative overflow to math.MinInt64, which the sign check would take.
+	case errors.Is(err, strconv.ErrRange):
+		return 0, formError{key: "org.errors.models.too_large", args: []any{v}}
+	case n < 0:
+		return 0, formError{key: "org.errors.models.negative", args: []any{v}}
+	case err != nil:
+		return 0, formError{key: "org.errors.models.not_a_whole_number", args: []any{v}}
+	}
+	return n, nil
 }
 
 // parsePlanRatioField reads one of the fair-share percentages. The stored form is
@@ -896,24 +968,16 @@ func parsePlanTokenBudget(v string) (*int64, error) {
 	}
 	n, err := strconv.ParseInt(v, 10, 64)
 	switch {
-	case n < 0:
-		return nil, formError{key: "org.errors.quotas.negative", args: []any{v}}
+	// Out of range in either direction is said as such: ParseInt clamps a
+	// negative overflow to math.MinInt64, which the sign check would take.
 	case errors.Is(err, strconv.ErrRange):
 		return nil, formError{key: "org.errors.quotas.too_large", args: []any{v, strconv.FormatInt(math.MaxInt64, 10)}}
+	case n < 0:
+		return nil, formError{key: "org.errors.quotas.negative", args: []any{v}}
 	case err != nil:
 		return nil, formError{key: "org.errors.providers.not_a_token_count", args: []any{v}}
 	}
 	return &n, nil
-}
-
-func parseCostField(v string) int64 {
-	// Parse a dollar value per 1M tokens and convert to microcents per 1K tokens.
-	// e.g. "2.50" ($/1M) → 2500 microcents/1K  (since 1M = 1000×1K, and 1$ = 1_000_000 microcents)
-	f, err := strconv.ParseFloat(v, 64)
-	if err != nil {
-		return 0
-	}
-	return int64(f * 1_000)
 }
 
 // parseModelAPIFromForm reads the API type and base URL a model overrides its
@@ -1285,20 +1349,26 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	numbers, err := parseModelNumbersFromForm(r, p.Currency())
+	if err != nil {
+		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, nil, true, err.Error())
+		return
+	}
+
 	m := model.NewLLMModel(
 		p.ID(), org.ID(),
 		proxyName,
 		r.FormValue("real_model"),
 		r.FormValue("description"),
-		parseCostField(r.FormValue("prompt_cost")),
-		parseCostField(r.FormValue("completion_cost")),
+		numbers.promptCost,
+		numbers.completionCost,
 	)
-	m.SetCachedPromptCostPer1KTokens(parseCostField(r.FormValue("cached_prompt_cost")))
-	m.SetContextWindow(parseIntField(r.FormValue("context_window")))
-	m.SetOutputWindow(parseIntField(r.FormValue("output_window")))
-	m.SetActiveParams(parseActiveParamsField(r.FormValue("active_params")))
-	m.SetTokensPerSecLow(parseFloat64Field(r.FormValue("tokens_per_sec_low")))
-	m.SetTokensPerSecHigh(parseFloat64Field(r.FormValue("tokens_per_sec_high")))
+	m.SetCachedPromptCostPer1KTokens(numbers.cachedPromptCost)
+	m.SetContextWindow(numbers.contextWindow)
+	m.SetOutputWindow(numbers.outputWindow)
+	m.SetActiveParams(numbers.activeParams)
+	m.SetTokensPerSecLow(numbers.tokensPerSecLow)
+	m.SetTokensPerSecHigh(numbers.tokensPerSecHigh)
 	m.SetCapabilities(model.ModelCapabilities{
 		Tools:     r.FormValue("cap_tools") == "on",
 		Vision:    r.FormValue("cap_vision") == "on",
@@ -1469,6 +1539,12 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	numbers, err := parseModelNumbersFromForm(r, p.Currency())
+	if err != nil {
+		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, existing, false, err.Error())
+		return
+	}
+
 	updated := &updatedLLMModelAdapter{
 		id:                          existing.ID(),
 		providerID:                  existing.ProviderID(),
@@ -1478,14 +1554,14 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		description:                 r.FormValue("description"),
 		kind:                        kind,
 		enabled:                     r.FormValue("enabled") == "on",
-		promptCostPer1KTokens:       parseCostField(r.FormValue("prompt_cost")),
-		cachedPromptCostPer1KTokens: parseCostField(r.FormValue("cached_prompt_cost")),
-		completionCostPer1KTokens:   parseCostField(r.FormValue("completion_cost")),
-		contextWindow:               parseIntField(r.FormValue("context_window")),
-		outputWindow:                parseIntField(r.FormValue("output_window")),
-		activeParams:                parseActiveParamsField(r.FormValue("active_params")),
-		tokensPerSecLow:             parseFloat64Field(r.FormValue("tokens_per_sec_low")),
-		tokensPerSecHigh:            parseFloat64Field(r.FormValue("tokens_per_sec_high")),
+		promptCostPer1KTokens:       numbers.promptCost,
+		cachedPromptCostPer1KTokens: numbers.cachedPromptCost,
+		completionCostPer1KTokens:   numbers.completionCost,
+		contextWindow:               numbers.contextWindow,
+		outputWindow:                numbers.outputWindow,
+		activeParams:                numbers.activeParams,
+		tokensPerSecLow:             numbers.tokensPerSecLow,
+		tokensPerSecHigh:            numbers.tokensPerSecHigh,
 		capabilities: model.ModelCapabilities{
 			Tools:     r.FormValue("cap_tools") == "on",
 			Vision:    r.FormValue("cap_vision") == "on",

@@ -558,6 +558,19 @@ func TestParseSubscriptionPlanFromForm_TokenBudget(t *testing.T) {
 		})
 	}
 
+	// Out of range is said as such in both directions, not as a sign error.
+	for value, want := range map[string]string{
+		"99999999999999999999":  "dépasse le maximum supporté",
+		"-99999999999999999999": "dépasse le maximum supporté",
+		"-1":                    "doit être positif ou nul",
+	} {
+		t.Run("says why "+value, func(t *testing.T) {
+			if _, err := parse(value); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %v, want it to say %q", err, want)
+			}
+		})
+	}
+
 	// 0 is a strict zero cap, as for value_budget; only an empty field lifts it.
 	for value, want := range map[string]*int64{"": nil, " ": nil, "0": new(int64)} {
 		t.Run("accepts "+strconv.Quote(value), func(t *testing.T) {
