@@ -129,3 +129,25 @@ func TestModelCatalogPanelTellsTheOtherThroughputTaken(t *testing.T) {
 		t.Errorf("the panel does not tell that the min is cleared")
 	}
 }
+
+// A lone throughput saved before #336 shows under the label of the field it
+// is stored in: tokens_per_sec_low under the max, tokens_per_sec_high under
+// the min.
+func TestThroughputCheckMessageNamesTheLabelShown(t *testing.T) {
+	for name, tc := range map[string]struct {
+		low, high float64
+		want      string
+	}{
+		"stored low":  {low: 60, want: "affiché maintenant en Débit max (tok/s) : 60"},
+		"stored high": {high: 25.5, want: "affiché maintenant en Débit min (tok/s) : 25.5"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := &model.BaseLLMModel{}
+			m.SetTokensPerSecLow(tc.low)
+			m.SetTokensPerSecHigh(tc.high)
+			if got := throughputCheckMessage(context.Background(), m); !strings.Contains(got, tc.want) {
+				t.Errorf("message = %q, want %q in it", got, tc.want)
+			}
+		})
+	}
+}

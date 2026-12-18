@@ -690,3 +690,15 @@ func modelKind(m model.LLMModel, p model.Provider) model.ModelKind {
 func percentValue(ctx context.Context, share float64) string {
 	return i18n.T(ctx, "org.usage.performance.percent", common.FormatDecimal(ctx, share*100, 1))
 }
+
+// throughputCheckMessage asks the operator to check the lone throughput of a
+// model saved before the throughput fields changed meaning, under the label
+// it now shows under: a value stored in tokens_per_sec_low shows as the max
+// throughput.
+func throughputCheckMessage(ctx context.Context, m model.LLMModel) string {
+	label, v := i18n.T(ctx, "org.model.throughput_max"), m.TokensPerSecLow()
+	if v <= 0 {
+		label, v = i18n.T(ctx, "org.model.throughput_min"), m.TokensPerSecHigh()
+	}
+	return i18n.T(ctx, "org.model.throughput_check", label, strconv.FormatFloat(v, 'f', -1, 64))
+}

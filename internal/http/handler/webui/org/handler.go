@@ -61,6 +61,9 @@ type Handler struct {
 	// catalogOrigins keeps the catalog entry of each imported model, see
 	// SetCatalogOrigins; nil records and shows none.
 	catalogOrigins port.CatalogOriginStore
+	// throughputChecks keeps the models whose throughput the operator is
+	// asked to check, see SetThroughputChecks; nil shows none.
+	throughputChecks port.ThroughputCheckStore
 }
 
 // SetCatalog lets the provider pages import from the open model catalog.
@@ -72,6 +75,13 @@ func (h *Handler) SetCatalog(source *catalog.Source) {
 // entry, which following the catalog and the model form read.
 func (h *Handler) SetCatalogOrigins(origins port.CatalogOriginStore) {
 	h.catalogOrigins = origins
+}
+
+// SetThroughputChecks lets the model pages ask the operator to check the
+// throughput of the models saved with a single one before its meaning
+// changed, see port.ThroughputCheckStore.
+func (h *Handler) SetThroughputChecks(checks port.ThroughputCheckStore) {
+	h.throughputChecks = checks
 }
 
 // ServeHTTP implements http.Handler.

@@ -41,3 +41,7 @@ type (
 	TeamModelGrantRow = TeamModelGrant
 	TeamMiddlewareRow = TeamMiddleware
 )
+
+// MigrateThroughputCheck exposes the marking of the models with a single
+// throughput to the tests.
+var MigrateThroughputCheck = migrateThroughputCheck

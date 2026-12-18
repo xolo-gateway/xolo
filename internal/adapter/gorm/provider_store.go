@@ -174,9 +174,17 @@ func (s *Store) ListEnabledLLMModels(ctx context.Context, orgID model.OrgID) ([]
 	return result, nil
 }
 
-// SaveLLMModel implements port.ProviderStore.
+// SaveLLMModel implements port.ProviderStore. A throughput written now
+// follows the current meaning of the form's fields: changing one clears the
+// request to check them, see migrateThroughputCheck.
 func (s *Store) SaveLLMModel(ctx context.Context, m model.LLMModel) error {
 	return s.recorded(ctx, tracking("llm_model", string(m.ID())), func(ctx context.Context, db *gorm.DB) error {
+		if err := db.Model(&LLMModel{}).
+			Where("id = ? AND throughput_check <> 0", string(m.ID())).
+			Where("(tokens_per_sec_low <> ? OR tokens_per_sec_high <> ?)", m.TokensPerSecLow(), m.TokensPerSecHigh()).
+			Update("throughput_check", 0).Error; err != nil {
+			return errors.WithStack(err)
+		}
 		return errors.WithStack(db.Omit(llmModelOwnColumns...).Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "id"}},
 			UpdateAll: true,

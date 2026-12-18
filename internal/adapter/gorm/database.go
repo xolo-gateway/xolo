@@ -945,6 +945,15 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 			Migrate:  migrateTeamEnvelopes,
 			Rollback: rollbackTeamEnvelopes,
 		},
+		{
+			// Ask the operator to check the models saved with a single
+			// throughput, whose meaning changed with #336.
+			ID:      throughputCheckMigrationID,
+			Migrate: migrateThroughputCheck,
+			Rollback: func(tx *gorm.DB) error {
+				return errors.WithStack(tx.Migrator().DropColumn(&LLMModel{}, "throughput_check"))
+			},
+		},
 	}
 }
 

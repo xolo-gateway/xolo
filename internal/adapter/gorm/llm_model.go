@@ -41,13 +41,17 @@ type LLMModel struct {
 	// CatalogOrigin is the catalog entry the model was imported from, see
 	// model.CatalogOrigin. It has its own writer: saving the model omits it.
 	CatalogOrigin JSONColumn[model.CatalogOrigin] `gorm:"type:text"`
+	// ThroughputCheck asks the operator to check the model's throughput, see
+	// migrateThroughputCheck. It has its own writer: saving the model omits
+	// it, and clears it when the throughputs change.
+	ThroughputCheck int `gorm:"not null;default:0"`
 }
 
 // llmModelOwnColumns are the columns of an LLM model the store writes apart
 // from its configuration, which CreateLLMModel and SaveLLMModel leave as they
 // are, and which the reads of the configuration leave out: the model routes
 // never need them.
-var llmModelOwnColumns = []string{"CatalogOrigin"}
+var llmModelOwnColumns = []string{"CatalogOrigin", "ThroughputCheck"}
 
 type wrappedLLMModel struct {
 	m *LLMModel

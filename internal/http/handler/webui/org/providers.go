@@ -505,11 +505,12 @@ func (h *Handler) getModelsPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	vmodel := component.ModelsPageVModel{
-		CatalogEnabled: h.catalog != nil,
-		Org:            org,
-		Provider:       p,
-		Models:         filtered,
-		Success:        r.URL.Query().Get("success"),
+		CatalogEnabled:   h.catalog != nil,
+		Org:              org,
+		Provider:         p,
+		Models:           filtered,
+		ThroughputChecks: h.throughputCheckSet(ctx, org.ID()),
+		Success:          r.URL.Query().Get("success"),
 		AppLayoutVModel: common.AppLayoutVModel{
 			User:         user,
 			SelectedItem: "org-" + orgSlug + "-providers",
@@ -1372,6 +1373,7 @@ func (h *Handler) getEditModelPage(w http.ResponseWriter, r *http.Request) {
 		vmodel.Notice = i18n.T(ctx, "org.model.catalog.detached")
 	}
 	h.withModelCatalogOrigin(ctx, &vmodel)
+	h.withThroughputCheck(ctx, &vmodel)
 
 	templ.Handler(component.ModelForm(vmodel)).ServeHTTP(w, r)
 }
@@ -1499,6 +1501,8 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
+	// The operator saw the throughputs in their current meaning.
+	h.clearThroughputCheck(ctx, existing.ID())
 
 	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/providers/"+providerID+"/models?success=updated", http.StatusSeeOther)
 }
@@ -1527,6 +1531,7 @@ func (h *Handler) renderModelFormError(w http.ResponseWriter, r *http.Request, c
 		},
 	}
 	h.withModelCatalogOrigin(ctx, &vmodel)
+	h.withThroughputCheck(ctx, &vmodel)
 	w.WriteHeader(http.StatusUnprocessableEntity)
 	templ.Handler(component.ModelForm(vmodel)).ServeHTTP(w, r)
 }
