@@ -514,6 +514,8 @@ Seuls ces quatre champs sont retirés. L'en-tête `anthropic-beta` d'une requêt
 | **Débit min**          | Vitesse de génération la plus basse, en tokens/s : elle donne le haut de la fourchette d'énergie. 0 : la moitié du débit max, ou, si les deux sont à 0, la moitié du débit nominal estimé d'après la taille du modèle |
 | **Débit max**          | Vitesse de génération la plus élevée, en tokens/s : elle donne le bas de la fourchette d'énergie. 0 : le double du débit min, ou, si les deux sont à 0, le débit nominal estimé |
 
+Jusqu'à Xolo v0.108.0, le formulaire enregistrait le débit min à la place du débit max, et inversement. Quand les deux débits sont renseignés, Xolo les remet dans l'ordre à la lecture : rien à faire. Un débit saisi seul, en revanche, s'affiche désormais sous l'autre libellé, et rien ne permet de savoir quelle borne était voulue. La mise à jour marque donc une fois les modèles enregistrés avec un seul débit. La liste des modèles les signale par le badge **Débit à vérifier**, et leur formulaire indique sous quel libellé ce débit apparaît maintenant. Vérifiez-le, corrigez-le si besoin, puis enregistrez le modèle : la marque disparaît. Elle disparaît aussi quand un import de bundle ou le suivi du catalogue modifie les débits du modèle.
+
 #### Accès à l'API
 
 | Champ           | Description                                                                         |

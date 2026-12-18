@@ -348,7 +348,9 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 	if _, err := getCatalogFollowerFromConfig(ctx, conf); err != nil {
 		return nil, errors.Wrap(err, "could not start following the model catalog")
 	}
-	catalogOrigins, err := getGormStoreFromConfig(ctx, conf)
+	// The catalog origins and the throughput checks are columns of the
+	// models the store writes apart from their configuration.
+	modelStates, err := getGormStoreFromConfig(ctx, conf)
 	if err != nil {
 		return nil, errors.Wrap(err, "could not create model catalog origin store")
 	}
@@ -360,7 +362,7 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		return nil, errors.Wrap(err, "could not create budget transactions")
 	}
 
-	webuiHandler := webui.NewHandler(taskRunner, userStore, orgStore, roleStore, providerStore, virtualModelStore, middlewareStore, personalVMStore, usageStore, inviteStore, invitationService, applicationStore, quotaStore, quotaService, exchangeRateService, secretStore, conf.SecretKey, pluginManager, subscriptionState, fairShareService, eventStore, alertStore, alertIncidentStore, eventSettingsStore, conf.Events.MaxPerOrg, conf.Events.DefaultPerOrg).WithTeams(teamStore).WithCatalog(catalogSource, catalogOrigins).WithProviderHealth(providerHealth).
+	webuiHandler := webui.NewHandler(taskRunner, userStore, orgStore, roleStore, providerStore, virtualModelStore, middlewareStore, personalVMStore, usageStore, inviteStore, invitationService, applicationStore, quotaStore, quotaService, exchangeRateService, secretStore, conf.SecretKey, pluginManager, subscriptionState, fairShareService, eventStore, alertStore, alertIncidentStore, eventSettingsStore, conf.Events.MaxPerOrg, conf.Events.DefaultPerOrg).WithTeams(teamStore).WithCatalog(catalogSource, modelStates).WithThroughputChecks(modelStates).WithProviderHealth(providerHealth).
 		WithOwnership(gormStore.OwnershipPolicy()).
 		WithBudgetTransactions(budgetTransactions).
 		WithPlatformHealth(admin.HealthSources{

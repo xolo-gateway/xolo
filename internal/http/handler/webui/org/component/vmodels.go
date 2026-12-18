@@ -82,7 +82,10 @@ type ModelsPageVModel struct {
 	Org            model.Organization
 	Provider       model.Provider
 	Models         []model.LLMModel
-	Success        string
+	// ThroughputChecks are the models whose throughput the operator is asked
+	// to check, see port.ThroughputCheckStore.
+	ThroughputChecks map[model.LLMModelID]bool
+	Success          string
 }
 
 // ModelImportVModel is the page listing the models a provider serves, to
@@ -137,6 +140,9 @@ type ModelFormVModel struct {
 	CatalogOrigin      *model.CatalogOrigin
 	CatalogDivergences []service.CatalogDivergence
 	CatalogEstimated   map[string]bool
+	// ThroughputCheck asks the operator to check the model's throughput,
+	// saved alone before its meaning changed: see port.ThroughputCheckStore.
+	ThroughputCheck bool
 }
 
 type QuotaPageVModel struct {

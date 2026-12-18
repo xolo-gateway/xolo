@@ -92,6 +92,13 @@ func (h *Handler) WithCatalog(source *catalog.Source, origins port.CatalogOrigin
 	return h
 }
 
+// WithThroughputChecks shows the models whose throughput the operator is
+// asked to check, see port.ThroughputCheckStore.
+func (h *Handler) WithThroughputChecks(checks port.ThroughputCheckStore) *Handler {
+	h.orgHandler.SetThroughputChecks(checks)
+	return h
+}
+
 // ServeHTTP implements http.Handler.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mux.ServeHTTP(w, r)

@@ -52,6 +52,9 @@ templ ModelForm(vmodel ModelFormVModel) {
 					{ vmodel.Notice }
 				}
 			}
+			if vmodel.ThroughputCheck && vmodel.Model != nil && !readonly {
+				@common.InfoBanner(common.ToneWarning, throughputCheckMessage(ctx, vmodel.Model))
+			}
 			if vmodel.CatalogOrigin != nil && vmodel.Model != nil {
 				@modelCatalogPanel(vmodel, readonly)
 			}
