@@ -133,10 +133,11 @@ func (c PlanConstraint) PerModel() bool {
 }
 
 // ZeroCapped reports whether the constraint refuses every request in every
-// window: one of its budgets is zero, and the enforcer refuses once the usage
-// reaches it. Such a constraint never frees up, whatever its window says. A
-// per-model constraint not resolved for one model (see ForModel) is zero
-// capped only if every model with a budget of its own is too.
+// window: one of its own budgets is zero, and the enforcer refuses once the
+// usage reaches it. Such a constraint never frees up, whatever its window
+// says. A per-model constraint not resolved for one model (see ForModel) must
+// also have every per-model budget at zero: a model with a budget of its own
+// above zero still frees up.
 func (c PlanConstraint) ZeroCapped() bool {
 	capped := func(tokens, value *int64) bool {
 		return (tokens != nil && *tokens <= 0) || (value != nil && *value <= 0)

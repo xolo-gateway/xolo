@@ -1307,6 +1307,7 @@
   "org.errors.models.not_a_whole_number": "invalid value %q: expected a whole number (e.g. 128000)",
   "org.errors.models.negative": "invalid value %q: the value must be zero or positive",
   "org.errors.models.too_large": "invalid value %q: the value exceeds the supported maximum",
+  "org.errors.models.too_small": "invalid value %q: the value is below the smallest supported unit",
   "org.errors.providers.token_limit_interval": "Token limit: the interval must be a strictly positive integer.",
   "org.errors.providers.token_limit_max": "Token limit: the number of tokens must be >= 1.",
   "org.errors.quotas.not_a_number": "invalid value %q: expected a number (e.g. 10.50)",

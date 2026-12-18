@@ -600,6 +600,11 @@ func parseModelNumbersFromForm(r *http.Request, currency string) (modelNumbers, 
 			if f*unit >= float64(math.MaxInt64) {
 				return formError{key: "org.errors.models.too_large", args: []any{strings.TrimSpace(v)}}
 			}
+			// The storage unit truncates: a positive value below it would be
+			// saved as 0, a free model for a cost.
+			if f > 0 && f*unit < 1 {
+				return formError{key: "org.errors.models.too_small", args: []any{strings.TrimSpace(v)}}
+			}
 			*dst = int64(f * unit)
 			return nil
 		}
@@ -638,10 +643,28 @@ func parseModelNumber(v string) (float64, error) {
 	// Out of range in either direction, like the whole numbers.
 	case math.IsInf(f, 0):
 		return 0, formError{key: "org.errors.models.too_large", args: []any{v}}
+	// Too close to zero to be told from it: ParseFloat gives 0 without an
+	// error, and saving it would drop what was typed.
+	case f == 0 && !typedZero(v):
+		return 0, formError{key: "org.errors.models.too_small", args: []any{v}}
 	case f < 0:
 		return 0, formError{key: "org.errors.models.negative", args: []any{v}}
 	}
 	return f, nil
+}
+
+// typedZero reports whether v, a number ParseFloat reads, is written as zero:
+// its mantissa has no digit other than 0, in decimal or hexadecimal.
+func typedZero(v string) bool {
+	m := strings.TrimLeft(v, "+-")
+	exponent := "eE"
+	if len(m) > 1 && m[0] == '0' && (m[1] == 'x' || m[1] == 'X') {
+		m, exponent = m[2:], "pP"
+	}
+	if i := strings.IndexAny(m, exponent); i >= 0 {
+		m = m[:i]
+	}
+	return strings.Trim(m, "0._") == ""
 }
 
 // parseModelWholeNumber reads a whole number of the model form, a number of

@@ -15,11 +15,11 @@ import (
 var invalidModelNumbers = map[string][]string{
 	"context_window":      {"abc", "-1", "1.5", "1e6", "99999999999999999999"},
 	"output_window":       {"abc", "-1"},
-	"prompt_cost":         {"abc", "-1", "NaN", "Inf", "1e400", "1e16"},
+	"prompt_cost":         {"abc", "-1", "NaN", "Inf", "1e400", "1e16", "1e-400", "-1e-400", "0x1p-2000", "0.0001"},
 	"cached_prompt_cost":  {"abc", "-0.5"},
 	"completion_cost":     {"abc", "9223372036854775"},
-	"active_params":       {"abc", "-7", "1e10"},
-	"tokens_per_sec_low":  {"abc", "-1", "Inf"},
+	"active_params":       {"abc", "-7", "1e10", "1e-10"},
+	"tokens_per_sec_low":  {"abc", "-1", "Inf", "1e-400"},
 	"tokens_per_sec_high": {"abc", "-1"},
 }
 
@@ -66,7 +66,7 @@ func TestCreateModel_ReadsTheNumbers(t *testing.T) {
 		"context_window":      {" 128000 "},
 		"output_window":       {""},
 		"prompt_cost":         {"2.50"},
-		"cached_prompt_cost":  {"0"},
+		"cached_prompt_cost":  {"0.0e-400"},
 		"completion_cost":     {"1e1"},
 		"active_params":       {"7"},
 		"tokens_per_sec_low":  {"30.5"},
@@ -101,6 +101,10 @@ func TestModelNumbers_SayWhyAValueIsRefused(t *testing.T) {
 		{"prompt_cost", "-1e400", "dépasse le maximum supporté"},
 		{"prompt_cost", "-1", "doit être positive ou nulle"},
 		{"prompt_cost", "abc", "nombre attendu"},
+		// Below the storage unit or too close to zero, it would be saved as 0.
+		{"prompt_cost", "0.0001", "inférieure à la plus petite unité supportée"},
+		{"prompt_cost", "1e-400", "inférieure à la plus petite unité supportée"},
+		{"tokens_per_sec_low", "1e-400", "inférieure à la plus petite unité supportée"},
 	} {
 		t.Run(tc.field+"="+tc.value, func(t *testing.T) {
 			rr, _ := postCreateModel(t, url.Values{"proxy_name": {"qwen"}, "real_model": {"qwen3.8-max"}, tc.field: {tc.value}})
