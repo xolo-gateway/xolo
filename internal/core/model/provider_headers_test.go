@@ -57,3 +57,20 @@ func TestMergeImportedHeaders_KeepsTheSessionHeaderABundleLacks(t *testing.T) {
 		t.Errorf("session header = %q, want the bundle's", merged.SessionHeader)
 	}
 }
+
+// Only the values of the headers named like a credential are secrets.
+func TestProviderRequestHeaders_CredentialValues(t *testing.T) {
+	var none *ProviderRequestHeaders
+	if got := none.CredentialValues(); got != nil {
+		t.Errorf("no headers: got %v", got)
+	}
+
+	h := &ProviderRequestHeaders{Headers: map[string]string{
+		"Api-Key":    "gw-secret",
+		"User-Agent": "xolo/1.0",
+		"X-Token":    "",
+	}}
+	if got := h.CredentialValues(); len(got) != 1 || got[0] != "gw-secret" {
+		t.Errorf("got %v, want only the value of Api-Key", got)
+	}
+}

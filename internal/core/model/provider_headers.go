@@ -34,6 +34,21 @@ var reservedProviderHeaders = []string{
 	"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip",
 }
 
+// CredentialValues are the values of the headers whose name likely carries a
+// credential (see credentialHeader), for an error quoting them to mask them.
+func (h *ProviderRequestHeaders) CredentialValues() []string {
+	if h == nil {
+		return nil
+	}
+	var values []string
+	for name, value := range h.Headers {
+		if value != "" && credentialHeader(name) {
+			values = append(values, value)
+		}
+	}
+	return values
+}
+
 // Empty reports whether h configures nothing.
 func (h *ProviderRequestHeaders) Empty() bool {
 	return h == nil || (len(h.Headers) == 0 && h.SessionHeader == "")

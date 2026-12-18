@@ -110,13 +110,14 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 	}
 
 	host := displayHost(baseURL)
+	secrets := providerSecrets(apiKey, headers)
 	models, err := listProviderModels(ctx, name, opts)
 	if err != nil {
 		// The error may quote the key, as on the page.
 		slog.WarnContext(ctx, "provider connection test failed",
 			slog.String("type", providerType), slog.Int("status", int(status.Load())),
-			slog.String("error", upstreamErrorMessage(ctx, err, apiKey)))
-		return failedProbe(ctx, host, int(status.Load()), err, apiKey)
+			slog.String("error", upstreamErrorMessage(ctx, err, secrets)))
+		return failedProbe(ctx, host, int(status.Load()), err, secrets)
 	}
 
 	// A list proves nothing about the key by itself: some servers give it to
@@ -124,9 +125,9 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 	check, keyStatus := keyUnknown, 0
 	if common != nil && apiKey != "" {
 		if name == openrouter.Name {
-			check, keyStatus = checkOpenRouterKey(ctx, common)
+			check, keyStatus = checkOpenRouterKey(ctx, common, secrets)
 		} else {
-			check = checkKeyIsRequired(ctx, name, opts, common, &status, apiKey)
+			check = checkKeyIsRequired(ctx, name, opts, common, &status, secrets)
 		}
 	}
 
@@ -152,11 +153,11 @@ func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey s
 // checkKeyIsRequired lists the models again with an invalid key, after the
 // provider listed them with its own: a refusal shows that the provider checks
 // the keys, so that it accepted the first one. It replaces the key of common,
-// the options embedded in opts, and masks apiKey in what it logs.
+// the options embedded in opts, and masks secrets in what it logs.
 //
 // Only a refusal that names the key counts: a 403 may as well come from a
 // firewall or a throttle that the first request triggered.
-func checkKeyIsRequired(ctx context.Context, name provider.Name, opts any, common *provider.CommonOptions, status *atomic.Int32, apiKey string) keyCheck {
+func checkKeyIsRequired(ctx context.Context, name provider.Name, opts any, common *provider.CommonOptions, status *atomic.Int32, secrets []string) keyCheck {
 	common.APIKey = invalidProbeKey
 	status.Store(0)
 	_, err := listProviderModels(ctx, name, opts)
@@ -168,17 +169,17 @@ func checkKeyIsRequired(ctx context.Context, name provider.Name, opts any, commo
 	default:
 		slog.WarnContext(ctx, "could not check that the provider requires a key",
 			slog.String("type", string(name)), slog.Int("status", int(status.Load())),
-			slog.String("error", upstreamErrorMessage(ctx, err, apiKey)))
+			slog.String("error", upstreamErrorMessage(ctx, err, secrets)))
 		return keyUnknown
 	}
 }
 
 // failedProbe words a model list that failed. status is the last one the
-// provider answered, 0 when it never did.
-func failedProbe(ctx context.Context, host string, status int, err error, apiKey string) component.ProviderTestResult {
+// provider answered, 0 when it never did. secrets are masked in the detail.
+func failedProbe(ctx context.Context, host string, status int, err error, secrets []string) component.ProviderTestResult {
 	result := component.ProviderTestResult{
 		Outcome: component.ProviderTestFailed,
-		Detail:  truncateRunes(upstreamErrorMessage(ctx, err, apiKey), maxProbeDetail),
+		Detail:  truncateRunes(upstreamErrorMessage(ctx, err, secrets), maxProbeDetail),
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
@@ -218,21 +219,22 @@ func isKeyRefusal(status int, err error) bool {
 
 // checkOpenRouterKey asks OpenRouter about the key itself (GET /key), as it
 // lists its models to anyone. It also returns the status of the answer, 0
-// without one. Only its JSON answer accepts the key: a base URL that leads to
-// another server may answer 200 as well. Its label and usage are always
-// there, so an answer without them is not one.
-func checkOpenRouterKey(ctx context.Context, common *provider.CommonOptions) (keyCheck, int) {
+// without one, and masks secrets in what it logs. Only its JSON answer
+// accepts the key: a base URL that leads to another server may answer 200 as
+// well. Its label and usage are always there, so an answer without them is
+// not one.
+func checkOpenRouterKey(ctx context.Context, common *provider.CommonOptions, secrets []string) (keyCheck, int) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(common.BaseURL, "/")+"/key", nil)
 	if err != nil {
 		slog.WarnContext(ctx, "could not check the OpenRouter key",
-			slog.String("error", upstreamErrorMessage(ctx, err, common.APIKey)))
+			slog.String("error", upstreamErrorMessage(ctx, err, secrets)))
 		return keyUnknown, 0
 	}
 	req.Header.Set("Authorization", "Bearer "+common.APIKey)
 	res, err := common.HTTPClient(http.DefaultClient).Do(req)
 	if err != nil {
 		slog.WarnContext(ctx, "could not check the OpenRouter key",
-			slog.String("error", upstreamErrorMessage(ctx, err, common.APIKey)))
+			slog.String("error", upstreamErrorMessage(ctx, err, secrets)))
 		return keyUnknown, 0
 	}
 	defer res.Body.Close()
@@ -281,10 +283,14 @@ type roundTripperFunc func(*http.Request) (*http.Response, error)
 func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 // displayHost is the scheme and host of a base URL, without the credentials
-// it may hold.
+// it may hold. The web form does not check the URL: one it cannot read, such
+// as user:secret@proxy.local/v1 without a scheme, is shown from its last @.
 func displayHost(baseURL string) string {
 	u, err := url.Parse(baseURL)
 	if err != nil || u.Host == "" {
+		if i := strings.LastIndex(baseURL, "@"); i >= 0 {
+			return baseURL[i+1:]
+		}
 		return baseURL
 	}
 	return u.Scheme + "://" + u.Host

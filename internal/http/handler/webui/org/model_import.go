@@ -141,9 +141,10 @@ func (h *Handler) loadProviderCatalog(ctx context.Context, org model.Organizatio
 	discovered, err := discoverProviderModels(ctx, p.Type(), p.BaseURL(), apiKey, p.RequestHeaders())
 	if err != nil {
 		// The error may quote the key, as on the page.
+		msg := upstreamErrorMessage(ctx, err, providerSecrets(apiKey, p.RequestHeaders()))
 		slog.WarnContext(ctx, "could not list provider models",
-			slog.String("provider", string(p.ID())), slog.String("error", upstreamErrorMessage(ctx, err, apiKey)))
-		return nil, i18n.T(ctx, "org.errors.model_import.discovery_failed", upstreamErrorMessage(ctx, err, apiKey)), nil
+			slog.String("provider", string(p.ID())), slog.String("error", msg))
+		return nil, i18n.T(ctx, "org.errors.model_import.discovery_failed", msg), nil
 	}
 
 	existing, err := h.providerStore.ListLLMModels(ctx, org.ID())
@@ -162,14 +163,26 @@ func (h *Handler) loadProviderCatalog(ctx context.Context, org model.Organizatio
 	return catalog, "", nil
 }
 
-// upstreamErrorMessage words an error of the provider for the page: it helps
-// fix a wrong URL or key. It never shows the key, should an upstream echo it.
-func upstreamErrorMessage(ctx context.Context, err error, apiKey string) string {
+// upstreamErrorMessage words an error of the provider for the page and the
+// logs: it helps fix a wrong URL or key. It never shows one of the secrets,
+// should an upstream echo it.
+func upstreamErrorMessage(ctx context.Context, err error, secrets []string) string {
 	msg := err.Error()
-	if apiKey != "" {
-		msg = strings.ReplaceAll(msg, apiKey, i18n.T(ctx, "org.errors.model_import.key_masked"))
+	// The longest first, so that a secret holding another is masked whole.
+	secrets = slices.Clone(secrets)
+	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
+	for _, secret := range secrets {
+		if secret != "" {
+			msg = strings.ReplaceAll(msg, secret, i18n.T(ctx, "org.errors.model_import.key_masked"))
+		}
 	}
 	return msg
+}
+
+// providerSecrets are what an error of the provider must not show: its API
+// key, and the values of its headers that likely carry a credential.
+func providerSecrets(apiKey string, headers *model.ProviderRequestHeaders) []string {
+	return append([]string{apiKey}, headers.CredentialValues()...)
 }
 
 // orgModelNames are the names a new model of the organization cannot take.

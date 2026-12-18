@@ -243,7 +243,8 @@ templ ProviderForm(vmodel ProviderFormVModel) {
 									"hx-params": "none",
 									// <body> carries the boost defaults, which do not suit a
 									// fragment.
-									"hx-select": "unset",
+									"hx-select":     "unset",
+									"hx-select-oob": "unset",
 								},
 							}) {
 								{ i18n.T(ctx, "org.provider.test_connection") }

@@ -3,9 +3,11 @@ package org
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -210,6 +212,53 @@ func TestTestProviderConnection_LogsNoKey(t *testing.T) {
 	}
 }
 
+// A credential carried by a configured header is masked like the key, on the
+// page and in the logs; a plain header value is left as is.
+func TestTestProviderConnection_MasksTheCredentialHeaders(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"error":"bad ` + r.Header.Get("Api-Key") + ` from ` + r.Header.Get("X-Team") + `"}`))
+	}))
+	defer server.Close()
+	headers := &model.ProviderRequestHeaders{Headers: map[string]string{"Api-Key": "gw-secret", "X-Team": "blue"}}
+	got := testProviderConnection(context.Background(), "openai", server.URL, "sk-test", headers)
+
+	if strings.Contains(got.Detail, "gw-secret") || strings.Contains(logs.String(), "gw-secret") {
+		t.Errorf("the header's credential is shown: detail %q, logs %s", got.Detail, logs.String())
+	}
+	if !strings.Contains(got.Detail, "from blue") {
+		t.Errorf("a plain header value should stay: %q", got.Detail)
+	}
+}
+
+// A secret that holds another is masked whole.
+func TestUpstreamErrorMessage_MasksTheLongestSecretFirst(t *testing.T) {
+	got := upstreamErrorMessage(context.Background(), errors.New("echo sk-abc-123"), []string{"sk-abc", "sk-abc-123", ""})
+	if strings.Contains(got, "123") || strings.Contains(got, "sk-") {
+		t.Errorf("got %q", got)
+	}
+}
+
+// The host shown never carries the credentials of the base URL, even one the
+// form let through without a scheme.
+func TestDisplayHost_DropsTheCredentials(t *testing.T) {
+	for baseURL, want := range map[string]string{
+		"https://user:secret@proxy.local/v1": "https://proxy.local",
+		"user:secret@proxy.local/v1":         "proxy.local/v1",
+		"http://[::1]:namedport/v1":          "http://[::1]:namedport/v1",
+		"proxy.local/v1":                     "proxy.local/v1",
+	} {
+		if got := displayHost(baseURL); got != want {
+			t.Errorf("displayHost(%q) = %q, want %q", baseURL, got, want)
+		}
+	}
+}
+
 func TestTestProviderConnection_UnknownType(t *testing.T) {
 	if got := testProviderConnection(context.Background(), "nope", "http://127.0.0.1:9", "k", nil); got.Outcome != component.ProviderTestFailed {
 		t.Errorf("got %+v, want a failure", got)
@@ -296,6 +345,12 @@ func TestEditProviderPage_PostsTheConnectionTest(t *testing.T) {
 	}
 	if strings.Contains(body, `href="http://xolo.test`+path+`"`) {
 		t.Error("the test button must not be a link")
+	}
+	// The boost defaults of <body> would select parts of the page in the
+	// fragment.
+	button := regexp.MustCompile(`<button[^>]*hx-post="[^"]*/test"[^>]*>`).FindString(body)
+	if !strings.Contains(button, `hx-select="unset"`) || !strings.Contains(button, `hx-select-oob="unset"`) {
+		t.Errorf("the test button must unset the selections of <body>: %s", button)
 	}
 	if !strings.Contains(body, `id="provider-test-result"`) {
 		t.Error("the page has nowhere to show the result")
