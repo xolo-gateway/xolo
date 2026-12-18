@@ -606,3 +606,22 @@ func TestAcceptCatalogValue_ClearsTheOtherThroughputTheCatalogDoesNotGive(t *tes
 		t.Fatalf("throughputs = max %v / min %v, want 20 / 0", max, min)
 	}
 }
+
+// Only a throughput carries the note of another value taken: taking the
+// catalog's input price, equal to the model's cached price, makes the cached
+// price read as none, without writing it.
+func TestCatalogDivergences_NotesNoOtherValueForAPrice(t *testing.T) {
+	store, origins, p, id := importedFromCatalog(t, followRelease("v1", 1, 6, 128_000), "USD", nil)
+	edited := model.BundleModelOf(store.models[id])
+	edited.Prices = model.ModelPrices{Input: 2, CachedInput: 1, Output: 6}
+	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
+	divergences := CatalogDivergences(store.models[id], origins.origins[id])
+	if len(divergences) == 0 {
+		t.Fatal("want the input price diverging")
+	}
+	for _, d := range divergences {
+		if d.Also != "" || d.AlsoCatalog != "" {
+			t.Errorf("divergence %+v notes another value taken", d)
+		}
+	}
+}

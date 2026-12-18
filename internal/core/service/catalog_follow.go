@@ -251,10 +251,10 @@ type CatalogDivergence struct {
 	Field   string
 	Current string
 	Catalog string
-	// Also names the other value that taking this one writes too, empty when
-	// there is none: a throughput that would cross the other one takes the
-	// catalog's pair. AlsoCatalog is the value written, "0" when the catalog
-	// gives none.
+	// Also names the other throughput that taking this one writes too, empty
+	// when there is none: a throughput that would cross the other one takes
+	// the catalog's pair. AlsoCatalog is the value written, "0" when the
+	// catalog gives none.
 	Also        string
 	AlsoCatalog string
 }
@@ -269,16 +269,29 @@ func CatalogDivergences(m model.LLMModel, origin model.CatalogOrigin) []CatalogD
 			continue
 		}
 		d := CatalogDivergence{Field: v.name, Current: displayValue(v.get(current)), Catalog: displayValue(v.get(origin.Applied))}
-		taken := current
-		v.set(&taken, origin.Applied)
-		for _, w := range catalogValues {
-			if w.name != v.name && !w.same(taken, current) {
-				d.Also, d.AlsoCatalog = w.name, displayValue(w.get(taken))
-			}
-		}
+		d.Also, d.AlsoCatalog = otherThroughputTaken(v, current, origin.Applied)
 		divergences = append(divergences, d)
 	}
 	return divergences
+}
+
+// otherThroughputTaken is the other throughput, and its value, that taking
+// the catalog's value v from applied writes to current too; empty when v is
+// no throughput or writes it alone. Only the throughputs are compared: the
+// getter of another value can read differently without being written, as a
+// cached price equal to the input price reads as none.
+func otherThroughputTaken(v catalogValue, current, applied model.ProviderBundleModel) (string, string) {
+	if v.group != BundleFieldThroughput {
+		return "", ""
+	}
+	taken := current
+	v.set(&taken, applied)
+	for _, w := range catalogValues {
+		if w.group == BundleFieldThroughput && w.name != v.name && !w.same(taken, current) {
+			return w.name, displayValue(w.get(taken))
+		}
+	}
+	return "", ""
 }
 
 // CatalogEstimated reports whether the model form field formField of m holds
