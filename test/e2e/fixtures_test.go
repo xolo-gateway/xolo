@@ -291,7 +291,7 @@ func createAnthropicProvider(db *gorm.DB, providerURL string) error {
 			Enabled:               1,
 			PromptCostPer1KTokens: 100, CachedPromptCostPer1KTokens: 10, CompletionCostPer1KTokens: 500,
 			ContextWindow: 200_000, OutputWindow: 8_192, ActiveParams: 8_000_000_000,
-			TokensPerSecLow: 50, TokensPerSecHigh: 100,
+			TokensPerSecLow: 100, TokensPerSecHigh: 50,
 		},
 		{
 			ID: modelClaudeDirectID, CreatedAt: now, UpdatedAt: now,
@@ -301,7 +301,7 @@ func createAnthropicProvider(db *gorm.DB, providerURL string) error {
 			Enabled:               1,
 			PromptCostPer1KTokens: 100, CompletionCostPer1KTokens: 500,
 			ContextWindow: 200_000, OutputWindow: 8_192, ActiveParams: 8_000_000_000,
-			TokensPerSecLow: 50, TokensPerSecHigh: 100,
+			TokensPerSecLow: 100, TokensPerSecHigh: 50,
 		},
 		{
 			ID: "mdl-" + realModelBadMiddlewareClaude, CreatedAt: now, UpdatedAt: now,
@@ -311,7 +311,7 @@ func createAnthropicProvider(db *gorm.DB, providerURL string) error {
 			Enabled:               1,
 			PromptCostPer1KTokens: 100, CompletionCostPer1KTokens: 500,
 			ContextWindow: 200_000, OutputWindow: 8_192, ActiveParams: 8_000_000_000,
-			TokensPerSecLow: 50, TokensPerSecHigh: 100,
+			TokensPerSecLow: 100, TokensPerSecHigh: 50,
 		},
 	}
 	for _, m := range models {
@@ -372,7 +372,7 @@ func createModels(db *gorm.DB) error {
 			Enabled:               1,
 			PromptCostPer1KTokens: 100, CompletionCostPer1KTokens: 200,
 			ContextWindow: 32_000, OutputWindow: 4_096, ActiveParams: 8_000_000_000,
-			TokensPerSecLow: 50, TokensPerSecHigh: 100,
+			TokensPerSecLow: 100, TokensPerSecHigh: 50,
 		}
 		if err := db.Create(m).Error; err != nil {
 			return fmt.Errorf("create model %s: %w", name, err)
