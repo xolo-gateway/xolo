@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"log/slog"
+	"net/http"
 
+	"github.com/bornholm/go-x/slogx"
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
@@ -65,6 +68,23 @@ func (h *Handler) resolveCallerScope(ctx context.Context) (callerScope, error) {
 		return callerScope{}, err
 	}
 	return callerScope{memberships: memberships}, nil
+}
+
+// scopeErrorStatus classifies an error of resolveCallerScope for every
+// handler alike: a request with no caller is unauthorized, any other error is
+// logged and internal.
+func scopeErrorStatus(ctx context.Context, err error) (int, string) {
+	if errors.Is(err, errNoCaller) {
+		return http.StatusUnauthorized, "unauthorized"
+	}
+	slog.ErrorContext(ctx, "could not resolve the caller's organizations", slogx.Error(err))
+	return http.StatusInternalServerError, "internal server error"
+}
+
+// writeScopeError answers an error of resolveCallerScope.
+func writeScopeError(ctx context.Context, w http.ResponseWriter, err error) {
+	status, msg := scopeErrorStatus(ctx, err)
+	writeError(w, status, msg)
 }
 
 // userMemberships returns the active memberships of the user in active

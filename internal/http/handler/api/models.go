@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -9,7 +10,6 @@ import (
 	"time"
 
 	"github.com/bornholm/go-x/slogx"
-	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/catalog"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
@@ -200,13 +200,8 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 	// callerScope). A token bound to a team only sees the names qualified
 	// with that team.
 	scope, err := h.resolveCallerScope(ctx)
-	if errors.Is(err, errNoCaller) {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return
-	}
 	if err != nil {
-		slog.ErrorContext(ctx, "could not resolve the caller's organizations", slogx.Error(err))
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeScopeError(ctx, w, err)
 		return
 	}
 	bound := scope.team
@@ -241,16 +236,16 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 		orgID := org.ID()
 		perms, err := httpCtx.ResolvePermissions(ctx, orgID)
 		if err != nil {
-			slog.WarnContext(ctx, "could not resolve permissions", slogx.Error(err), slog.String("orgID", string(orgID)))
-			continue
+			modelsListingError(ctx, w, "could not resolve permissions", err, orgID)
+			return
 		}
 		if perms.IsOwner() || perms.Has(rbac.PermPersonalVMCreate) {
 			canUsePersonalVM = true
 		}
 		models, err := h.providerStore.ListEnabledLLMModels(ctx, orgID)
 		if err != nil {
-			slog.WarnContext(ctx, "could not list enabled models", slogx.Error(err), slog.String("orgID", string(orgID)))
-			continue
+			modelsListingError(ctx, w, "could not list enabled models", err, orgID)
+			return
 		}
 		var currencies map[model.ProviderID]string
 		if len(models) > 0 {
@@ -267,20 +262,20 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 		}
 		virtualModels, err := h.virtualModelStore.ListVirtualModels(ctx, orgID)
 		if err != nil {
-			slog.WarnContext(ctx, "could not list virtual models", slogx.Error(err), slog.String("orgID", string(orgID)))
-		} else {
-			for _, vm := range virtualModels {
-				names := service.ListedModelNames(perms, bound, org.Slug(), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual)
-				if len(names) == 0 {
-					continue
-				}
-				card := cards.OrgModelCard(vm)
-				for _, name := range names {
-					model := h.virtualModelToOpenRouterModel(org.Slug(), vm, card)
-					model.ID = name
-					if filterModel(model, filterParams, filterModalities) {
-						data = append(data, model)
-					}
+			modelsListingError(ctx, w, "could not list virtual models", err, orgID)
+			return
+		}
+		for _, vm := range virtualModels {
+			names := service.ListedModelNames(perms, bound, org.Slug(), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual)
+			if len(names) == 0 {
+				continue
+			}
+			card := cards.OrgModelCard(vm)
+			for _, name := range names {
+				model := h.virtualModelToOpenRouterModel(org.Slug(), vm, card)
+				model.ID = name
+				if filterModel(model, filterParams, filterModalities) {
+					data = append(data, model)
 				}
 			}
 		}
@@ -292,13 +287,13 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 		if user != nil {
 			pvms, err := h.personalVMStore.ListPersonalVirtualModels(ctx, user.ID())
 			if err != nil {
-				slog.WarnContext(ctx, "could not list personal virtual models", slogx.Error(err))
-			} else {
-				for _, pvm := range pvms {
-					m := h.personalVMToOpenRouterModel(pvm, cards.PersonalModelCard(pvm))
-					if filterModel(m, filterParams, filterModalities) {
-						data = append(data, m)
-					}
+				modelsListingError(ctx, w, "could not list personal virtual models", err, "")
+				return
+			}
+			for _, pvm := range pvms {
+				m := h.personalVMToOpenRouterModel(pvm, cards.PersonalModelCard(pvm))
+				if filterModel(m, filterParams, filterModalities) {
+					data = append(data, m)
 				}
 			}
 		}
@@ -308,6 +303,19 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 		Object: "list",
 		Data:   data,
 	})
+}
+
+// modelsListingError answers 500 to a store error of the models listing. Read
+// as an empty part, it would answer a token, which has a single organization,
+// an empty or partial list the proxy contradicts (issue #337), as the
+// personal pipeline picker does not.
+func modelsListingError(ctx context.Context, w http.ResponseWriter, msg string, err error, orgID model.OrgID) {
+	attrs := []any{slogx.Error(err)}
+	if orgID != "" {
+		attrs = append(attrs, slog.String("orgID", string(orgID)))
+	}
+	slog.ErrorContext(ctx, msg, attrs...)
+	writeError(w, http.StatusInternalServerError, "internal server error")
 }
 
 // baseSupportedParams lists the OpenAI chat parameters every model accepts:

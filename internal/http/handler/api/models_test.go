@@ -366,6 +366,29 @@ func TestHandleModels_OrganizationErrors(t *testing.T) {
 	}
 }
 
+// TestHandleModels_ListingErrors pins that a store error after the
+// organization was read answers 500 too: read as an empty part, it would
+// answer a token an empty list the proxy contradicts (issue #337).
+func TestHandleModels_ListingErrors(t *testing.T) {
+	org := model.NewOrganization(testTenantID, "acme", "ACME", "")
+	h := api.NewHandler(
+		&fakeProviderStoreForModels{enabledErr: errors.New("store unavailable")},
+		&fakeOrgStoreForModels{orgsByID: map[string]model.Organization{string(org.ID()): org}},
+		&fakeVirtualModelStoreForModels{models: map[string][]model.VirtualModel{}},
+		nil, nil, nil, nil, nil,
+	)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/models", nil)
+	ctx := authn.SetContextUser(req.Context(), &authn.User{Provider: model.ApplicationProvider, Subject: "app-1", OrgID: string(org.ID())})
+	ctx = httpCtx.SetPermissionResolver(ctx, func(context.Context, model.OrgID) (rbac.PermissionSet, error) {
+		return rbac.NewPermissionSet([]string{string(rbac.PermModelUseOrg)}, nil), nil
+	})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req.WithContext(ctx))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
 // suspendedOrg is an organization a platform administrator suspended.
 type suspendedOrg struct {
 	model.Organization
@@ -399,6 +422,8 @@ func (s *fakeOrgStoreForModels) GetUserMemberships(ctx context.Context, userID m
 type fakeProviderStoreForModels struct {
 	port.ProviderStore
 	enabledModels map[string][]model.LLMModel
+	// enabledErr fails ListEnabledLLMModels.
+	enabledErr error
 	// currencies prices the providers of the enabled models; EUR by default.
 	currencies   map[model.ProviderID]string
 	providersErr error
@@ -407,6 +432,9 @@ type fakeProviderStoreForModels struct {
 }
 
 func (s *fakeProviderStoreForModels) ListEnabledLLMModels(ctx context.Context, orgID model.OrgID) ([]model.LLMModel, error) {
+	if s.enabledErr != nil {
+		return nil, s.enabledErr
+	}
 	return s.enabledModels[string(orgID)], nil
 }
 

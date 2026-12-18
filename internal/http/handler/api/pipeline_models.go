@@ -113,8 +113,7 @@ func (h *Handler) handlePersonalPipelineModels(w http.ResponseWriter, r *http.Re
 	// callerScope), suspended ones left out: the proxy refuses them.
 	scope, err := h.resolveCallerScope(ctx)
 	if err != nil {
-		slog.ErrorContext(ctx, "could not resolve the caller's organizations", slogx.Error(err))
-		writeError(w, http.StatusInternalServerError, "internal error")
+		writeScopeError(ctx, w, err)
 		return
 	}
 	if scope.team != "" {

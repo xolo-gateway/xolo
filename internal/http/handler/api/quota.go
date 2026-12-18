@@ -151,9 +151,11 @@ func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.OrgID, i
 	requested := model.OrgID(r.URL.Query().Get("organization"))
 	scope, err := h.resolveCallerScope(ctx)
 	if err != nil {
-		slog.ErrorContext(ctx, "could not resolve the caller's organizations", slogx.Error(err))
-		return "", http.StatusInternalServerError, "internal server error"
+		status, msg := scopeErrorStatus(ctx, err)
+		return "", status, msg
 	}
+	// Only active memberships of active organizations are read: a suspended
+	// organization has no budget to report.
 	orgID := requested
 	memberships := scope.memberships
 	if scope.tokenOrg != "" {
@@ -170,8 +172,6 @@ func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.OrgID, i
 		}
 	}
 
-	// Only active memberships of active organizations are returned: a
-	// suspended organization has no budget to report.
 	if orgID == "" {
 		if len(memberships) != 1 {
 			return "", http.StatusBadRequest, "missing organization parameter"
