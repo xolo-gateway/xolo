@@ -227,7 +227,7 @@ func TestPipeline_FinalMessagesJSON(t *testing.T) {
 		ModelWithProxy("mdl", "org/claude").
 		Sink("sink").
 		Edge("gen", "request", "rewriter", "request").
-		Edge("gen", "request", "mdl", "request").
+		Edge("rewriter", "request", "mdl", "request").
 		Edge("mdl", "response", "sink", "response").
 		Build()
 

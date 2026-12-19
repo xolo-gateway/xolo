@@ -24,6 +24,23 @@ Un port a un type. L'éditeur n'accepte de relier qu'une sortie et une entrée d
 
 Un port d'entrée marqué requis doit être connecté, sinon le bandeau en bas de l'éditeur le signale et le pipeline ne s'enregistre pas. Un port d'entrée non requis peut rester libre. Le nœud applique alors sa valeur de configuration, ou ignore ce port.
 
+### Ce que transporte `request`
+
+Un nœud lit la requête qui arrive par sa liaison `request`, et elle seule. L'ordre dans lequel les liaisons ont été tracées n'y change rien.
+
+- `generator` émet la requête d'origine. Tous les nœuds reliés directement à lui lisent cette même requête, même si un autre nœud la réécrit ailleurs dans le graphe.
+- Un nœud qui réécrit les messages (`system-prompt`, `pseudonymizer`, un `script-processor` qui renvoie `messages`) émet la requête réécrite sur sa sortie `request`.
+- Un nœud qui ne réécrit rien émet la requête qu'il a reçue.
+- Le modèle reçoit la requête qui arrive sur son port `request`. Si c'est un modèle virtuel, son `generator` émet cette requête.
+
+Ainsi, un `prompt-guard` relié à `generator.request` analyse le texte d'origine. Relié à `pseudonymizer.request`, il analyse le texte pseudonymisé.
+
+Une entrée `request` ne reçoit qu'une seule liaison. Un nœud relié à la fois à `generator.request` et à `pseudonymizer.request` sur la même entrée lirait la requête de la liaison tracée en dernier : Xolo refuse la requête avec une erreur 500 qui nomme le nœud et son entrée. Gardez la liaison qui amène la requête voulue, en général celle du `pseudonymizer`.
+
+Un nœud qui réécrit les messages doit se trouver sur le chemin `request` qui mène au modèle. Sinon, le modèle recevrait le texte sans ses modifications, et en clair dans le cas du `pseudonymizer`. Xolo refuse alors la requête avec une erreur 500 qui nomme le nœud à relier.
+
+Un nœud qui renvoie les messages tels qu'il les a reçus ne réécrit rien : la requête passe. Un `pseudonymizer` mal relié laisse donc passer une requête sans donnée à masquer, et fait refuser la première qui en contient. Xolo le signale à chaque requête par un avertissement dans les journaux du serveur.
+
 Un nœud sans port d'entrée s'exécute au début. C'est le cas de `value`, `model_ref`, `sample` et `context`.
 
 Chaque nœud intégré accepte un libellé libre, dans le panneau de droite. Quand il est renseigné, la carte l'affiche à la place de son résumé calculé. « modèle selon complexité » sur un `select` ou « soirée ? » sur un `compare` disent ce que le nœud décide, là où « > 0,6 » dit seulement comment il est réglé. Sur un `trace`, le libellé devient aussi le message de l'événement.

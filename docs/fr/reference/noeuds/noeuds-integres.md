@@ -6,7 +6,7 @@ Ils font partie du serveur. Ils n'exigent aucun binaire de plugin et se comporte
 
 ## generator et sink
 
-`generator` émet la requête entrante sur son port `request`. `sink` reçoit la réponse finale sur son port `response`. Tout pipeline commence par l'un et finit par l'autre. On ne peut pas les supprimer.
+`generator` émet la requête entrante, telle que reçue, sur son port `request` (voir [ce que transporte `request`](./index.md#ce-que-transporte-request)). `sink` reçoit la réponse finale sur son port `response`. Tout pipeline commence par l'un et finit par l'autre. On ne peut pas les supprimer.
 
 ## model
 

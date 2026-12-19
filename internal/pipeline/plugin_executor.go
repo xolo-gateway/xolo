@@ -217,19 +217,19 @@ func (e *PluginExecutor) forwardPreRequest(
 	inputs map[string]interface{},
 	ec ExecutionContext,
 ) (*ForwardResult, error) {
-	messagesJSON, _ := inputs["messages_json"].(string)
-	if messagesJSON == "" {
-		messagesJSON = ec.MessagesJSON
-	}
+	// The messages are those of the request the node works on, never those of
+	// a messages_json input: a node reading the messages another edge brings
+	// would work on text the request it emits never went through, past a
+	// pseudonymizer for instance. Such an input is an input like any other.
+	messagesJSON := ec.MessagesJSON
 
-	body, bodyMessages := ec.nodeBody(inputs)
 	in := &proto.PreRequestInput{
 		Ctx:          reqCtx,
-		Model:        body,
-		MessagesJson: sentMessagesJSON(messagesJSON, bodyMessages),
+		Model:        ec.BodyJSON,
+		MessagesJson: sentMessagesJSON(messagesJSON, ec.BodyMessagesJSON),
 		Quota:        ec.quotaInfo(ctx),
 	}
-	in.InputsJson, in.RequestInputPorts, in.MessagesInputPorts = splitInputs(inputs, body, messagesJSON)
+	in.InputsJson, in.RequestInputPorts, in.MessagesInputPorts = splitInputs(inputs, ec.BodyJSON, messagesJSON)
 
 	out, err := client.PreRequest(ctx, in)
 	if err != nil {
@@ -265,20 +265,20 @@ func (e *PluginExecutor) forwardResolveModel(
 	inputs map[string]interface{},
 	ec ExecutionContext,
 ) (*ForwardResult, error) {
-	messagesJSON, _ := inputs["messages_json"].(string)
-	if messagesJSON == "" {
-		messagesJSON = ec.MessagesJSON
-	}
+	// The messages are those of the request the node works on, never those of
+	// a messages_json input: a node reading the messages another edge brings
+	// would work on text the request it emits never went through, past a
+	// pseudonymizer for instance. Such an input is an input like any other.
+	messagesJSON := ec.MessagesJSON
 
-	body, bodyMessages := ec.nodeBody(inputs)
 	out, err := client.ResolveModel(ctx, &proto.ResolveModelInput{
 		Ctx:             reqCtx,
 		RequestedModel:  modelFromInputs(inputs),
 		AvailableModels: ec.ProtoModels,
-		MessagesJson:    sentMessagesJSON(messagesJSON, bodyMessages),
+		MessagesJson:    sentMessagesJSON(messagesJSON, ec.BodyMessagesJSON),
 		VirtualModels:   ec.ProtoVMs,
 		Quota:           ec.quotaInfo(ctx),
-		BodyJson:        body,
+		BodyJson:        ec.BodyJSON,
 	})
 	if err != nil {
 		return nil, errors.Wrap(err, "plugin ResolveModel failed")
