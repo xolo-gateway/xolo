@@ -136,6 +136,8 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 
 > **Note:** `Model` does **not** contain just the model name — it contains the entire raw request body as JSON. Parse it to access fields such as `model`, `temperature`, `max_tokens`, etc. Downstream of a node that rewrites the body, such as the pseudonymizer, it holds the rewritten body, never the original one.
 
+> **The `request` port carries the request.** A node reads the request its `request` edge brings, whatever the order in which the edges were drawn. The host feeds the `request` output: the request that entered the node, with `ModifiedMessagesJson` in place of its messages when the plugin returned it. A plugin has nothing to emit on that port; one that emits a rewritten body there has its messages reach the model the same way. Only the messages do, along with a top-level `system` prompt the plugin added or changed: the other fields of the body are for the next nodes. The port must be named `request`: a body emitted on an output of that type with another name is ignored. When the plugin also returns `ModifiedMessagesJson`, those messages replace the ones of the body. Returning the messages as received is not a rewrite. A node that rewrites the messages without being on the request path of the model gets the request refused, with an error naming the node.
+
 > **Read the messages and inputs through the SDK.** The host sends the request body once per call: `MessagesJson` is left empty while the messages are those of the body, and an input port that only repeats the body or the messages is left out of `InputsJson`. Call `pluginsdk.PreRequestMessages(in)` for the messages and `pluginsdk.PreRequestInputs(in)` for the inputs; they restore what was left out. Reading the raw fields would see no messages and miss ports. Since protocol version 3.
 
 **Output (`PreRequestOutput`):**
@@ -145,7 +147,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 | `Allowed`              | `bool`   | Whether to proceed (`true`) or reject the request (`false`)         |
 | `RejectionReason`      | `string` | Reason shown to the user if denied                                  |
 | `ResponseJson`         | `string` | Optional early response body (short-circuits without calling LLM)   |
-| `ModifiedMessagesJson` | `string` | If non-empty, replaces the request messages before the proxy call   |
+| `ModifiedMessagesJson` | `string` | If non-empty, replaces the messages of the request the node emits on its `request` output |
 | `OutputsJson`          | `string` | JSON object `{portName: value}` of produced output port values      |
 | `NodeState`            | `[]byte` | Opaque blob passed back to `PostResponse` for the same execution    |
 
@@ -783,7 +785,8 @@ The `script-processor` plugin executes a [Tengo](https://github.com/d5/tengo) sc
 
 ```tengo
 export func(ctx) {
-    // ctx.request — full LLM request body (parsed JSON map)
+    // ctx.request — full LLM request body (parsed JSON map); its messages start
+    //               with the system prompt on the Anthropic Messages route
     // ctx.inputs  — connected input port values by name
 
     model := ctx.inputs["model_leger"]
@@ -793,7 +796,7 @@ export func(ctx) {
 
     return {
         outputs: { model_name: model },   // values for output ports
-        messages: ctx.request["messages"] // optional: replace messages
+        messages: ctx.request["messages"] // optional: replace messages, needs a "request" output on the model's path
     }
 }
 ```

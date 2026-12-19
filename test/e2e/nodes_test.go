@@ -305,6 +305,28 @@ func TestNodes_GuardedAgent(t *testing.T) {
 	})
 }
 
+// TestNodes_ScriptRewrite checks that a script on the request path reads the
+// request the node before it rewrote, and that the model receives both
+// rewritings.
+func TestNodes_ScriptRewrite(t *testing.T) {
+	before := len(env.provider.Requests())
+	res := chat(t, tokenAlice, vmRewrite, "Bonjour")
+	if res.Status != 200 {
+		t.Fatalf("status = %d, body = %s", res.Status, res.Body)
+	}
+	requests := env.provider.RequestsSince(before)
+	if len(requests) != 1 {
+		t.Fatalf("provider received %d request(s), want 1", len(requests))
+	}
+	var got []string
+	for _, m := range requests[0].Messages {
+		got = append(got, fmt.Sprint(m.Content))
+	}
+	if want := "Tu es l'assistant e2e.|Bonjour|ajout du script"; strings.Join(got, "|") != want {
+		t.Errorf("provider received %q, want %q", strings.Join(got, "|"), want)
+	}
+}
+
 // TestNodes_TraceCondition checks that a trace records its event only when
 // its condition port is true, and never records the condition itself.
 func TestNodes_TraceCondition(t *testing.T) {

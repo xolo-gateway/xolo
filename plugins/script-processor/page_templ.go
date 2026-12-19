@@ -19,7 +19,7 @@ import (
 )
 
 var inputPortTypes = []string{"number", "string", "boolean", "request", "response"}
-var outputPortTypes = []string{"number", "string", "boolean"}
+var outputPortTypes = []string{"number", "string", "boolean", "request"}
 
 func page(pd uiPageData) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
@@ -763,7 +763,7 @@ const scriptPlaceholder = `export func(ctx) {
     }
     return { outputs: { model_name: model } }
 
-    // Pour modifier les messages :
+    // Pour modifier les messages (avec une sortie de type request reliée au modèle) :
     // sys := {role: "system", content: "Réponds en français."}
     // return { outputs: {...}, messages: [sys] + ctx.request["messages"] }
 }`

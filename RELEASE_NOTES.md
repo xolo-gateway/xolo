@@ -1,3 +1,48 @@
+# Unreleased — the request port carries the request
+
+A pipeline node now reads the request its `request` edge brings. The messages
+used to travel beside the graph, in execution order: a `prompt-guard` connected
+to the generator scored the original text or the rewritten one depending on
+the order in which the edges had been drawn (#73). Nodes connected to the
+generator now all read the original request, and nodes after a `system-prompt`,
+a `pseudonymizer` or a script read the rewritten one, request body included.
+
+**Before upgrading, check the virtual models and middlewares that rewrite
+messages.** A node that rewrites them must be on the `request` path that leads
+to the model. It used to apply from anywhere in the graph; left beside that
+path, every request it rewrites is now refused with a 500 naming the node,
+rather than sent to the model without its changes. Returning the messages
+unchanged is not a rewrite: a `pseudonymizer` off that path only gets the
+requests it masks something in refused, and logs a warning at each request.
+
+- `script-processor`: its outputs could not be of type `request`, so **every
+  script returning `messages` needs rewiring**. After the upgrade, add a
+  `request` output to the node and connect it to the model.
+- `llm-classifier` connected to the generator beside a `pseudonymizer` now
+  always sends the original text to its model; it could receive the
+  pseudonymized one. Connect it to the `pseudonymizer` unless its model may
+  read that text. Such a graph logs a warning at each request.
+- A node input that receives a request from several edges, for instance a
+  `prompt-guard` connected to both the generator and the `pseudonymizer` on its
+  `request` input, now gets every request refused with a 500 naming the node:
+  it read the request of the edge drawn last. Keep one of these edges, usually
+  the one from the `pseudonymizer`.
+
+- A third-party plugin that emitted a rewritten body on `request` without
+  returning `ModifiedMessagesJson` now has its messages sent to the model, not
+  only shown to the next nodes, with the top-level `system` prompt it added.
+- A plugin now works on the messages of the request it receives on its
+  `request` port. A `messages_json` input no longer replaces them: it reaches
+  the plugin as an ordinary input. It could hand a node text that never went
+  through the `pseudonymizer` of its request path, and send it to the model.
+- On the Anthropic Messages route, a script now finds the client's system
+  prompt at the head of `ctx.request["messages"]`, as on the chat completions
+  route. A script returning these messages used to drop it. Check the scripts
+  that rely on the position of a message, or add `ctx.request["system"]` back
+  themselves.
+
+No database migration, no change to the plugin protocol.
+
 # Unreleased — reasoning instructions reach reasoning models only
 
 A model without the Reasoning capability no longer receives the client's

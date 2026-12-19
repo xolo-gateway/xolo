@@ -40,3 +40,31 @@ func TestPreRequest_ExposesHeaders(t *testing.T) {
 		})
 	}
 }
+
+// On the Messages route the host folds the top-level system prompt into the
+// messages and leaves the body as sent: the script reads the messages entering
+// the node, so that returning them keeps the system prompt.
+func TestPreRequest_ReadsTheMessagesEnteringTheNode(t *testing.T) {
+	const body = `{"system":"policy","messages":[{"role":"user","content":"Jean"}]}`
+	const folded = `[{"content":"policy","role":"system"},{"content":"Jean","role":"user"}]`
+	for name, tc := range map[string]struct{ messages, want string }{
+		"system prompt folded by the host": {folded, folded},
+		"messages of the body":             {"", `[{"content":"Jean","role":"user"}]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := json.Marshal(map[string]any{"script": `export func(ctx) { return { messages: ctx.request["messages"] } }`})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := (&Plugin{}).PreRequest(context.Background(), &proto.PreRequestInput{
+				Ctx: &proto.RequestContext{ConfigJson: string(cfg)}, Model: body, MessagesJson: tc.messages,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.ModifiedMessagesJson != tc.want {
+				t.Errorf("messages = %s, want %s", out.ModifiedMessagesJson, tc.want)
+			}
+		})
+	}
+}
