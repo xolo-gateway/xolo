@@ -734,3 +734,26 @@ func TestCatalogFollower_ForgetsAHeldThroughputTheOperatorChanged(t *testing.T) 
 		t.Fatalf("divergences = %+v, want the catalog's max offered", divergences)
 	}
 }
+
+// A catalog moving a held bound to another value that still crosses holds it
+// back again: the model keeps its value, the panel offers the new one, and it
+// is counted once as kept.
+func TestCatalogFollower_HoldsBackANewValueOfAHeldThroughputThatStillCrosses(t *testing.T) {
+	ctx := context.Background()
+	store, origins, _, id := heldThroughputFixture(t)
+
+	report, err := NewCatalogFollower(store, origins, nil).Follow(ctx, throughputRelease("v3", 45, 30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 100 || min != 50 {
+		t.Fatalf("throughputs = max %v / min %v, want the max still held back", max, min)
+	}
+	if report.Fields != 0 || report.Kept != 1 {
+		t.Fatalf("report = %+v, want the new max kept once", report)
+	}
+	origin := origins.origins[id]
+	if origin.Held["tokens_per_sec_low"] != 100 || origin.Applied.TokensPerSecLow != 45 {
+		t.Fatalf("held = %v, applied max = %v, want the max held back at 100 and the catalog's 45 offered", origin.Held, origin.Applied.TokensPerSecLow)
+	}
+}

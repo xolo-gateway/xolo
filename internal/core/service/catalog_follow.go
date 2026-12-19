@@ -565,7 +565,7 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 			// A bound held back still follows the catalog while the model
 			// holds the value it had then.
 			held, isHeld := t.Origin.Held[v.name]
-			wasHeld := isHeld && !v.same(current, t.Origin.Applied) && v.get(current) == any(held)
+			wasHeld := isHeld && v.get(current) == any(held)
 			if v.same(raw, t.Origin.Catalog) {
 				// The catalog kept the value: a bound held back is tried
 				// again, the other bound may have moved since.
