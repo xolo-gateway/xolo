@@ -625,3 +625,112 @@ func TestCatalogDivergences_NotesNoOtherValueForAPrice(t *testing.T) {
 		}
 	}
 }
+
+// heldThroughputFixture is a model following v1 (max 100, min 30) whose
+// operator raised the min to 50, and that v2 (max 40) left held back: taken,
+// the max would have crossed the operator's min (issue #344).
+func heldThroughputFixture(t *testing.T) (*memoryProviderStore, *memoryOriginStore, model.Provider, model.LLMModelID) {
+	t.Helper()
+	store, origins, p, id := importedFromCatalog(t, throughputRelease("v1", 100, 30), "USD", nil)
+	setThroughputs(store, p, id, 100, 50)
+	if _, err := NewCatalogFollower(store, origins, nil).Follow(context.Background(), throughputRelease("v2", 40, 30)); err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 100 || min != 50 {
+		t.Fatalf("throughputs = max %v / min %v, want the max held back", max, min)
+	}
+	if held := origins.origins[id].Held; len(held) != 1 || held["tokens_per_sec_low"] != 100 {
+		t.Fatalf("held = %v, want the max held back at 100", held)
+	}
+	return store, origins, p, id
+}
+
+// setThroughputs saves the model id with the max and min throughputs given,
+// as the operator does in the model form.
+func setThroughputs(store *memoryProviderStore, p model.Provider, id model.LLMModelID, max, min float64) {
+	edited := model.BundleModelOf(store.models[id])
+	edited.TokensPerSecLow, edited.TokensPerSecHigh = max, min
+	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
+}
+
+// A bound held back still follows the catalog: once the operator's other
+// bound no longer stands in the way, the next release takes it, even when
+// the catalog kept its value.
+func TestCatalogFollower_RetriesAHeldThroughputOnceItNoLongerCrosses(t *testing.T) {
+	ctx := context.Background()
+	store, origins, p, id := heldThroughputFixture(t)
+	setThroughputs(store, p, id, 100, 20)
+
+	report, err := NewCatalogFollower(store, origins, nil).Follow(ctx, throughputRelease("v3", 40, 30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 40 || min != 20 {
+		t.Fatalf("throughputs = max %v / min %v, want the catalog's max 40 and the operator's min 20", max, min)
+	}
+	if report.Fields != 1 || report.Kept != 0 {
+		t.Fatalf("report = %+v, want the max taken", report)
+	}
+	if held := origins.origins[id].Held; len(held) != 0 {
+		t.Fatalf("held = %v, want nothing held any more", held)
+	}
+
+	// The max follows the catalog again.
+	if _, err := NewCatalogFollower(store, origins, nil).Follow(ctx, throughputRelease("v4", 60, 30)); err != nil {
+		t.Fatal(err)
+	}
+	if max, _ := throughputsOf(store, id); max != 60 {
+		t.Fatalf("max = %v, want the catalog's 60", max)
+	}
+}
+
+// While the crossing stands, the bound stays held back, without being
+// counted again as a value the operator keeps; a new catalog value of the
+// held bound that no longer crosses is taken.
+func TestCatalogFollower_KeepsAHeldThroughputWhileItCrosses(t *testing.T) {
+	ctx := context.Background()
+	store, origins, _, id := heldThroughputFixture(t)
+
+	report, err := NewCatalogFollower(store, origins, nil).Follow(ctx, throughputRelease("v3", 40, 30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 100 || min != 50 {
+		t.Fatalf("throughputs = max %v / min %v, want the max still held back", max, min)
+	}
+	if report.Fields != 0 || report.Kept != 0 {
+		t.Fatalf("report = %+v, want nothing new", report)
+	}
+	if held := origins.origins[id].Held; held["tokens_per_sec_low"] != 100 {
+		t.Fatalf("held = %v, want the max still held back", held)
+	}
+
+	if _, err := NewCatalogFollower(store, origins, nil).Follow(ctx, throughputRelease("v4", 60, 30)); err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 60 || min != 50 {
+		t.Fatalf("throughputs = max %v / min %v, want the catalog's new max 60", max, min)
+	}
+}
+
+// A held bound the operator changes is theirs: it is no longer held back, and
+// the catalog's value stays offered in the panel.
+func TestCatalogFollower_ForgetsAHeldThroughputTheOperatorChanged(t *testing.T) {
+	ctx := context.Background()
+	store, origins, p, id := heldThroughputFixture(t)
+	setThroughputs(store, p, id, 90, 20)
+
+	if _, err := NewCatalogFollower(store, origins, nil).Follow(ctx, throughputRelease("v3", 40, 30)); err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 90 || min != 20 {
+		t.Fatalf("throughputs = max %v / min %v, want the operator's", max, min)
+	}
+	if held := origins.origins[id].Held; len(held) != 0 {
+		t.Fatalf("held = %v, want the max no longer held back", held)
+	}
+	divergences := CatalogDivergences(store.models[id], origins.origins[id])
+	if len(divergences) != 2 || divergences[0].Field != "tokens_per_sec_low" || divergences[0].Catalog != "40" {
+		t.Fatalf("divergences = %+v, want the catalog's max offered", divergences)
+	}
+}
