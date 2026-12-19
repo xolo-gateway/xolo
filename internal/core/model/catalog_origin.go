@@ -24,6 +24,12 @@ type CatalogOrigin struct {
 	// Estimated names the model form fields whose catalog value is an
 	// estimate rather than a published or measured figure.
 	Estimated []string `json:"estimated,omitempty"`
+	// Held are the throughput bounds following the catalog held back, as
+	// taking them would have crossed the other bound, which the operator
+	// changed: each with the value the model held then. A model that still
+	// holds it was not changed by the operator, and the catalog's value,
+	// in Applied, is tried again on the next release.
+	Held map[string]float64 `json:"held,omitempty"`
 }
 
 // CatalogTrackedModel is a model with a catalog origin, as following the

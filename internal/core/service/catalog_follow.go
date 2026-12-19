@@ -101,20 +101,19 @@ func throughputValue(name string, isMax bool) catalogValue {
 // keepChangedThroughputs drops from take, the values following the catalog
 // writes to current, a throughput bound that would cross the other bound,
 // which the operator changed: written, it would replace the operator's value.
-// It returns the values to write and the number dropped.
-func keepChangedThroughputs(take []string, current, applied model.ProviderBundleModel) ([]string, int) {
+// It returns the values to write and the ones dropped.
+func keepChangedThroughputs(take []string, current, applied model.ProviderBundleModel) ([]string, []string) {
 	written := current
 	for _, name := range take {
 		v, _ := lookupCatalogValue(name)
 		v.set(&written, applied)
 	}
-	var kept []string
-	dropped := 0
+	var kept, dropped []string
 	for _, name := range take {
 		other := map[string]string{"tokens_per_sec_low": "tokens_per_sec_high", "tokens_per_sec_high": "tokens_per_sec_low"}[name]
 		if other != "" && !slices.Contains(take, other) {
 			if v, _ := lookupCatalogValue(other); !v.same(written, current) {
-				dropped++
+				dropped = append(dropped, name)
 				continue
 			}
 		}
@@ -560,22 +559,47 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 		current := model.BundleModelOf(m)
 		origin := t.Origin
 		origin.Version, origin.Currency, origin.Catalog, origin.Estimated = c.Version, tb.Bundle.Provider.Currency, raw, tb.Estimated[raw.RealModel]
-		var take []string
+		origin.Held = nil
+		var take, retried []string
 		for _, v := range catalogValues {
+			// A bound held back still follows the catalog while the model
+			// holds the value it had then.
+			held, isHeld := t.Origin.Held[v.name]
+			wasHeld := isHeld && v.get(current) == any(held)
 			if v.same(raw, t.Origin.Catalog) {
+				// The catalog kept the value: a bound held back is tried
+				// again, the other bound may have moved since.
+				if wasHeld {
+					take = append(take, v.name)
+					retried = append(retried, v.name)
+				}
 				continue
 			}
 			// The catalog changed the value: the model takes it when it
-			// still holds the one it was imported with.
-			if v.same(current, t.Origin.Applied) {
-				take = append(take, v.name)
+			// still holds the one it was imported with. A bound held back
+			// that the catalog brings back to the model's value is followed
+			// again with nothing to write.
+			if v.same(current, t.Origin.Applied) || wasHeld {
+				if !v.same(current, applied) {
+					take = append(take, v.name)
+				}
 			} else {
 				report.Kept++
 			}
 			v.set(&origin.Applied, applied)
 		}
 		take, dropped := keepChangedThroughputs(take, current, applied)
-		report.Kept += dropped
+		for _, name := range dropped {
+			v, _ := lookupCatalogValue(name)
+			if origin.Held == nil {
+				origin.Held = map[string]float64{}
+			}
+			origin.Held[name], _ = v.get(current).(float64)
+			// A bound held back again is no news.
+			if !slices.Contains(retried, name) {
+				report.Kept++
+			}
+		}
 		next[m.ID()] = origin
 		if len(take) > 0 {
 			writes = append(writes, catalogFieldWrite{model: m, values: applied, fields: take})
@@ -598,6 +622,9 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 				continue
 			}
 			// The import refuses a bundle field: every value written with it.
+			// Never a throughput (planBundleModel refuses only the kind, the
+			// API and the name of an existing model): a refused bound held
+			// back would lose Held while the model kept its value.
 			refused := 0
 			for _, name := range w.fields {
 				v, _ := lookupCatalogValue(name)
