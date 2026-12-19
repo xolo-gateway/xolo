@@ -134,6 +134,19 @@ func TestRequestFlow_RefusesTwoEdgesIntoOneInput(t *testing.T) {
 	}
 }
 
+// When the two edges come from one node, the refusal names their source ports,
+// so that the operator knows which one to remove.
+func TestRequestFlow_RefusalNamesTheSourcePorts(t *testing.T) {
+	run := runFlow(t, flowEC(),
+		request("gen", "rewriter"),
+		request("rewriter", "guard"),
+		flowEdge{"rewriter", "messages_json", "guard", "request"},
+		request("rewriter", "mdl"))
+	if run.err == nil || !strings.Contains(run.err.Error(), "from both rewriter.request and rewriter.messages_json") {
+		t.Fatalf("err = %v, want the two source ports of rewriter named", run.err)
+	}
+}
+
 // Downstream of a rewrite, through a node that rewrites nothing too, neither
 // the messages nor the body hold the original text.
 func TestRequestFlow_DownstreamOfRewrite(t *testing.T) {

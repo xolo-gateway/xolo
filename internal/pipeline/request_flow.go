@@ -94,7 +94,7 @@ func (f *requestFlow) checkSharedPorts() error {
 			continue
 		}
 		if first.Source != edge.Source || first.SourcePort != edge.SourcePort {
-			return errors.Errorf("node %s receives a request on its %s input from both %s and %s; keep one of these edges", edge.Target, edge.TargetPort, first.Source, edge.Source)
+			return errors.Errorf("node %s receives a request on its %s input from both %s.%s and %s.%s; keep one of these edges", edge.Target, edge.TargetPort, first.Source, first.SourcePort, edge.Source, edge.SourcePort)
 		}
 	}
 	return nil
