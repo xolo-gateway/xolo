@@ -757,3 +757,29 @@ func TestCatalogFollower_HoldsBackANewValueOfAHeldThroughputThatStillCrosses(t *
 		t.Fatalf("held = %v, applied max = %v, want the max held back at 100 and the catalog's 45 offered", origin.Held, origin.Applied.TokensPerSecLow)
 	}
 }
+
+// A catalog bringing a held bound back to the value the model holds has
+// nothing to write: the bound follows the catalog again, and the report says
+// nothing changed.
+func TestCatalogFollower_FollowsAgainAHeldThroughputTheCatalogBringsBack(t *testing.T) {
+	ctx := context.Background()
+	store, origins, _, id := heldThroughputFixture(t)
+
+	report, err := NewCatalogFollower(store, origins, nil).Follow(ctx, throughputRelease("v3", 100, 30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if max, min := throughputsOf(store, id); max != 100 || min != 50 {
+		t.Fatalf("throughputs = max %v / min %v, want them unchanged", max, min)
+	}
+	if report.Updated != 0 || report.Fields != 0 || report.Kept != 0 {
+		t.Fatalf("report = %+v, want nothing written nor kept", report)
+	}
+	origin := origins.origins[id]
+	if len(origin.Held) != 0 || origin.Applied.TokensPerSecLow != 100 {
+		t.Fatalf("held = %v, applied max = %v, want nothing held and the catalog's 100", origin.Held, origin.Applied.TokensPerSecLow)
+	}
+	if divergences := CatalogDivergences(store.models[id], origin); len(divergences) != 1 || divergences[0].Field != "tokens_per_sec_high" {
+		t.Fatalf("divergences = %+v, want the operator's min only", divergences)
+	}
+}

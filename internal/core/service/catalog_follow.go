@@ -576,9 +576,13 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 				continue
 			}
 			// The catalog changed the value: the model takes it when it
-			// still holds the one it was imported with.
+			// still holds the one it was imported with. A bound held back
+			// that the catalog brings back to the model's value is followed
+			// again with nothing to write.
 			if v.same(current, t.Origin.Applied) || wasHeld {
-				take = append(take, v.name)
+				if !v.same(current, applied) {
+					take = append(take, v.name)
+				}
 			} else {
 				report.Kept++
 			}
@@ -618,6 +622,9 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 				continue
 			}
 			// The import refuses a bundle field: every value written with it.
+			// Never a throughput (planBundleModel refuses only the kind, the
+			// API and the name of an existing model): a refused bound held
+			// back would lose Held while the model kept its value.
 			refused := 0
 			for _, name := range w.fields {
 				v, _ := lookupCatalogValue(name)
