@@ -673,7 +673,7 @@ func validatePlanConstraint(c model.PlanConstraint) error {
 	}
 	switch c.Kind {
 	case model.ConstraintRollingWindow:
-		if c.Duration.Duration() <= 0 || c.Duration.Duration() > 3650*24*time.Hour {
+		if c.Duration.Duration() <= 0 || c.Duration.Duration() > model.MaxPlanWindowDuration {
 			return invalid
 		}
 	case model.ConstraintConcurrency:
