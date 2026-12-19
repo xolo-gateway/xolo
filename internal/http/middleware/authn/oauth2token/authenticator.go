@@ -20,6 +20,10 @@ import (
 
 var errInvalidToken = errors.New("invalid token")
 
+// errClientRejected is an introspection endpoint answering 401 or 403: it
+// refused Xolo as a client (RFC 7662 §2.1), which says nothing of the token.
+var errClientRejected = errors.New("introspection refused the client")
+
 // DefaultTimeout bounds the validation of a token by the providers. It is
 // short enough that a client giving up after 10 seconds receives the 503 of
 // an unreachable provider rather than its own timeout (issue #342).
@@ -196,6 +200,14 @@ func (h *Handler) validate(ctx context.Context, token, key string) (*authn.User,
 		switch {
 		case provider.IntrospectionURL != "":
 			user, expiresAt, err = h.introspect(ctx, token, provider)
+			if errors.Is(err, errClientRejected) && userInfoCanReplaceIntrospection(provider) {
+				// The token itself authenticates the UserInfo request: it
+				// still gets a verdict while the provider refuses Xolo.
+				slog.WarnContext(ctx, "oauth2token: the introspection endpoint refused the client, validating the token through userinfo",
+					slog.String("provider", provider.ID),
+					slog.Any("error", err))
+				user, expiresAt, err = h.resolveViaUserInfo(ctx, token, provider)
+			}
 		case provider.UserInfoURL != "":
 			user, expiresAt, err = h.resolveViaUserInfo(ctx, token, provider)
 		default:
@@ -229,6 +241,13 @@ func (h *Handler) validate(ctx context.Context, token, key string) (*authn.User,
 	// refused without calling them.
 	h.refusals.Add(key, struct{}{})
 	return nil, nil
+}
+
+// userInfoCanReplaceIntrospection reports whether the UserInfo endpoint of
+// provider can validate a token its introspection endpoint could not: it
+// exposes neither scope nor audience, so not when one is required.
+func userInfoCanReplaceIntrospection(provider Provider) bool {
+	return provider.UserInfoURL != "" && provider.RequiredScope == "" && provider.RequiredAudience == ""
 }
 
 // resolveViaUserInfo validates an opaque access token by calling the OIDC
@@ -288,6 +307,9 @@ func (h *Handler) introspect(ctx context.Context, token string, provider Provide
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, time.Time{}, errors.Wrapf(errClientRejected, "introspection failed with status %d", resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, time.Time{}, errors.Errorf("introspection failed with status %d", resp.StatusCode)
 	}
