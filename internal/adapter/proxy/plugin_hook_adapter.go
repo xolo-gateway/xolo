@@ -412,13 +412,18 @@ func (a *PipelineHookAdapter) applyMiddlewares(ctx context.Context, req *genaiPr
 	// Resolve the requested model's identity to match against middleware targets.
 	var ref model.ModelRef
 	var targetVM model.VirtualModel
+	// A model off the API is not callable by its name, middlewares or not:
+	// the router answers as for an unknown model.
 	if vm, vmErr := a.virtualModelStore.GetVirtualModelByName(ctx, org.ID(), localName); vmErr == nil && vm != nil {
+		if !vm.Published() {
+			return false, nil
+		}
 		ref = model.ModelRef{Kind: model.ModelRefKindVirtual, ID: string(vm.ID())}
 		targetVM = vm
 	} else if llmModel, llmErr := a.providerStore.GetLLMModelByProxyName(ctx, org.ID(), localName); llmErr == nil && llmModel != nil {
 		// A middleware serves completion models only: on another model the
 		// router refuses the completion, after its access check.
-		if llmModel.Kind() != model.ModelKindCompletion {
+		if llmModel.Kind() != model.ModelKindCompletion || !llmModel.Published() {
 			return false, nil
 		}
 		ref = model.ModelRef{Kind: model.ModelRefKindLLM, ID: string(llmModel.ID())}

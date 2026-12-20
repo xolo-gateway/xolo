@@ -122,3 +122,33 @@ func TestPersonalVirtualModelCannotReachUnpublishedModels(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "model_forbidden", errorCode(t, result))
 }
+
+// A middleware applying to a model off the API does not take over a direct
+// call to it: the router answers as for an unknown model.
+func TestMiddlewareLeavesUnpublishedModelsToTheRouter(t *testing.T) {
+	w := newTeamsWorld(t)
+	w.unpublish("gpt")
+	hidden := model.NewVirtualModel(w.org.ID(), "hidden", "")
+	hidden.SetPublished(false)
+	hidden.SetGraph(pipelinetest.NewGraph().Generator("in").ModelWithProxy("m", "mistral").Sink("out").
+		Edge("in", "request", "m", "request").Edge("m", "response", "out", "response").Build())
+	w.vms.Add(hidden)
+	mw := model.NewMiddleware(w.org.ID(), "audit", "")
+	mw.SetEnabled(true)
+	mw.SetAppliesToAll(true)
+	mw.SetGraph(pipelinetest.NewGraph().Generator("in").ModelPassthrough("m").Sink("out").
+		Edge("in", "request", "m", "request").Edge("m", "response", "out", "response").Build())
+	router := NewOrgModelRouter(teamsProviderStore{w: w}, teamsOrgStore{w: w}, teamsTestSecretKey)
+	adapter := NewPipelineHookAdapter(pipelinetest.NewPluginProvider(), w.vms, teamsPVMStore{w: w}, teamsProviderStore{w: w},
+		teamsOrgStore{w: w}, teamsMiddlewareStore{mws: []model.Middleware{mw}}, router)
+	ctx := w.orgWide()
+
+	for _, name := range []string{"acme/gpt", "acme/hidden"} {
+		req := w.request(name)
+		result, err := adapter.PreRequest(ctx, req)
+		require.NoError(t, err, name)
+		require.Nil(t, result, "%s: left to the router", name)
+		_, _, err = router.ResolveModel(ctx, req)
+		requireNotFound(t, err, name)
+	}
+}
