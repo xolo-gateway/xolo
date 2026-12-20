@@ -341,3 +341,26 @@ func TestSharePct(t *testing.T) {
 		}
 	}
 }
+
+// A budget of 0 is a cap reached from the start: its gauge is full, not
+// missing, which would read as unlimited while every request is refused.
+func TestNewSubscriptionGaugeRow_ZeroBudgetIsAFullGauge(t *testing.T) {
+	tokens := newSubscriptionGaugeRow(perModelUsage("5h", 0, "m", 0))
+	if tokens.Kind != gaugeTokens || tokens.Pct != 100 {
+		t.Errorf("token gauge = (%v, %d), want a full token gauge", tokens.Kind, tokens.Pct)
+	}
+
+	cu := perModelUsage("5h", 0, "m", 0)
+	cu.Constraint.TokenBudget = nil
+	zero := int64(0)
+	cu.Constraint.ValueBudget = &zero
+	value := newSubscriptionGaugeRow(cu)
+	if value.Kind != gaugeValue || value.Pct != 100 {
+		t.Errorf("value gauge = (%v, %d), want a full value gauge", value.Kind, value.Pct)
+	}
+
+	cu.Constraint.ValueBudget = nil
+	if unlimited := newSubscriptionGaugeRow(cu); unlimited.Kind != gaugeNone {
+		t.Errorf("gauge = %v, want none without a budget", unlimited.Kind)
+	}
+}

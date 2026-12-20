@@ -1312,6 +1312,8 @@
   "org.errors.providers.invalid_header": "un nom ou une valeur d'en-tête est invalide, ou l'en-tête est réservé (authentification, transport)",
   "org.errors.providers.positive_integer_field": "le champ %q doit être un entier strictement positif",
   "org.errors.providers.proxy_name_taken": "Un modèle avec le nom proxy « %s » existe déjà dans cette organisation.",
+  "org.errors.providers.cost": "%s : %s",
+  "org.errors.providers.cost_invalid": "valeur invalide %q : prix positif ou nul attendu",
   "org.errors.providers.extra_body": "Corps additionnel (extra_body) : %s",
   "org.errors.providers.api_access": "Accès à l'API : %s",
   "org.errors.providers.kind": "Nature : %s",
