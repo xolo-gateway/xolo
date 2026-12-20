@@ -1709,8 +1709,12 @@ func formatResetIn(remaining time.Duration) string {
 		return fmt.Sprintf("%dd%dh%dm", days, hours, mins)
 	case hours > 0:
 		return fmt.Sprintf("%dh%dm", hours, mins)
-	default:
+	case mins > 0:
 		return fmt.Sprintf("%dm", mins)
+	default:
+		// Under a minute, "0m" would be a countdown the form refuses: the
+		// seconds left, at least one.
+		return fmt.Sprintf("%ds", max(1, int(remaining.Seconds())))
 	}
 }
 
