@@ -1,0 +1,66 @@
+package component
+
+import (
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/alert"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/icon"
+	"github.com/xolo-gateway/xolo/internal/i18n"
+)
+
+// providerTestResultID is where the provider form shows the result of its
+// connection test.
+const providerTestResultID = "provider-test-result"
+
+// ProviderTestOutcome is what a connection test concludes.
+type ProviderTestOutcome int
+
+const (
+	ProviderTestFailed ProviderTestOutcome = iota
+	// ProviderTestInconclusive is a provider the test cannot vouch for, which
+	// may well work.
+	ProviderTestInconclusive
+	ProviderTestSucceeded
+)
+
+// ProviderTestResult is the result of a connection test.
+type ProviderTestResult struct {
+	Outcome ProviderTestOutcome
+	Message string
+	// Detail is the error as the provider or the network worded it.
+	Detail string
+}
+
+templ ProviderTestResultAlert(result ProviderTestResult) {
+	@alert.Alert(alert.Props{Variant: providerTestVariant(result.Outcome)}) {
+		switch result.Outcome {
+			case ProviderTestSucceeded:
+				@icon.CircleCheck(icon.Props{Class: "text-success"})
+			case ProviderTestInconclusive:
+				@icon.TriangleAlert(icon.Props{Class: "text-warning"})
+			default:
+				@icon.CircleX()
+		}
+		@alert.Title() {
+			switch result.Outcome {
+				case ProviderTestSucceeded:
+					{ i18n.T(ctx, "org.provider_test.title_success") }
+				case ProviderTestInconclusive:
+					{ i18n.T(ctx, "org.provider_test.title_inconclusive") }
+				default:
+					{ i18n.T(ctx, "org.provider_test.title_failed") }
+			}
+		}
+		@alert.Description() {
+			<p>{ result.Message }</p>
+			if result.Detail != "" {
+				<p class="font-mono text-xs break-all">{ result.Detail }</p>
+			}
+		}
+	}
+}
+
+func providerTestVariant(outcome ProviderTestOutcome) alert.Variant {
+	if outcome == ProviderTestFailed {
+		return alert.VariantDestructive
+	}
+	return alert.VariantDefault
+}

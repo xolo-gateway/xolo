@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/a-h/templ"
-	"github.com/bornholm/genai/llm/provider"
 	"github.com/bornholm/go-x/slogx"
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -412,33 +411,6 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/providers?success=deleted", http.StatusSeeOther)
 }
 
-func (h *Handler) testProvider(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	providerID := r.PathValue("providerID")
-
-	_, p, err := h.resolveOrgAndProvider(ctx, r.PathValue("orgSlug"), providerID)
-	if err != nil {
-		writeResourceLookupError(ctx, w, err)
-		return
-	}
-
-	decryptedKey, err := crypto.Decrypt(h.secretKey, p.APIKey())
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte(`<span class="text-destructive">Could not decrypt API key</span>`))
-		return
-	}
-
-	_, err = testProviderConnection(ctx, p.Type(), p.BaseURL(), decryptedKey, p.RequestHeaders())
-	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		w.Write([]byte(`<span class="text-destructive">Connection failed: ` + err.Error() + `</span>`))
-		return
-	}
-
-	w.Write([]byte(`<span class="text-green-600">Connection successful ✓</span>`))
-}
-
 // unknownProviderTypeMessage is the form error for a type the registry
 // does not know, including a type stored before it was removed from the
 // form (an edit must not silently rewrite it).
@@ -447,34 +419,6 @@ func unknownProviderTypeMessage(ctx context.Context, providerType string) string
 		return i18n.T(ctx, "org.errors.providers.type_required")
 	}
 	return i18n.T(ctx, "org.errors.providers.type_unknown", providerType)
-}
-
-func testProviderConnection(ctx context.Context, providerType, baseURL, apiKey string, headers *model.ProviderRequestHeaders) (bool, error) {
-	name := provider.Name(providerType)
-	// dummy model — just validates credentials
-	opts := newProviderOptions(provider.NewChatCompletionProviderOptions, name, baseURL, apiKey, "gpt-3.5-turbo", headers)
-	setClient := func(o *provider.Options, resolved *provider.ResolvedClientOptions) { o.ChatCompletion = resolved }
-	if opts == nil {
-		// A type without chat, such as typesafe, is checked through the
-		// client of the models it serves.
-		opts = newProviderOptions(provider.NewDecisionProviderOptions, name, baseURL, apiKey, "", headers)
-		setClient = func(o *provider.Options, resolved *provider.ResolvedClientOptions) { o.Decision = resolved }
-	}
-	if opts == nil {
-		return false, errors.Errorf("unknown provider %q", providerType)
-	}
-	client, err := provider.Create(ctx, func(o *provider.Options) error {
-		setClient(o, &provider.ResolvedClientOptions{
-			Provider: name,
-			Specific: opts,
-		})
-		return nil
-	})
-	if err != nil {
-		return false, errors.WithStack(err)
-	}
-	closeClient(client)
-	return true, nil
 }
 
 func (h *Handler) getModelsPage(w http.ResponseWriter, r *http.Request) {

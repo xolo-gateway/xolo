@@ -1,8 +1,10 @@
 package org
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -107,6 +109,28 @@ func TestImportModelsPage_ShowsADiscoveryFailure(t *testing.T) {
 	}
 	if !strings.Contains(rr.Body.String(), "n&#39;a pas pu lister ses modèles") {
 		t.Errorf("the page must explain the failure: %s", rr.Body.String())
+	}
+}
+
+// A provider that quotes the key in its error has it masked on the page and in
+// the logs.
+func TestImportModelsPage_MasksTheKeyOfADiscoveryFailure(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	upstream, _ := answering(t, http.StatusUnauthorized, `{"error":{"message":"invalid key sk-secret"}}`)
+	h, s, tenant := importFixture(t, upstream.URL+"/v1", "sk-secret")
+
+	rr := httptest.NewRecorder()
+	h.getImportModelsPage(rr, importRequest(t, s, tenant, http.MethodGet, nil))
+
+	if !strings.Contains(logs.String(), "could not list provider models") {
+		t.Fatalf("the failure should be logged: %s", logs.String())
+	}
+	if strings.Contains(logs.String(), "sk-secret") || strings.Contains(rr.Body.String(), "sk-secret") {
+		t.Errorf("the key is shown: logs %s, page %s", logs.String(), rr.Body.String())
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -49,7 +50,12 @@ func discoverProviderModels(ctx context.Context, providerType, baseURL, apiKey s
 	if opts == nil {
 		return nil, errors.New(i18n.T(ctx, "org.errors.model_import.cannot_list", providerType))
 	}
+	return listProviderModels(ctx, name, opts)
+}
 
+// listProviderModels lists the models served by the provider that opts, its
+// discovery options, describe.
+func listProviderModels(ctx context.Context, name provider.Name, opts any) ([]llm.ModelInfo, error) {
 	client, err := provider.Create(ctx, func(o *provider.Options) error {
 		o.Discovery = &provider.ResolvedClientOptions{Provider: name, Specific: opts}
 		return nil
@@ -61,7 +67,7 @@ func discoverProviderModels(ctx context.Context, providerType, baseURL, apiKey s
 
 	discovery, ok := client.(llm.DiscoveryClient)
 	if !ok {
-		return nil, errors.New(i18n.T(ctx, "org.errors.model_import.cannot_list", providerType))
+		return nil, errors.New(i18n.T(ctx, "org.errors.model_import.cannot_list", string(name)))
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, modelDiscoveryTimeout)
@@ -135,14 +141,10 @@ func (h *Handler) loadProviderCatalog(ctx context.Context, org model.Organizatio
 
 	discovered, err := discoverProviderModels(ctx, p.Type(), p.BaseURL(), apiKey, p.RequestHeaders())
 	if err != nil {
+		// The error may quote the key, as on the page.
+		msg := upstreamErrorMessage(ctx, err, providerSecrets(apiKey, p.BaseURL(), p.RequestHeaders()))
 		slog.WarnContext(ctx, "could not list provider models",
-			slog.String("provider", string(p.ID())), slogx.Error(err))
-		// The message helps fix a wrong URL or key. It never shows the key,
-		// should an upstream echo it.
-		msg := err.Error()
-		if apiKey != "" {
-			msg = strings.ReplaceAll(msg, apiKey, i18n.T(ctx, "org.errors.model_import.key_masked"))
-		}
+			slog.String("provider", string(p.ID())), slog.String("error", msg))
 		return nil, i18n.T(ctx, "org.errors.model_import.discovery_failed", msg), nil
 	}
 
@@ -160,6 +162,73 @@ func (h *Handler) loadProviderCatalog(ctx context.Context, org model.Organizatio
 		names:      names,
 	}
 	return catalog, "", nil
+}
+
+// upstreamErrorMessage words an error of the provider for the page and the
+// logs: it helps fix a wrong URL or key. It never shows one of the secrets,
+// should an upstream echo it.
+func upstreamErrorMessage(ctx context.Context, err error, secrets []string) string {
+	msg := err.Error()
+	// The longest first, so that a secret holding another is masked whole.
+	secrets = slices.Clone(secrets)
+	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
+	for _, secret := range secrets {
+		if secret != "" {
+			msg = strings.ReplaceAll(msg, secret, i18n.T(ctx, "org.errors.model_import.key_masked"))
+		}
+	}
+	return msg
+}
+
+// providerSecrets are what an error of the provider must not show: its API
+// key, the credentials of its base URL, and the values of its headers that
+// likely carry a credential.
+func providerSecrets(apiKey, baseURL string, headers *model.ProviderRequestHeaders) []string {
+	secrets := append([]string{apiKey}, headers.CredentialValues()...)
+	return append(secrets, baseURLCredentials(baseURL)...)
+}
+
+// baseURLCredentials are the credentials of a base URL: its user info as the
+// URL writes it, which some SDKs quote in their errors, and its password, or
+// its user name without one, as a token may stand there.
+//
+// A value without a host, such as "user:secret@proxy.local/v1" which the web
+// form lets through, is not parsed as user info: what precedes its last "@"
+// is taken as such, the way displayHost drops it.
+func baseURLCredentials(baseURL string) []string {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Host == "" {
+		return textualCredentials(baseURL)
+	}
+	if u.User == nil {
+		return nil
+	}
+	credentials := []string{u.User.String()}
+	if password, ok := u.User.Password(); ok {
+		return append(credentials, password)
+	}
+	return append(credentials, u.User.Username())
+}
+
+// textualCredentials are the credentials of a base URL that does not parse
+// with a host: what precedes its last "@", without a scheme, and the part
+// after its first ":", or the whole of it without one.
+func textualCredentials(baseURL string) []string {
+	i := strings.LastIndex(baseURL, "@")
+	if i < 0 {
+		return nil
+	}
+	userinfo := baseURL[:i]
+	if _, rest, ok := strings.Cut(userinfo, "://"); ok {
+		userinfo = rest
+	}
+	if userinfo == "" {
+		return nil
+	}
+	if _, password, ok := strings.Cut(userinfo, ":"); ok && password != "" {
+		return []string{userinfo, password}
+	}
+	return []string{userinfo}
 }
 
 // orgModelNames are the names a new model of the organization cannot take.
