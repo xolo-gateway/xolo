@@ -72,6 +72,9 @@ type PlanBudget struct {
 	ValueBudget *int64 `json:"value_budget,omitempty"` // microcents in provider currency
 }
 
+// MaxPlanWindowDuration bounds the duration of a rolling window: ten years.
+const MaxPlanWindowDuration = 3650 * 24 * time.Hour
+
 // PlanConstraint describes a single limit within a subscription plan.
 // Fields used depend on Kind:
 //   - rolling_window: Duration (e.g. "5h", "168h"), TokenBudget (optional), ValueBudget (optional, microcents in provider currency),

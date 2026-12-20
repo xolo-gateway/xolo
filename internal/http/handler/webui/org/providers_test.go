@@ -2,6 +2,7 @@ package org
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -865,5 +866,142 @@ func TestParseModelAPIFromForm(t *testing.T) {
 				t.Errorf("expected an error for %v", fields)
 			}
 		})
+	}
+}
+
+// TestParseSubscriptionPlanFromForm_InvalidWindowInputIsReported covers the
+// fields of a plan constraint that dropped invalid input in silence (#144,
+// #341): each is reported with the constraint's name, and the plan comes back
+// as typed.
+func TestParseSubscriptionPlanFromForm_InvalidWindowInputIsReported(t *testing.T) {
+	window := map[string]string{
+		"plan_label":            "Pro",
+		"plan_constraint_count": "1",
+		"plan_c0_kind":          "rolling_window",
+		"plan_c0_label":         "5h",
+		"plan_c0_duration":      "5h",
+	}
+	concurrency := map[string]string{
+		"plan_label":             "Pro",
+		"plan_constraint_count":  "1",
+		"plan_c0_kind":           "concurrency",
+		"plan_c0_label":          "5h",
+		"plan_c0_max_concurrent": "4",
+	}
+	cases := []struct {
+		name   string
+		base   map[string]string
+		field  string
+		value  string
+		delete bool
+	}{
+		{"token budget not a number", window, "plan_c0_token_budget", "abc", false},
+		{"token budget negative", window, "plan_c0_token_budget", "-1", false},
+		{"token budget decimal", window, "plan_c0_token_budget", "1.5", false},
+		{"duration missing", window, "plan_c0_duration", "", true},
+		{"duration in words", window, "plan_c0_duration", "5 heures", false},
+		{"duration negative", window, "plan_c0_duration", "-5h", false},
+		{"duration zero", window, "plan_c0_duration", "0s", false},
+		{"duration over ten years", window, "plan_c0_duration", "87601h", false},
+		{"reset in unreadable", window, "plan_c0_reset_in", "abc", false},
+		{"reset in zero", window, "plan_c0_reset_in", "0m", false},
+		{"max concurrent missing", concurrency, "plan_c0_max_concurrent", "", true},
+		{"max concurrent zero", concurrency, "plan_c0_max_concurrent", "0", false},
+		{"max concurrent negative", concurrency, "plan_c0_max_concurrent", "-2", false},
+		{"max concurrent not a number", concurrency, "plan_c0_max_concurrent", "four", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fields := maps.Clone(tc.base)
+			if tc.delete {
+				delete(fields, tc.field)
+			} else {
+				fields[tc.field] = tc.value
+			}
+			plan, err := parseSubscriptionPlanFromForm(makeRequest(fields))
+			if err == nil {
+				t.Fatalf("%s = %q accepted, want a validation error", tc.field, tc.value)
+			}
+			if !strings.Contains(err.Error(), `"5h"`) && !strings.Contains(err.Error(), "« 5h »") {
+				t.Errorf("error = %q, want it to name the constraint", err)
+			}
+			if tc.value != "" && !strings.Contains(err.Error(), tc.value) {
+				t.Errorf("error = %q, want it to quote the value %q", err, tc.value)
+			}
+			if plan == nil || len(plan.Constraints) != 1 || plan.Constraints[0].Label != "5h" {
+				t.Fatalf("plan = %+v, want the constraint as submitted", plan)
+			}
+		})
+	}
+}
+
+// A token budget of 0 is a strict cap, as a value budget of 0 is, and an
+// empty one leaves the window unlimited.
+func TestParseSubscriptionPlanFromForm_TokenBudgetZeroIsAStrictCap(t *testing.T) {
+	for value, want := range map[string]*int64{"0": new(int64), "": nil} {
+		plan, err := parseSubscriptionPlanFromForm(makeRequest(map[string]string{
+			"plan_label":            "Pro",
+			"plan_constraint_count": "1",
+			"plan_c0_kind":          "rolling_window",
+			"plan_c0_label":         "5h",
+			"plan_c0_duration":      "5h",
+			"plan_c0_token_budget":  value,
+		}))
+		if err != nil {
+			t.Fatalf("token_budget = %q: %v", value, err)
+		}
+		got := plan.Constraints[0].TokenBudget
+		if (got == nil) != (want == nil) || (got != nil && *got != *want) {
+			t.Errorf("token_budget = %q: budget = %v, want %v", value, got, want)
+		}
+	}
+}
+
+// An empty "reset in" leaves the window sliding; a readable one anchors it.
+func TestParseSubscriptionPlanFromForm_ResetInAnchorsTheWindow(t *testing.T) {
+	for value, anchored := range map[string]bool{"": false, "  ": false, "4h29m": true, "4d13h": true} {
+		plan, err := parseSubscriptionPlanFromForm(makeRequest(map[string]string{
+			"plan_label":            "Pro",
+			"plan_constraint_count": "1",
+			"plan_c0_kind":          "rolling_window",
+			"plan_c0_label":         "week",
+			"plan_c0_duration":      "168h",
+			"plan_c0_reset_in":      value,
+		}))
+		if err != nil {
+			t.Fatalf("reset_in = %q: %v", value, err)
+		}
+		if got := plan.Constraints[0].WindowAnchor != nil; got != anchored {
+			t.Errorf("reset_in = %q: anchored = %v, want %v", value, got, anchored)
+		}
+	}
+}
+
+// A key's adjustment of a window refuses the same invalid input as the plan.
+func TestParseKeyOverridesFromForm_InvalidInputIsReported(t *testing.T) {
+	budget := int64(1000)
+	plan := &model.SubscriptionPlan{Label: "Pro", Constraints: []model.PlanConstraint{{
+		Kind: model.ConstraintRollingWindow, Label: "5h", Duration: model.PlanDuration(5 * time.Hour), TokenBudget: &budget,
+	}}}
+	for field, value := range map[string]string{"token_budget": "-1", "reset_in": "abc"} {
+		t.Run(field, func(t *testing.T) {
+			_, err := parseKeyOverridesFromForm(makeRequest(map[string]string{
+				"k0_o0_label":    "5h",
+				"k0_o0_" + field: value,
+			}), "k0_", "backup", plan)
+			if err == nil {
+				t.Fatalf("%s = %q accepted, want a validation error", field, value)
+			}
+			if !strings.Contains(err.Error(), "backup") || !strings.Contains(err.Error(), value) {
+				t.Errorf("error = %q, want it to name the key and quote the value", err)
+			}
+		})
+	}
+	overrides, err := parseKeyOverridesFromForm(makeRequest(map[string]string{
+		"k0_o0_label":        "5h",
+		"k0_o0_token_budget": "0",
+	}), "k0_", "backup", plan)
+	if err != nil || overrides["5h"].TokenBudget == nil || *overrides["5h"].TokenBudget != 0 {
+		t.Fatalf("overrides = %+v, err = %v, want a strict cap of 0 tokens", overrides, err)
 	}
 }

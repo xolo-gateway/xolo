@@ -167,6 +167,13 @@ Recopiez dans le champ « Reset dans » la durée qu'affiche l'écran du fournis
 par exemple `4h29m`. Xolo la convertit en une date de réinitialisation fixe, de
 sorte que ses fenêtres coïncident avec les réinitialisations réelles du forfait.
 
+Une fenêtre a toujours une durée, au format Go (`5h`, `168h`, 3650 jours au
+plus), et une contrainte de concurrence au moins une requête simultanée. Un
+budget laissé vide ne limite rien ; un budget à `0`, en tokens comme en valeur,
+bloque toute requête. Xolo refuse l'enregistrement d'une valeur qu'il ne sait pas
+lire, une durée ou un « Reset dans » illisible par exemple, et réaffiche le
+formulaire tel que saisi, avec un message qui nomme la contrainte en cause.
+
 ### Décompte par modèle
 
 Une fenêtre se décompte de trois façons, au choix dans son champ **Décompte** :

@@ -681,10 +681,14 @@ func parseSubscriptionPlanFromForm(r *http.Request) (*model.SubscriptionPlan, er
 		}
 		switch kind {
 		case model.ConstraintRollingWindow:
-			if d, err := time.ParseDuration(r.FormValue(prefix + "duration")); err == nil && d > 0 {
+			if d, err := parsePlanWindowDuration(r.FormValue(prefix + "duration")); err != nil {
+				fail(errors.New(i18n.T(ctx, "org.errors.providers.constraint_duration", c.Label, localizedError(ctx, err))))
+			} else {
 				c.Duration = model.PlanDuration(d)
 			}
-			if tb := parsePlanTokenBudget(r.FormValue(prefix + "token_budget")); tb != nil {
+			if tb, err := parsePlanTokenBudget(r.FormValue(prefix + "token_budget")); err != nil {
+				fail(errors.New(i18n.T(ctx, "org.errors.providers.constraint_token_budget", c.Label, localizedError(ctx, err))))
+			} else {
 				c.TokenBudget = tb
 			}
 			if vb, err := parseBudgetField(r.FormValue(prefix + "value_budget")); err != nil {
@@ -695,7 +699,9 @@ func parseSubscriptionPlanFromForm(r *http.Request) (*model.SubscriptionPlan, er
 			// A "reset dans" countdown turns the window into a fixed (tumbling) window
 			// aligned on the provider's real reset schedule. We convert it, relative to
 			// now, into an absolute anchor so the alignment survives restarts.
-			if anchor := computeWindowAnchor(r.FormValue(prefix+"reset_in"), c.Duration.Duration()); anchor != nil {
+			if anchor, err := computeWindowAnchor(r.FormValue(prefix+"reset_in"), c.Duration.Duration()); err != nil {
+				fail(errors.New(i18n.T(ctx, "org.errors.providers.constraint_reset_in", c.Label, localizedError(ctx, err))))
+			} else {
 				c.WindowAnchor = anchor
 			}
 			// Fair-share tuning. Left empty, each keeps the allocator's default:
@@ -755,7 +761,9 @@ func parseSubscriptionPlanFromForm(r *http.Request) (*model.SubscriptionPlan, er
 				}
 			}
 		case model.ConstraintConcurrency:
-			if mc, err := strconv.Atoi(r.FormValue(prefix + "max_concurrent")); err == nil && mc > 0 {
+			if mc, err := parsePlanMaxConcurrent(r.FormValue(prefix + "max_concurrent")); err != nil {
+				fail(errors.New(i18n.T(ctx, "org.errors.providers.constraint_max_concurrent", c.Label, localizedError(ctx, err))))
+			} else {
 				c.MaxConcurrent = &mc
 			}
 		}
@@ -789,15 +797,21 @@ func checkSharedModelBudgets(ctx context.Context, c model.PlanConstraint, budget
 
 // computeWindowAnchor turns a "reset dans" countdown (e.g. "4h29m", "4d13h") into an
 // absolute window anchor, relative to now. The anchor is the start of the window that
-// will reset at now+remaining. Returns nil when the field is empty/invalid or when the
-// window duration is unset (anchoring is meaningless without a period).
-func computeWindowAnchor(resetIn string, dur time.Duration) *time.Time {
-	if dur <= 0 {
-		return nil
+// will reset at now+remaining. An empty field leaves the window sliding (nil); a
+// countdown it cannot read is an error, not a sliding window the operator did not ask
+// for. Without a window duration there is no period to align on: nil, the missing
+// duration being reported on its own.
+func computeWindowAnchor(resetIn string, dur time.Duration) (*time.Time, error) {
+	resetIn = strings.TrimSpace(resetIn)
+	if resetIn == "" {
+		return nil, nil
 	}
 	remaining, ok := parseResetIn(resetIn)
 	if !ok {
-		return nil
+		return nil, formError{key: "org.errors.providers.reset_in_invalid", args: []any{resetIn}}
+	}
+	if dur <= 0 {
+		return nil, nil
 	}
 	// A valid countdown is at most one period; fold anything larger back into (0, dur].
 	if remaining > dur {
@@ -808,7 +822,7 @@ func computeWindowAnchor(resetIn string, dur time.Duration) *time.Time {
 	}
 	// nextReset = now + remaining ; current window start = nextReset - dur.
 	anchor := time.Now().Add(remaining).Add(-dur)
-	return &anchor
+	return &anchor, nil
 }
 
 // parseResetIn parses a friendly countdown string. It accepts an optional leading day
@@ -891,16 +905,50 @@ func parsePlanModelBudgets(text string) (map[string]model.PlanBudget, error) {
 	return budgets, nil
 }
 
-func parsePlanTokenBudget(v string) *int64 {
+// parsePlanTokenBudget reads a token budget: empty leaves it unlimited (nil),
+// and a value it cannot read is an error rather than no cap.
+func parsePlanTokenBudget(v string) (*int64, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
-		return nil
+		return nil, nil
 	}
+	// 0 is a strict cap, as for value_budget: the enforcer refuses once the
+	// tokens used reach the budget.
 	n, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || n <= 0 {
-		return nil
+	if err != nil || n < 0 {
+		return nil, formError{key: "org.errors.providers.token_budget_invalid", args: []any{v}}
 	}
-	return &n
+	return &n, nil
+}
+
+// parsePlanWindowDuration reads the duration of a rolling window, which it
+// needs: the enforcer skips a window without one, and the provisioning API
+// refuses it.
+func parsePlanWindowDuration(v string) (time.Duration, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0, formError{key: "org.errors.providers.duration_required"}
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 || d > model.MaxPlanWindowDuration {
+		return 0, formError{key: "org.errors.providers.duration_invalid", args: []any{v}}
+	}
+	return d, nil
+}
+
+// parsePlanMaxConcurrent reads the limit of a concurrency constraint, which
+// is all the constraint holds: without one it would limit nothing, and the
+// provisioning API refuses it.
+func parsePlanMaxConcurrent(v string) (int, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0, formError{key: "org.errors.providers.max_concurrent_required"}
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return 0, formError{key: "org.errors.providers.max_concurrent_invalid", args: []any{v}}
+	}
+	return n, nil
 }
 
 func parseCostField(v string) int64 {
@@ -1129,7 +1177,11 @@ func parseKeyOverridesFromForm(r *http.Request, prefix, keyLabel string, plan *m
 			o.ValueBudget = vb
 		}
 		if c.TokenBudget != nil {
-			o.TokenBudget = parsePlanTokenBudget(r.FormValue(op + "token_budget"))
+			tb, err := parsePlanTokenBudget(r.FormValue(op + "token_budget"))
+			if err != nil {
+				return nil, fail(err)
+			}
+			o.TokenBudget = tb
 		}
 		if c.Scope == model.PlanScopeModel || c.Scope == model.PlanScopeShared {
 			budgets, err := parsePlanModelBudgets(r.FormValue(op + "model_budgets"))
@@ -1140,7 +1192,11 @@ func parseKeyOverridesFromForm(r *http.Request, prefix, keyLabel string, plan *m
 				o.ModelBudgets = budgets
 			}
 		}
-		o.WindowAnchor = computeWindowAnchor(r.FormValue(op+"reset_in"), c.Duration.Duration())
+		anchor, err := computeWindowAnchor(r.FormValue(op+"reset_in"), c.Duration.Duration())
+		if err != nil {
+			return nil, fail(err)
+		}
+		o.WindowAnchor = anchor
 		if o.Empty() {
 			continue
 		}

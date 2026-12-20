@@ -30,11 +30,11 @@ import (
 //   - plan_constraint_count          (hidden, JS-managed)
 //   - plan_c{i}_kind                 ("rolling_window" | "concurrency")
 //   - plan_c{i}_label
-//   - plan_c{i}_duration             (Go duration string, e.g. "5h", "168h")
+//   - plan_c{i}_duration             (Go duration string, e.g. "5h", "168h"; required)
 //   - plan_c{i}_reset_in             (time until next reset, e.g. "4h29m", "4d13h"; empty = sliding window)
-//   - plan_c{i}_token_budget         (number of tokens, empty = no limit)
+//   - plan_c{i}_token_budget         (number of tokens, empty = no limit, 0 = strict cap)
 //   - plan_c{i}_value_budget         (dollars, empty = no limit)
-//   - plan_c{i}_max_concurrent       (integer, empty = no limit)
+//   - plan_c{i}_max_concurrent       (integer >= 1, required)
 //   - plan_c{i}_reserve_ratio        (percent 0-100, empty = allocator default)
 //   - plan_c{i}_pace_slack           (percent 0-100, empty = allocator default)
 //   - plan_c{i}_happy_hour_start     (percent 1-100, empty = allocator default; 100 disables)
@@ -616,8 +616,12 @@ func formatResetIn(remaining time.Duration) string {
 		return fmt.Sprintf("%dd%dh%dm", days, hours, mins)
 	case hours > 0:
 		return fmt.Sprintf("%dh%dm", hours, mins)
-	default:
+	case mins > 0:
 		return fmt.Sprintf("%dm", mins)
+	default:
+		// Under a minute, "0m" would be a countdown the form refuses: the
+		// seconds left, at least one.
+		return fmt.Sprintf("%ds", max(1, int(remaining.Seconds())))
 	}
 }
 
