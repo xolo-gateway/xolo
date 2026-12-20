@@ -37,6 +37,11 @@ func migrateModelPublication(tx *gorm.DB) error {
 	return publishProjections(tx.Statement.Context, tx, nil, before, keys)
 }
 
+// rollbackModelPublication drops the columns and leaves the projections as
+// they are: the down migration goes with a downgrade to the previous
+// release, whose representation fields omit published, and the next write
+// of each row republishes it without the field. Republishing here would
+// publish representations that release does not describe.
 func rollbackModelPublication(tx *gorm.DB) error {
 	if err := tx.Migrator().DropColumn(&LLMModel{}, "unpublished"); err != nil {
 		return errors.WithStack(err)
