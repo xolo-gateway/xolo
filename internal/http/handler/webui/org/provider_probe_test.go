@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -259,6 +260,39 @@ func TestTestProviderConnection_MasksTheBaseURLCredentials(t *testing.T) {
 					t.Errorf("%s with %s: %q is shown: %s", providerType, userinfo, secret, shown)
 				}
 			}
+		}
+		// The web form lets through a base URL without a scheme, which Go
+		// does not parse as user info: the request fails quoting it whole.
+		for _, baseURL := range []string{"user:pa55word@proxy.local/v1", "tok3n-only@proxy.local/v1"} {
+			logs.Reset()
+			got := testProviderConnection(context.Background(), providerType, baseURL, "sk-test", nil)
+			shown := got.Message + got.Detail + logs.String()
+			for _, secret := range []string{"pa55word", "tok3n-only"} {
+				if strings.Contains(shown, secret) {
+					t.Errorf("%s with %s: %q is shown: %s", providerType, baseURL, secret, shown)
+				}
+			}
+		}
+	}
+}
+
+// The credentials of a base URL are found whether Go parses them as user info
+// or not, and a URL that merely holds an "@" past its host has none.
+func TestBaseURLCredentials(t *testing.T) {
+	for baseURL, want := range map[string][]string{
+		"https://user:secret@proxy.local/v1": {"user:secret", "secret"},
+		"https://tok3n@proxy.local/v1":       {"tok3n", "tok3n"},
+		"user:secret@proxy.local/v1":         {"user:secret", "secret"},
+		"tok3n@proxy.local/v1":               {"tok3n"},
+		"http://us er:secret@proxy.local/v1": {"us er:secret", "secret"},
+		"https://proxy.local/v1/@foo":        nil,
+		"https://proxy.local/v1":             nil,
+		"proxy.local/v1":                     nil,
+		"@proxy.local/v1":                    nil,
+		"":                                   nil,
+	} {
+		if got := baseURLCredentials(baseURL); !slices.Equal(got, want) {
+			t.Errorf("baseURLCredentials(%q) = %q, want %q", baseURL, got, want)
 		}
 	}
 }

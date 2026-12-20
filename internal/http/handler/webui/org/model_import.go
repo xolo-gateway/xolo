@@ -191,9 +191,16 @@ func providerSecrets(apiKey, baseURL string, headers *model.ProviderRequestHeade
 // baseURLCredentials are the credentials of a base URL: its user info as the
 // URL writes it, which some SDKs quote in their errors, and its password, or
 // its user name without one, as a token may stand there.
+//
+// A value without a host, such as "user:secret@proxy.local/v1" which the web
+// form lets through, is not parsed as user info: what precedes its last "@"
+// is taken as such, the way displayHost drops it.
 func baseURLCredentials(baseURL string) []string {
 	u, err := url.Parse(baseURL)
-	if err != nil || u.User == nil {
+	if err != nil || u.Host == "" {
+		return textualCredentials(baseURL)
+	}
+	if u.User == nil {
 		return nil
 	}
 	credentials := []string{u.User.String()}
@@ -201,6 +208,27 @@ func baseURLCredentials(baseURL string) []string {
 		return append(credentials, password)
 	}
 	return append(credentials, u.User.Username())
+}
+
+// textualCredentials are the credentials of a base URL that does not parse
+// with a host: what precedes its last "@", without a scheme, and the part
+// after its first ":", or the whole of it without one.
+func textualCredentials(baseURL string) []string {
+	i := strings.LastIndex(baseURL, "@")
+	if i < 0 {
+		return nil
+	}
+	userinfo := baseURL[:i]
+	if _, rest, ok := strings.Cut(userinfo, "://"); ok {
+		userinfo = rest
+	}
+	if userinfo == "" {
+		return nil
+	}
+	if _, password, ok := strings.Cut(userinfo, ":"); ok && password != "" {
+		return []string{userinfo, password}
+	}
+	return []string{userinfo}
 }
 
 // orgModelNames are the names a new model of the organization cannot take.
