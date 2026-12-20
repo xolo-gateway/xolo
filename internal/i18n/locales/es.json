@@ -1312,6 +1312,8 @@
   "org.errors.providers.invalid_header": "un nombre o un valor de encabezado no es válido, o el encabezado está reservado (autenticación, transporte)",
   "org.errors.providers.positive_integer_field": "el campo %q debe ser un entero estrictamente positivo",
   "org.errors.providers.proxy_name_taken": "Ya existe un modelo con el nombre proxy \"%s\" en esta organización.",
+  "org.errors.providers.cost": "%s: %s",
+  "org.errors.providers.cost_invalid": "valor no válido %q: se espera un precio igual o superior a cero",
   "org.errors.providers.extra_body": "Cuerpo adicional (extra_body): %s",
   "org.errors.providers.api_access": "Acceso a la API: %s",
   "org.errors.providers.kind": "Tipo: %s",

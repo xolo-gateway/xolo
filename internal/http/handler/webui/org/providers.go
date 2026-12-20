@@ -951,14 +951,47 @@ func parsePlanMaxConcurrent(v string) (int, error) {
 	return n, nil
 }
 
-func parseCostField(v string) int64 {
-	// Parse a dollar value per 1M tokens and convert to microcents per 1K tokens.
-	// e.g. "2.50" ($/1M) → 2500 microcents/1K  (since 1M = 1000×1K, and 1$ = 1_000_000 microcents)
-	f, err := strconv.ParseFloat(v, 64)
-	if err != nil {
-		return 0
+// parseCostField reads a price per million tokens and converts it to
+// microcents per thousand tokens: "2.50" ($/1M) gives 2500 (1M = 1000×1K, and
+// 1$ = 1_000_000 microcents). Empty is free (0); a value it cannot read, a
+// negative one, or one past what a cost holds is an error, not a free model.
+func parseCostField(v string) (int64, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0, nil
 	}
-	return int64(f * 1_000)
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || math.IsNaN(f) || f < 0 || f*1_000 >= math.MaxInt64 {
+		return 0, formError{key: "org.errors.providers.cost_invalid", args: []any{v}}
+	}
+	return int64(f * 1_000), nil
+}
+
+// modelCosts are the prices a model form posts, in microcents per thousand
+// tokens.
+type modelCosts struct {
+	prompt, cachedPrompt, completion int64
+}
+
+// parseModelCostsFromForm reads the prices of the model form, and on a value
+// it refuses returns the message naming the field, in the provider's currency.
+func parseModelCostsFromForm(ctx context.Context, r *http.Request, currency string) (modelCosts, string) {
+	var costs modelCosts
+	for _, f := range []struct {
+		name string
+		dst  *int64
+	}{
+		{"prompt_cost", &costs.prompt},
+		{"cached_prompt_cost", &costs.cachedPrompt},
+		{"completion_cost", &costs.completion},
+	} {
+		v, err := parseCostField(r.FormValue(f.name))
+		if err != nil {
+			return modelCosts{}, i18n.T(ctx, "org.errors.providers.cost", i18n.T(ctx, "org.model."+f.name, currency), localizedError(ctx, err))
+		}
+		*f.dst = v
+	}
+	return costs, ""
 }
 
 // parseModelAPIFromForm reads the API type and base URL a model overrides its
@@ -1334,15 +1367,20 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	costs, msg := parseModelCostsFromForm(ctx, r, p.Currency())
+	if msg != "" {
+		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, nil, true, msg)
+		return
+	}
 	m := model.NewLLMModel(
 		p.ID(), org.ID(),
 		proxyName,
 		r.FormValue("real_model"),
 		r.FormValue("description"),
-		parseCostField(r.FormValue("prompt_cost")),
-		parseCostField(r.FormValue("completion_cost")),
+		costs.prompt,
+		costs.completion,
 	)
-	m.SetCachedPromptCostPer1KTokens(parseCostField(r.FormValue("cached_prompt_cost")))
+	m.SetCachedPromptCostPer1KTokens(costs.cachedPrompt)
 	m.SetContextWindow(parseIntField(r.FormValue("context_window")))
 	m.SetOutputWindow(parseIntField(r.FormValue("output_window")))
 	m.SetActiveParams(parseActiveParamsField(r.FormValue("active_params")))
@@ -1520,6 +1558,12 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	costs, msg := parseModelCostsFromForm(ctx, r, p.Currency())
+	if msg != "" {
+		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, existing, false, msg)
+		return
+	}
+
 	tokensPerSecLow, tokensPerSecHigh := parseThroughputFields(r)
 	updated := &updatedLLMModelAdapter{
 		id:                          existing.ID(),
@@ -1530,9 +1574,9 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		description:                 r.FormValue("description"),
 		kind:                        kind,
 		enabled:                     r.FormValue("enabled") == "on",
-		promptCostPer1KTokens:       parseCostField(r.FormValue("prompt_cost")),
-		cachedPromptCostPer1KTokens: parseCostField(r.FormValue("cached_prompt_cost")),
-		completionCostPer1KTokens:   parseCostField(r.FormValue("completion_cost")),
+		promptCostPer1KTokens:       costs.prompt,
+		cachedPromptCostPer1KTokens: costs.cachedPrompt,
+		completionCostPer1KTokens:   costs.completion,
 		contextWindow:               parseIntField(r.FormValue("context_window")),
 		outputWindow:                parseIntField(r.FormValue("output_window")),
 		activeParams:                parseActiveParamsField(r.FormValue("active_params")),
