@@ -129,7 +129,11 @@ func lookupLocalModel(ctx context.Context, providerStore port.ProviderStore, vir
 		m, err := providerStore.GetLLMModelByProxyName(ctx, orgID, local)
 		switch {
 		case err == nil && m != nil:
-			return rbac.ModelKindLLM, string(m.ID()), m.Published(), true, nil
+			settings, err := httpCtx.TenantSettings(ctx)
+			if err != nil {
+				return "", "", false, false, errors.WithStack(err)
+			}
+			return rbac.ModelKindLLM, string(m.ID()), settings.LLMModelPublished(m), true, nil
 		case err != nil && !errors.Is(err, port.ErrNotFound):
 			return "", "", false, false, errors.WithStack(err)
 		}

@@ -171,9 +171,13 @@ func (h *Handler) orgModelOptionsWhere(r *http.Request, org model.Organization, 
 	if err != nil {
 		return nil, err
 	}
+	settings, err := httpCtx.TenantSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	providerNames := map[model.ProviderID]string{}
 	for _, m := range models {
-		if publishedOnly && !m.Published() {
+		if publishedOnly && !settings.LLMModelPublished(m) {
 			continue
 		}
 		if usable != nil && !usable(string(m.ID()), rbac.ModelKindLLM) {

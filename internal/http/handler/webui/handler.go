@@ -71,6 +71,13 @@ func (h *Handler) WithOwnership(policy model.OwnershipPolicy) *Handler {
 	return h
 }
 
+// WithTenantSettings lets the platform console edit the settings of the
+// current tenant.
+func (h *Handler) WithTenantSettings(store port.TenantSettingsStore) *Handler {
+	h.adminHandler.WithTenantSettings(store)
+	return h
+}
+
 // WithPlatformHealth gives the console's proxy health page what it reads.
 func (h *Handler) WithPlatformHealth(sources admin.HealthSources) *Handler {
 	h.adminHandler.SetHealth(sources)

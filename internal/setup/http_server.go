@@ -362,6 +362,11 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		return nil, errors.Wrap(err, "could not create budget transactions")
 	}
 
+	tenantSettingsStore, err := getTenantSettingsStoreFromConfig(ctx, conf)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
 	webuiHandler := webui.NewHandler(taskRunner, userStore, orgStore, roleStore, providerStore, virtualModelStore, middlewareStore, personalVMStore, usageStore, inviteStore, invitationService, applicationStore, quotaStore, quotaService, exchangeRateService, secretStore, conf.SecretKey, pluginManager, subscriptionState, fairShareService, eventStore, alertStore, alertIncidentStore, eventSettingsStore, conf.Events.MaxPerOrg, conf.Events.DefaultPerOrg).WithTeams(teamStore).WithCatalog(catalogSource, modelStates).WithThroughputChecks(modelStates).WithProviderHealth(providerHealth).
 		WithOwnership(gormStore.OwnershipPolicy()).
 		WithBudgetTransactions(budgetTransactions).
@@ -370,7 +375,8 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 			Incidents:  alertIncidentStore,
 			Responses:  gormStore,
 			Thresholds: conf.ProviderHealth.Thresholds(),
-		})
+		}).
+		WithTenantSettings(tenantSettingsStore)
 
 	apiHandler := api.NewHandler(providerStore, orgStore, virtualModelStore, personalVMStore, middlewareStore, secretStore, exchangeRateService, pluginManager).WithTeams(teamStore).WithUserQuota(quotaService, usageStore, time.Now).WithCatalog(catalogSource)
 
@@ -442,7 +448,7 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		// The language is resolved first so the tenant's error pages are
 		// rendered in it too.
 		http.WithMiddleware(localeMiddleware.Middleware(locales, defaultLocale, "/assets/", "/api/", "/metrics/", "/auth/token/")),
-		http.WithMiddleware(tenantMiddleware),
+		http.WithMiddleware(tenantMiddleware, tenant.SettingsMiddleware(tenantSettingsStore)),
 		http.WithRoute("POST /locale", rateLimiter(localeMiddleware.Handler(locales, conf.HTTP.Session.Cookie.Secure, memberLocale, localeSignedIn))),
 		http.WithMount("/assets/", assets),
 		http.WithMount("/assets/pipeline/", pipelineAssets.NewAssetsHandler()),

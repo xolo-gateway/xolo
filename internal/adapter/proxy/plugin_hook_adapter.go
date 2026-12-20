@@ -423,8 +423,14 @@ func (a *PipelineHookAdapter) applyMiddlewares(ctx context.Context, req *genaiPr
 	} else if llmModel, llmErr := a.providerStore.GetLLMModelByProxyName(ctx, org.ID(), localName); llmErr == nil && llmModel != nil {
 		// A middleware serves completion models only: on another model the
 		// router refuses the completion, after its access check.
-		if llmModel.Kind() != model.ModelKindCompletion || !llmModel.Published() {
+		if llmModel.Kind() != model.ModelKindCompletion {
 			return false, nil
+		}
+		// A settings read that fails is left to the router, which reads
+		// them too and answers the error.
+		settings, err := httpCtx.TenantSettings(ctx)
+		if err != nil || !settings.LLMModelPublished(llmModel) {
+			return false, nil //nolint:nilerr
 		}
 		ref = model.ModelRef{Kind: model.ModelRefKindLLM, ID: string(llmModel.ID())}
 	} else {

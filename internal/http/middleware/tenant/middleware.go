@@ -200,3 +200,21 @@ func Middleware(resolver *Resolver, notFound http.Handler) func(http.Handler) ht
 		})
 	}
 }
+
+// SettingsMiddleware installs the reader of the resolved tenant's settings in
+// the request context. It must run after Middleware.
+func SettingsMiddleware(store port.TenantSettingsStore) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := httpCtx.SetTenantSettingsResolver(r.Context(), func(ctx context.Context) (model.TenantSettings, error) {
+				tenantID := httpCtx.TenantID(ctx)
+				if tenantID == "" {
+					return model.TenantSettings{}, nil
+				}
+				settings, err := store.GetTenantSettings(ctx, tenantID)
+				return settings, errors.WithStack(err)
+			})
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}

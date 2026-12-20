@@ -32,11 +32,24 @@ templ ModelForm(vmodel ModelFormVModel) {
 				})
 				<div class="flex items-center gap-6">
 					// Off the API, the model is reached through the
-					// organization's virtual models only.
-					@form.ItemFlex() {
-						@switchcomp.Switch(switchcomp.Props{ID: "published", Name: "published", Checked: modelFormChecked(vmodel, "published"), Disabled: readonly, Form: "model-form"})
-						@form.Label(form.LabelProps{For: "published"}) {
-							{ i18n.T(ctx, "org.model.published") }
+					// organization's virtual models only. A tenant exposing
+					// only its virtual models takes every LLM model off it:
+					// the switch shows so and keeps the stored value.
+					if virtualModelsOnly(ctx) {
+						<span title={ i18n.T(ctx, "org.model.published_virtual_models_only") }>
+							@form.ItemFlex() {
+								@switchcomp.Switch(switchcomp.Props{ID: "published", Checked: false, Disabled: true})
+								@form.Label(form.LabelProps{For: "published"}) {
+									{ i18n.T(ctx, "org.model.published") }
+								}
+							}
+						</span>
+					} else {
+						@form.ItemFlex() {
+							@switchcomp.Switch(switchcomp.Props{ID: "published", Name: "published", Checked: modelFormChecked(vmodel, "published"), Disabled: readonly, Form: "model-form"})
+							@form.Label(form.LabelProps{For: "published"}) {
+								{ i18n.T(ctx, "org.model.published") }
+							}
 						}
 					}
 					if !vmodel.IsNew && vmodel.Model != nil {

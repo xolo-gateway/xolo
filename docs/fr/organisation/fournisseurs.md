@@ -650,6 +650,19 @@ Un modèle virtuel personnel ne peut pas l'utiliser : il n'atteint que les modè
 
 Contrairement à **Activé**, ce commutateur ne coupe pas le modèle des modèles virtuels qui l'utilisent. Il sert à n'exposer qu'un modèle virtuel construit au-dessus d'un modèle de fournisseur, avec son routage, ses middlewares et sa tarification.
 
+#### N'exposer que les modèles virtuels
+
+Un administrateur de la plateforme peut imposer ce choix à toutes les organisations : dans la console de la plateforme, la page **Paramètres** (`/admin/settings`) propose l'option **N'exposer que les modèles virtuels sur l'API**, désactivée par défaut. Elle s'applique à toutes les organisations du locataire.
+
+Une fois l'option activée :
+
+- aucun modèle de fournisseur n'est listé ni appelable par son nom, quel que soit son commutateur **Publié sur l'API** ;
+- les modèles virtuels de l'organisation, et les modèles virtuels personnels, restent listés et appelables ;
+- les modèles virtuels et les middlewares de l'organisation continuent d'utiliser les modèles de fournisseurs ;
+- un modèle virtuel personnel, lui, ne peut plus en appeler aucun.
+
+La liste des modèles l'indique par un bandeau et le badge **Hors API**. Dans le formulaire d'un modèle, le commutateur **Publié sur l'API** apparaît désactivé, et l'enregistrement conserve le choix propre au modèle : il s'applique de nouveau dès que l'option est désactivée.
+
 ### Supprimer un modèle
 
 1. Ouvrez le modèle en modification

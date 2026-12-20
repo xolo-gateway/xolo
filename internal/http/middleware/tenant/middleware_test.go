@@ -226,3 +226,36 @@ func TestNewResolverRequiresAbsoluteBaseURL(t *testing.T) {
 		}
 	}
 }
+
+type fixedTenantSettings map[model.TenantID]model.TenantSettings
+
+func (s fixedTenantSettings) GetTenantSettings(_ context.Context, id model.TenantID) (model.TenantSettings, error) {
+	return s[id], nil
+}
+
+func (s fixedTenantSettings) SaveTenantSettings(context.Context, model.TenantID, model.TenantSettings) error {
+	return nil
+}
+
+// SettingsMiddleware reads the settings of the resolved tenant, on demand.
+func TestSettingsMiddleware_ReadsTheRequestTenant(t *testing.T) {
+	acme := model.NewTenant("acme", "Acme", "")
+	other := model.NewTenant("other", "Other", "")
+	store := fixedTenantSettings{acme.ID(): {VirtualModelsOnly: true}}
+
+	var got []bool
+	handler := tenant.SettingsMiddleware(store)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		settings, err := httpCtx.TenantSettings(r.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, settings.VirtualModelsOnly)
+	}))
+	for _, tenant := range []model.Tenant{acme, other} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		handler.ServeHTTP(httptest.NewRecorder(), req.WithContext(httpCtx.SetTenant(req.Context(), tenant)))
+	}
+	if len(got) != 2 || !got[0] || got[1] {
+		t.Fatalf("got %v, want [true false]", got)
+	}
+}

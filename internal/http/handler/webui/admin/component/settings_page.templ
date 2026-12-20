@@ -1,0 +1,60 @@
+package component
+
+import (
+	"github.com/xolo-gateway/xolo/internal/core/model"
+	commonComp "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/alert"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/form"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/icon"
+	switchcomp "github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/switch"
+	"github.com/xolo-gateway/xolo/internal/i18n"
+)
+
+type SettingsPageVModel struct {
+	AppLayoutVModel commonComp.AppLayoutVModel
+	Settings        model.TenantSettings
+	Saved           bool
+}
+
+templ SettingsPage(vmodel SettingsPageVModel) {
+	@commonComp.AppLayout(vmodel.AppLayoutVModel, commonComp.WithTitle(i18n.T(ctx, "admin.settings.title"))) {
+		<div class="max-w-3xl">
+			@commonComp.PageHeader(commonComp.PageHeaderProps{
+				Title:    i18n.T(ctx, "admin.settings.heading"),
+				Subtitle: i18n.T(ctx, "admin.settings.subtitle"),
+			})
+			if vmodel.Saved {
+				@alert.Alert(alert.Props{Class: "mb-3.5"}) {
+					@alert.Description() {
+						{ i18n.T(ctx, "admin.settings.saved") }
+					}
+				}
+			}
+			<form method="POST" action={ commonComp.BaseURL(ctx, commonComp.WithPath("/admin/settings")) } class="space-y-3.5">
+				@commonComp.Section() {
+					@commonComp.SectionHeader() {
+						@commonComp.SectionTitle() {
+							{ i18n.T(ctx, "admin.settings.models") }
+						}
+					}
+					@commonComp.SectionBody(commonComp.SectionBodyProps{Class: "space-y-1.5"}) {
+						@form.ItemFlex() {
+							@switchcomp.Switch(switchcomp.Props{ID: "virtual_models_only", Name: "virtual_models_only", Checked: vmodel.Settings.VirtualModelsOnly})
+							@form.Label(form.LabelProps{For: "virtual_models_only"}) {
+								{ i18n.T(ctx, "admin.settings.virtual_models_only") }
+							}
+						}
+						@form.Description() {
+							{ i18n.T(ctx, "admin.settings.virtual_models_only_help") }
+						}
+					}
+				}
+				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Class: "gap-1.5"}) {
+					@icon.Save(icon.Props{Class: "size-3.5"})
+					{ i18n.T(ctx, "admin.settings.save") }
+				}
+			</form>
+		</div>
+	}
+}

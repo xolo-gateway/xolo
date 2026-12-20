@@ -80,6 +80,11 @@ templ ModelsPage(vmodel ModelsPageVModel) {
 				@common.InfoBanner(common.TonePositive, i18n.T(ctx, "org.models.success"))
 			</div>
 		}
+		if virtualModelsOnly(ctx) {
+			<div class="mb-3.5">
+				@common.InfoBanner(common.ToneNeutral, i18n.T(ctx, "org.models.virtual_models_only"))
+			</div>
+		}
 		if len(vmodel.Models) == 0 {
 			@common.EmptyState(common.EmptyStateProps{
 				Icon:        icon.BrainCircuit,
@@ -178,7 +183,7 @@ templ ModelsPage(vmodel ModelsPageVModel) {
 											} else {
 												@common.Badge(common.ToneNeutral, i18n.T(ctx, "org.models.badge_disabled"))
 											}
-											if !m.Published() {
+											if !m.Published() || virtualModelsOnly(ctx) {
 												<span title={ i18n.T(ctx, "org.models.badge_unpublished_hint") }>
 													@common.Badge(common.ToneNeutral, i18n.T(ctx, "org.models.badge_unpublished"))
 												</span>

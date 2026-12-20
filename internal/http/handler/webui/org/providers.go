@@ -1407,7 +1407,12 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 		costs.completion,
 	)
 	m.SetCachedPromptCostPer1KTokens(costs.cachedPrompt)
-	m.SetPublished(r.FormValue("published") == "on")
+	published, err := formPublished(r, nil)
+	if err != nil {
+		webcommon.HandleError(w, r, errors.WithStack(err))
+		return
+	}
+	m.SetPublished(published)
 	m.SetContextWindow(sizes.contextWindow)
 	m.SetOutputWindow(sizes.outputWindow)
 	m.SetActiveParams(sizes.activeParams)
@@ -1596,6 +1601,12 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	published, err := formPublished(r, existing)
+	if err != nil {
+		webcommon.HandleError(w, r, errors.WithStack(err))
+		return
+	}
+
 	updated := &updatedLLMModelAdapter{
 		id:                          existing.ID(),
 		providerID:                  existing.ProviderID(),
@@ -1605,7 +1616,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		description:                 r.FormValue("description"),
 		kind:                        kind,
 		enabled:                     r.FormValue("enabled") == "on",
-		published:                   r.FormValue("published") == "on",
+		published:                   published,
 		promptCostPer1KTokens:       costs.prompt,
 		cachedPromptCostPer1KTokens: costs.cachedPrompt,
 		completionCostPer1KTokens:   costs.completion,
@@ -1796,4 +1807,19 @@ func (h *Handler) deleteModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/providers/"+providerID+"/models?success=deleted", http.StatusSeeOther)
+}
+
+// formPublished reads the "Published on the API" switch of the model form.
+// A tenant exposing only its virtual models shows it disabled, and the form
+// does not post it: the model keeps its stored value, published for a new
+// one, so that turning the option off restores each model's own choice.
+func formPublished(r *http.Request, existing model.LLMModel) (bool, error) {
+	settings, err := httpCtx.TenantSettings(r.Context())
+	if err != nil {
+		return false, errors.WithStack(err)
+	}
+	if !settings.VirtualModelsOnly {
+		return r.FormValue("published") == "on", nil
+	}
+	return existing == nil || existing.Published(), nil
 }
