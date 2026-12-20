@@ -565,39 +565,115 @@ func (h *Handler) getNewModelPage(w http.ResponseWriter, r *http.Request) {
 	templ.Handler(component.ModelForm(vmodel)).ServeHTTP(w, r)
 }
 
-func parseIntField(v string) int64 {
+// modelSizes are the windows, active parameters and throughputs a model form
+// posts. 0 means unknown.
+type modelSizes struct {
+	contextWindow, outputWindow, activeParams int64
+	tokensPerSecLow, tokensPerSecHigh         float64
+}
+
+// parseModelSizesFromForm reads the numbers of the model form other than its
+// prices, and on a value it refuses returns the message naming the field. The
+// throughputs come back in the order of the energy scenarios they feed.
+func parseModelSizesFromForm(ctx context.Context, r *http.Request) (modelSizes, string) {
+	var sizes modelSizes
+	whole := func(dst *int64) func(string) error {
+		return func(v string) (err error) { *dst, err = parseWholeField(v); return err }
+	}
+	decimal := func(dst *float64) func(string) error {
+		return func(v string) (err error) {
+			*dst, err = parseDecimalField(v, "org.errors.providers.number_invalid")
+			return err
+		}
+	}
+	for _, f := range []struct {
+		name, label string
+		parse       func(string) error
+	}{
+		{"context_window", "org.model.context_window", whole(&sizes.contextWindow)},
+		{"output_window", "org.model.output_window", whole(&sizes.outputWindow)},
+		{"active_params", "org.model.active_params", func(v string) (err error) { sizes.activeParams, err = parseActiveParamsField(v); return err }},
+		{"tokens_per_sec_low", "org.model.throughput_min", decimal(&sizes.tokensPerSecLow)},
+		{"tokens_per_sec_high", "org.model.throughput_max", decimal(&sizes.tokensPerSecHigh)},
+	} {
+		if err := f.parse(r.FormValue(f.name)); err != nil {
+			return modelSizes{}, i18n.T(ctx, "org.errors.providers.model_field", i18n.T(ctx, f.label), localizedError(ctx, err))
+		}
+	}
+	sizes.tokensPerSecLow, sizes.tokensPerSecHigh = model.OrderThroughputs(sizes.tokensPerSecLow, sizes.tokensPerSecHigh)
+	return sizes, ""
+}
+
+// parseWholeField reads a number of tokens. Empty is unknown (0); a value it
+// cannot read as a whole number of at least 0 is an error, not an unknown one.
+func parseWholeField(v string) (int64, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0, nil
+	}
 	n, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || n < 0 {
-		return 0
+		return 0, formError{key: "org.errors.providers.whole_number_invalid", args: []any{v}}
 	}
-	return n
+	return n, nil
 }
 
-// parseThroughputFields reads the throughputs of the model form, in the order
-// of the energy scenarios they feed.
-func parseThroughputFields(r *http.Request) (low, high float64) {
-	return model.OrderThroughputs(parseFloat64Field(r.FormValue("tokens_per_sec_low")), parseFloat64Field(r.FormValue("tokens_per_sec_high")))
-}
-
-func parseFloat64Field(v string) float64 {
-	f, err := strconv.ParseFloat(v, 64)
-	if err != nil || f < 0 {
-		return 0
-	}
-	return f
-}
-
-// parseActiveParamsField parses a billions value (e.g. "7" for 7B) into raw int64.
-// Returns 0 if the input is empty or invalid.
-func parseActiveParamsField(v string) int64 {
+// parseDecimalField reads a number of at least 0. Empty is unknown (0); a
+// value it cannot read, or one too close to zero to be told from it, is an
+// error. invalidKey is the message of a value it cannot read.
+func parseDecimalField(v, invalidKey string) (float64, error) {
+	v = strings.TrimSpace(v)
 	if v == "" {
-		return 0
+		return 0, nil
 	}
 	f, err := strconv.ParseFloat(v, 64)
-	if err != nil || f <= 0 {
-		return 0
+	switch {
+	case err != nil, math.IsNaN(f), math.IsInf(f, 0), f < 0:
+		return 0, formError{key: invalidKey, args: []any{v}}
+	// ParseFloat gives 0 without an error for an underflow such as 1e-400:
+	// saving it would drop what was typed.
+	case f == 0 && !typedZero(v):
+		return 0, formError{key: "org.errors.providers.number_too_small", args: []any{v}}
 	}
-	return int64(f * 1e9)
+	return f, nil
+}
+
+// typedZero reports whether v, a number ParseFloat reads, is written as zero:
+// its mantissa has no digit other than 0, in decimal or hexadecimal.
+func typedZero(v string) bool {
+	m := strings.TrimLeft(v, "+-")
+	exponent := "eE"
+	if len(m) > 1 && m[0] == '0' && (m[1] == 'x' || m[1] == 'X') {
+		m, exponent = m[2:], "pP"
+	}
+	if i := strings.IndexAny(m, exponent); i >= 0 {
+		m = m[:i]
+	}
+	return strings.Trim(m, "0._") == ""
+}
+
+// parseScaledField reads a number of at least 0 and stores it in units of
+// 1/unit: a value past what an int64 holds is an error, and so is a positive
+// one below the unit, which the conversion would truncate to 0.
+func parseScaledField(v string, unit float64, invalidKey string) (int64, error) {
+	f, err := parseDecimalField(v, invalidKey)
+	if err != nil {
+		return 0, err
+	}
+	// float64(math.MaxInt64) is 2^63, the first value an int64 cannot hold.
+	if f*unit >= math.MaxInt64 {
+		return 0, formError{key: invalidKey, args: []any{strings.TrimSpace(v)}}
+	}
+	if f > 0 && f*unit < 1 {
+		return 0, formError{key: "org.errors.providers.number_too_small", args: []any{strings.TrimSpace(v)}}
+	}
+	return int64(f * unit), nil
+}
+
+// parseActiveParamsField parses a billions value (e.g. "7" for 7B) into raw
+// int64. Empty is unknown (0).
+func parseActiveParamsField(v string) (int64, error) {
+	return parseScaledField(v, 1e9, "org.errors.providers.number_invalid")
 }
 
 // parsePlanRatioField reads one of the fair-share percentages. The stored form is
@@ -955,16 +1031,11 @@ func parsePlanMaxConcurrent(v string) (int, error) {
 // microcents per thousand tokens: "2.50" ($/1M) gives 2500 (1M = 1000×1K, and
 // 1$ = 1_000_000 microcents). Empty is free (0); a value it cannot read, a
 // negative one, or one past what a cost holds is an error, not a free model.
+//
+// A price below 0.001 per million tokens, the storage unit, is refused rather
+// than truncated to a free model.
 func parseCostField(v string) (int64, error) {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return 0, nil
-	}
-	f, err := strconv.ParseFloat(v, 64)
-	if err != nil || math.IsNaN(f) || f < 0 || f*1_000 >= math.MaxInt64 {
-		return 0, formError{key: "org.errors.providers.cost_invalid", args: []any{v}}
-	}
-	return int64(f * 1_000), nil
+	return parseScaledField(v, 1_000, "org.errors.providers.cost_invalid")
 }
 
 // modelCosts are the prices a model form posts, in microcents per thousand
@@ -1372,6 +1443,11 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, nil, true, msg)
 		return
 	}
+	sizes, msg := parseModelSizesFromForm(ctx, r)
+	if msg != "" {
+		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, nil, true, msg)
+		return
+	}
 	m := model.NewLLMModel(
 		p.ID(), org.ID(),
 		proxyName,
@@ -1381,12 +1457,11 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 		costs.completion,
 	)
 	m.SetCachedPromptCostPer1KTokens(costs.cachedPrompt)
-	m.SetContextWindow(parseIntField(r.FormValue("context_window")))
-	m.SetOutputWindow(parseIntField(r.FormValue("output_window")))
-	m.SetActiveParams(parseActiveParamsField(r.FormValue("active_params")))
-	tokensPerSecLow, tokensPerSecHigh := parseThroughputFields(r)
-	m.SetTokensPerSecLow(tokensPerSecLow)
-	m.SetTokensPerSecHigh(tokensPerSecHigh)
+	m.SetContextWindow(sizes.contextWindow)
+	m.SetOutputWindow(sizes.outputWindow)
+	m.SetActiveParams(sizes.activeParams)
+	m.SetTokensPerSecLow(sizes.tokensPerSecLow)
+	m.SetTokensPerSecHigh(sizes.tokensPerSecHigh)
 	m.SetCapabilities(model.ModelCapabilities{
 		Tools:     r.FormValue("cap_tools") == "on",
 		Vision:    r.FormValue("cap_vision") == "on",
@@ -1563,8 +1638,12 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, existing, false, msg)
 		return
 	}
+	sizes, msg := parseModelSizesFromForm(ctx, r)
+	if msg != "" {
+		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, existing, false, msg)
+		return
+	}
 
-	tokensPerSecLow, tokensPerSecHigh := parseThroughputFields(r)
 	updated := &updatedLLMModelAdapter{
 		id:                          existing.ID(),
 		providerID:                  existing.ProviderID(),
@@ -1577,11 +1656,11 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		promptCostPer1KTokens:       costs.prompt,
 		cachedPromptCostPer1KTokens: costs.cachedPrompt,
 		completionCostPer1KTokens:   costs.completion,
-		contextWindow:               parseIntField(r.FormValue("context_window")),
-		outputWindow:                parseIntField(r.FormValue("output_window")),
-		activeParams:                parseActiveParamsField(r.FormValue("active_params")),
-		tokensPerSecLow:             tokensPerSecLow,
-		tokensPerSecHigh:            tokensPerSecHigh,
+		contextWindow:               sizes.contextWindow,
+		outputWindow:                sizes.outputWindow,
+		activeParams:                sizes.activeParams,
+		tokensPerSecLow:             sizes.tokensPerSecLow,
+		tokensPerSecHigh:            sizes.tokensPerSecHigh,
 		capabilities: model.ModelCapabilities{
 			Tools:     r.FormValue("cap_tools") == "on",
 			Vision:    r.FormValue("cap_vision") == "on",
