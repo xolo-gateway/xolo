@@ -364,3 +364,31 @@ func TestNewSubscriptionGaugeRow_ZeroBudgetIsAFullGauge(t *testing.T) {
 		t.Errorf("gauge = %v, want none without a budget", unlimited.Kind)
 	}
 }
+
+// A zero budget refuses every request in every window: no countdown may
+// promise room back, neither the reset of a fixed window nor the ageing out of
+// a sliding one.
+func TestSubscriptionUsage_AZeroBudgetGivesNoCountdown(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	usage := func(budget int64, anchored bool) SubscriptionConstraintUsage {
+		cu := perModelUsage("5h", budget, "m", 50)
+		cu.Constraint.Scope = ""
+		cu.Anchored, cu.ResetAt, cu.OldestUsage = anchored, now.Add(time.Hour), now.Add(-time.Hour)
+		return cu
+	}
+	// A context without a language renders French.
+	for budget, wantCountdown := range map[int64]bool{0: false, 100: true} {
+		g := groupSubscriptionConstraints([]SubscriptionConstraintUsage{usage(budget, false)})[0]
+		figures := strings.Join(subscriptionGaugeFigures(ctx, g, g.Rows[0]), " | ")
+		if got := strings.Contains(figures, "se libère dans"); got != wantCountdown {
+			t.Errorf("budget %d, sliding window: figures = %q, want a release countdown: %v", budget, figures, wantCountdown)
+		}
+
+		g = groupSubscriptionConstraints([]SubscriptionConstraintUsage{usage(budget, true)})[0]
+		timing := subscriptionGroupTiming(ctx, g)
+		if got := strings.Contains(timing, "réinitialisation dans"); got != wantCountdown || !strings.HasPrefix(timing, "Fenêtre fixe de") {
+			t.Errorf("budget %d, fixed window: timing = %q, want a reset countdown: %v", budget, timing, wantCountdown)
+		}
+	}
+}

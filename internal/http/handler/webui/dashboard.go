@@ -783,12 +783,11 @@ func gaugeFill(cu orgcomponent.SubscriptionConstraintUsage) float64 {
 	return fill
 }
 
+// ratio is how much of a budget is used. A zero budget is full before any
+// use, as the enforcer refuses every request it applies to.
 func ratio(used, budget int64) float64 {
 	if budget <= 0 {
-		if used > 0 {
-			return 1
-		}
-		return 0
+		return 1
 	}
 	return float64(used) / float64(budget)
 }
@@ -796,8 +795,13 @@ func ratio(used, budget int64) float64 {
 // gaugeFreeAt is when a closed gauge frees up: once its share has room again,
 // at the reset of a fixed window or, on a sliding window, when its oldest
 // usage leaves it, and once its cooldown ends. It reports false when one of
-// them is unknown.
+// them is unknown, or when the gauge never frees up: a zero budget refuses
+// every request in every window. The allocator grants at least 1 of any other
+// budget, so a zero one here is the plan's own cap, not a used up share.
 func gaugeFreeAt(cu orgcomponent.SubscriptionConstraintUsage, now time.Time) (time.Time, bool) {
+	if cu.Constraint.ZeroCapped() {
+		return time.Time{}, false
+	}
 	free := now
 	if gaugeFill(cu) >= 1 {
 		switch {
@@ -1078,15 +1082,16 @@ func applyFairShare(
 // fairShareConstraint returns a copy of the constraint whose budgets (token, value,
 // concurrency) are divided by the member count, matching the per-user fair-share the
 // enforcer applies. When the member count is not positive, the constraint is unchanged.
+// A zero budget stays zero: it is a strict cap, not a share too small to show.
 func fairShareConstraint(c model.PlanConstraint, memberCount int64) model.PlanConstraint {
 	if memberCount <= 1 {
 		return c
 	}
-	if c.TokenBudget != nil {
+	if c.TokenBudget != nil && *c.TokenBudget > 0 {
 		v := max(*c.TokenBudget/memberCount, 1)
 		c.TokenBudget = &v
 	}
-	if c.ValueBudget != nil {
+	if c.ValueBudget != nil && *c.ValueBudget > 0 {
 		v := max(*c.ValueBudget/memberCount, 1)
 		c.ValueBudget = &v
 	}

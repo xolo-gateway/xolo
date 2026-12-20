@@ -169,3 +169,27 @@ func TestPlanConstraint_WeighUnknown(t *testing.T) {
 		t.Errorf("value = %d, want 2000000: a larger model budget never lowers the rate below the constraint's", value)
 	}
 }
+
+func TestPlanConstraint_ZeroCapped(t *testing.T) {
+	value := func(v int64) *int64 { return &v }
+	cases := map[string]struct {
+		c    PlanConstraint
+		want bool
+	}{
+		"no budget":                      {PlanConstraint{}, false},
+		"budgets with room":              {PlanConstraint{TokenBudget: value(10), ValueBudget: value(10)}, false},
+		"zero tokens":                    {PlanConstraint{TokenBudget: value(0)}, true},
+		"zero value":                     {PlanConstraint{ValueBudget: value(0)}, true},
+		"one of two at zero":             {PlanConstraint{TokenBudget: value(10), ValueBudget: value(0)}, true},
+		"shared at zero":                 {PlanConstraint{Kind: ConstraintRollingWindow, Scope: PlanScopeShared, TokenBudget: value(0), ModelBudgets: map[string]PlanBudget{"m": {TokenBudget: value(5)}}}, true},
+		"per model, a model with room":   {PlanConstraint{Kind: ConstraintRollingWindow, Scope: PlanScopeModel, TokenBudget: value(0), ModelBudgets: map[string]PlanBudget{"m": {TokenBudget: value(5)}}}, false},
+		"per model, every model at zero": {PlanConstraint{Kind: ConstraintRollingWindow, Scope: PlanScopeModel, TokenBudget: value(0), ModelBudgets: map[string]PlanBudget{"m": {ValueBudget: value(0)}}}, true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := tc.c.ZeroCapped(); got != tc.want {
+				t.Errorf("ZeroCapped() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

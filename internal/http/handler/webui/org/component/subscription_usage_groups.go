@@ -194,6 +194,18 @@ func widenedFairShare(mode model.FairShareMode) bool {
 	return mode == model.FairShareModeOpen || mode == model.FairShareModeOpenPaced || mode == model.FairShareModeHappyHour
 }
 
+// neverFreesUp reports whether every row of the group is held by a zero
+// budget: the window still resets, but gives none of them room back.
+func (g subscriptionConstraintGroup) neverFreesUp() bool {
+	rows := append(slices.Clone(g.Rows), g.Folded...)
+	for _, r := range rows {
+		if !r.Usage.Constraint.ZeroCapped() {
+			return false
+		}
+	}
+	return len(rows) > 0
+}
+
 // budgetPct is the consumption as a percentage of budget, full for a budget
 // of 0, which nothing may consume.
 func budgetPct(used int64, budget *int64) int {
