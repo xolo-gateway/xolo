@@ -638,6 +638,9 @@ func (a *PipelineHookAdapter) ListModels(ctx context.Context) ([]genaiProxy.Mode
 			}
 			bound := BoundTeamIDFromContext(ctx)
 			for _, vm := range vms {
+				if !vm.Published() {
+					continue
+				}
 				for _, name := range service.ListedModelNames(perms, bound, org.Slug(), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual) {
 					infos = append(infos, genaiProxy.ModelInfo{ID: name, OwnedBy: "xolo"})
 				}
@@ -757,6 +760,12 @@ func (a *PipelineHookAdapter) lookupVirtualModel(ctx context.Context, modelName 
 	if err != nil {
 		return nil, nil, nil //nolint:nilerr
 	}
+	// An unpublished virtual model is reached from the organization's other
+	// virtual models only. Left to the router, which holds no model of that
+	// name (CheckModelLocalName), it answers as for an unknown model.
+	if !vm.Published() {
+		return nil, nil, nil
+	}
 
 	return org, vm, nil
 }
@@ -775,6 +784,9 @@ func (a *personalVMAdapter) Graph() *model.PipelineGraph { return a.pvm.Graph() 
 func (a *personalVMAdapter) CatalogOverrides() *model.CatalogOverrides {
 	return a.pvm.CatalogOverrides()
 }
+// Published is always true: a personal virtual model is published to its
+// owner, the only one who can call it.
+func (a *personalVMAdapter) Published() bool      { return true }
 func (a *personalVMAdapter) CreatedAt() time.Time { return a.pvm.CreatedAt() }
 func (a *personalVMAdapter) UpdatedAt() time.Time { return a.pvm.UpdatedAt() }
 

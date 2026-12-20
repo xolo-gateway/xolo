@@ -636,6 +636,20 @@ Cochez les modèles et les champs à appliquer, puis cliquez sur **Appliquer les
 
 Lors de l'édition d'un modèle, utilisez le commutateur **Activé** pour rendre le modèle accessible ou indisponible sans le supprimer.
 
+### Publier un modèle sur l'API
+
+Le commutateur **Publié sur l'API** décide si le modèle est appelable directement. Il est activé par défaut, et les modèles existants restent publiés.
+
+Un modèle hors API :
+
+- n'apparaît pas dans `GET /api/v1/models` ni dans le catalogue des modèles du profil ;
+- répond `404` `model_not_found` quand on l'appelle par son nom, comme un modèle inconnu ;
+- reste utilisable par les modèles virtuels et les middlewares de l'organisation.
+
+Un modèle virtuel personnel ne peut pas l'utiliser : il n'atteint que les modèles que son propriétaire peut appeler lui-même. La liste des modèles signale un modèle hors API par le badge **Hors API**.
+
+Contrairement à **Activé**, ce commutateur ne coupe pas le modèle des modèles virtuels qui l'utilisent. Il sert à n'exposer qu'un modèle virtuel construit au-dessus d'un modèle de fournisseur, avec son routage, ses middlewares et sa tarification.
+
 ### Supprimer un modèle
 
 1. Ouvrez le modèle en modification

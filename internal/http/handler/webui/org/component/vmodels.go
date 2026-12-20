@@ -416,7 +416,9 @@ type VirtualModelFormVModel struct {
 	IsNew        bool
 	Name         string
 	Description  string
-	Error        string
+	// Published is the state of the "Published on the API" switch.
+	Published bool
+	Error     string
 }
 
 type RolesPageVModel struct {

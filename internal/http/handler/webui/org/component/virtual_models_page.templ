@@ -11,6 +11,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/form"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/icon"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/input"
+	switchcomp "github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/switch"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/textarea"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
@@ -105,6 +106,11 @@ templ virtualModelList(vmodel VirtualModelsPageVModel) {
 							@common.Badge(common.TonePositive, i18n.T(ctx, "org.virtual_models.status_active"))
 						} else {
 							@common.Badge(common.ToneNeutral, i18n.T(ctx, "org.virtual_models.status_draft"))
+						}
+						if !vm.Published() {
+							<span title={ i18n.T(ctx, "org.models.badge_unpublished_hint") }>
+								@common.Badge(common.ToneNeutral, i18n.T(ctx, "org.models.badge_unpublished"))
+							</span>
 						}
 					</span>
 					if vm.Description() != "" {
@@ -278,6 +284,17 @@ templ VirtualModelFormPage(vmodel VirtualModelFormVModel) {
 									{ i18n.T(ctx, "org.virtual_models.description") }
 								}
 								@textarea.Textarea(textarea.Props{ID: "description", Name: "description", Rows: 3, Value: vmodel.Description})
+							</div>
+							<div class="space-y-2">
+								@form.ItemFlex() {
+									@switchcomp.Switch(switchcomp.Props{ID: "published", Name: "published", Checked: vmodel.Published})
+									@form.Label(form.LabelProps{For: "published"}) {
+										{ i18n.T(ctx, "org.model.published") }
+									}
+								}
+								@form.Description() {
+									{ i18n.T(ctx, "org.virtual_models.published_help") }
+								}
 							</div>
 							if vmodel.VirtualModel != nil {
 								@common.CatalogOverridesFields(vmodel.VirtualModel.CatalogOverrides())

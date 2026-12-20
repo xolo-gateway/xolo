@@ -77,6 +77,10 @@ func modelFormChecked(vmodel ModelFormVModel, name string) bool {
 		return vmodel.Submitted.Get(name) == "on"
 	}
 	m := vmodel.Model
+	// A model is on the API unless taken off it, a new one included.
+	if name == "published" {
+		return m == nil || m.Published()
+	}
 	if vmodel.IsNew || m == nil {
 		return false
 	}

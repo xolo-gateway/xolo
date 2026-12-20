@@ -609,9 +609,9 @@ only where shown.
 | `application` | `{"name","description","active","role_ids":[…],"team_id"}` |
 | `quota` | `{"scope","scope_id","currency","daily_budget","monthly_budget","yearly_budget"}`, budgets in microcents or `null`, plus an optional `"cascade"` (`free`, `capped` or `split`; when omitted, `split` for a new organization quota, the current one for an existing organization quota, `free` otherwise) |
 | `alert` | `{"name","description","scope","owner_id","query","aggregation","window_seconds","comparator","threshold","for_seconds","enabled"}` |
-| `virtual_model` | `{"name","description","catalog_overrides","graph"}`, `catalog_overrides` `null` or `{"contextWindow","maxOutputTokens","capabilities"}`, as in the web UI |
+| `virtual_model` | `{"name","description","catalog_overrides","graph","published"}`, `catalog_overrides` `null` or `{"contextWindow","maxOutputTokens","capabilities"}`, as in the web UI, `published` optional (absent, the virtual model is published) |
 | `middleware` | `{"name","description","enabled","priority","applies_to_all","targets":[{"kind","id"}],"graph"}` |
-| `llm_model` | `{"provider_id","proxy_name","kind","enabled"}`, read-only |
+| `llm_model` | `{"provider_id","proxy_name","kind","enabled","published"}`, read-only |
 | `personal_virtual_model` | `{"name","description","team_id","catalog_overrides","graph"}`, read-only, under a member |
 | `provider` | `{"name","type","base_url","active","currency","cloud_tier","billing_mode","subscription_plan","retry_config","rate_limit_config"}`, the last three `null` or objects, plus the write-only `"api_key"` and the optional `"request_headers"`: `null` or `{"headers":{"Name":"value"},"session_header":"x-opencode-session"}`, the headers a gateway requires (empty values and credential, cookie, framing and forwarding headers are refused) |
 
@@ -793,9 +793,12 @@ control plane needs to resolve the `llm` targets of a middleware and the
 | `GET` | `/v1/xolo/tenants/{tenantID}/organizations/{orgID}/llm-models/{key}` — one model, with its `ETag` |
 
 ```json
-{"provider_id":"…","proxy_name":"meta/llama","kind":"completion","enabled":true}
+{"provider_id":"…","proxy_name":"meta/llama","kind":"completion","enabled":true,"published":true}
 ```
 
+- `published` is `false` for a model off the API: the gateway does not list
+  it and refuses to serve it by its name, but the organization's virtual
+  models and middlewares still use it.
 - `kind` is `completion`, `embeddings` or `decision`. Disabled models are
   listed, with `enabled` `false`: a target or a grant may designate one, and
   the gateway serves none of them.

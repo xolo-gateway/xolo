@@ -1,0 +1,49 @@
+package org
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/xolo-gateway/xolo/internal/core/model"
+)
+
+// The model form offers the "Published on the API" switch, checked for a new
+// model, and stores it on creation and update (#329).
+func TestModelForm_StoresThePublication(t *testing.T) {
+	rr, s := postCreateModel(t, url.Values{"proxy_name": {"gpt"}, "real_model": {"gpt-4o"}, "published": {"on"}})
+	if rr.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d: %s", rr.Code, rr.Body.String())
+	}
+	if !s.created[0].Published() {
+		t.Error("created off the API, want published")
+	}
+	rr, s = postCreateModel(t, url.Values{"proxy_name": {"raw"}, "real_model": {"gpt-4o"}})
+	if rr.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d: %s", rr.Code, rr.Body.String())
+	}
+	if s.created[0].Published() {
+		t.Error("the switch was off, want the model off the API")
+	}
+
+	existing := model.NewLLMModel("", "", "gpt", "gpt-4o", "", 0, 0)
+	rr, s = postUpdateModel(t, existing, url.Values{"proxy_name": {"gpt"}, "real_model": {"gpt-4o"}})
+	if rr.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d: %s", rr.Code, rr.Body.String())
+	}
+	if s.saved[0].Published() {
+		t.Error("the switch was off, want the model off the API")
+	}
+
+	// A refused form renders the switch as it was posted.
+	rr, _ = postCreateModel(t, url.Values{"proxy_name": {"m"}, "real_model": {"m-real"}, "kind": {"rerank"}, "published": {"on"}})
+	body := rr.Body.String()
+	i := strings.Index(body, `name="published"`)
+	if i < 0 {
+		t.Fatal("the form must offer the publication switch")
+	}
+	if tag := body[strings.LastIndex(body[:i], "<"):][:strings.Index(body[strings.LastIndex(body[:i], "<"):], ">")]; !strings.Contains(tag, "checked") {
+		t.Errorf("switch = %s, want checked as posted", tag)
+	}
+}

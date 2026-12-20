@@ -954,6 +954,13 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 				return errors.WithStack(tx.Migrator().DropColumn(&LLMModel{}, "throughput_check"))
 			},
 		},
+		{
+			// Publish or keep off the API each LLM model and organization
+			// virtual model (#329).
+			ID:       modelPublicationMigrationID,
+			Migrate:  migrateModelPublication,
+			Rollback: rollbackModelPublication,
+		},
 	}
 }
 

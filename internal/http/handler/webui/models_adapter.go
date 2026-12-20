@@ -25,6 +25,7 @@ func (v *virtualModelAsLLMModel) RealModel() string                { return "" }
 func (v *virtualModelAsLLMModel) Description() string              { return v.vm.Description() }
 func (v *virtualModelAsLLMModel) Kind() model.ModelKind            { return model.ModelKindCompletion }
 func (v *virtualModelAsLLMModel) Enabled() bool                    { return true }
+func (v *virtualModelAsLLMModel) Published() bool                  { return v.vm.Published() }
 func (v *virtualModelAsLLMModel) PromptCostPer1KTokens() int64       { return 0 }
 func (v *virtualModelAsLLMModel) CachedPromptCostPer1KTokens() int64 { return 0 }
 func (v *virtualModelAsLLMModel) CompletionCostPer1KTokens() int64   { return 0 }

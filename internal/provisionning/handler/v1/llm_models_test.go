@@ -37,7 +37,7 @@ func TestLLMModelEndpoints(t *testing.T) {
 	rec = call(t, env.handler, http.MethodGet, models+"/"+string(disabled.ID()), nil)
 	assertStatus(t, rec, http.StatusOK)
 	require.NotEmpty(t, rec.Header().Get("ETag"))
-	require.Equal(t, map[string]any{"provider_id": providerID, "proxy_name": "meta/llama", "kind": "completion", "enabled": false}, decodeBody(t, rec))
+	require.Equal(t, map[string]any{"provider_id": providerID, "proxy_name": "meta/llama", "kind": "completion", "enabled": false, "published": true}, decodeBody(t, rec))
 
 	// Read-only: no write route.
 	rec = call(t, env.handler, http.MethodPut, models+"/"+string(enabled.ID()), map[string]any{"provider_id": providerID, "proxy_name": "renamed", "kind": "completion", "enabled": true})
