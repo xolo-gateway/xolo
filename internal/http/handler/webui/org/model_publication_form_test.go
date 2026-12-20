@@ -36,14 +36,34 @@ func TestModelForm_StoresThePublication(t *testing.T) {
 		t.Error("the switch was off, want the model off the API")
 	}
 
-	// A refused form renders the switch as it was posted.
-	rr, _ = postCreateModel(t, url.Values{"proxy_name": {"m"}, "real_model": {"m-real"}, "kind": {"rerank"}, "published": {"on"}})
-	body := rr.Body.String()
+	// A refused form renders the switch as it was posted, so that
+	// resubmitting it does not change the choice.
+	for _, published := range []bool{true, false} {
+		fields := url.Values{"proxy_name": {"m"}, "real_model": {"m-real"}, "kind": {"rerank"}}
+		if published {
+			fields.Set("published", "on")
+		}
+		rr, _ = postCreateModel(t, fields)
+		if got := publishedSwitchChecked(t, rr.Body.String()); got != published {
+			t.Errorf("refused creation: switch checked = %v, want the posted %v", got, published)
+		}
+		existing := model.NewLLMModel("", "", "gpt", "gpt-4o", "", 0, 0)
+		fields.Set("proxy_name", "gpt")
+		rr, _ = postUpdateModel(t, existing, fields)
+		if got := publishedSwitchChecked(t, rr.Body.String()); got != published {
+			t.Errorf("refused update: switch checked = %v, want the posted %v", got, published)
+		}
+	}
+}
+
+// publishedSwitchChecked reports whether the publication switch of a
+// rendered model form is checked.
+func publishedSwitchChecked(t *testing.T, body string) bool {
+	t.Helper()
 	i := strings.Index(body, `name="published"`)
 	if i < 0 {
 		t.Fatal("the form must offer the publication switch")
 	}
-	if tag := body[strings.LastIndex(body[:i], "<"):][:strings.Index(body[strings.LastIndex(body[:i], "<"):], ">")]; !strings.Contains(tag, "checked") {
-		t.Errorf("switch = %s, want checked as posted", tag)
-	}
+	start := strings.LastIndex(body[:i], "<")
+	return strings.Contains(body[start:i+strings.Index(body[i:], ">")], "checked")
 }
