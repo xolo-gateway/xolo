@@ -550,8 +550,6 @@ func TestPipelineWrappedClient_ChatCompletionStream_CallerLeavesHadError(t *test
 	}
 }
 
-// A caller that leaves once the whole answer was relayed, while the backward
-// pass runs, must not cancel it.
 // cutClient streams its parts and then ends the stream the way a provider
 // that did not finish does: on an error chunk when err is set, without its
 // completion chunk otherwise.
@@ -635,6 +633,8 @@ func TestPipelineWrappedClient_ChatCompletionStream_ProviderCutHadError(t *testi
 	}
 }
 
+// A caller that leaves once the whole answer was relayed, while the backward
+// pass runs, must not cancel it.
 func TestPipelineWrappedClient_ChatCompletionStream_PassthroughBackwardOutlivesCaller(t *testing.T) {
 	exec := &recordingExecutor{entered: make(chan struct{}), release: make(chan struct{}), done: make(chan struct{})}
 	registry := pipeline.NewRegistry()

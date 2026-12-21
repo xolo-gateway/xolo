@@ -370,6 +370,52 @@ func TestPipelineWrappedClient_RelayMessages_ErrorChunkHadError(t *testing.T) {
 	}
 }
 
+// translatedRelayClient relays chunks that are not relayed events, as a
+// client falling back on a translated stream would.
+type translatedRelayClient struct {
+	multiChunkClient
+	chunks []llm.StreamChunk
+}
+
+func (c *translatedRelayClient) RelayMessages(context.Context, []byte, http.Header) (<-chan llm.StreamChunk, error) {
+	ch := make(chan llm.StreamChunk, len(c.chunks))
+	for _, chunk := range c.chunks {
+		ch <- chunk
+	}
+	close(ch)
+	return ch, nil
+}
+
+// A chunk that is not a relayed event closes the content, and tells by itself
+// whether the answer is whole: a delta does not, a completion chunk does.
+func TestPipelineWrappedClient_RelayMessages_TranslatedChunkHadError(t *testing.T) {
+	for name, tc := range map[string]struct {
+		chunk    llm.StreamChunk
+		hadError bool
+	}{
+		"delta":      {chunk: llm.NewStreamChunk(llm.NewStreamDelta(llm.RoleAssistant, "Hi")), hadError: true},
+		"completion": {chunk: llm.NewCompleteStreamChunk(llm.NewChatCompletionUsage(10, 5, 15))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rewriter := &countingRewriter{rewriteExecutor: rewriteExecutor{from: "PERSON_1", to: "Alice"}}
+			registry := pipeline.NewRegistry()
+			registry.Register("rewrite", rewriter)
+			client := &translatedRelayClient{chunks: []llm.StreamChunk{tc.chunk}}
+			wrapped := NewPipelineWrappedClient(client, pipeline.NewEngine(registry), newTestForwardExecution(), pipeline.ExecutionContext{})
+
+			ch, err := wrapped.RelayMessages(context.Background(), nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range ch {
+			}
+			if rewriter.count() != 1 || rewriter.sawError() != tc.hadError {
+				t.Errorf("backward passes = %d, hadError = %v, want 1 pass with hadError = %v", rewriter.count(), rewriter.sawError(), tc.hadError)
+			}
+		})
+	}
+}
+
 func TestPipelineWrappedClient_RelayMessages_BackwardPassRunsWhenTheClientLeaves(t *testing.T) {
 	wrapped, rewriter := newCountingRelay(pseudonymizedTurn)
 	ctx, cancel := context.WithCancel(context.Background())
