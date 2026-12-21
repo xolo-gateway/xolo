@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -37,18 +38,6 @@ func (s *sourceTeamStore) ListOrgTeams(_ context.Context, orgID model.OrgID) ([]
 		}
 	}
 	return out, nil
-}
-
-func (s *sourceTeamStore) GetTeamByID(_ context.Context, id model.TeamID) (model.Team, error) {
-	if s.err != nil {
-		return nil, s.err
-	}
-	for _, t := range s.teams {
-		if t.ID() == id {
-			return t, nil
-		}
-	}
-	return nil, port.ErrNotFound
 }
 
 // teamAccess grants the models to team.
@@ -302,44 +291,116 @@ func TestModelSource_PersonalUnderBoundToken(t *testing.T) {
 	})
 }
 
+// A personal card names the team TeamScopeHook.personalTeam charges, for a
+// token that is bound to no team.
 func TestModelSource_Personal(t *testing.T) {
 	org := model.NewOrganization(testTenantID, "acme", "Acme", "")
 	other := model.NewOrganization(testTenantID, "globex", "Globex", "")
 	legal := model.NewTeam(org.ID(), "juridique", "Juridique", "")
+	sales := model.NewTeam(org.ID(), "ventes", "Ventes", "")
+	support := model.NewTeam(org.ID(), "support", "Support", "")
 	foreign := model.NewTeam(other.ID(), "sales", "Sales", "")
+	store := &sourceTeamStore{teams: []model.Team{legal, sales, support, foreign}}
 
 	plain := model.NewPersonalVirtualModel(cardUser.ID(), "plain", "")
 	billed := model.NewPersonalVirtualModel(cardUser.ID(), "resume-reunions", "")
 	billed.SetTeamID(legal.ID())
+	left := model.NewPersonalVirtualModel(cardUser.ID(), "left", "")
+	left.SetTeamID(sales.ID())
 	gone := model.NewPersonalVirtualModel(cardUser.ID(), "gone", "")
 	gone.SetTeamID(model.NewTeamID())
 	elsewhere := model.NewPersonalVirtualModel(cardUser.ID(), "elsewhere", "")
 	elsewhere.SetTeamID(foreign.ID())
+	pvms := []model.PersonalVirtualModel{plain, billed, left, gone, elsewhere}
 
-	sc := cardScenario{
-		orgs:     []model.Organization{org},
-		pvms:     []model.PersonalVirtualModel{plain, billed, gone, elsewhere},
-		tokenOrg: org.ID(),
-		teams:    &sourceTeamStore{teams: []model.Team{legal, foreign}},
+	member := func(orgWide bool, teams ...model.Team) func(model.OrgID) rbac.PermissionSet {
+		perms := []string{string(rbac.PermPersonalVMCreate)}
+		if orgWide {
+			perms = append(perms, string(rbac.PermModelUseOrg))
+		}
+		var access []rbac.TeamAccess
+		for _, team := range teams {
+			access = append(access, rbac.TeamAccess{TeamID: string(team.ID()), Slug: team.Slug()})
+		}
+		return samePerms(rbac.NewPermissionSet(perms, access))
 	}
-	cards := sc.call(t)
-
-	require.Equal(t, &cardSource{
-		Scope: "personal",
-		Org:   &cardLabel{Slug: "acme", Name: "Acme"},
-		Team:  &cardLabel{Slug: "juridique", Name: "Juridique"},
-		Model: "resume-reunions",
-	}, cards["~/resume-reunions"].Xolo.Source, "the billed team, with its organization")
-
-	raw := rawCards(t, sc.serve(t))
-	for _, id := range []string{"~/plain", "~/gone", "~/elsewhere"} {
-		source := rawSource(t, raw[id])
-		assert.Equal(t, "personal", source["scope"], id)
-		_, hasOrg := source["org"]
-		_, hasTeam := source["team"]
-		assert.False(t, hasOrg || hasTeam, "%s names no organization nor team", id)
+	legalSource := func(name string) *cardSource {
+		return &cardSource{
+			Scope: "personal",
+			Org:   &cardLabel{Slug: "acme", Name: "Acme"},
+			Team:  &cardLabel{Slug: "juridique", Name: "Juridique"},
+			Model: name,
+		}
 	}
-	requireIDFromSource(t, cards)
+
+	for _, tc := range []struct {
+		name     string
+		perms    func(model.OrgID) rbac.PermissionSet
+		tokenOrg model.OrgID
+		// charged lists the cards naming the legal team; every other card
+		// names no team.
+		charged []string
+	}{
+		{
+			// The configured team when the member is in it; a team it left, a
+			// deleted team or a team of another organization is refused.
+			// Without one, the organization-wide access charges the
+			// organization alone.
+			name:     "organization-wide member of the configured team",
+			perms:    member(true, legal),
+			tokenOrg: org.ID(),
+			charged:  []string{"resume-reunions"},
+		},
+		{
+			name:     "single team, no organization-wide access",
+			perms:    member(false, legal),
+			tokenOrg: org.ID(),
+			charged:  []string{"plain", "resume-reunions"},
+		},
+		{
+			// A model with no team is refused: the member must pick one.
+			name:     "several teams, no organization-wide access",
+			perms:    member(false, legal, support),
+			tokenOrg: org.ID(),
+			charged:  []string{"resume-reunions"},
+		},
+		{
+			name:     "no team, no organization-wide access",
+			perms:    member(false),
+			tokenOrg: org.ID(),
+		},
+		{
+			// The proxy serves a personal virtual model to a token of an
+			// organization only.
+			name:  "no token organization",
+			perms: member(true, legal),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc := cardScenario{
+				orgs:     []model.Organization{org, other},
+				pvms:     pvms,
+				tokenOrg: tc.tokenOrg,
+				teams:    store,
+				perms:    tc.perms,
+			}
+			cards := sc.call(t)
+			raw := rawCards(t, sc.serve(t))
+			for _, pvm := range pvms {
+				id := "~/" + pvm.Name()
+				if slices.Contains(tc.charged, pvm.Name()) {
+					require.Equal(t, legalSource(pvm.Name()), cards[id].Xolo.Source, id)
+					continue
+				}
+				source := rawSource(t, raw[id])
+				assert.Equal(t, "personal", source["scope"], id)
+				_, hasOrg := source["org"]
+				_, hasTeam := source["team"]
+				assert.False(t, hasOrg || hasTeam, "%s names no organization nor team", id)
+			}
+			requireIDFromSource(t, cards)
+		})
+	}
 }
 
 func TestModelSource_TeamsUnreadable(t *testing.T) {
@@ -372,7 +433,12 @@ func TestModelSource_TeamsUnreadable(t *testing.T) {
 				Team:  &cardLabel{Slug: "juridique"},
 				Model: "gpt-4o",
 			}, cards["acme/juridique/gpt-4o"].Xolo.Source, "the slug stays, the name is unknown")
-			require.Equal(t, &cardSource{Scope: "personal", Model: "resume-reunions"}, cards["~/resume-reunions"].Xolo.Source)
+			require.Equal(t, &cardSource{
+				Scope: "personal",
+				Org:   &cardLabel{Slug: "acme", Name: "Acme"},
+				Team:  &cardLabel{Slug: "juridique"},
+				Model: "resume-reunions",
+			}, cards["~/resume-reunions"].Xolo.Source, "the slug stays, the name is unknown")
 		})
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"log/slog"
 
 	"github.com/bornholm/go-x/slogx"
-	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
@@ -50,72 +49,89 @@ func teamOfPerms(perms rbac.PermissionSet, id model.TeamID) (rbac.TeamRef, bool)
 	return rbac.TeamRef{}, false
 }
 
+// personalCharge is where the requests of a personal virtual model are
+// charged: the organization of the token, the only one the proxy serves a
+// personal virtual model in, with the permissions of the principal there.
+type personalCharge struct {
+	org   model.Organization
+	perms rbac.PermissionSet
+	// bound is the team the token is bound to, empty when none.
+	bound model.TeamID
+}
+
+// team returns the team pvm's requests are charged to, false when they are
+// charged to the organization alone or refused. It follows
+// TeamScopeHook.personalTeam: the bound team, else the team the model
+// configures, else, when the model configures none, the principal's single
+// team. A bound or configured team the principal is not in is refused by the
+// proxy, and so is a model that configures no team when the principal is in
+// several teams and has no organization-wide access.
+func (c *personalCharge) team(pvm model.PersonalVirtualModel) (rbac.TeamRef, bool) {
+	if c.bound != "" {
+		return teamOfPerms(c.perms, c.bound)
+	}
+	if pvm.TeamID() != "" {
+		return teamOfPerms(c.perms, pvm.TeamID())
+	}
+	if c.perms.HasOrgWideModelAccess(rbac.ModelKindLLM) {
+		return rbac.TeamRef{}, false
+	}
+	if teams := c.perms.Teams(); len(teams) == 1 {
+		return teams[0], true
+	}
+	return rbac.TeamRef{}, false
+}
+
 // personalSource returns the source of a personal card. It names the team the
-// model's requests are charged to, with its organization: the team of the
-// token when it is bound to one, else the team the model configures. The
-// latter is given only when its organization is one of the listing, so that a
-// team read by its global ID is never published outside the scope of the
-// caller, and when it can be read.
-func personalSource(ctx context.Context, pvm model.PersonalVirtualModel, bound *tokenTeam, listed map[model.OrgID]model.Organization, labels *teamLabels) *modelSource {
+// model's requests are charged to, with its organization, when a team is.
+// charge is nil when the listing has no token organization: the proxy then
+// refuses a personal virtual model, and no team is charged. The team is taken
+// from the permissions of the principal, so it is always one of its teams in
+// the token's organization, and its slug is known even when its display name
+// cannot be read.
+func personalSource(ctx context.Context, pvm model.PersonalVirtualModel, charge *personalCharge, labels *teamLabels) *modelSource {
 	source := &modelSource{Scope: sourceScopePersonal, Model: pvm.Name()}
-	if bound != nil {
-		if bound.org != nil {
-			source.Org = &sourceRef{Slug: bound.org.Slug(), Name: bound.org.Name()}
-			source.Team = &sourceRef{Slug: bound.team.Slug, Name: labels.name(ctx, bound.org.ID(), model.TeamID(bound.team.ID))}
-		}
+	if charge == nil {
 		return source
 	}
-	if pvm.TeamID() == "" {
-		return source
-	}
-	team := labels.team(ctx, pvm.TeamID())
-	if team == nil {
-		return source
-	}
-	org, ok := listed[team.OrgID()]
+	team, ok := charge.team(pvm)
 	if !ok {
 		return source
 	}
-	source.Org = &sourceRef{Slug: org.Slug(), Name: org.Name()}
-	source.Team = &sourceRef{Slug: team.Slug(), Name: team.Name()}
+	source.Org = &sourceRef{Slug: charge.org.Slug(), Name: charge.org.Name()}
+	source.Team = &sourceRef{Slug: team.Slug, Name: labels.name(ctx, charge.org.ID(), model.TeamID(team.ID))}
 	return source
 }
 
-// teamLabels reads the teams a listing names, at most once per organization
-// and once per team. A team that cannot be read has no display name: the
+// teamLabels reads the display names of the teams a listing names, at most
+// once per organization. A team that cannot be read has no display name: the
 // listing does not fail for it.
 type teamLabels struct {
 	store port.TeamStore
-	// byOrg holds the teams of each organization read, nil for an
-	// organization whose teams could not be read.
-	byOrg map[model.OrgID]map[model.TeamID]model.Team
-	// byID holds the teams read by ID, nil for one that could not be read.
-	byID map[model.TeamID]model.Team
+	// byOrg holds the display names of the teams of each organization read,
+	// nil for an organization whose teams could not be read.
+	byOrg map[model.OrgID]map[model.TeamID]string
 }
 
 func newTeamLabels(store port.TeamStore) *teamLabels {
 	return &teamLabels{
 		store: store,
-		byOrg: map[model.OrgID]map[model.TeamID]model.Team{},
-		byID:  map[model.TeamID]model.Team{},
+		byOrg: map[model.OrgID]map[model.TeamID]string{},
 	}
 }
 
 // name returns the display name of the team teamID of the organization orgID,
 // empty when it cannot be read.
 func (l *teamLabels) name(ctx context.Context, orgID model.OrgID, teamID model.TeamID) string {
-	teams, read := l.byOrg[orgID]
+	names, read := l.byOrg[orgID]
 	if !read {
-		teams = l.readOrg(ctx, orgID)
-		l.byOrg[orgID] = teams
+		names = l.readOrg(ctx, orgID)
+		l.byOrg[orgID] = names
 	}
-	if t, ok := teams[teamID]; ok {
-		return t.Name()
-	}
-	return ""
+	return names[teamID]
 }
 
-func (l *teamLabels) readOrg(ctx context.Context, orgID model.OrgID) map[model.TeamID]model.Team {
+func (l *teamLabels) readOrg(ctx context.Context, orgID model.OrgID) map[model.TeamID]string {
 	if l.store == nil {
 		return nil
 	}
@@ -124,35 +140,9 @@ func (l *teamLabels) readOrg(ctx context.Context, orgID model.OrgID) map[model.T
 		slog.WarnContext(ctx, "could not list teams for models listing", slogx.Error(err), slog.String("orgID", string(orgID)))
 		return nil
 	}
-	byID := make(map[model.TeamID]model.Team, len(teams))
+	names := make(map[model.TeamID]string, len(teams))
 	for _, t := range teams {
-		byID[t.ID()] = t
+		names[t.ID()] = t.Name()
 	}
-	return byID
-}
-
-// team returns the team id, nil when it does not exist or cannot be read. A
-// team of an organization already read is not read again.
-func (l *teamLabels) team(ctx context.Context, id model.TeamID) model.Team {
-	if t, read := l.byID[id]; read {
-		return t
-	}
-	for _, teams := range l.byOrg {
-		if t, ok := teams[id]; ok {
-			return t
-		}
-	}
-	var team model.Team
-	if l.store != nil {
-		t, err := l.store.GetTeamByID(ctx, id)
-		switch {
-		case err == nil:
-			team = t
-		case errors.Is(err, port.ErrNotFound):
-		default:
-			slog.WarnContext(ctx, "could not get team for models listing", slogx.Error(err), slog.String("teamID", string(id)))
-		}
-	}
-	l.byID[id] = team
-	return team
+	return names
 }

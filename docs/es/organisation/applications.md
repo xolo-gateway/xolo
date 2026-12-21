@@ -161,7 +161,7 @@ Xolo añade un objeto `xolo`:
   - `scope` vale `org` para un nombre `<organización>/<modelo>`, `team` para `<organización>/<equipo>/<modelo>`, `personal` para `~/<modelo>`.
   - `org` y `team` dan el `slug` y el nombre visible `name`. `org` está presente para los alcances `org` y `team`, `team` para el alcance `team`; una ficha personal puede llevar ambos, como se describe más abajo. Un `name` que no se pudo leer está vacío.
   - `model` es el nombre local. Junto con `org.slug`, agrupa las fichas de un mismo modelo listado con varios nombres.
-  - En una ficha personal, `team` es el equipo al que se imputan las solicitudes del modelo, con su organización en `org`: el equipo del token cuando está vinculado a uno, si no el equipo configurado en el modelo. Ambos faltan cuando no se imputa ningún equipo, cuando el equipo configurado está fuera de las organizaciones del listado, o cuando no se pudo leer, por ejemplo durante un error pasajero de la base de datos.
+  - En una ficha personal, `team` es el equipo al que se imputan las solicitudes del modelo en la organización del token, con esa organización en `org`: el equipo del token cuando está vinculado a uno, si no el equipo configurado en el modelo, si no, cuando el modelo no configura ninguno y el miembro no tiene acceso a toda la organización, el único equipo del miembro. Ambos faltan cuando no se imputa ningún equipo: se imputa solo la organización, la solicitud sería rechazada (el miembro ya no está en ese equipo, o debe elegir uno entre varios), o el listado no tiene organización de token.
   - Una ficha sin `source` proviene de una versión anterior de Xolo.
 
 > **Nota**: Antes de la corrección del error [#48](https://github.com/xolo-gateway/xolo/issues/48),
