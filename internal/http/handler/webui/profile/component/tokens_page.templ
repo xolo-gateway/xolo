@@ -289,11 +289,15 @@ func tokenOrgName(token model.AuthToken, memberships []model.Membership) string 
 	return string(token.OrgID())
 }
 
+// tokenExpiry renders the day a personal token expires. The form takes a
+// calendar day and stores it as midnight UTC, so it is read back in UTC: in
+// any other zone, the server's or the viewer's, the day picked could show as
+// the one before.
 func tokenExpiry(ctx context.Context, token model.AuthToken) string {
 	if token.ExpiresAt() == nil {
 		return "—"
 	}
-	return token.ExpiresAt().Format(i18n.T(ctx, "profile.date_layout"))
+	return token.ExpiresAt().UTC().Format(i18n.T(ctx, "profile.date_layout"))
 }
 
 // apiCallExample shows how to spend a key, which is the first thing anyone
