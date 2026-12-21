@@ -45,7 +45,10 @@ var businessRoutes = []businessRoute{
 		nullable: []string{"subscription_plan", "retry_config", "rate_limit_config", "request_headers"},
 		optional: []string{"api_key", "request_headers"}},
 	{family: model.FamilyLLMModel, readOnly: true},
-	{family: model.FamilyVirtualModel, required: []string{"name", "description", "catalog_overrides", "graph"}, nullable: []string{"catalog_overrides"}},
+	// published is optional, so that a client written before it keeps
+	// working: absent means published.
+	{family: model.FamilyVirtualModel, required: []string{"name", "description", "catalog_overrides", "graph"}, nullable: []string{"catalog_overrides"},
+		optional: []string{"published"}},
 	{family: model.FamilyMiddleware, required: []string{"name", "description", "enabled", "priority", "applies_to_all", "targets", "graph"}},
 	{family: model.FamilyPersonalVirtualModel, readOnly: true},
 }

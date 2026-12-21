@@ -25,6 +25,11 @@ type VirtualModel interface {
 	// CatalogOverrides returns what the operator declared for the model
 	// catalogue, or nil when the card is left to derivation.
 	CatalogOverrides() *CatalogOverrides
+	// Published reports whether the virtual model is listed by the API and
+	// may be called by its name. An unpublished one stays reachable from the
+	// organization's other virtual models and middlewares. True unless the
+	// operator turned it off.
+	Published() bool
 	CreatedAt() time.Time
 	UpdatedAt() time.Time
 }
@@ -36,6 +41,8 @@ type BaseVirtualModel struct {
 	description string
 	graph       *PipelineGraph
 	overrides   *CatalogOverrides
+	// unpublished is false for a published model, the default.
+	unpublished bool
 	createdAt   time.Time
 	updatedAt   time.Time
 }
@@ -47,6 +54,7 @@ func (m *BaseVirtualModel) Name() string                        { return m.name 
 func (m *BaseVirtualModel) Description() string                 { return m.description }
 func (m *BaseVirtualModel) Graph() *PipelineGraph               { return m.graph }
 func (m *BaseVirtualModel) CatalogOverrides() *CatalogOverrides { return m.overrides }
+func (m *BaseVirtualModel) Published() bool                     { return !m.unpublished }
 func (m *BaseVirtualModel) CreatedAt() time.Time                { return m.createdAt }
 func (m *BaseVirtualModel) UpdatedAt() time.Time                { return m.updatedAt }
 
@@ -58,6 +66,7 @@ func (m *BaseVirtualModel) SetDescription(v string)                 { m.descript
 func (m *BaseVirtualModel) SetGraph(v *PipelineGraph)               { m.graph = v }
 func (m *BaseVirtualModel) SetCatalogOverrides(v *CatalogOverrides) { m.overrides = v }
 func (m *BaseVirtualModel) SetUpdatedAt(v time.Time)                { m.updatedAt = v }
+func (m *BaseVirtualModel) SetPublished(v bool)                     { m.unpublished = !v }
 
 var (
 	_ VirtualModel   = &BaseVirtualModel{}

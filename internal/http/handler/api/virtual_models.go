@@ -445,6 +445,8 @@ func (h *Handler) handleExportVirtualModel(w http.ResponseWriter, r *http.Reques
 		Description: vm.Description(),
 		Graph:       vm.Graph(),
 	}
+	published := vm.Published()
+	bundle.Published = &published
 
 	filename := fmt.Sprintf("pipeline-%s.json", sanitizeFilename(vm.Name()))
 	w.Header().Set("Content-Type", "application/json")
@@ -509,6 +511,9 @@ func (h *Handler) handleImportVirtualModel(w http.ResponseWriter, r *http.Reques
 		vm = model.NewVirtualModel(org.ID(), name, bundle.Description)
 		if bundle.Graph != nil {
 			vm.SetGraph(bundle.Graph)
+		}
+		if bundle.Published != nil {
+			vm.SetPublished(*bundle.Published)
 		}
 		err := h.virtualModelStore.CreateVirtualModel(ctx, vm)
 		if err == nil {

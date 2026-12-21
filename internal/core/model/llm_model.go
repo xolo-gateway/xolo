@@ -79,6 +79,11 @@ type LLMModel interface {
 	// Kind is what the model is called for, ModelKindCompletion when unset.
 	Kind() ModelKind
 	Enabled() bool
+	// Published reports whether the model is listed by the API and may be
+	// called by its name. An unpublished model stays reachable through the
+	// organization's virtual models and middlewares. True unless the
+	// operator turned it off.
+	Published() bool
 	// Costs in microcents per 1K tokens (1 microcent = $0.000001)
 	PromptCostPer1KTokens() int64
 	CachedPromptCostPer1KTokens() int64 // cost for tokens served from provider cache; defaults to PromptCostPer1KTokens
@@ -124,6 +129,7 @@ type BaseLLMModel struct {
 	description                  string
 	kind                         ModelKind
 	enabled                      bool
+	unpublished                  bool // false for a published model, the default
 	promptCostPer1KTokens        int64
 	cachedPromptCostPer1KTokens  int64
 	completionCostPer1KTokens    int64
@@ -149,6 +155,7 @@ func (m *BaseLLMModel) RealModel() string                   { return m.realModel
 func (m *BaseLLMModel) Description() string                 { return m.description }
 func (m *BaseLLMModel) Kind() ModelKind                     { return KindOrDefault(m.kind) }
 func (m *BaseLLMModel) Enabled() bool                       { return m.enabled }
+func (m *BaseLLMModel) Published() bool                     { return !m.unpublished }
 func (m *BaseLLMModel) PromptCostPer1KTokens() int64 { return m.promptCostPer1KTokens }
 func (m *BaseLLMModel) CachedPromptCostPer1KTokens() int64 {
 	if m.cachedPromptCostPer1KTokens == 0 {
@@ -174,6 +181,7 @@ func (m *BaseLLMModel) IsVirtual() bool           { return m.providerID == "" }
 
 func (m *BaseLLMModel) SetCachedPromptCostPer1KTokens(v int64)  { m.cachedPromptCostPer1KTokens = v }
 func (m *BaseLLMModel) SetEnabled(v bool)                       { m.enabled = v }
+func (m *BaseLLMModel) SetPublished(v bool)                     { m.unpublished = !v }
 func (m *BaseLLMModel) SetKind(v ModelKind)                     { m.kind = v }
 func (m *BaseLLMModel) SetContextWindow(v int64)                { m.contextWindow = v }
 func (m *BaseLLMModel) SetOutputWindow(v int64)                 { m.outputWindow = v }

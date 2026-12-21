@@ -137,7 +137,7 @@ usage, tokens) deliberately do not, and their columns stay out of
 and personal virtual models are read-only families (`model.IsReadOnlyFamily`):
 written by the web UI only, published like the others, outside
 `XOLO_OWNERSHIP`; only the columns that designate an LLM model (provider,
-proxy name, kind, enabled) are projected. A personal virtual model hangs from
+proxy name, kind, enabled, published) are projected. A personal virtual model hangs from
 its member (`CommonScope.MemberID`, projection key `<user id>:<model id>`).
 Write authority (`XOLO_OWNERSHIP`, `shared` by default) is checked in
 `publishProjections`, on every projection a transaction changes, before the

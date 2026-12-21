@@ -16,8 +16,11 @@ type VirtualModel struct {
 	GraphJSON string `gorm:"type:text;default:'{}'"`
 	// OverridesJSON stores the model.CatalogOverrides as JSON. Empty means none.
 	OverridesJSON string `gorm:"type:text"`
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// Unpublished takes the model off the API: 0, the default, keeps it
+	// listed and callable, so the models stored before it stay published.
+	Unpublished int `gorm:"not null;default:0"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 type wrappedVirtualModel struct {
@@ -31,6 +34,8 @@ func (w *wrappedVirtualModel) Name() string             { return w.m.Name }
 func (w *wrappedVirtualModel) Description() string      { return w.m.Description }
 func (w *wrappedVirtualModel) CreatedAt() time.Time     { return w.m.CreatedAt }
 func (w *wrappedVirtualModel) UpdatedAt() time.Time     { return w.m.UpdatedAt }
+func (w *wrappedVirtualModel) Published() bool          { return w.m.Unpublished == 0 }
+func (w *wrappedVirtualModel) SetPublished(v bool)      { w.m.Unpublished = boolToInt(!v) }
 
 // Setters — needed by API update handler.
 func (w *wrappedVirtualModel) SetName(v string) { w.m.Name = v }
@@ -90,6 +95,7 @@ func fromVirtualModel(vm model.VirtualModel) *VirtualModel {
 		Description:   vm.Description(),
 		GraphJSON:     graphJSON,
 		OverridesJSON: encodeCatalogOverrides(vm.CatalogOverrides()),
+		Unpublished:   boolToInt(!vm.Published()),
 		CreatedAt:     vm.CreatedAt(),
 		UpdatedAt:     vm.UpdatedAt(),
 	}

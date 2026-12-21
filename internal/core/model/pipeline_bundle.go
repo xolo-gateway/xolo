@@ -11,4 +11,8 @@ type PipelineBundle struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	Graph       *PipelineGraph `json:"graph"`
+	// Published carries whether an organization virtual model is on the API.
+	// Absent, from an older export or another kind of pipeline, the imported
+	// virtual model is published.
+	Published *bool `json:"published,omitempty"`
 }

@@ -28,7 +28,7 @@ func TestLLMModelProjection(t *testing.T) {
 		require.NoError(t, err)
 		created, err := svc.GetCommon(ctx, scope, string(f.llm))
 		require.NoError(t, err)
-		require.JSONEq(t, `{"provider_id":"`+f.provider+`","proxy_name":"`+llm.ProxyName()+`","kind":"completion","enabled":true}`, string(created.Representation))
+		require.JSONEq(t, `{"provider_id":"`+f.provider+`","proxy_name":"`+llm.ProxyName()+`","kind":"completion","enabled":true,"published":true}`, string(created.Representation))
 
 		// Neither the routing nor the pricing are part of the projection.
 		cursor, err := store.CaptureEventCursor(ctx)

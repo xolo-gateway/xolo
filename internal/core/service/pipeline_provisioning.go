@@ -27,6 +27,7 @@ type virtualModelWriter interface {
 	model.PipelineEntity
 	SetName(string)
 	SetCatalogOverrides(*model.CatalogOverrides)
+	SetPublished(bool)
 }
 
 type middlewareWriter interface {
@@ -47,6 +48,10 @@ func (s *ProvisioningService) PutVirtualModel(ctx context.Context, tenantID mode
 	}
 	if v.CatalogOverrides.IsZero() {
 		v.CatalogOverrides = nil
+	}
+	if v.Published == nil {
+		published := true
+		v.Published = &published
 	}
 	v.Graph = v.Graph.Normalize()
 	scope := model.CommonScope{Family: model.FamilyVirtualModel, TenantID: string(tenantID), OrganizationID: string(orgID)}
@@ -88,6 +93,7 @@ func (s *ProvisioningService) PutVirtualModel(ctx context.Context, tenantID mode
 		vm.SetName(v.Name)
 		vm.SetDescription(v.Description)
 		vm.SetCatalogOverrides(v.CatalogOverrides)
+		vm.SetPublished(*v.Published)
 		vm.SetGraph(graph)
 		vm.SetUpdatedAt(time.Now())
 		if target.exists {

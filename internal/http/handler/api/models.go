@@ -252,6 +252,9 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 			currencies = cards.ProviderCurrencies(orgID)
 		}
 		for _, m := range models {
+			if !m.Published() {
+				continue
+			}
 			for _, name := range service.ListedModelNames(perms, bound, org.Slug(), m.ProxyName(), string(m.ID()), rbac.ModelKindLLM) {
 				model := h.llmModelToOpenRouterModel(org.Slug(), m, currencies[m.ProviderID()])
 				model.ID = name
@@ -266,6 +269,9 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, vm := range virtualModels {
+			if !vm.Published() {
+				continue
+			}
 			names := service.ListedModelNames(perms, bound, org.Slug(), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual)
 			if len(names) == 0 {
 				continue

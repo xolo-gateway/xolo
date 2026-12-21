@@ -30,14 +30,24 @@ templ ModelForm(vmodel ModelFormVModel) {
 				@common.PageHeader(common.PageHeaderProps{
 					Title: title,
 				})
-				if !vmodel.IsNew && vmodel.Model != nil {
+				<div class="flex items-center gap-6">
+					// Off the API, the model is reached through the
+					// organization's virtual models only.
 					@form.ItemFlex() {
-						@switchcomp.Switch(switchcomp.Props{ID: "enabled", Name: "enabled", Checked: modelFormChecked(vmodel, "enabled"), Disabled: readonly, Form: "model-form"})
-						@form.Label(form.LabelProps{For: "enabled"}) {
-							{ i18n.T(ctx, "org.model.enabled") }
+						@switchcomp.Switch(switchcomp.Props{ID: "published", Name: "published", Checked: modelFormChecked(vmodel, "published"), Disabled: readonly, Form: "model-form"})
+						@form.Label(form.LabelProps{For: "published"}) {
+							{ i18n.T(ctx, "org.model.published") }
 						}
 					}
-				}
+					if !vmodel.IsNew && vmodel.Model != nil {
+						@form.ItemFlex() {
+							@switchcomp.Switch(switchcomp.Props{ID: "enabled", Name: "enabled", Checked: modelFormChecked(vmodel, "enabled"), Disabled: readonly, Form: "model-form"})
+							@form.Label(form.LabelProps{For: "enabled"}) {
+								{ i18n.T(ctx, "org.model.enabled") }
+							}
+						}
+					}
+				</div>
 			</div>
 			if vmodel.Error != "" {
 				@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {

@@ -263,8 +263,8 @@ var businessRepresentationFields = map[string][]string{
 	model.FamilyTeamSettings:         {"description", "share_quota_equally", "model_grants", "middleware_ids", "member_roles"},
 	model.FamilyAlert:                {"name", "description", "scope", "owner_id", "query", "aggregation", "window_seconds", "comparator", "threshold", "for_seconds", "enabled"},
 	model.FamilyProvider:             {"name", "type", "base_url", "active", "currency", "cloud_tier", "billing_mode", "subscription_plan", "retry_config", "rate_limit_config", "request_headers"},
-	model.FamilyLLMModel:             {"provider_id", "proxy_name", "kind", "enabled"},
-	model.FamilyVirtualModel:         {"name", "description", "catalog_overrides", "graph"},
+	model.FamilyLLMModel:             {"provider_id", "proxy_name", "kind", "enabled", "published"},
+	model.FamilyVirtualModel:         {"name", "description", "catalog_overrides", "graph", "published"},
 	model.FamilyMiddleware:           {"name", "description", "enabled", "priority", "applies_to_all", "targets", "graph"},
 	model.FamilyPersonalVirtualModel: {"name", "description", "team_id", "catalog_overrides", "graph"},
 }

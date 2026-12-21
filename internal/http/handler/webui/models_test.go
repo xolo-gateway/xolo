@@ -41,6 +41,7 @@ func (s *stubLLMModel) Kind() model.ModelKind {
 	return s.kind
 }
 func (s *stubLLMModel) Enabled() bool                             { return true }
+func (s *stubLLMModel) Published() bool                           { return true }
 func (s *stubLLMModel) ContextWindow() int64                      { return s.context }
 func (s *stubLLMModel) OutputWindow() int64                       { return 0 }
 func (s *stubLLMModel) ActiveParams() int64                       { return 0 }

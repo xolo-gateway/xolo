@@ -1061,6 +1061,10 @@ func applyBundleUpdate(ctx context.Context, store port.ProviderStore, mp BundleM
 		return
 	}
 	m := model.NewLLMModelFromBundle(mp.Existing.ID(), mp.Existing.ProviderID(), mp.Existing.OrgID(), mp.Existing.CreatedAt(), updated)
+	// A bundle carries no publication: the model keeps its own, or a bundle
+	// update or a catalog follow would put a model taken off the API back
+	// on it.
+	m.SetPublished(mp.Existing.Published())
 	if err := store.SaveLLMModel(ctx, m); err != nil {
 		result.Failed = append(result.Failed, BundleModelFailure{Index: mp.Index, ProxyName: m.ProxyName(), ModelID: m.ID(), Err: errors.WithStack(err)})
 		return

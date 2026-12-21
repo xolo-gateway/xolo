@@ -172,11 +172,18 @@ templ ModelsPage(vmodel ModelsPageVModel) {
 										@modelCapabilities(m.Kind(), m.Capabilities())
 									}
 									@table.Cell() {
-										if m.Enabled() {
-											@common.Badge(common.TonePositive, i18n.T(ctx, "org.models.badge_enabled"))
-										} else {
-											@common.Badge(common.ToneNeutral, i18n.T(ctx, "org.models.badge_disabled"))
-										}
+										<div class="flex flex-wrap gap-1">
+											if m.Enabled() {
+												@common.Badge(common.TonePositive, i18n.T(ctx, "org.models.badge_enabled"))
+											} else {
+												@common.Badge(common.ToneNeutral, i18n.T(ctx, "org.models.badge_disabled"))
+											}
+											if !m.Published() {
+												<span title={ i18n.T(ctx, "org.models.badge_unpublished_hint") }>
+													@common.Badge(common.ToneNeutral, i18n.T(ctx, "org.models.badge_unpublished"))
+												</span>
+											}
+										</div>
 									}
 									@table.Cell(table.CellProps{Class: "text-right"}) {
 										if common.HasPermission(ctx, vmodel.Org.ID(), rbac.PermProvidersWrite) {

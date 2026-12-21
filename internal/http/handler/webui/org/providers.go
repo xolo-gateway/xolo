@@ -1407,6 +1407,7 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 		costs.completion,
 	)
 	m.SetCachedPromptCostPer1KTokens(costs.cachedPrompt)
+	m.SetPublished(r.FormValue("published") == "on")
 	m.SetContextWindow(sizes.contextWindow)
 	m.SetOutputWindow(sizes.outputWindow)
 	m.SetActiveParams(sizes.activeParams)
@@ -1604,6 +1605,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		description:                 r.FormValue("description"),
 		kind:                        kind,
 		enabled:                     r.FormValue("enabled") == "on",
+		published:                   r.FormValue("published") == "on",
 		promptCostPer1KTokens:       costs.prompt,
 		cachedPromptCostPer1KTokens: costs.cachedPrompt,
 		completionCostPer1KTokens:   costs.completion,
