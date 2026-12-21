@@ -219,6 +219,89 @@ func TestModelSource_BoundToken(t *testing.T) {
 	}, cards["acme/juridique/gpt-4o"].Xolo.Source)
 }
 
+// A token bound to a team charges it every personal virtual model, whatever
+// team the model configures (TeamScopeHook.personalTeam): the personal card
+// names that team.
+func TestModelSource_PersonalUnderBoundToken(t *testing.T) {
+	org := model.NewOrganization(testTenantID, "acme", "Acme", "")
+	legal := model.NewTeam(org.ID(), "juridique", "Juridique", "")
+	sales := model.NewTeam(org.ID(), "ventes", "Ventes", "")
+
+	plain := model.NewPersonalVirtualModel(cardUser.ID(), "plain", "")
+	configured := model.NewPersonalVirtualModel(cardUser.ID(), "resume-reunions", "")
+	configured.SetTeamID(sales.ID())
+	pvms := []model.PersonalVirtualModel{plain, configured}
+
+	member := rbac.NewPermissionSet([]string{string(rbac.PermPersonalVMCreate)}, []rbac.TeamAccess{
+		{TeamID: string(legal.ID()), Slug: legal.Slug()},
+		{TeamID: string(sales.ID()), Slug: sales.Slug()},
+	})
+	charged := &cardSource{
+		Scope: "personal",
+		Org:   &cardLabel{Slug: "acme", Name: "Acme"},
+		Team:  &cardLabel{Slug: "juridique", Name: "Juridique"},
+	}
+
+	t.Run("names the bound team", func(t *testing.T) {
+		cards := cardScenario{
+			orgs:      []model.Organization{org},
+			pvms:      pvms,
+			tokenOrg:  org.ID(),
+			boundTeam: legal.ID(),
+			teams:     &sourceTeamStore{teams: []model.Team{legal, sales}},
+			perms:     samePerms(member),
+		}.call(t)
+
+		for _, name := range []string{"plain", "resume-reunions"} {
+			want := *charged
+			want.Model = name
+			require.Equal(t, &want, cards["~/"+name].Xolo.Source, "~/%s is charged to the bound team", name)
+		}
+		requireIDFromSource(t, cards)
+	})
+
+	t.Run("keeps the slug when the teams cannot be read", func(t *testing.T) {
+		cards := cardScenario{
+			orgs:      []model.Organization{org},
+			pvms:      pvms,
+			tokenOrg:  org.ID(),
+			boundTeam: legal.ID(),
+			teams:     &sourceTeamStore{err: errors.New("boom")},
+			perms:     samePerms(member),
+		}.call(t)
+
+		require.Equal(t, &cardSource{
+			Scope: "personal",
+			Org:   &cardLabel{Slug: "acme", Name: "Acme"},
+			Team:  &cardLabel{Slug: "juridique"},
+			Model: "resume-reunions",
+		}, cards["~/resume-reunions"].Xolo.Source)
+	})
+
+	t.Run("names no team once the principal left it", func(t *testing.T) {
+		// The proxy refuses every request of the token: no team is charged,
+		// and the configured one is not either.
+		outsider := rbac.NewPermissionSet([]string{string(rbac.PermPersonalVMCreate)}, []rbac.TeamAccess{
+			{TeamID: string(sales.ID()), Slug: sales.Slug()},
+		})
+		sc := cardScenario{
+			orgs:      []model.Organization{org},
+			pvms:      pvms,
+			tokenOrg:  org.ID(),
+			boundTeam: legal.ID(),
+			teams:     &sourceTeamStore{teams: []model.Team{legal, sales}},
+			perms:     samePerms(outsider),
+		}
+		raw := rawCards(t, sc.serve(t))
+		for _, id := range []string{"~/plain", "~/resume-reunions"} {
+			source := rawSource(t, raw[id])
+			_, hasOrg := source["org"]
+			_, hasTeam := source["team"]
+			assert.False(t, hasOrg || hasTeam, "%s names no organization nor team", id)
+		}
+	})
+}
+
 func TestModelSource_Personal(t *testing.T) {
 	org := model.NewOrganization(testTenantID, "acme", "Acme", "")
 	other := model.NewOrganization(testTenantID, "globex", "Globex", "")

@@ -43,8 +43,8 @@ type openRouterModel struct {
 type modelDeclarations struct {
 	CapabilitiesDeclared bool   `json:"capabilities_declared"`
 	Currency             string `json:"currency,omitempty"`
-	// Kind tells the routes the model answers: "completion", or "decision" for
-	// /decisions only.
+	// Kind tells the routes the model answers: "completion", "embeddings" for
+	// /embeddings, or "decision" for /decisions only.
 	Kind model.ModelKind `json:"kind"`
 	// Source tells where the name of the card comes from, built from the
 	// access that produced the name, so that a client never parses the id: a
@@ -68,12 +68,13 @@ const (
 type modelSource struct {
 	Scope string `json:"scope"`
 	// Org is set for the org and team scopes. On a personal card, it is the
-	// organization of Team, when both are given.
+	// organization of Team, given with it.
 	Org *sourceRef `json:"org,omitempty"`
 	// Team is the team of a team-scoped name. On a personal card, it is the
-	// team the model's requests are charged to, as configured: a token bound
-	// to a team charges that team instead. It is left out, with Org, when that
-	// team is not in an organization of the listing.
+	// team the model's requests are charged to: the team of a token bound to
+	// one, else the team the model configures. It is left out, with Org, when
+	// no team is charged, when the configured team is not in an organization
+	// of the listing, or when it cannot be read.
 	Team *sourceRef `json:"team,omitempty"`
 	// Model is the local name of the model.
 	Model string `json:"model"`
@@ -271,6 +272,12 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 	// listed holds the organizations of the listing, the only ones a personal
 	// card may name.
 	listed := make(map[model.OrgID]model.Organization, len(orgIDs))
+	// boundTeam is the team a bound token charges a personal card to, found
+	// in the permissions of the token's organization.
+	var boundTeam *tokenTeam
+	if bound != "" {
+		boundTeam = &tokenTeam{}
+	}
 
 	data := make([]openRouterModel, 0)
 	canUsePersonalVM := false
@@ -284,6 +291,11 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 		}
 		if perms.IsOwner() || perms.Has(rbac.PermPersonalVMCreate) {
 			canUsePersonalVM = true
+		}
+		if boundTeam != nil {
+			if team, ok := teamOfPerms(perms, bound); ok {
+				boundTeam.org, boundTeam.team = org, team
+			}
 		}
 		models, err := h.providerStore.ListEnabledLLMModels(ctx, orgID)
 		if err != nil {
@@ -346,7 +358,7 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, pvm := range pvms {
 				m := h.personalVMToOpenRouterModel(pvm, cards.PersonalModelCard(pvm))
-				m.Xolo.Source = personalSource(ctx, pvm, listed, labels)
+				m.Xolo.Source = personalSource(ctx, pvm, boundTeam, listed, labels)
 				if filterModel(m, filterParams, filterModalities) {
 					data = append(data, m)
 				}

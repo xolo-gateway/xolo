@@ -177,12 +177,12 @@ Xolo y ajoute un objet `xolo` :
 
 - `capabilities_declared` vaut `false` pour un modèle virtuel dont le pipeline ne permet pas de déduire les capacités et qui n'en déclare pas dans son catalogue. Sa fiche ressemble alors à celle d'un modèle texte seul et gratuit. Ces valeurs nulles signifient « inconnu », pas « absent ».
 - `currency` est la devise du fournisseur du modèle. Elle est absente quand le prix n'est pas connu, par exemple pour un modèle virtuel non déduit, pour des candidats facturés dans des devises différentes, ou quand la liste des fournisseurs n'a pas pu être lue.
-- `kind` indique les routes auxquelles le modèle répond : `completion`, ou `decision` pour `/decisions` seulement.
+- `kind` indique les routes auxquelles le modèle répond : `completion`, `embeddings` pour `/embeddings`, ou `decision` pour `/decisions` seulement.
 - `source` indique d'où vient le nom de la fiche, pour qu'un client n'ait jamais à analyser l'`id` : un nom local peut contenir `/`, et `acme/meta/llama` peut être le modèle `meta/llama` de l'organisation `acme`.
   - `scope` vaut `org` pour un nom `<organisation>/<modèle>`, `team` pour `<organisation>/<équipe>/<modèle>`, `personal` pour `~/<modèle>`.
-  - `org` et `team` donnent le `slug` et le nom affichable `name`. `org` est renseigné pour les portées `org` et `team`, `team` pour la portée `team` seulement. Un `name` qui n'a pas pu être lu est vide.
+  - `org` et `team` donnent le `slug` et le nom affichable `name`. `org` est renseigné pour les portées `org` et `team`, `team` pour la portée `team` ; une fiche personnelle peut porter les deux, comme décrit plus bas. Un `name` qui n'a pas pu être lu est vide.
   - `model` est le nom local. Avec `org.slug`, il regroupe les fiches d'un même modèle listé sous plusieurs noms.
-  - Sur une fiche personnelle, `team` est l'équipe à laquelle les requêtes du modèle sont imputées, telle que configurée, avec son organisation dans `org`. Un jeton rattaché à une équipe impute plutôt cette équipe. Les deux sont absents quand le modèle n'est imputé à aucune équipe, ou à une équipe hors des organisations de la liste.
+  - Sur une fiche personnelle, `team` est l'équipe à laquelle les requêtes du modèle sont imputées, avec son organisation dans `org` : l'équipe du jeton quand il est rattaché à une équipe, sinon l'équipe configurée sur le modèle. Les deux sont absents quand aucune équipe n'est imputée, quand l'équipe configurée est hors des organisations de la liste, ou quand elle n'a pas pu être lue, par exemple lors d'une erreur passagère de la base de données.
   - Une fiche sans `source` vient d'une version antérieure de Xolo.
 
 > **Note** : Dans les versions antérieures à la correction du ticket [#48](https://github.com/xolo-gateway/xolo/issues/48), un jeton d'application recevait une liste vide sur `GET /api/v1/models`.

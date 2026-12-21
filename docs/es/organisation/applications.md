@@ -156,12 +156,12 @@ Xolo añade un objeto `xolo`:
 
 - `capabilities_declared` vale `false` para un modelo virtual cuyas capacidades no se pueden deducir de su pipeline y que no declara ninguna en su catálogo. Su ficha se lee entonces como un modelo gratuito de solo texto: esos valores nulos significan "desconocido", no "ausente".
 - `currency` es la divisa del proveedor del modelo. Falta cuando el precio no se conoce, por ejemplo para un modelo virtual no deducido, para candidatos facturados en divisas diferentes, o cuando no se pudo leer la lista de proveedores.
-- `kind` indica las rutas a las que responde el modelo: `completion`, o `decision` solo para `/decisions`.
+- `kind` indica las rutas a las que responde el modelo: `completion`, `embeddings` para `/embeddings`, o `decision` solo para `/decisions`.
 - `source` indica de dónde viene el nombre de la ficha, para que un cliente nunca tenga que analizar el `id`: un nombre local puede contener `/`, y `acme/meta/llama` puede ser el modelo `meta/llama` de la organización `acme`.
   - `scope` vale `org` para un nombre `<organización>/<modelo>`, `team` para `<organización>/<equipo>/<modelo>`, `personal` para `~/<modelo>`.
-  - `org` y `team` dan el `slug` y el nombre visible `name`. `org` está presente para los alcances `org` y `team`, `team` solo para el alcance `team`. Un `name` que no se pudo leer está vacío.
+  - `org` y `team` dan el `slug` y el nombre visible `name`. `org` está presente para los alcances `org` y `team`, `team` para el alcance `team`; una ficha personal puede llevar ambos, como se describe más abajo. Un `name` que no se pudo leer está vacío.
   - `model` es el nombre local. Junto con `org.slug`, agrupa las fichas de un mismo modelo listado con varios nombres.
-  - En una ficha personal, `team` es el equipo al que se imputan las solicitudes del modelo, tal como está configurado, con su organización en `org`. Un token vinculado a un equipo imputa ese equipo en su lugar. Ambos faltan cuando el modelo no se imputa a ningún equipo, o a un equipo fuera de las organizaciones del listado.
+  - En una ficha personal, `team` es el equipo al que se imputan las solicitudes del modelo, con su organización en `org`: el equipo del token cuando está vinculado a uno, si no el equipo configurado en el modelo. Ambos faltan cuando no se imputa ningún equipo, cuando el equipo configurado está fuera de las organizaciones del listado, o cuando no se pudo leer, por ejemplo durante un error pasajero de la base de datos.
   - Una ficha sin `source` proviene de una versión anterior de Xolo.
 
 > **Nota**: Antes de la corrección del error [#48](https://github.com/xolo-gateway/xolo/issues/48),
