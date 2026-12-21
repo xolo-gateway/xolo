@@ -180,7 +180,10 @@ func TestHandleQuota_ResolvesOrganization(t *testing.T) {
 		wantOrg    model.OrgID
 	}{
 		{"only membership", quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}}, http.StatusOK, "org-a"},
-		{"several memberships without parameter", quotaTestCase{user: user, memberships: []model.OrgID{"org-a", "org-b"}}, http.StatusBadRequest, ""},
+		// The proxy charges the first, oldest, membership: the budget
+		// reported is the one it spends.
+		{"several memberships without parameter", quotaTestCase{user: user, memberships: []model.OrgID{"org-b", "org-a"}}, http.StatusOK, "org-b"},
+		{"several memberships with a parameter", quotaTestCase{user: user, memberships: []model.OrgID{"org-b", "org-a"}, query: "?organization=org-a"}, http.StatusOK, "org-a"},
 		{"no membership", quotaTestCase{user: user}, http.StatusBadRequest, ""},
 		{"not a member", quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}, query: "?organization=org-b"}, http.StatusNotFound, ""},
 		{"token organization", quotaTestCase{user: user, tokenOrgID: "org-b", memberships: []model.OrgID{"org-a", "org-b"}}, http.StatusOK, "org-b"},

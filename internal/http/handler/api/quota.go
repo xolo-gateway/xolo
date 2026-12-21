@@ -8,6 +8,7 @@ import (
 
 	"github.com/bornholm/go-x/slogx"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 )
 
@@ -143,7 +144,8 @@ func (h *Handler) quotaPeriods(ctx context.Context, target *quotaPeriods, quota 
 }
 
 // quotaOrg resolves the organization of the request: the one an API token is
-// bound to, otherwise the organization parameter, otherwise the caller's only
+// bound to, otherwise the organization parameter, otherwise the one the proxy
+// charges the caller's requests to (service.RequestOrgID), their oldest
 // organization. The caller must be an active member of it: anything else is
 // the same 404, whether the organization exists or not.
 func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.OrgID, int, string) {
@@ -173,10 +175,11 @@ func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.OrgID, i
 	}
 
 	if orgID == "" {
-		if len(memberships) != 1 {
+		orgID = service.RequestOrgID("", memberships)
+		if orgID == "" {
 			return "", http.StatusBadRequest, "missing organization parameter"
 		}
-		return memberships[0].OrgID(), http.StatusOK, ""
+		return orgID, http.StatusOK, ""
 	}
 	for _, m := range memberships {
 		if m.OrgID() == orgID {
