@@ -126,7 +126,7 @@ The organization is chosen in this order:
 2. otherwise the `organization` parameter;
 3. otherwise the one the gateway charges their requests to: their oldest still-active organization.
 
-A user who is a member of no organization gets `400`. An organization they are not an active member of, or one other than the token's, gives `404`. An application token gets `403`, since its budget is the application's. No permission is required: everyone reads only their own budget.
+A user who is a member of no organization gets `400`. If their organizations could not be read, the gateway charges none, and a call without the parameter also gets `400`: pass `organization` then. An organization they are not an active member of, or one other than the token's, gives `404`. An application token gets `403`, since its budget is the application's. No permission is required: everyone reads only their own budget.
 
 Like `GET /api/v1/models`, this route is not subject to the per-IP rate limit. Applications often call it from a single address for all their users.
 

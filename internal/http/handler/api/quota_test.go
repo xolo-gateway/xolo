@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,6 +208,28 @@ func TestHandleQuota_ResolvesOrganization(t *testing.T) {
 			}
 			if quotas.gotOrg != c.wantOrg {
 				t.Errorf("resolved quota of %q, want %q", quotas.gotOrg, c.wantOrg)
+			}
+		})
+	}
+}
+
+// The two 400s tell apart a caller who must name an organization from one who
+// has none to name.
+func TestHandleQuota_BadRequestMessages(t *testing.T) {
+	user := quotaUser()
+	cases := map[string]struct {
+		tc   quotaTestCase
+		want string
+	}{
+		"memberships the proxy could not read": {quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}}, "missing organization parameter"},
+		"no membership":                        {quotaTestCase{user: user}, "no active organization membership"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			quotas := &fakeUserQuotas{quota: &model.UserQuota{Source: model.UserQuotaNone, Currency: "EUR"}}
+			rec := serveQuota(t, c.tc, quotas, &fakeQuotaSpend{}, time.Now())
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), c.want) {
+				t.Fatalf("got %d %s, want 400 %q", rec.Code, rec.Body.String(), c.want)
 			}
 		})
 	}
