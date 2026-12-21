@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 	"unicode"
+
+	"github.com/a-h/templ"
+	"github.com/xolo-gateway/xolo/internal/i18n"
 )
 
 // inZone runs the test with the server in the given zone.
@@ -132,18 +135,57 @@ func TestTimeCallOnlyMatchesThisPackage(t *testing.T) {
 	}
 }
 
-// A translation that lost its verb must not hide the timestamp.
+// A translation that lost its verb must not hide the timestamp, nor show the
+// printer's diagnostic. The messages come from i18n.T, as at the call sites.
+// A message without any verb comes back as it is, the slot dropped; one that
+// keeps some verbs hands the others back inside `%!(EXTRA string=…)`.
 func TestTimePhraseKeepsAStampWithoutSlot(t *testing.T) {
 	inZone(t, "UTC")
-	at := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
-
-	var out bytes.Buffer
-	if err := TimePhrase("no slot here", At(at, "15:04")).Render(context.Background(), &out); err != nil {
-		t.Fatal(err)
+	ctx := context.Background()
+	first := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+	second := first.Add(time.Hour)
+	const (
+		firstTime  = `<time datetime="2026-12-21T09:00:00Z" data-xolo-time="15:04">09:00 UTC+00:00</time>`
+		secondTime = `<time datetime="2026-12-21T10:00:00Z" data-xolo-time="15:04">10:00 UTC+00:00</time>`
+	)
+	// A message of the catalog without a verb, and one with a single verb.
+	verbless := i18n.T(ctx, "admin.exchange_rates.never_synced")
+	oneVerb := strings.Split(i18n.T(ctx, "admin.health.incidents.oldest", TimeSlot), TimeSlot)
+	if strings.Contains(verbless, "%") || len(oneVerb) != 2 {
+		t.Fatalf("the catalog messages this test relies on changed: %q, %q", verbless, oneVerb)
 	}
-	want := `no slot here <time datetime="2026-12-21T09:00:00Z" data-xolo-time="15:04">09:00 UTC+00:00</time>`
-	if got := out.String(); got != want {
-		t.Errorf("TimePhrase rendered\n%s\nwant\n%s", got, want)
+
+	for name, test := range map[string]struct {
+		message string
+		stamps  []Stamp
+		want    string
+	}{
+		"no verb for one stamp": {
+			message: i18n.T(ctx, "admin.exchange_rates.never_synced", TimeSlot),
+			stamps:  []Stamp{At(first, "15:04")},
+			want:    templ.EscapeString(verbless) + " " + firstTime,
+		},
+		"no verb for two stamps": {
+			message: i18n.T(ctx, "admin.exchange_rates.never_synced", TimeSlot, TimeSlot),
+			stamps:  []Stamp{At(first, "15:04"), At(second, "15:04")},
+			want:    templ.EscapeString(verbless) + " " + firstTime + " " + secondTime,
+		},
+		"one verb for two stamps": {
+			message: i18n.T(ctx, "admin.health.incidents.oldest", TimeSlot, TimeSlot),
+			stamps:  []Stamp{At(first, "15:04"), At(second, "15:04")},
+			want:    templ.EscapeString(oneVerb[0]) + firstTime + templ.EscapeString(oneVerb[1]) + " " + secondTime,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Logf("i18n.T returned %q", test.message)
+			var out bytes.Buffer
+			if err := TimePhrase(test.message, test.stamps...).Render(ctx, &out); err != nil {
+				t.Fatal(err)
+			}
+			if got := out.String(); got != test.want {
+				t.Errorf("TimePhrase rendered\n%s\nwant\n%s", got, test.want)
+			}
+		})
 	}
 }
 

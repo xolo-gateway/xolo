@@ -3,6 +3,7 @@ package component
 import (
 	"context"
 	"io"
+	"regexp"
 	"strings"
 	"time"
 
@@ -53,6 +54,10 @@ func timeAttr(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
+// unslotted matches the diagnostic a printer writes for the arguments its
+// message has no verb for, when a TimeSlot is one of them.
+var unslotted = regexp.MustCompile(`%!\(EXTRA [^()]*` + TimeSlot + `[^()]*\)`)
+
 // TimePhrase renders a translated sentence whose timestamps are converted like
 // Time. The message is formatted with TimeSlot in place of each timestamp, and
 // the stamps fill the slots in order:
@@ -61,13 +66,16 @@ func timeAttr(t time.Time) string {
 //
 // A stamp left without a slot, by a translation that lost its verb, is written
 // after the sentence rather than dropped: a misplaced timestamp is read, a
-// missing one is not noticed.
+// missing one is not noticed. The translation does not simply come back
+// without its slot then: the printer appends the argument it had no verb for
+// as a diagnostic, `%!(EXTRA string=…)`, which still holds the mark. That
+// diagnostic is removed first (unslotted).
 //
 // It is written by hand: a templ loop would put a space around each element,
 // hence before the punctuation that follows a timestamp.
 func TimePhrase(message string, stamps ...Stamp) templ.Component {
 	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
-		segments := strings.Split(message, TimeSlot)
+		segments := strings.Split(unslotted.ReplaceAllString(message, ""), TimeSlot)
 		for i, segment := range segments {
 			if i > 0 && i <= len(stamps) {
 				if err := Time(stamps[i-1].At, stamps[i-1].Layout).Render(ctx, w); err != nil {
