@@ -1,13 +1,16 @@
 package proxy
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
+	"github.com/xolo-gateway/xolo/internal/pipeline/pipelinetest"
 	"github.com/xolo-gateway/xolo/internal/plugin"
 )
 
@@ -38,4 +41,40 @@ func TestCompleterSendsASessionHeader(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "ok", res.Content)
 	require.NotEmpty(t, <-sessions)
+}
+
+// A plugin asking the host for a completion on a virtual model whose terminal
+// node is a model_fallback must be told the real model that answered, not the
+// eagerly resolved primary (#361).
+func TestCompleterReportsTheFallbackCandidateThatAnswered(t *testing.T) {
+	w := newTeamsWorld(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), "mistral-real") {
+			http.Error(rw, `{"error":"primary down"}`, http.StatusInternalServerError)
+			return
+		}
+		rw.Header().Set("Content-Type", "application/json")
+		_, _ = rw.Write([]byte(`{"id":"c","object":"chat.completion","model":"mistral-real","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	provider := model.NewProvider(w.org.ID(), "openai", "openai", upstream.URL, w.provider.APIKey(), "USD")
+	provider.SetID(w.provider.ID())
+	w.provider = provider
+
+	vm := model.NewVirtualModel(w.org.ID(), "fallback", "")
+	vm.SetGraph(pipelinetest.NewGraph().Generator("in").ModelFallback("fb", "acme/gpt", "acme/mistral").Sink("out").
+		Edge("in", "request", "fb", "request").Edge("fb", "response", "out", "response").Build())
+	w.vms.Add(vm)
+
+	res, err := w.adapter().Complete(w.ctx([]string{string(rbac.PermModelUseOrg)}, nil, nil), plugin.ModelCompletionRequest{
+		OrgID:     w.org.ID(),
+		UserID:    w.user.ID(),
+		ProxyName: "acme/fallback",
+		Messages:  []plugin.ChatMessage{{Role: "user", Content: "Classify this."}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "ok", res.Content)
+	require.Equal(t, "mistral-real", res.ResolvedModel)
 }
