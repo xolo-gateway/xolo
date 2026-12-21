@@ -324,14 +324,7 @@ func keyUsage(c model.PlanConstraint, models []model.LLMModel, byModel map[model
 // fillRatio is how much of a constraint's budget a consumption fills, the
 // larger of tokens and value.
 func fillRatio(c model.PlanConstraint, usage service.PlanUsage) float64 {
-	ratio := 0.0
-	if c.TokenBudget != nil && *c.TokenBudget > 0 {
-		ratio = max(ratio, float64(usage.Tokens)/float64(*c.TokenBudget))
-	}
-	if c.ValueBudget != nil && *c.ValueBudget > 0 {
-		ratio = max(ratio, float64(usage.Value)/float64(*c.ValueBudget))
-	}
-	return ratio
+	return c.Fill(usage.Tokens, usage.Value)
 }
 
 // planUsage reads the consumption a constraint counts since the start of its

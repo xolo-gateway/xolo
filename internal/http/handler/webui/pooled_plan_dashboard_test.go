@@ -17,6 +17,13 @@ type pooledPlanUsageStore struct {
 	port.UsageStore
 
 	value map[model.UserID]map[model.ProviderKeyID]int64
+	// last is the key each user's latest request went through.
+	last map[model.UserID]model.ProviderKeyID
+}
+
+func (s *pooledPlanUsageStore) LastPlanUsageKey(_ context.Context, _ model.PlanUsageScope, user model.UserID) (model.ProviderKeyID, bool, error) {
+	key, ok := s.last[user]
+	return key, ok, nil
 }
 
 func (s *pooledPlanUsageStore) sum(scope model.PlanUsageScope, user model.UserID) int64 {
@@ -87,7 +94,7 @@ func newPooledDashboardFixture(t *testing.T, now time.Time) (*Handler, *pooledPl
 	p.SetExtraAPIKeys([]model.ProviderKey{{ID: "k2", Label: "member 2", APIKey: "key2",
 		Overrides: map[string]model.PlanConstraintOverride{"Mois": {WindowAnchor: &keyAnchor}}}})
 
-	store := &pooledPlanUsageStore{value: map[model.UserID]map[model.ProviderKeyID]int64{}}
+	store := &pooledPlanUsageStore{value: map[model.UserID]map[model.ProviderKeyID]int64{}, last: map[model.UserID]model.ProviderKeyID{}}
 	h := &Handler{usageStore: store, fairShare: service.NewFairShareService(store)}
 	return h, store, p
 }
@@ -117,6 +124,34 @@ func TestPooledDashboardUsage_ShowsTheKeyTheViewerHasRoomOn(t *testing.T) {
 	}
 	if want := now.Add(-24 * time.Hour).Add(720 * time.Hour); !reset.Equal(want) {
 		t.Errorf("ResetAt = %s, want the provider's own window, %s", reset, want)
+	}
+}
+
+func TestPooledDashboardUsage_ShowsTheKeyTheViewerIsKeptOn(t *testing.T) {
+	// Alice's requests go through the provider's own key, 10 % full, which the
+	// enforcer keeps her on to keep her prompt cache: her gauges are that
+	// key's, not those of k2, emptier but where she consumed nothing.
+	now := time.Now()
+	h, store, p := newPooledDashboardFixture(t, now)
+	store.value["alice"] = map[model.ProviderKeyID]int64{model.PrimaryProviderKey: 1_000_000}
+	store.last["alice"] = model.PrimaryProviderKey
+
+	if used, _ := pooledGauges(t, h, p, now); used != 1_000_000 {
+		t.Errorf("ValueUsed = %d, want 1000000: the gauges of the key her requests go through", used)
+	}
+}
+
+func TestPooledDashboardUsage_ShowsTheKeyTheViewerIsMovedTo(t *testing.T) {
+	// The provider's own key got 40 % full, past any user's margin over the
+	// empty k2: the enforcer moves alice to k2, and so does the dashboard.
+	now := time.Now()
+	h, store, p := newPooledDashboardFixture(t, now)
+	store.value["alice"] = map[model.ProviderKeyID]int64{model.PrimaryProviderKey: 1_000_000}
+	store.value["bob"] = map[model.ProviderKeyID]int64{model.PrimaryProviderKey: 3_000_000}
+	store.last["alice"] = model.PrimaryProviderKey
+
+	if used, _ := pooledGauges(t, h, p, now); used != 0 {
+		t.Errorf("ValueUsed = %d, want 0: the gauges of k2, the key she is moved to", used)
 	}
 }
 
@@ -251,7 +286,7 @@ func TestPickDashboardKey_AZeroBudgetNeverFreesUp(t *testing.T) {
 			if !capped.closed || !capped.freeUnknown {
 				t.Errorf("closed = %v, freeUnknown = %v, want a closed key that never frees up", capped.closed, capped.freeUnknown)
 			}
-			if got := pickDashboardKey([]keyDashboardGauges{capped, usedUp}); got != 1 {
+			if got := pickDashboardKey([]keyDashboardGauges{capped, usedUp}, []model.ProviderKeyID{model.PrimaryProviderKey, "k2"}, "alice", "", false); got != 1 {
 				t.Errorf("shown key = %d, want the one that frees up", got)
 			}
 		})

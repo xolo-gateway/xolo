@@ -164,6 +164,19 @@ func (c PlanConstraint) Shared() bool {
 	return c.Kind == ConstraintRollingWindow && c.Scope == PlanScopeShared
 }
 
+// Fill is how much of the constraint's budgets a consumption fills, the
+// larger of tokens and value; a budget of zero or none counts for nothing.
+func (c PlanConstraint) Fill(tokens, value int64) float64 {
+	ratio := 0.0
+	if c.TokenBudget != nil && *c.TokenBudget > 0 {
+		ratio = max(ratio, float64(tokens)/float64(*c.TokenBudget))
+	}
+	if c.ValueBudget != nil && *c.ValueBudget > 0 {
+		ratio = max(ratio, float64(value)/float64(*c.ValueBudget))
+	}
+	return ratio
+}
+
 // Weigh converts the consumption of one upstream model into the units of a
 // shared constraint's budgets: tokens and value are scaled by the ratio of the
 // constraint's budget to the model's own, so that spending a model's whole

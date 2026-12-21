@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -163,5 +164,36 @@ func TestFitKeyOverridesFollowsTheWindowsOfThePlan(t *testing.T) {
 
 	if same, none := FitKeyOverrides(fitted, plan); none != nil || len(same[0].Overrides) != 2 {
 		t.Errorf("fitting again dropped %+v, want nothing", none)
+	}
+}
+
+func TestRebalanceMarginStaysWithinItsBounds(t *testing.T) {
+	for i := range 1000 {
+		m := RebalanceMargin(UserID(fmt.Sprintf("u%d", i)), "k2")
+		if m < minRebalanceMargin || m > maxRebalanceMargin {
+			t.Fatalf("margin %.3f out of [%.2f, %.2f]", m, minRebalanceMargin, maxRebalanceMargin)
+		}
+	}
+}
+
+// A user stays on their last key while it is not much fuller than the
+// emptiest one, and leaves it past their margin.
+func TestOrderPoolKeysKeepsTheUserOnTheirLastKey(t *testing.T) {
+	open := []ProviderKeyID{PrimaryProviderKey, "k2"}
+	margin := RebalanceMargin("alice", PrimaryProviderKey)
+
+	near := map[ProviderKeyID]float64{PrimaryProviderKey: margin, "k2": 0}
+	if got := OrderPoolKeys("alice", open, near, PrimaryProviderKey, true); got[0] != PrimaryProviderKey {
+		t.Errorf("first key = %q, want the last one, within the margin", got[0])
+	}
+	far := map[ProviderKeyID]float64{PrimaryProviderKey: margin + 0.01, "k2": 0}
+	if got := OrderPoolKeys("alice", open, far, PrimaryProviderKey, true); got[0] != "k2" {
+		t.Errorf("first key = %q, want the emptiest, past the margin", got[0])
+	}
+	if got := OrderPoolKeys("alice", open, near, "", false); got[0] != "k2" {
+		t.Errorf("first key = %q, want the emptiest for a newcomer", got[0])
+	}
+	if open[0] != PrimaryProviderKey {
+		t.Error("the open keys were reordered in place")
 	}
 }

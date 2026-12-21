@@ -283,15 +283,6 @@ func TestSubscriptionEnforcer_PoolMovesUsersOffAKeyAFewAtATime(t *testing.T) {
 	}
 }
 
-func TestRebalanceMarginStaysWithinItsBounds(t *testing.T) {
-	for i := range 1000 {
-		m := rebalanceMargin(model.UserID(fmt.Sprintf("u%d", i)), "k2")
-		if m < minRebalanceMargin || m > maxRebalanceMargin {
-			t.Fatalf("margin %.3f out of [%.2f, %.2f]", m, minRebalanceMargin, maxRebalanceMargin)
-		}
-	}
-}
-
 func TestSubscriptionEnforcer_PoolMovesAUserOffAnExhaustedKey(t *testing.T) {
 	f := newPoolFixture(t, 0)
 	f.consume("alice", "k2", 10_000_000)
