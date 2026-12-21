@@ -135,10 +135,46 @@ func (c PlanConstraint) PerModel() bool {
 	return c.Kind == ConstraintRollingWindow && c.Scope == PlanScopeModel
 }
 
+// ZeroCapped reports whether the constraint refuses every request in every
+// window: one of its own budgets is zero, and the enforcer refuses once the
+// usage reaches it. Such a constraint never frees up, whatever its window
+// says. A per-model constraint not resolved for one model (see ForModel) must
+// also have every per-model budget at zero: a model with a budget of its own
+// above zero still frees up.
+func (c PlanConstraint) ZeroCapped() bool {
+	capped := func(tokens, value *int64) bool {
+		return (tokens != nil && *tokens <= 0) || (value != nil && *value <= 0)
+	}
+	if !capped(c.TokenBudget, c.ValueBudget) {
+		return false
+	}
+	if c.PerModel() {
+		for _, b := range c.ModelBudgets {
+			if !capped(b.TokenBudget, b.ValueBudget) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Shared reports whether the constraint counts every model against one budget,
 // each weighted by its own budget.
 func (c PlanConstraint) Shared() bool {
 	return c.Kind == ConstraintRollingWindow && c.Scope == PlanScopeShared
+}
+
+// Fill is how much of the constraint's budgets a consumption fills, the
+// larger of tokens and value; a budget of zero or none counts for nothing.
+func (c PlanConstraint) Fill(tokens, value int64) float64 {
+	ratio := 0.0
+	if c.TokenBudget != nil && *c.TokenBudget > 0 {
+		ratio = max(ratio, float64(tokens)/float64(*c.TokenBudget))
+	}
+	if c.ValueBudget != nil && *c.ValueBudget > 0 {
+		ratio = max(ratio, float64(value)/float64(*c.ValueBudget))
+	}
+	return ratio
 }
 
 // Weigh converts the consumption of one upstream model into the units of a

@@ -196,7 +196,14 @@ type BackwardInput struct {
 	// client verbatim, which then runs the call against it.
 	ToolCallsJSON string
 	Tokens        *TokensUsed
-	HadError      bool
+	// HadError tells that the answer is not whole: the provider reported an
+	// error, the stream ended without its completion, or the caller left
+	// before the end. ResponseContent then carries what was produced, which
+	// may have reached the caller or be about to: a node that inspects or
+	// rewrites the answer does so whatever HadError says. It may also reach
+	// nobody, when it was held back for a caller who left, and the node is
+	// not told. A caller leaving once the answer is whole leaves it false.
+	HadError bool
 }
 
 // BackwardResult is the output of a node's Backward execution.

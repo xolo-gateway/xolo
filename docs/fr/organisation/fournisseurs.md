@@ -182,7 +182,9 @@ sorte que ses fenêtres coïncident avec les réinitialisations réelles du forf
 Une fenêtre a toujours une durée, au format Go (`5h`, `168h`, 3650 jours au
 plus), et une contrainte de concurrence au moins une requête simultanée. Un
 budget laissé vide ne limite rien ; un budget à `0`, en tokens comme en valeur,
-bloque toute requête, et sa jauge d'usage s'affiche pleine. Xolo refuse l'enregistrement d'une valeur qu'il ne sait pas
+bloque toute requête, et sa jauge d'usage s'affiche pleine, sans compte à
+rebours de libération ni de réinitialisation : la fenêtre ne rend jamais de
+place. Xolo refuse l'enregistrement d'une valeur qu'il ne sait pas
 lire, une durée ou un « Reset dans » illisible par exemple, et réaffiche le
 formulaire tel que saisi, avec un message qui nomme la contrainte en cause.
 
@@ -397,8 +399,10 @@ ses éventuels ajustements (voir plus bas) :
 
 Les clés restent invisibles pour les utilisateurs. Ni leur tableau de bord ni
 les messages de refus ne les mentionnent. Les jauges personnelles sont
-celles de la clé où l'utilisateur a le plus de marge ou, s'il n'en a plus
-nulle part, de la clé qui lui en rendra le plus tôt. La page d'usage de l'organisation
+celles de la clé par laquelle passera sa prochaine requête, choisie comme le
+fait Xolo pour la router (il reste sur sa clé tant qu'elle n'est pas trop en
+avance sur la plus vide), ou, s'il n'a plus de marge nulle part, celles de la
+clé qui lui en rendra le plus tôt. La page d'usage de l'organisation
 détaille la consommation clé par clé, sous la carte du fournisseur, pour les
 personnes autorisées à consulter les fournisseurs.
 
@@ -525,7 +529,9 @@ Seuls ces quatre champs sont retirés. L'en-tête `anthropic-beta` d'une requêt
 | **Coût prompt cache/1M** | Prix pour les tokens servis depuis le cache |
 | **Coût complétion/1M**   | Prix par million de tokens en sortie        |
 
-Un prix laissé vide vaut 0. Xolo refuse l'enregistrement d'un prix illisible ou négatif, et réaffiche le formulaire avec un message qui nomme le champ.
+Un prix laissé vide vaut 0. Xolo refuse l'enregistrement d'un prix illisible ou négatif, et réaffiche le formulaire tel que saisi, avec un message qui nomme le champ. Un prix inférieur à 0,001 par million de tokens, la plus petite valeur enregistrable, est refusé aussi : il serait enregistré à 0, c'est-à-dire gratuit.
+
+Les fenêtres, les paramètres actifs et les débits suivent la même règle : vide, la valeur est inconnue (0) ; illisible ou négative, elle est refusée avec un message qui nomme le champ.
 
 #### Champs d'estimation écologique
 
@@ -631,6 +637,33 @@ Cochez les modèles et les champs à appliquer, puis cliquez sur **Appliquer les
 ### Activer ou désactiver un modèle
 
 Lors de l'édition d'un modèle, utilisez le commutateur **Activé** pour rendre le modèle accessible ou indisponible sans le supprimer.
+
+### Publier un modèle sur l'API
+
+Le commutateur **Publié sur l'API** décide si le modèle est appelable directement. Il est activé par défaut, et les modèles existants restent publiés.
+
+Un modèle hors API :
+
+- n'apparaît pas dans `GET /api/v1/models` ni dans le catalogue des modèles du profil ;
+- répond `404` `model_not_found` quand on l'appelle par son nom, comme un modèle inconnu ;
+- reste utilisable par les modèles virtuels et les middlewares de l'organisation.
+
+Un modèle virtuel personnel ne peut pas l'utiliser : il n'atteint que les modèles que son propriétaire peut appeler lui-même. La liste des modèles signale un modèle hors API par le badge **Hors API**.
+
+Contrairement à **Activé**, ce commutateur ne coupe pas le modèle des modèles virtuels qui l'utilisent. Il sert à n'exposer qu'un modèle virtuel construit au-dessus d'un modèle de fournisseur, avec son routage, ses middlewares et sa tarification.
+
+#### N'exposer que les modèles virtuels
+
+Un administrateur de la plateforme peut imposer ce choix à toutes les organisations : dans la console de la plateforme, la page **Paramètres** (`/admin/settings`) propose l'option **N'exposer que les modèles virtuels sur l'API**, désactivée par défaut. Elle s'applique à toutes les organisations du locataire.
+
+Une fois l'option activée :
+
+- aucun modèle de fournisseur n'est listé ni appelable par son nom, quel que soit son commutateur **Publié sur l'API** ;
+- les modèles virtuels de l'organisation, et les modèles virtuels personnels, restent listés et appelables ;
+- les modèles virtuels et les middlewares de l'organisation continuent d'utiliser les modèles de fournisseurs ;
+- un modèle virtuel personnel, lui, ne peut plus en appeler aucun.
+
+La liste des modèles l'indique par un bandeau et le badge **Hors API**. Dans le formulaire d'un modèle, le commutateur **Publié sur l'API** apparaît désactivé, et l'enregistrement conserve le choix propre au modèle : il s'applique de nouveau dès que l'option est désactivée.
 
 ### Supprimer un modèle
 

@@ -34,7 +34,7 @@ func TestPipelineProjectionsBackfill(t *testing.T) {
 	require.NoError(t, db.Where("family IN ?", []string{model.FamilyVirtualModel, model.FamilyMiddleware}).Order("family").Find(&projections).Error)
 	require.Len(t, projections, 2)
 	require.JSONEq(t, `{"name":"guard","description":"","enabled":true,"priority":0,"applies_to_all":false,"targets":[],"graph":{"nodes":[],"edges":[]}}`, projections[0].Representation)
-	require.JSONEq(t, `{"name":"router","description":"","catalog_overrides":null,"graph":{"nodes":[{"id":"gen","type":"generator","position":{"x":0,"y":0},"data":{}}],"edges":[]}}`, projections[1].Representation)
+	require.JSONEq(t, `{"name":"router","description":"","catalog_overrides":null,"graph":{"nodes":[{"id":"gen","type":"generator","position":{"x":0,"y":0},"data":{}}],"edges":[]},"published":true}`, projections[1].Representation)
 	var after int64
 	require.NoError(t, db.Model(&ProvisioningEvent{}).Count(&after).Error)
 	require.Equal(t, events, after, "a backfill publishes nothing")

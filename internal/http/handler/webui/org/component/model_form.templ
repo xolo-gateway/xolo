@@ -1,9 +1,6 @@
 package component
 
 import (
-	"fmt"
-	"strconv"
-
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
@@ -33,14 +30,37 @@ templ ModelForm(vmodel ModelFormVModel) {
 				@common.PageHeader(common.PageHeaderProps{
 					Title: title,
 				})
-				if !vmodel.IsNew && vmodel.Model != nil {
-					@form.ItemFlex() {
-						@switchcomp.Switch(switchcomp.Props{ID: "enabled", Name: "enabled", Checked: vmodel.Model.Enabled(), Disabled: readonly, Form: "model-form"})
-						@form.Label(form.LabelProps{For: "enabled"}) {
-							{ i18n.T(ctx, "org.model.enabled") }
+				<div class="flex items-center gap-6">
+					// Off the API, the model is reached through the
+					// organization's virtual models only. A tenant exposing
+					// only its virtual models takes every LLM model off it:
+					// the switch shows so and keeps the stored value.
+					if virtualModelsOnly(ctx) {
+						<span title={ i18n.T(ctx, "org.model.published_virtual_models_only") }>
+							@form.ItemFlex() {
+								@switchcomp.Switch(switchcomp.Props{ID: "published", Checked: false, Disabled: true})
+								@form.Label(form.LabelProps{For: "published"}) {
+									{ i18n.T(ctx, "org.model.published") }
+								}
+							}
+						</span>
+					} else {
+						@form.ItemFlex() {
+							@switchcomp.Switch(switchcomp.Props{ID: "published", Name: "published", Checked: modelFormChecked(vmodel, "published"), Disabled: readonly, Form: "model-form"})
+							@form.Label(form.LabelProps{For: "published"}) {
+								{ i18n.T(ctx, "org.model.published") }
+							}
 						}
 					}
-				}
+					if !vmodel.IsNew && vmodel.Model != nil {
+						@form.ItemFlex() {
+							@switchcomp.Switch(switchcomp.Props{ID: "enabled", Name: "enabled", Checked: modelFormChecked(vmodel, "enabled"), Disabled: readonly, Form: "model-form"})
+							@form.Label(form.LabelProps{For: "enabled"}) {
+								{ i18n.T(ctx, "org.model.enabled") }
+							}
+						}
+					}
+				</div>
 			</div>
 			if vmodel.Error != "" {
 				@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
@@ -81,11 +101,7 @@ templ ModelForm(vmodel ModelFormVModel) {
 									@form.Description() {
 										{ i18n.T(ctx, "org.model.proxy_name_format") }{ " " }<code>{ vmodel.Org.Slug() + "/" + i18n.T(ctx, "org.model.proxy_name_token") }</code>. 
 									}
-									if !vmodel.IsNew && vmodel.Model != nil {
-										@input.Input(input.Props{ID: "proxy_name", Name: "proxy_name", Value: vmodel.Model.ProxyName(), Disabled: readonly})
-									} else {
-										@input.Input(input.Props{ID: "proxy_name", Name: "proxy_name", Placeholder: "gpt-4o", Disabled: readonly})
-									}
+									@input.Input(input.Props{ID: "proxy_name", Name: "proxy_name", Value: modelFormValue(vmodel, "proxy_name"), Placeholder: "gpt-4o", Disabled: readonly})
 								</div>
 								<div class="space-y-2">
 									<div class="flex items-center justify-between">
@@ -119,32 +135,24 @@ templ ModelForm(vmodel ModelFormVModel) {
 											}
 										}
 									</div>
-									if !vmodel.IsNew && vmodel.Model != nil {
-										@input.Input(input.Props{ID: "real_model", Name: "real_model", Value: vmodel.Model.RealModel(), Disabled: readonly})
-									} else {
-										@input.Input(input.Props{ID: "real_model", Name: "real_model", Placeholder: "gpt-4o-2024-11-20", Disabled: readonly})
-									}
+									@input.Input(input.Props{ID: "real_model", Name: "real_model", Value: modelFormValue(vmodel, "real_model"), Placeholder: "gpt-4o-2024-11-20", Disabled: readonly})
 								</div>
 								<div class="space-y-2">
 									@form.Label(form.LabelProps{For: "description"}) {
 										{ i18n.T(ctx, "org.model.description") }
 									}
-									if !vmodel.IsNew && vmodel.Model != nil {
-										@textarea.Textarea(textarea.Props{ID: "description", Name: "description", Value: vmodel.Model.Description(), Disabled: readonly})
-									} else {
-										@textarea.Textarea(textarea.Props{ID: "description", Name: "description", Disabled: readonly})
-									}
+									@textarea.Textarea(textarea.Props{ID: "description", Name: "description", Value: modelFormValue(vmodel, "description"), Disabled: readonly})
 								</div>
 								<div class="space-y-2">
 									@form.Label(form.LabelProps{}) {
 										{ i18n.T(ctx, "org.model.kind") }
 									}
-									{{ kind := modelKind(vmodel.Model, vmodel.Provider) }}
+									{{ kind := modelFormKind(vmodel) }}
 									if vmodel.Model == nil {
 										// The kind preselected from the provider's type: the
 										// server re-defaults it when the API type override
 										// serves another.
-										<input type="hidden" name="kind_default" value={ string(kind) }/>
+										<input type="hidden" name="kind_default" value={ string(modelKind(nil, vmodel.Provider)) }/>
 									}
 									@selectbox.SelectBox(selectbox.Props{ID: "kind"}) {
 										@selectbox.Trigger(selectbox.TriggerProps{Name: "kind", Disabled: readonly}) {
@@ -172,19 +180,11 @@ templ ModelForm(vmodel ModelFormVModel) {
 									</div>
 									<div class="grid grid-cols-2 gap-3">
 										<div class="space-y-2">
-											if !vmodel.IsNew && vmodel.Model != nil {
-												@input.Input(input.Props{Name: "context_window", Type: "number", Value: fmtInt(vmodel.Model.ContextWindow()), Placeholder: "128000", Disabled: readonly, Attributes: templ.Attributes{"aria-label": i18n.T(ctx, "org.model.context_window")}})
-											} else {
-												@input.Input(input.Props{Name: "context_window", Type: "number", Placeholder: "128000", Disabled: readonly, Attributes: templ.Attributes{"aria-label": i18n.T(ctx, "org.model.context_window")}})
-											}
+											@input.Input(input.Props{Name: "context_window", Type: "number", Value: modelFormValue(vmodel, "context_window"), Placeholder: "128000", Disabled: readonly, Attributes: templ.Attributes{"aria-label": i18n.T(ctx, "org.model.context_window")}})
 											@catalogEstimatedBadge(vmodel, "context_window")
 										</div>
 										<div class="space-y-2">
-											if !vmodel.IsNew && vmodel.Model != nil {
-												@input.Input(input.Props{Name: "output_window", Type: "number", Value: fmtInt(vmodel.Model.OutputWindow()), Placeholder: "8192", Disabled: readonly, Attributes: templ.Attributes{"aria-label": i18n.T(ctx, "org.model.output_window")}})
-											} else {
-												@input.Input(input.Props{Name: "output_window", Type: "number", Placeholder: "8192", Disabled: readonly, Attributes: templ.Attributes{"aria-label": i18n.T(ctx, "org.model.output_window")}})
-											}
+											@input.Input(input.Props{Name: "output_window", Type: "number", Value: modelFormValue(vmodel, "output_window"), Placeholder: "8192", Disabled: readonly, Attributes: templ.Attributes{"aria-label": i18n.T(ctx, "org.model.output_window")}})
 											@catalogEstimatedBadge(vmodel, "output_window")
 										</div>
 									</div>
@@ -201,10 +201,10 @@ templ ModelForm(vmodel ModelFormVModel) {
 							}
 							@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
 								<div class="flex flex-wrap gap-6">
-									{{ capTools := !vmodel.IsNew && vmodel.Model != nil && vmodel.Model.Capabilities().Tools }}
-									{{ capVision := !vmodel.IsNew && vmodel.Model != nil && vmodel.Model.Capabilities().Vision }}
-									{{ capReasoning := !vmodel.IsNew && vmodel.Model != nil && vmodel.Model.Capabilities().Reasoning }}
-									{{ capAudio := !vmodel.IsNew && vmodel.Model != nil && vmodel.Model.Capabilities().Audio }}
+									{{ capTools := modelFormChecked(vmodel, "cap_tools") }}
+									{{ capVision := modelFormChecked(vmodel, "cap_vision") }}
+									{{ capReasoning := modelFormChecked(vmodel, "cap_reasoning") }}
+									{{ capAudio := modelFormChecked(vmodel, "cap_audio") }}
 									@form.ItemFlex() {
 										@switchcomp.Switch(switchcomp.Props{ID: "cap_tools", Name: "cap_tools", Checked: capTools, Disabled: readonly})
 										@form.Label(form.LabelProps{For: "cap_tools"}) {
@@ -252,11 +252,7 @@ templ ModelForm(vmodel ModelFormVModel) {
 											}
 											@catalogEstimatedBadge(vmodel, "prompt_cost")
 										</div>
-										if !vmodel.IsNew && vmodel.Model != nil {
-											@input.Input(input.Props{ID: "prompt_cost", Name: "prompt_cost", Type: "number", Value: formatCostField(vmodel.Model.PromptCostPer1KTokens()), Placeholder: "2.50", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
-										} else {
-											@input.Input(input.Props{ID: "prompt_cost", Name: "prompt_cost", Type: "number", Placeholder: "2.50", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
-										}
+										@input.Input(input.Props{ID: "prompt_cost", Name: "prompt_cost", Type: "number", Value: modelFormValue(vmodel, "prompt_cost"), Placeholder: "2.50", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
 									</div>
 									<div class="space-y-2">
 										<div class="flex items-center gap-2">
@@ -268,11 +264,7 @@ templ ModelForm(vmodel ModelFormVModel) {
 										@form.Description() {
 											{ i18n.T(ctx, "org.model.cached_prompt_cost_help") }
 										}
-										if !vmodel.IsNew && vmodel.Model != nil {
-											@input.Input(input.Props{ID: "cached_prompt_cost", Name: "cached_prompt_cost", Type: "number", Value: formatCostField(vmodel.Model.CachedPromptCostPer1KTokens()), Placeholder: "0.25", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
-										} else {
-											@input.Input(input.Props{ID: "cached_prompt_cost", Name: "cached_prompt_cost", Type: "number", Placeholder: "0.25", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
-										}
+										@input.Input(input.Props{ID: "cached_prompt_cost", Name: "cached_prompt_cost", Type: "number", Value: modelFormValue(vmodel, "cached_prompt_cost"), Placeholder: "0.25", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
 									</div>
 									<div class="space-y-2">
 										<div class="flex items-center gap-2">
@@ -281,11 +273,7 @@ templ ModelForm(vmodel ModelFormVModel) {
 											}
 											@catalogEstimatedBadge(vmodel, "completion_cost")
 										</div>
-										if !vmodel.IsNew && vmodel.Model != nil {
-											@input.Input(input.Props{ID: "completion_cost", Name: "completion_cost", Type: "number", Value: formatCostField(vmodel.Model.CompletionCostPer1KTokens()), Placeholder: "10.00", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
-										} else {
-											@input.Input(input.Props{ID: "completion_cost", Name: "completion_cost", Type: "number", Placeholder: "10.00", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
-										}
+										@input.Input(input.Props{ID: "completion_cost", Name: "completion_cost", Type: "number", Value: modelFormValue(vmodel, "completion_cost"), Placeholder: "10.00", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
 									</div>
 								</div>
 							}
@@ -307,11 +295,7 @@ templ ModelForm(vmodel ModelFormVModel) {
 											}
 											@catalogEstimatedBadge(vmodel, "active_params")
 										</div>
-										if !vmodel.IsNew && vmodel.Model != nil && vmodel.Model.ActiveParams() > 0 {
-											@input.Input(input.Props{ID: "active_params", Name: "active_params", Type: "number", Value: formatActiveParamsBillions(vmodel.Model.ActiveParams()), Placeholder: "7", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
-										} else {
-											@input.Input(input.Props{ID: "active_params", Name: "active_params", Type: "number", Placeholder: "7", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
-										}
+										@input.Input(input.Props{ID: "active_params", Name: "active_params", Type: "number", Value: modelFormValue(vmodel, "active_params"), Placeholder: "7", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
 									</div>
 									@modelThroughputFields(vmodel, readonly)
 								</div>
@@ -332,8 +316,8 @@ templ ModelForm(vmodel ModelFormVModel) {
 							}
 						}
 						@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
-							{{ tlCfg := vmodel.Model.TokenLimitConfig() }}
-							{{ tlEnabled := tlCfg != nil && tlCfg.Enabled }}
+							{{ tlEnabled := modelFormChecked(vmodel, "token_limit_enabled") }}
+							{{ tlUnit := modelFormValue(vmodel, "token_limit_interval_unit") }}
 							@form.ItemFlex() {
 								@switchcomp.Switch(switchcomp.Props{ID: "token_limit_enabled", Name: "token_limit_enabled", Checked: tlEnabled, Disabled: readonly})
 								@form.Label(form.LabelProps{For: "token_limit_enabled"}) {
@@ -345,35 +329,27 @@ templ ModelForm(vmodel ModelFormVModel) {
 									@form.Label(form.LabelProps{For: "token_limit_max_tokens"}) {
 										{ i18n.T(ctx, "org.model.token_limit_max") }
 									}
-									if tlCfg != nil {
-										@input.Input(input.Props{ID: "token_limit_max_tokens", Name: "token_limit_max_tokens", Type: "number", Value: fmt.Sprintf("%d", tlCfg.MaxTokens), Placeholder: "100000", Disabled: readonly, Attributes: templ.Attributes{"min": "1"}})
-									} else {
-										@input.Input(input.Props{ID: "token_limit_max_tokens", Name: "token_limit_max_tokens", Type: "number", Placeholder: "100000", Disabled: readonly, Attributes: templ.Attributes{"min": "1"}})
-									}
+									@input.Input(input.Props{ID: "token_limit_max_tokens", Name: "token_limit_max_tokens", Type: "number", Value: modelFormValue(vmodel, "token_limit_max_tokens"), Placeholder: "100000", Disabled: readonly, Attributes: templ.Attributes{"min": "1"}})
 								</div>
 								<div class="space-y-2">
 									@form.Label(form.LabelProps{}) {
 										{ i18n.T(ctx, "org.model.token_limit_interval") }
 									}
 									<div class="flex gap-2">
-										if tlCfg != nil {
-											@input.Input(input.Props{Name: "token_limit_interval_value", Type: "number", Value: durationValue(tlCfg.Interval), Placeholder: "1", Disabled: readonly, Attributes: templ.Attributes{"min": "1", "class": "flex-1", "aria-label": i18n.T(ctx, "org.model.token_limit_interval")}})
-										} else {
-											@input.Input(input.Props{Name: "token_limit_interval_value", Type: "number", Placeholder: "1", Disabled: readonly, Attributes: templ.Attributes{"min": "1", "class": "flex-1", "aria-label": i18n.T(ctx, "org.model.token_limit_interval")}})
-										}
+										@input.Input(input.Props{Name: "token_limit_interval_value", Type: "number", Value: modelFormValue(vmodel, "token_limit_interval_value"), Placeholder: "1", Disabled: readonly, Attributes: templ.Attributes{"min": "1", "class": "flex-1", "aria-label": i18n.T(ctx, "org.model.token_limit_interval")}})
 										@selectbox.SelectBox(selectbox.Props{ID: "token_limit_interval_unit", Class: "w-24"}) {
 											@selectbox.Trigger(selectbox.TriggerProps{Name: "token_limit_interval_unit", Disabled: readonly}) {
 												@selectbox.Value(selectbox.ValueProps{Placeholder: i18n.T(ctx, "org.model.unit")})
 											}
 											@selectbox.Content(selectbox.ContentProps{NoSearch: true}) {
 												@selectbox.Group() {
-													@selectbox.Item(selectbox.ItemProps{Value: "ms", Selected: tlCfg != nil && durationUnit(tlCfg.Interval) == "ms"}) {
+													@selectbox.Item(selectbox.ItemProps{Value: "ms", Selected: tlUnit == "ms"}) {
 														ms
 													}
-													@selectbox.Item(selectbox.ItemProps{Value: "s", Selected: tlCfg == nil || durationUnit(tlCfg.Interval) == "s"}) {
+													@selectbox.Item(selectbox.ItemProps{Value: "s", Selected: tlUnit == "s" || tlUnit == ""}) {
 														s
 													}
-													@selectbox.Item(selectbox.ItemProps{Value: "min", Selected: tlCfg != nil && durationUnit(tlCfg.Interval) == "min"}) {
+													@selectbox.Item(selectbox.ItemProps{Value: "min", Selected: tlUnit == "min"}) {
 														min
 													}
 												}
@@ -395,7 +371,7 @@ templ ModelForm(vmodel ModelFormVModel) {
 					}
 					@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
 						{{ providerDefault := i18n.T(ctx, "org.model.api_type_provider_default", vmodel.Provider.Type()) }}
-						{{ apiType := modelAPIType(vmodel.Model) }}
+						{{ apiType := modelFormValue(vmodel, "api_type") }}
 						<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
 							<div class="space-y-2">
 								@form.Label(form.LabelProps{}) {
@@ -426,7 +402,7 @@ templ ModelForm(vmodel ModelFormVModel) {
 								@form.Label(form.LabelProps{For: "api_base_url"}) {
 									{ i18n.T(ctx, "org.model.base_url") }
 								}
-								@input.Input(input.Props{ID: "api_base_url", Name: "api_base_url", Value: modelBaseURL(vmodel.Model), Placeholder: vmodel.Provider.BaseURL(), Class: "font-mono", Disabled: readonly})
+								@input.Input(input.Props{ID: "api_base_url", Name: "api_base_url", Value: modelFormValue(vmodel, "api_base_url"), Placeholder: vmodel.Provider.BaseURL(), Class: "font-mono", Disabled: readonly})
 								@form.Description() {
 									{ i18n.T(ctx, "org.model.base_url_help") }
 								}
@@ -447,7 +423,7 @@ templ ModelForm(vmodel ModelFormVModel) {
 							@form.Label(form.LabelProps{}) {
 								{ i18n.T(ctx, "org.model.extra_body_fields") }
 							}
-							@ExtraBodyEditor(extraBodyRows(vmodel.Model), readonly)
+							@ExtraBodyEditor(modelFormExtraBodyRows(vmodel), readonly)
 							@form.Description() {
 								@templ.Raw(i18n.T(ctx, "org.model.extra_body_help"))
 							}
@@ -487,11 +463,7 @@ templ modelThroughputFields(vmodel ModelFormVModel, readonly bool) {
 			}
 			@catalogEstimatedBadge(vmodel, "tokens_per_sec_high")
 		</div>
-		if v := minThroughput(vmodel); v > 0 {
-			@input.Input(input.Props{ID: "tokens_per_sec_high", Name: "tokens_per_sec_high", Type: "number", Value: strconv.FormatFloat(v, 'f', -1, 64), Placeholder: "30", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
-		} else {
-			@input.Input(input.Props{ID: "tokens_per_sec_high", Name: "tokens_per_sec_high", Type: "number", Placeholder: "30", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
-		}
+		@input.Input(input.Props{ID: "tokens_per_sec_high", Name: "tokens_per_sec_high", Type: "number", Value: modelFormValue(vmodel, "tokens_per_sec_high"), Placeholder: "30", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
 	</div>
 	<div class="space-y-2">
 		<div class="flex items-center gap-2">
@@ -500,10 +472,6 @@ templ modelThroughputFields(vmodel ModelFormVModel, readonly bool) {
 			}
 			@catalogEstimatedBadge(vmodel, "tokens_per_sec_low")
 		</div>
-		if v := maxThroughput(vmodel); v > 0 {
-			@input.Input(input.Props{ID: "tokens_per_sec_low", Name: "tokens_per_sec_low", Type: "number", Value: strconv.FormatFloat(v, 'f', -1, 64), Placeholder: "100", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
-		} else {
-			@input.Input(input.Props{ID: "tokens_per_sec_low", Name: "tokens_per_sec_low", Type: "number", Placeholder: "100", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
-		}
+		@input.Input(input.Props{ID: "tokens_per_sec_low", Name: "tokens_per_sec_low", Type: "number", Value: modelFormValue(vmodel, "tokens_per_sec_low"), Placeholder: "100", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
 	</div>
 }

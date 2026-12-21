@@ -63,6 +63,10 @@ func (s *modelFormStore) CreateLLMModel(_ context.Context, m model.LLMModel) err
 	return nil
 }
 
+// modelFormContext, when set, completes the context of the requests
+// postCreateModel and postUpdateModel send.
+var modelFormContext func(context.Context) context.Context
+
 func postCreateModel(t *testing.T, fields url.Values, configure ...func(*Handler)) (*httptest.ResponseRecorder, *modelFormStore) {
 	t.Helper()
 	tenant := model.NewTenant("a", "A", "")
@@ -80,6 +84,9 @@ func postCreateModel(t *testing.T, fields url.Values, configure ...func(*Handler
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	ctx := httpCtx.SetBaseURL(httpCtx.SetTenant(req.Context(), tenant), "http://xolo.test")
 	ctx = httpCtx.SetUser(ctx, model.NewUser(tenant.ID(), "test", "admin", "admin@example.test", "Admin", true, model.PlatformRoleAdmin))
+	if modelFormContext != nil {
+		ctx = modelFormContext(ctx)
+	}
 	req = req.WithContext(ctx)
 	req.SetPathValue("orgSlug", org.Slug())
 	req.SetPathValue("providerID", string(s.provider.ID()))
@@ -158,6 +165,7 @@ func postUpdateModel(t *testing.T, existing *model.BaseLLMModel, fields url.Valu
 	m.SetAPIType(existing.APIType())
 	m.SetBaseURL(existing.BaseURL())
 	m.SetKind(existing.Kind())
+	m.SetPublished(existing.Published())
 	s := &modelFormStore{org: org, provider: provider, created: []model.LLMModel{m}}
 	h := &Handler{orgStore: s, providerStore: s}
 	for _, c := range configure {
@@ -168,6 +176,9 @@ func postUpdateModel(t *testing.T, existing *model.BaseLLMModel, fields url.Valu
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	ctx := httpCtx.SetBaseURL(httpCtx.SetTenant(req.Context(), tenant), "http://xolo.test")
 	ctx = httpCtx.SetUser(ctx, model.NewUser(tenant.ID(), "test", "admin", "admin@example.test", "Admin", true, model.PlatformRoleAdmin))
+	if modelFormContext != nil {
+		ctx = modelFormContext(ctx)
+	}
 	req = req.WithContext(ctx)
 	req.SetPathValue("orgSlug", org.Slug())
 	req.SetPathValue("providerID", string(provider.ID()))

@@ -162,6 +162,17 @@ func (r *OrgModelRouter) ResolveModel(ctx context.Context, req *genaiProxy.Proxy
 		}
 		return nil, "", errors.WithStack(err)
 	}
+	// An unpublished model, or any LLM model of a tenant exposing only its
+	// virtual models, is reached through the organization's virtual models
+	// only. The answer is the one for an unknown model, which does not
+	// confirm the name.
+	settings, err := httpCtx.TenantSettings(ctx)
+	if err != nil {
+		return nil, "", errors.WithStack(err)
+	}
+	if !settings.LLMModelPublished(llmModel) {
+		return nil, "", modelNotFound(req)
+	}
 
 	// Enforce RBAC: the user must be allowed to use this model, either through
 	// the organization-wide model access or the team the request is
@@ -382,9 +393,17 @@ func (r *OrgModelRouter) ListModels(ctx context.Context) ([]genaiProxy.ModelInfo
 		return nil, errors.WithStack(err)
 	}
 
+	settings, err := httpCtx.TenantSettings(ctx)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
 	bound := BoundTeamIDFromContext(ctx)
 	infos := make([]genaiProxy.ModelInfo, 0, len(models))
 	for _, m := range models {
+		if !settings.LLMModelPublished(m) {
+			continue
+		}
 		for _, name := range service.ListedModelNames(perms, bound, org.Slug(), m.ProxyName(), string(m.ID()), rbac.ModelKindLLM) {
 			infos = append(infos, genaiProxy.ModelInfo{ID: name, OwnedBy: "xolo"})
 		}

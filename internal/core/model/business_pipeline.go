@@ -15,6 +15,9 @@ type VirtualModelSettings struct {
 	Description      string                `json:"description"`
 	CatalogOverrides *CatalogOverrides     `json:"catalog_overrides"`
 	Graph            PipelineGraphSettings `json:"graph"`
+	// Published puts the virtual model on the API. Optional, so that a
+	// client written before it keeps working: absent means published.
+	Published *bool `json:"published,omitempty"`
 }
 
 // MiddlewareSettings is the representation of a middleware. Targets is

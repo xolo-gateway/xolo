@@ -19,13 +19,15 @@ func TestParseCostField(t *testing.T) {
 		{"0", 0},
 		{"2.50", 2500},
 		{" 15 ", 15000},
+		{"0.001", 1},
+		{"0.0e-400", 0},
 	} {
 		got, err := parseCostField(tc.in)
 		if err != nil || got != tc.want {
 			t.Errorf("parseCostField(%q) = %d, %v; want %d", tc.in, got, err, tc.want)
 		}
 	}
-	for _, in := range []string{"abc", "2,50", "-1", "NaN", "Inf", "1e300"} {
+	for _, in := range []string{"abc", "2,50", "-1", "NaN", "Inf", "1e300", "0.0001", "1e-400"} {
 		if _, err := parseCostField(in); err == nil {
 			t.Errorf("parseCostField(%q) accepted, want refused", in)
 		}

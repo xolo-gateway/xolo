@@ -20,6 +20,10 @@ Pour créer un modèle virtuel :
 4. Votre modèle est créé et prêt à être configuré
    ![modele](./screenshots/modeles-virtuels/image4.png)
 
+## Publication sur l'API
+
+Le commutateur **Publié sur l'API** du formulaire d'un modèle virtuel décide s'il est appelable directement. Il est activé par défaut. Un modèle virtuel hors API n'apparaît pas dans `GET /api/v1/models` et répond `404` `model_not_found` quand on l'appelle par son nom. Les autres modèles virtuels et les middlewares de l'organisation peuvent toujours l'utiliser : c'est le cas d'une brique commune, ou d'un modèle en cours de test. La liste signale un modèle virtuel hors API par le badge **Hors API**, et l'export puis l'import le conservent.
+
 ## Indicateurs d'un modèle virtuel
 
 Sous l'aperçu du pipeline, chaque modèle virtuel affiche ce que son pipeline a

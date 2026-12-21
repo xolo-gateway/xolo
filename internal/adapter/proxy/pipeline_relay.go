@@ -55,12 +55,15 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 		// the moment the pass starts, see detachedBackwardContext.
 		var held heldBlocks
 		var lastTokens *pipeline.TokensUsed
+		// The pass is told the answer is partial by the rule of the other
+		// paths, see answerState.
+		var answer answerState
 		ran := false
-		flush := func(hadError bool) []llm.StreamChunk {
+		flush := func() []llm.StreamChunk {
 			ran = true
 			backCtx, cancel := c.detachedBackwardContext(ctx)
 			defer cancel()
-			return c.restore(backCtx, &held, lastTokens, hadError)
+			return c.restore(backCtx, &held, lastTokens, answer.partial())
 		}
 		send := func(chunk llm.StreamChunk) bool {
 			select {
@@ -73,7 +76,7 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 				call.fail(incompleteStream(ctx))
 				call.end()
 				if !ran {
-					flush(true)
+					flush()
 				}
 				return false
 			}
@@ -93,10 +96,18 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 				lastTokens = &pipeline.TokensUsed{Prompt: u.PromptTokens(), Completion: u.CompletionTokens()}
 			}
 
+			// The relay hands over the upstream's events, and one chunk of
+			// another kind at most, the error ending a stream it gave up on:
+			// such a chunk closes the content. A stream of translated chunks
+			// is not expected here, and would be restored up to its first
+			// chunk only: the pass runs once, on that chunk, and a delta
+			// followed by its completion is told partial, the completion
+			// coming after the pass.
 			raw, isRaw := chunk.(llm.RawEventChunk)
 			closes := !isRaw || chunk.Error() != nil
+			var event relayedEvent
 			if !closes {
-				event := parseRelayedEvent(raw.RawEvent())
+				event = parseRelayedEvent(raw.RawEvent())
 				switch {
 				case event.Type == "ping":
 					if !send(chunk) {
@@ -108,7 +119,7 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 				case strings.HasPrefix(event.Type, "content_block_"):
 					held.add(raw, event)
 					continue
-				case event.Type == "message_delta" || event.Type == "message_stop":
+				case event.closesAnswer():
 					closes = true
 				case !held.empty():
 					// An event the relay does not know, amid the content: it
@@ -117,12 +128,13 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 					continue
 				}
 			}
+			answer.observeRelayed(chunk, event)
 
 			if closes && !ran {
 				// The model has answered: its call ends here, before the
 				// backward pass the flush runs, as on the other paths.
 				call.end()
-				if !sendAll(flush(chunk.Error() != nil)) {
+				if !sendAll(flush()) {
 					return
 				}
 			}
@@ -136,7 +148,7 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 		if !ran {
 			call.fail(incompleteStream(ctx))
 			call.end()
-			sendAll(flush(true))
+			sendAll(flush())
 		}
 	}()
 
@@ -317,6 +329,26 @@ type relayedEvent struct {
 	data []byte
 }
 
+// closesAnswer reports whether the event closes the content of the response:
+// message_delta, or message_stop for a stream that skipped it. The answer is
+// whole from that event on, whatever follows.
+func (e relayedEvent) closesAnswer() bool {
+	return e.Type == "message_delta" || e.Type == "message_stop"
+}
+
+// relayedEventOf is the event chunk relays, when it relays one without an
+// error.
+func relayedEventOf(chunk llm.StreamChunk) (relayedEvent, bool) {
+	raw, ok := chunk.(llm.RawEventChunk)
+	if !ok {
+		return relayedEvent{}, false
+	}
+	if chunk.Error() != nil {
+		return relayedEvent{}, true
+	}
+	return parseRelayedEvent(raw.RawEvent()), true
+}
+
 func parseRelayedEvent(event []byte) relayedEvent {
 	var parsed relayedEvent
 	for _, line := range bytes.Split(event, []byte("\n")) {
@@ -330,10 +362,11 @@ func parseRelayedEvent(event []byte) relayedEvent {
 }
 
 // chunkText is the response text a chunk carries, whether it is a translated
-// delta or a relayed text_delta event.
-func chunkText(chunk llm.StreamChunk) string {
-	if raw, ok := chunk.(llm.RawEventChunk); ok {
-		if event := parseRelayedEvent(raw.RawEvent()); event.Delta.Type == "text_delta" {
+// delta or a relayed text_delta event, event and relayed being what
+// relayedEventOf read of it.
+func chunkText(chunk llm.StreamChunk, event relayedEvent, relayed bool) string {
+	if relayed {
+		if event.Delta.Type == "text_delta" {
 			return event.Delta.Text
 		}
 		return ""

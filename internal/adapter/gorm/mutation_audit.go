@@ -70,9 +70,9 @@ var mutationColumns = map[string]string{
 	"provider": "id, org_id, name, type, base_url, api_key, api_keys, active, currency, cloud_tier, billing_mode, subscription_plan, retry_config, rate_limit_config, request_headers",
 	// Only what designates a model: its routing (real model, base URL, extra
 	// body), pricing and catalog are configuration the API does not expose.
-	"llm_model": "id, org_id, provider_id, proxy_name, kind, enabled",
+	"llm_model": "id, org_id, provider_id, proxy_name, kind, enabled, unpublished",
 	// The secrets of their plugin nodes are replaced by a fingerprint.
-	"virtual_model": "id, org_id, name, description, graph_json, overrides_json",
+	"virtual_model": "id, org_id, name, description, graph_json, overrides_json, unpublished",
 	"middleware":    "id, org_id, name, description, enabled, priority, applies_to_all, targets_json, graph_json",
 	// The secrets of its plugin nodes, scoped to the member, are left out.
 	"personal_virtual_model": "id, user_id, name, description, team_id, graph_json, overrides_json",
@@ -194,6 +194,12 @@ func mutationSnapshot(db *gorm.DB, key mutationKey) ([]byte, error) {
 		if value, ok := row[column]; ok {
 			row[column] = fmt.Sprint(value) == "true" || fmt.Sprint(value) == "1"
 		}
+	}
+	// Stored the other way round, so that a model stored before it reads as
+	// published.
+	if value, ok := row["unpublished"]; ok {
+		delete(row, "unpublished")
+		row["published"] = fmt.Sprint(value) != "true" && fmt.Sprint(value) != "1"
 	}
 	if err := businessSnapshot(db, key, row); err != nil {
 		return nil, err

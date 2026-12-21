@@ -131,7 +131,7 @@ func MigrateDatabase(ctx context.Context, db *gorm.DB, artifact *RecoveryArtifac
 
 				err := tx.AutoMigrate(
 					// Tenant store
-					&Tenant{},
+					&Tenant{}, &TenantSettings{},
 					// User store
 					&User{}, &AuthToken{}, &UserRole{}, &UserPreferences{},
 					// Org store
@@ -953,6 +953,20 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 			Rollback: func(tx *gorm.DB) error {
 				return errors.WithStack(tx.Migrator().DropColumn(&LLMModel{}, "throughput_check"))
 			},
+		},
+		{
+			// Publish or keep off the API each LLM model and organization
+			// virtual model (#329).
+			ID:       modelPublicationMigrationID,
+			Migrate:  migrateModelPublication,
+			Rollback: rollbackModelPublication,
+		},
+		{
+			// The settings a platform administrator sets for a tenant
+			// (#328).
+			ID:       tenantSettingsMigrationID,
+			Migrate:  migrateTenantSettings,
+			Rollback: rollbackTenantSettings,
 		},
 	}
 }

@@ -17,6 +17,9 @@ type LLMModel struct {
 	Description               string
 	// See the note on Organization.Active: no `default` here on purpose.
 	Enabled                   int
+	// Unpublished takes the model off the API: 0, the default, keeps it
+	// listed and callable, so the models stored before it stay published.
+	Unpublished               int `gorm:"not null;default:0"`
 	PromptCostPer1KTokens        int64 `gorm:"default:0"`
 	CachedPromptCostPer1KTokens  int64 `gorm:"default:0"`
 	CompletionCostPer1KTokens    int64 `gorm:"default:0"`
@@ -65,6 +68,7 @@ func (w *wrappedLLMModel) RealModel() string                { return w.m.RealMod
 func (w *wrappedLLMModel) Description() string              { return w.m.Description }
 func (w *wrappedLLMModel) Kind() model.ModelKind            { return model.KindOrDefault(model.ModelKind(w.m.Kind)) }
 func (w *wrappedLLMModel) Enabled() bool                    { return w.m.Enabled != 0 }
+func (w *wrappedLLMModel) Published() bool                  { return w.m.Unpublished == 0 }
 func (w *wrappedLLMModel) PromptCostPer1KTokens() int64 { return w.m.PromptCostPer1KTokens }
 func (w *wrappedLLMModel) CachedPromptCostPer1KTokens() int64 {
 	if w.m.CachedPromptCostPer1KTokens == 0 {
@@ -115,6 +119,7 @@ func fromLLMModel(m model.LLMModel) *LLMModel {
 		RealModel:                 m.RealModel(),
 		Description:               m.Description(),
 		Enabled:                   boolToInt(m.Enabled()),
+		Unpublished:               boolToInt(!m.Published()),
 		PromptCostPer1KTokens:       m.PromptCostPer1KTokens(),
 		CachedPromptCostPer1KTokens: m.CachedPromptCostPer1KTokens(),
 		CompletionCostPer1KTokens:   m.CompletionCostPer1KTokens(),

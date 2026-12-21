@@ -59,6 +59,7 @@ type updatedLLMModelAdapter struct {
 	description               string
 	kind                      model.ModelKind
 	enabled                   bool
+	published                 bool
 	promptCostPer1KTokens       int64
 	cachedPromptCostPer1KTokens int64
 	completionCostPer1KTokens   int64
@@ -84,6 +85,7 @@ func (m *updatedLLMModelAdapter) RealModel() string            { return m.realMo
 func (m *updatedLLMModelAdapter) Description() string          { return m.description }
 func (m *updatedLLMModelAdapter) Kind() model.ModelKind        { return model.KindOrDefault(m.kind) }
 func (m *updatedLLMModelAdapter) Enabled() bool                { return m.enabled }
+func (m *updatedLLMModelAdapter) Published() bool              { return m.published }
 func (m *updatedLLMModelAdapter) PromptCostPer1KTokens() int64 { return m.promptCostPer1KTokens }
 func (m *updatedLLMModelAdapter) CachedPromptCostPer1KTokens() int64 {
 	if m.cachedPromptCostPer1KTokens == 0 {

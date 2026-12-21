@@ -13,6 +13,7 @@ import (
 
 // ── Models Page ───────────────────────────────────────────────────────────────
 templ ModelsPage(vmodel ModelsPageVModel) {
+	{{ hidden := virtualModelsOnly(ctx) }}
 	@common.AppLayout(vmodel.AppLayoutVModel, common.WithTitle(i18n.T(ctx, "org.models.page_title", vmodel.Provider.Name()))) {
 		@common.PageHeader(common.PageHeaderProps{
 			Title:    i18n.T(ctx, "org.models.title"),
@@ -78,6 +79,11 @@ templ ModelsPage(vmodel ModelsPageVModel) {
 		if vmodel.Success != "" {
 			<div class="mb-3.5">
 				@common.InfoBanner(common.TonePositive, i18n.T(ctx, "org.models.success"))
+			</div>
+		}
+		if hidden {
+			<div class="mb-3.5">
+				@common.InfoBanner(common.ToneNeutral, i18n.T(ctx, "org.models.virtual_models_only"))
 			</div>
 		}
 		if len(vmodel.Models) == 0 {
@@ -172,11 +178,18 @@ templ ModelsPage(vmodel ModelsPageVModel) {
 										@modelCapabilities(m.Kind(), m.Capabilities())
 									}
 									@table.Cell() {
-										if m.Enabled() {
-											@common.Badge(common.TonePositive, i18n.T(ctx, "org.models.badge_enabled"))
-										} else {
-											@common.Badge(common.ToneNeutral, i18n.T(ctx, "org.models.badge_disabled"))
-										}
+										<div class="flex flex-wrap gap-1">
+											if m.Enabled() {
+												@common.Badge(common.TonePositive, i18n.T(ctx, "org.models.badge_enabled"))
+											} else {
+												@common.Badge(common.ToneNeutral, i18n.T(ctx, "org.models.badge_disabled"))
+											}
+											if !m.Published() || hidden {
+												<span title={ i18n.T(ctx, "org.models.badge_unpublished_hint") }>
+													@common.Badge(common.ToneNeutral, i18n.T(ctx, "org.models.badge_unpublished"))
+												</span>
+											}
+										</div>
 									}
 									@table.Cell(table.CellProps{Class: "text-right"}) {
 										if common.HasPermission(ctx, vmodel.Org.ID(), rbac.PermProvidersWrite) {

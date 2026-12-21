@@ -143,6 +143,10 @@ type ModelFormVModel struct {
 	// ThroughputCheck asks the operator to check the model's throughput,
 	// saved alone before its meaning changed: see port.ThroughputCheckStore.
 	ThroughputCheck bool
+	// Submitted is the form as it was posted, set when the page is rendered
+	// back after a refusal: fields are refilled from it rather than from the
+	// stored model, so fixing one value does not mean typing the others again.
+	Submitted url.Values
 }
 
 type QuotaPageVModel struct {
@@ -412,7 +416,9 @@ type VirtualModelFormVModel struct {
 	IsNew        bool
 	Name         string
 	Description  string
-	Error        string
+	// Published is the state of the "Published on the API" switch.
+	Published bool
+	Error     string
 }
 
 type RolesPageVModel struct {

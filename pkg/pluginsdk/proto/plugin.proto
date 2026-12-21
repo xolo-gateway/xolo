@@ -288,8 +288,18 @@ message PostResponseInput {
   string model = 2;
   int64 prompt_tokens = 3;
   int64 completion_tokens = 4;
+  // had_error tells that the answer is not whole: the provider reported an
+  // error, the stream ended without its completion, or the caller left before
+  // the end. It does not tell that nothing was delivered: response_content
+  // then carries what was produced, which may have reached the caller or be
+  // about to. It does not tell that it was delivered either: an answer held
+  // back for a caller who left reaches nobody, and the plugin is not told. A
+  // plugin that inspects or rewrites the answer must do so whatever had_error
+  // says; one that records the exchange can use it to count the answer as
+  // partial. A caller leaving once the answer is whole leaves it false.
   bool had_error = 5;
-  // response_content is the full LLM response text passed for post-processing.
+  // response_content is the LLM response text passed for post-processing: the
+  // full text, or what was produced of it when had_error is set.
   string response_content = 6;
   // node_state is the opaque blob returned by the plugin's PreRequest call
   // for the same pipeline execution.

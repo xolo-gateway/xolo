@@ -328,6 +328,23 @@ func TestPostResponseInspection(t *testing.T) {
 		t.Error("event leaks the response content")
 	}
 
+	// A partial answer is inspected like a whole one: what was produced may
+	// still reach the caller.
+	out, err = p.PostResponse(ctx, &proto.PostResponseInput{ResponseContent: bad, NodeState: pre.NodeState, HadError: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.ModifiedResponseContent == "" || strings.Contains(out.ModifiedResponseContent, "evil.example") {
+		t.Errorf("partial response not redacted: %q", out.ModifiedResponseContent)
+	}
+	waitEvents(host, 2)
+	host.mu.Lock()
+	events := len(host.events)
+	host.mu.Unlock()
+	if events != 2 {
+		t.Errorf("events = %d, want one more for the partial response", events)
+	}
+
 	// A clean answer: no modification, no event.
 	before := len(host.events)
 	out, _ = p.PostResponse(ctx, &proto.PostResponseInput{ResponseContent: "The capital of Peru is Lima.", NodeState: pre.NodeState})

@@ -420,9 +420,12 @@ func (s *Store) SumPlanUsageByKeySince(ctx context.Context, scope model.PlanUsag
 	return result, nil
 }
 
-// LastPlanUsageKey implements port.UsageStore.
-func (s *Store) LastPlanUsageKey(ctx context.Context, scope model.PlanUsageScope, userID model.UserID) (model.ProviderKeyID, bool, error) {
-	var keys []string
+// LastPlanUsage implements port.UsageStore.
+func (s *Store) LastPlanUsage(ctx context.Context, scope model.PlanUsageScope, userID model.UserID) (port.LastPlanUsage, bool, error) {
+	var rows []struct {
+		ProviderKeyID string
+		ModelID       string
+	}
 
 	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {
 		// Walks idx_usage_org_prov_user backwards from the user's newest entry
@@ -432,15 +435,16 @@ func (s *Store) LastPlanUsageKey(ctx context.Context, scope model.PlanUsageScope
 				string(scope.OrgID), string(scope.ProviderID), string(userID)).
 			Order("created_at DESC").
 			Limit(1).
-			Pluck("provider_key_id", &keys).Error)
+			Select("provider_key_id, model_id").
+			Scan(&rows).Error)
 	})
 	if err != nil {
-		return "", false, err
+		return port.LastPlanUsage{}, false, err
 	}
-	if len(keys) == 0 {
-		return "", false, nil
+	if len(rows) == 0 {
+		return port.LastPlanUsage{}, false, nil
 	}
-	return model.ProviderKeyID(keys[0]), true, nil
+	return port.LastPlanUsage{Key: model.ProviderKeyID(rows[0].ProviderKeyID), ModelID: model.LLMModelID(rows[0].ModelID)}, true, nil
 }
 
 // SumPlanUsageSince implements port.UsageStore.

@@ -141,7 +141,9 @@ func (h *Handler) handlePersonalPipelineModels(w http.ResponseWriter, r *http.Re
 			}
 			return perms.HasOrgWideModelAccess(kind) || len(perms.TeamsGranting(id, kind)) > 0
 		}
-		orgOptions, err := h.orgModelOptionsWhere(r, org, org.Slug()+"/", usable)
+		// A personal pipeline reaches what its owner can call: the models
+		// off the API are left out, as the proxy refuses them.
+		orgOptions, err := h.orgModelOptionsWhere(r, org, org.Slug()+"/", usable, true)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "internal error")
 			return
@@ -155,12 +157,13 @@ func (h *Handler) handlePersonalPipelineModels(w http.ResponseWriter, r *http.Re
 // orgModelOptions returns the org's models and virtual models, proxy names
 // prefixed as given (empty inside the org, "slug/" from a personal pipeline).
 func (h *Handler) orgModelOptions(r *http.Request, org model.Organization, prefix string) ([]pipelineModelOption, error) {
-	return h.orgModelOptionsWhere(r, org, prefix, nil)
+	return h.orgModelOptionsWhere(r, org, prefix, nil, false)
 }
 
 // orgModelOptionsWhere is orgModelOptions keeping the models usable reports
-// true for; a nil usable keeps them all.
-func (h *Handler) orgModelOptionsWhere(r *http.Request, org model.Organization, prefix string, usable func(id, kind string) bool) ([]pipelineModelOption, error) {
+// true for; a nil usable keeps them all. publishedOnly leaves out the models
+// off the API, which only the organization's own pipelines reach.
+func (h *Handler) orgModelOptionsWhere(r *http.Request, org model.Organization, prefix string, usable func(id, kind string) bool, publishedOnly bool) ([]pipelineModelOption, error) {
 	ctx := r.Context()
 	options := []pipelineModelOption{}
 
@@ -168,8 +171,15 @@ func (h *Handler) orgModelOptionsWhere(r *http.Request, org model.Organization, 
 	if err != nil {
 		return nil, err
 	}
+	settings, err := httpCtx.TenantSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	providerNames := map[model.ProviderID]string{}
 	for _, m := range models {
+		if publishedOnly && !settings.LLMModelPublished(m) {
+			continue
+		}
 		if usable != nil && !usable(string(m.ID()), rbac.ModelKindLLM) {
 			continue
 		}
@@ -199,6 +209,9 @@ func (h *Handler) orgModelOptionsWhere(r *http.Request, org model.Organization, 
 		return nil, err
 	}
 	for _, vm := range vms {
+		if publishedOnly && !vm.Published() {
+			continue
+		}
 		if usable != nil && !usable(string(vm.ID()), rbac.ModelKindVirtual) {
 			continue
 		}

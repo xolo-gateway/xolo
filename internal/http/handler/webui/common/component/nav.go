@@ -132,6 +132,7 @@ func PlatformNavGroups(ctx context.Context, selected string) []NavGroup {
 		{Label: i18n.T(ctx, "nav.users"), Href: BaseURLString(ctx, WithPath("/admin/users")), Icon: icon.Users, Active: selected == "users"},
 		{Label: i18n.T(ctx, "nav.exchange_rates"), Href: BaseURLString(ctx, WithPath("/admin/exchange-rates")), Icon: icon.RefreshCw, Active: selected == "exchange-rates"},
 		{Label: i18n.T(ctx, "nav.plugins"), Href: BaseURLString(ctx, WithPath("/admin/plugins")), Icon: icon.Plug, Active: selected == "plugins"},
+		{Label: i18n.T(ctx, "nav.platform_settings"), Href: BaseURLString(ctx, WithPath("/admin/settings")), Icon: icon.Settings, Active: selected == "settings"},
 	}}
 
 	return []NavGroup{supervision, administration}

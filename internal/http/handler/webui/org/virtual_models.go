@@ -117,8 +117,9 @@ func (h *Handler) getNewVirtualModelPage(w http.ResponseWriter, r *http.Request)
 	}
 
 	vmodel := component.VirtualModelFormVModel{
-		Org:   org,
-		IsNew: true,
+		Org:       org,
+		IsNew:     true,
+		Published: true,
 		AppLayoutVModel: common.AppLayoutVModel{
 			User:         user,
 			SelectedItem: "org-" + orgSlug + "-virtual-models",
@@ -200,6 +201,7 @@ func (h *Handler) createVirtualModel(w http.ResponseWriter, r *http.Request) {
 
 	vm := model.NewVirtualModel(org.ID(), name, description)
 	vm.SetCatalogOverrides(overrides)
+	vm.SetPublished(r.FormValue("published") == "on")
 
 	if err := h.virtualModelStore.CreateVirtualModel(ctx, vm); err != nil {
 		if webcommon.RejectLocked(w, r, err) {
@@ -237,6 +239,7 @@ func (h *Handler) getEditVirtualModelPage(w http.ResponseWriter, r *http.Request
 		IsNew:        false,
 		Name:         vm.Name(),
 		Description:  vm.Description(),
+		Published:    vm.Published(),
 		Error:        r.URL.Query().Get("error"),
 		AppLayoutVModel: common.AppLayoutVModel{
 			User:         user,
@@ -322,6 +325,7 @@ func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
 		SetName(string)
 		SetDescription(string)
 		SetCatalogOverrides(*model.CatalogOverrides)
+		SetPublished(bool)
 		SetUpdatedAt(time.Time)
 	}
 
@@ -333,6 +337,7 @@ func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
 	v.SetName(name)
 	v.SetDescription(description)
 	v.SetCatalogOverrides(overrides)
+	v.SetPublished(r.FormValue("published") == "on")
 	v.SetUpdatedAt(time.Now())
 
 	if err := h.virtualModelStore.SaveVirtualModel(ctx, vm); err != nil {

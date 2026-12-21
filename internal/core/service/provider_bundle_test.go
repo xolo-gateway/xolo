@@ -1249,3 +1249,34 @@ func TestPlanProviderBundleImport_ShowsNoHeaderChangeForASessionHeaderItKeeps(t 
 		}
 	}
 }
+
+// A bundle carries no publication: updating a model taken off the API, as a
+// bundle import or a catalog follow does, leaves it off (#329).
+func TestApplyProviderBundle_KeepsTheModelsPublication(t *testing.T) {
+	store := newMemoryProviderStore()
+	p := configuredProvider(t, store, "org-a")
+	models := store.modelsOf("org-a")
+	for _, m := range models {
+		if m.ProxyName() == "glm-5" {
+			m.(*model.BaseLLMModel).SetPublished(false)
+		}
+	}
+
+	bundle := model.NewProviderBundle(p, models, false, time.Now())
+	for i := range bundle.Models {
+		bundle.Models[i].Description = "changed"
+	}
+	plan := PlanProviderBundleImport(bundle, p, models, namesOf(models))
+	result, err := ApplyProviderBundle(context.Background(), store, plan, selectAll(plan), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Updated != 2 {
+		t.Fatalf("result = %+v, want both models updated", result)
+	}
+	for _, m := range store.modelsOf("org-a") {
+		if want := m.ProxyName() != "glm-5"; m.Published() != want {
+			t.Errorf("%s published = %v, want %v", m.ProxyName(), m.Published(), want)
+		}
+	}
+}

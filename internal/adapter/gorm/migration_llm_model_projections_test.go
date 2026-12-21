@@ -37,8 +37,8 @@ func TestLLMModelProjectionsBackfill(t *testing.T) {
 	var projections []ProvisioningProjection
 	require.NoError(t, db.Where("family = ?", model.FamilyLLMModel).Order("resource_key").Find(&projections).Error)
 	require.Len(t, projections, 2)
-	require.JSONEq(t, `{"provider_id":"provider-1","proxy_name":"gpt-4o","kind":"completion","enabled":true}`, projections[0].Representation)
-	require.JSONEq(t, `{"provider_id":"provider-1","proxy_name":"meta/embed","kind":"embeddings","enabled":false}`, projections[1].Representation)
+	require.JSONEq(t, `{"provider_id":"provider-1","proxy_name":"gpt-4o","kind":"completion","enabled":true,"published":true}`, projections[0].Representation)
+	require.JSONEq(t, `{"provider_id":"provider-1","proxy_name":"meta/embed","kind":"embeddings","enabled":false,"published":true}`, projections[1].Representation)
 	var personal ProvisioningProjection
 	require.NoError(t, db.Where("family = ?", model.FamilyPersonalVirtualModel).First(&personal).Error)
 	require.Equal(t, string(user.ID())+":pvm-1", personal.ResourceKey)

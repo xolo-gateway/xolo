@@ -200,3 +200,32 @@ func Middleware(resolver *Resolver, notFound http.Handler) func(http.Handler) ht
 		})
 	}
 }
+
+// SettingsMiddleware installs the reader of the resolved tenant's settings in
+// the request context. It must run after Middleware. The settings are read
+// once per request, on first use, and that outcome, error included, is the
+// one every later read of the request sees: the checks of one request never
+// disagree, and a page listing models reads them once.
+func SettingsMiddleware(store port.TenantSettingsStore) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var (
+				once     sync.Once
+				settings model.TenantSettings
+				err      error
+			)
+			tenantID := httpCtx.TenantID(r.Context())
+			ctx := httpCtx.SetTenantSettingsResolver(r.Context(), func(ctx context.Context) (model.TenantSettings, error) {
+				once.Do(func() {
+					if tenantID == "" {
+						return
+					}
+					settings, err = store.GetTenantSettings(ctx, tenantID)
+					err = errors.WithStack(err)
+				})
+				return settings, err
+			})
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}

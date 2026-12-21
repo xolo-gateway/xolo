@@ -40,7 +40,10 @@ func newRequestModelAccess(org model.Organization, teamID, teamSlug string, orgS
 // there, organization-wide or through one of its teams: personal virtual
 // models may reference any organization of their owner. A name whose model
 // does not exist is allowed, so that its resolution fails with the usual
-// "not available" error.
+// "not available" error. A model off the API is refused: the request can not
+// call it by its name, so neither can a personal virtual model, nor a name a
+// node picks at run time. Only the static references of an organization
+// virtual model or a middleware reach it, which never come here.
 func (a *requestModelAccess) CanUse(ctx context.Context, name string) (bool, error) {
 	n, ok := model.ParseModelName(name, func(org, segment string) bool {
 		return org == a.org.Slug() && a.teamSlug != "" && segment == a.teamSlug
@@ -75,7 +78,7 @@ func (a *requestModelAccess) CanUse(ctx context.Context, name string) (bool, err
 		}
 	}
 
-	kind, modelID, found, err := lookupLocalModel(ctx, a.providerStore, a.virtualModelStore, org.ID(), local)
+	kind, modelID, published, found, err := lookupLocalModel(ctx, a.providerStore, a.virtualModelStore, org.ID(), local)
 	if err != nil {
 		return false, err
 	}
@@ -83,13 +86,16 @@ func (a *requestModelAccess) CanUse(ctx context.Context, name string) (bool, err
 		// The resolution reads the name the same way: a first segment that
 		// names no organization nor a local name is dropped.
 		local = n.Local
-		kind, modelID, found, err = lookupLocalModel(ctx, a.providerStore, a.virtualModelStore, org.ID(), local)
+		kind, modelID, published, found, err = lookupLocalModel(ctx, a.providerStore, a.virtualModelStore, org.ID(), local)
 		if err != nil {
 			return false, err
 		}
 	}
 	if !found {
 		return true, nil
+	}
+	if !published {
+		return false, nil
 	}
 
 	perms, err := httpCtx.ResolvePermissions(ctx, org.ID())
@@ -109,24 +115,28 @@ var _ pipeline.ModelAccess = &requestModelAccess{}
 // returned, never read as an unknown model: an unknown model is let through
 // to its resolution, and a model the resolution then finds would skip the
 // access check.
-func lookupLocalModel(ctx context.Context, providerStore port.ProviderStore, virtualModelStore port.VirtualModelStore, orgID model.OrgID, local string) (kind, id string, found bool, err error) {
+func lookupLocalModel(ctx context.Context, providerStore port.ProviderStore, virtualModelStore port.VirtualModelStore, orgID model.OrgID, local string) (kind, id string, published, found bool, err error) {
 	if virtualModelStore != nil {
 		vm, err := virtualModelStore.GetVirtualModelByName(ctx, orgID, local)
 		switch {
 		case err == nil && vm != nil:
-			return rbac.ModelKindVirtual, string(vm.ID()), true, nil
+			return rbac.ModelKindVirtual, string(vm.ID()), vm.Published(), true, nil
 		case err != nil && !errors.Is(err, port.ErrNotFound):
-			return "", "", false, errors.WithStack(err)
+			return "", "", false, false, errors.WithStack(err)
 		}
 	}
 	if providerStore != nil {
 		m, err := providerStore.GetLLMModelByProxyName(ctx, orgID, local)
 		switch {
 		case err == nil && m != nil:
-			return rbac.ModelKindLLM, string(m.ID()), true, nil
+			settings, err := httpCtx.TenantSettings(ctx)
+			if err != nil {
+				return "", "", false, false, errors.WithStack(err)
+			}
+			return rbac.ModelKindLLM, string(m.ID()), settings.LLMModelPublished(m), true, nil
 		case err != nil && !errors.Is(err, port.ErrNotFound):
-			return "", "", false, errors.WithStack(err)
+			return "", "", false, false, errors.WithStack(err)
 		}
 	}
-	return "", "", false, nil
+	return "", "", false, false, nil
 }

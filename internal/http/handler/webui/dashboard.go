@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -669,10 +670,12 @@ func (h *Handler) constraintDashboardUsage(
 // pooledDashboardUsage returns the viewer's gauges of a plan a provider
 // spreads over several keys. The enforcer holds each user to their share of
 // each key, in the key's own window, and serves them through a key where they
-// have room left on every window: the gauges shown are that key's, the one
-// with the most room left for the viewer. When none has, they are those of
-// the key that frees up first, so that the reset shown is when the viewer
-// gets room back, not when the plan's own window resets. The keys stay out of
+// have room left on every window: the gauges shown are those of the key their
+// next request goes through, chosen as the enforcer chooses it
+// (model.OrderPoolKeys), so that they show the consumption it is decided
+// against. When no key has room, they are those of the key that frees up
+// first, so that the reset shown is when the viewer gets room back, not when
+// the plan's own window resets. The keys stay out of
 // sight: only the figures of one of them are shown.
 //
 // The concurrency limits are held on the pool, as the enforcer holds them.
@@ -690,6 +693,24 @@ func (h *Handler) pooledDashboardUsage(
 	// request's; a key whose window an override moves reads its own.
 	ctx = port.WithPlanUsageMemo(ctx, userID)
 
+	// The key and the model of the viewer's last request: the enforcer keeps
+	// them on that key, and the dashboard measures a per-model window for
+	// that model. Not fatal: they are then shown the key a newcomer gets.
+	last, hasLast, err := h.usageStore.LastPlanUsage(ctx, model.PlanUsageScope{OrgID: p.OrgID(), ProviderID: p.ID()}, userID)
+	if err != nil {
+		slog.WarnContext(ctx, "could not read the user's last provider key", slogx.Error(err))
+		hasLast = false
+	}
+	var lastModel model.LLMModel
+	if hasLast {
+		for _, m := range models {
+			if m.ID() == last.ModelID {
+				lastModel = m
+				break
+			}
+		}
+	}
+
 	gauges := make([]keyDashboardGauges, len(keys))
 	for k, key := range keys {
 		scope := model.PlanUsageScope{OrgID: p.OrgID(), ProviderID: p.ID(), ByKey: true, KeyID: key}
@@ -703,8 +724,9 @@ func (h *Handler) pooledDashboardUsage(
 			gauges[k].constraints[i] = rows
 			gauges[k].measure(rows, now)
 		}
+		gauges[k].keyFill = h.keyPlanFill(ctx, p, kp, key, models, lastModel, now)
 	}
-	shown := pickDashboardKey(gauges)
+	shown := pickDashboardKey(gauges, keys, userID, last.Key, hasLast)
 
 	result := make([]orgcomponent.SubscriptionConstraintUsage, 0, len(pooled.Constraints))
 	for i, c := range pooled.Constraints {
@@ -722,10 +744,9 @@ func (h *Handler) pooledDashboardUsage(
 // constraint of its plan, and how much room they leave the viewer.
 type keyDashboardGauges struct {
 	constraints [][]orgcomponent.SubscriptionConstraintUsage
-	// fill is how much of their share the viewer used: on each constraint,
-	// on the gauge with the most room left, and the fullest of the
-	// constraints.
-	fill float64
+	// keyFill is how much of its own plan the key consumed, all users
+	// together: the enforcer ranks the keys by it.
+	keyFill float64
 	// closed reports that a constraint is used up or in cooldown: the key is
 	// closed to the viewer until freeAt, when the last of them frees up.
 	closed bool
@@ -746,10 +767,9 @@ func (g *keyDashboardGauges) measure(rows []orgcomponent.SubscriptionConstraintU
 	if len(rows) == 0 {
 		return
 	}
-	fill, closed := gaugeFill(rows[0]), true
+	closed := true
 	var freeAt time.Time
 	for _, cu := range rows {
-		fill = min(fill, gaugeFill(cu))
 		if gaugeFill(cu) < 1 && !cu.Exhausted {
 			closed = false
 			continue
@@ -758,7 +778,6 @@ func (g *keyDashboardGauges) measure(rows []orgcomponent.SubscriptionConstraintU
 			freeAt = free
 		}
 	}
-	g.fill = max(g.fill, fill)
 	if !closed {
 		return
 	}
@@ -770,9 +789,48 @@ func (g *keyDashboardGauges) measure(rows []orgcomponent.SubscriptionConstraintU
 	}
 }
 
+// keyPlanFill is how much of its own plan one key of a pool consumed, all
+// users together: the fullest of its rolling windows, each read in the key's
+// own window and weighed as the enforcer weighs it. A per-model window is
+// measured for lastModel, the model of the viewer's last request, as the
+// enforcer measures it for the requested model; it is left out when the
+// viewer has none, as is a window whose usage could not be read.
+func (h *Handler) keyPlanFill(ctx context.Context, p model.Provider, kp *model.SubscriptionPlan, key model.ProviderKeyID, models []model.LLMModel, lastModel model.LLMModel, now time.Time) float64 {
+	fill := 0.0
+	for _, c := range kp.Constraints {
+		if c.Kind != model.ConstraintRollingWindow || c.Duration.Duration() <= 0 {
+			continue
+		}
+		scope := model.PlanUsageScope{OrgID: p.OrgID(), ProviderID: p.ID(), ByKey: true, KeyID: key,
+			KeyWindows: model.KeyWindows(p, c.Label, now)}
+		if c.PerModel() {
+			if lastModel == nil {
+				continue
+			}
+			c = c.ForModel(lastModel.RealModel())
+			scope.ModelIDs = model.UpstreamModelIDs(models, lastModel)
+		}
+		if c.TokenBudget == nil && c.ValueBudget == nil {
+			continue
+		}
+		usage, err := h.dashboardPlanUsage(ctx, c, scope, models, "", c.CurrentWindowStart(now))
+		if err != nil {
+			slog.WarnContext(ctx, "could not sum a pooled key's plan usage", slogx.Error(err))
+			continue
+		}
+		fill = max(fill, c.Fill(usage.Tokens, usage.Value))
+	}
+	return fill
+}
+
 // gaugeFill is how much of its budget a gauge used, the larger of tokens and
-// value.
+// value. A constraint capped at zero is full before any use, as the enforcer
+// refuses every request it applies to. An unresolved per-model constraint whose
+// own budget is 0 is not, while some model has a budget of its own.
 func gaugeFill(cu orgcomponent.SubscriptionConstraintUsage) float64 {
+	if cu.Constraint.ZeroCapped() {
+		return 1
+	}
 	fill := 0.0
 	if b := cu.Constraint.TokenBudget; b != nil {
 		fill = max(fill, ratio(cu.TokensUsed, *b))
@@ -796,8 +854,13 @@ func ratio(used, budget int64) float64 {
 // gaugeFreeAt is when a closed gauge frees up: once its share has room again,
 // at the reset of a fixed window or, on a sliding window, when its oldest
 // usage leaves it, and once its cooldown ends. It reports false when one of
-// them is unknown.
+// them is unknown, or when the gauge never frees up: a zero budget refuses
+// every request in every window. The allocator grants at least 1 of any other
+// budget, so a zero one here is the plan's own cap, not a used up share.
 func gaugeFreeAt(cu orgcomponent.SubscriptionConstraintUsage, now time.Time) (time.Time, bool) {
+	if cu.Constraint.ZeroCapped() {
+		return time.Time{}, false
+	}
 	free := now
 	if gaugeFill(cu) >= 1 {
 		switch {
@@ -826,23 +889,24 @@ func latest(a, b time.Time) time.Time {
 }
 
 // pickDashboardKey returns the index of the key whose gauges the viewer is
-// shown: among the keys open to them, the one with the most room left; when
-// every key is closed to them, the one that frees up first, a key whose
-// freeing is unknown last.
-func pickDashboardKey(gauges []keyDashboardGauges) int {
-	shown := -1
+// shown: among the keys open to them, the one the enforcer sends their next
+// request to (model.OrderPoolKeys), last being the key their latest request
+// went through; when every key is closed to them, the one that frees up
+// first, a key whose freeing is unknown last.
+func pickDashboardKey(gauges []keyDashboardGauges, keys []model.ProviderKeyID, userID model.UserID, last model.ProviderKeyID, hasLast bool) int {
+	open := make([]model.ProviderKeyID, 0, len(keys))
+	fill := make(map[model.ProviderKeyID]float64, len(keys))
 	for k, g := range gauges {
 		if g.closed {
 			continue
 		}
-		if shown < 0 || g.fill < gauges[shown].fill {
-			shown = k
-		}
+		open = append(open, keys[k])
+		fill[keys[k]] = g.keyFill
 	}
-	if shown >= 0 {
-		return shown
+	if len(open) > 0 {
+		return slices.Index(keys, model.OrderPoolKeys(userID, open, fill, last, hasLast)[0])
 	}
-	shown = 0
+	shown := 0
 	for k, g := range gauges {
 		s := gauges[shown]
 		if s.freeUnknown && !g.freeUnknown || s.freeUnknown == g.freeUnknown && g.freeAt.Before(s.freeAt) {
@@ -1078,15 +1142,16 @@ func applyFairShare(
 // fairShareConstraint returns a copy of the constraint whose budgets (token, value,
 // concurrency) are divided by the member count, matching the per-user fair-share the
 // enforcer applies. When the member count is not positive, the constraint is unchanged.
+// A zero budget stays zero: it is a strict cap, not a share too small to show.
 func fairShareConstraint(c model.PlanConstraint, memberCount int64) model.PlanConstraint {
 	if memberCount <= 1 {
 		return c
 	}
-	if c.TokenBudget != nil {
+	if c.TokenBudget != nil && *c.TokenBudget > 0 {
 		v := max(*c.TokenBudget/memberCount, 1)
 		c.TokenBudget = &v
 	}
-	if c.ValueBudget != nil {
+	if c.ValueBudget != nil && *c.ValueBudget > 0 {
 		v := max(*c.ValueBudget/memberCount, 1)
 		c.ValueBudget = &v
 	}

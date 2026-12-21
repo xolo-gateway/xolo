@@ -247,6 +247,10 @@ func (h *Handler) loadCatalogModels(ctx context.Context, userID model.UserID, me
 				slog.ErrorContext(ctx, "could not list virtual models", slogx.Error(err), slog.String("orgID", string(m.OrgID())))
 			} else {
 				for _, vm := range vms {
+					// The catalogue shows what the API lists.
+					if !vm.Published() {
+						continue
+					}
 					names := service.ListedModelNames(perms, "", orgSlugOf(org), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual)
 					if len(names) == 0 {
 						continue
@@ -280,8 +284,17 @@ func (h *Handler) directCatalogModels(ctx context.Context, perms rbac.Permission
 		providers[p.ID()] = p
 	}
 
+	settings, err := httpCtx.TenantSettings(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "could not read the tenant settings", slogx.Error(err), slog.String("orgID", string(orgID)))
+		return nil
+	}
 	var models []component.CatalogModel
 	for _, llmModel := range llmModels {
+		// The catalogue shows what the API lists.
+		if !settings.LLMModelPublished(llmModel) {
+			continue
+		}
 		names := service.ListedModelNames(perms, "", orgSlugOf(org), llmModel.ProxyName(), string(llmModel.ID()), rbac.ModelKindLLM)
 		if len(names) == 0 {
 			continue

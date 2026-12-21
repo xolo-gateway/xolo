@@ -550,6 +550,89 @@ func TestPipelineWrappedClient_ChatCompletionStream_CallerLeavesHadError(t *test
 	}
 }
 
+// cutClient streams its parts and then ends the stream the way a provider
+// that did not finish does: on an error chunk when err is set, without its
+// completion chunk otherwise.
+type cutClient struct {
+	multiChunkClient
+	err error
+}
+
+func (c *cutClient) ChatCompletionStream(context.Context, ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
+	ch := make(chan llm.StreamChunk, len(c.parts)+1)
+	for _, p := range c.parts {
+		ch <- llm.NewStreamChunk(llm.NewStreamDelta(llm.RoleAssistant, p))
+	}
+	if c.err != nil {
+		ch <- llm.NewErrorStreamChunk(c.err)
+	}
+	close(ch)
+	return ch, nil
+}
+
+// A provider that fails or stops short while the caller is still there leaves
+// a partial answer: the backward pass is told so on both streaming paths, and
+// the caller still gets what was produced, rewritten on the buffered path,
+// followed by the provider's error.
+func TestPipelineWrappedClient_ChatCompletionStream_ProviderCutHadError(t *testing.T) {
+	upstream := errors.New("upstream overloaded")
+	for name, tc := range map[string]struct {
+		passthrough bool
+		client      llm.Client
+		hadErr      bool
+		content     string
+		err         error
+	}{
+		"passthrough error chunk":   {passthrough: true, client: &cutClient{multiChunkClient: multiChunkClient{parts: []string{"a", "b"}}, err: upstream}, hadErr: true, content: "ab", err: upstream},
+		"passthrough stopped short": {passthrough: true, client: &cutClient{multiChunkClient: multiChunkClient{parts: []string{"a", "b"}}}, hadErr: true, content: "ab"},
+		"passthrough whole":         {passthrough: true, client: &multiChunkClient{parts: []string{"a", "b"}}, content: "ab"},
+		"buffered error chunk":      {client: &cutClient{multiChunkClient: multiChunkClient{parts: []string{"a", "b"}}, err: upstream}, hadErr: true, content: "ab!", err: upstream},
+		"buffered stopped short":    {client: &cutClient{multiChunkClient: multiChunkClient{parts: []string{"a", "b"}}}, hadErr: true, content: "ab!"},
+		"buffered whole":            {client: &multiChunkClient{parts: []string{"a", "b"}}, content: "ab!"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			exec := &recordingExecutor{done: make(chan struct{})}
+			registry := pipeline.NewRegistry()
+			if tc.passthrough {
+				registry.Register("rewrite", passiveRecordingExecutor{exec})
+			} else {
+				registry.Register("rewrite", exec)
+			}
+			wrapped := NewPipelineWrappedClient(tc.client, pipeline.NewEngine(registry), newTestForwardExecution(), pipeline.ExecutionContext{})
+
+			ch, err := wrapped.ChatCompletionStream(context.Background())
+			if err != nil {
+				t.Fatalf("ChatCompletionStream() error = %v", err)
+			}
+			var content strings.Builder
+			var streamErr error
+			for chunk := range ch {
+				if d := chunk.Delta(); d != nil {
+					content.WriteString(d.Content())
+				}
+				if chunk.Error() != nil {
+					streamErr = chunk.Error()
+				}
+			}
+
+			select {
+			case <-exec.done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("the backward pass did not run")
+			}
+			if exec.hadErr != tc.hadErr {
+				t.Errorf("backward pass hadError = %v, want %v", exec.hadErr, tc.hadErr)
+			}
+			if content.String() != tc.content {
+				t.Errorf("content = %q, want %q", content.String(), tc.content)
+			}
+			if !errors.Is(streamErr, tc.err) || (tc.err == nil) != (streamErr == nil) {
+				t.Errorf("stream error = %v, want %v", streamErr, tc.err)
+			}
+		})
+	}
+}
+
 // A caller that leaves once the whole answer was relayed, while the backward
 // pass runs, must not cancel it.
 func TestPipelineWrappedClient_ChatCompletionStream_PassthroughBackwardOutlivesCaller(t *testing.T) {

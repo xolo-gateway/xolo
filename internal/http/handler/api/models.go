@@ -251,7 +251,15 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 		if len(models) > 0 {
 			currencies = cards.ProviderCurrencies(orgID)
 		}
+		settings, err := httpCtx.TenantSettings(ctx)
+		if err != nil {
+			modelsListingError(ctx, w, "could not read the tenant settings", err, orgID)
+			return
+		}
 		for _, m := range models {
+			if !settings.LLMModelPublished(m) {
+				continue
+			}
 			for _, name := range service.ListedModelNames(perms, bound, org.Slug(), m.ProxyName(), string(m.ID()), rbac.ModelKindLLM) {
 				model := h.llmModelToOpenRouterModel(org.Slug(), m, currencies[m.ProviderID()])
 				model.ID = name
@@ -266,6 +274,9 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, vm := range virtualModels {
+			if !vm.Published() {
+				continue
+			}
 			names := service.ListedModelNames(perms, bound, org.Slug(), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual)
 			if len(names) == 0 {
 				continue

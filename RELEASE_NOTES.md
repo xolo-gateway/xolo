@@ -14,6 +14,31 @@ RFC 3339 with its offset, in the server's time zone
   server's time zone.
 - The expiry of an invitation or of a personal token is a calendar day, shown
   as picked whatever the time zone.
+# Unreleased — a partial answer is told as such on every streaming path
+
+`had_error`, the flag the backward pass hands a node (`PostResponseInput` for a
+plugin), now follows one rule on the three streaming paths: the answer is not
+whole. The provider reported an error, the stream ended without its
+completion, or the caller left before the end. It used to stay false on a
+buffered stream the provider ended on an error while the caller was still
+there, and on a passthrough stream the provider cut (#171).
+
+**Plugin authors: do not skip a rewrite or a scan because of `had_error`.**
+It can now be true on content that is still delivered: on a buffered stream,
+what the provider produced before failing is rewritten and sent to the caller,
+followed by the error. A plugin returning early on the flag would leave that
+content as it is, placeholders or unscanned output included. `prompt-guard`
+did, on the Anthropic relay already: a partial answer went out without its
+scan nor its redaction. It now inspects any answer that is not empty.
+
+- A plugin that records the exchange can use `had_error` to count the answer
+  as partial.
+- `prompt-guard` may report an answer nobody received: one held back for a
+  caller who left is inspected too, and the plugin is not told.
+- A scan over a truncated answer can miss a pattern the cut split in two.
+
+No database migration. The plugin protocol is unchanged: same field, same
+type, only its meaning is now written in `plugin.proto`.
 
 # Unreleased — the request port carries the request
 

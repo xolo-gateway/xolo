@@ -85,6 +85,23 @@ func TestParseDurationField_ZeroValue(t *testing.T) {
 	}
 }
 
+// A value whose product with the unit overflows is refused, not wrapped into a
+// short window: 307445736 minutes wraps to about 86 seconds.
+func TestParseDurationField_Overflow(t *testing.T) {
+	for _, c := range []struct{ val, unit string }{
+		{"307445736", "min"}, {"9223372036854775807", "s"}, {"9223372036855", "ms"},
+	} {
+		r := makeRequest(map[string]string{"val": c.val, "unit": c.unit})
+		if d, err := parseDurationField(r, "val", "unit"); err == nil {
+			t.Errorf("%s %s: got %v, want an error", c.val, c.unit, d)
+		}
+	}
+	r := makeRequest(map[string]string{"val": "153722867", "unit": "min"})
+	if d, err := parseDurationField(r, "val", "unit"); err != nil || d != 153722867*time.Minute {
+		t.Errorf("153722867 min: got %v, %v, want the largest whole-minute duration", d, err)
+	}
+}
+
 func TestParseDurationField_NegativeValue(t *testing.T) {
 	r := makeRequest(map[string]string{"val": "-1", "unit": "s"})
 	_, err := parseDurationField(r, "val", "unit")
