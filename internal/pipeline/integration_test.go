@@ -7,6 +7,7 @@ import (
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/pipeline/pipelinetest"
+	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
 
 // ─────────────────────────────────────────
@@ -246,6 +247,76 @@ func TestPipeline_FinalMessagesJSON(t *testing.T) {
 	}
 	if exec.FinalMessagesJSON != modifiedMessages {
 		t.Errorf("FinalMessagesJSON = %q, want %q", exec.FinalMessagesJSON, modifiedMessages)
+	}
+}
+
+// TestPipeline_FallbackInsideVirtualModelReportsUsedModel covers #92: a model
+// node resolving a virtual model whose terminal node is a ModelFallback must
+// propagate the fallback's ModelOutcome to the parent execution, so usage and
+// PostResponse attribute the call to the candidate that actually answered.
+func TestPipeline_FallbackInsideVirtualModelReportsUsedModel(t *testing.T) {
+	var postResponseInputs []*proto.PostResponseInput
+	pluginClient := &pipelinetest.PluginClient{
+		PostResponseFunc: func(_ context.Context, in *proto.PostResponseInput) (*proto.PostResponseOutput, error) {
+			postResponseInputs = append(postResponseInputs, in)
+			return &proto.PostResponseOutput{}, nil
+		},
+	}
+	plugins := pipelinetest.NewPluginProvider().
+		Register("post-only", pipelinetest.PostOnlyDescriptor("post-only"), pluginClient)
+
+	resolver := pipelinetest.NewModelResolver().
+		WithModel("org/primary", postRespFailingClient{}).
+		WithResponse("org/secondary", "from secondary")
+
+	innerGraph := pipelinetest.NewGraph().
+		Generator("gen").
+		ModelFallback("fb", "org/primary", "org/secondary").
+		Sink("sink").
+		Edge("gen", "request", "fb", "request").
+		Edge("fb", "response", "sink", "response").
+		Build()
+	innerVM := model.NewVirtualModel("test-org", "fallback", "fallback vm")
+	innerVM.SetGraph(innerGraph)
+
+	outerGraph := pipelinetest.NewGraph().
+		Generator("gen").
+		Plugin("post", "post-only").
+		ModelWithProxy("mdl", "test-org/fallback").
+		Sink("sink").
+		Edge("gen", "request", "post", "request").
+		Edge("post", "request", "mdl", "request").
+		Edge("mdl", "response", "sink", "response").
+		Build()
+
+	h := pipelinetest.New(
+		pipelinetest.WithModelResolver(resolver),
+		pipelinetest.WithVirtualModelStore(pipelinetest.NewVirtualModelStore(innerVM)),
+		pipelinetest.WithPlugins(plugins),
+	)
+
+	exec, err := h.Engine().RunForward(context.Background(), outerGraph, pipelinetest.NewExecutionContext())
+	if err != nil {
+		t.Fatalf("RunForward failed: %v", err)
+	}
+	if exec.ModelOutcome == nil {
+		t.Fatal("the nested fallback's ModelOutcome must reach the parent execution")
+	}
+	if _, err := exec.ResolvedClient.ChatCompletion(context.Background()); err != nil {
+		t.Fatalf("resolved client should have fallen back to secondary: %v", err)
+	}
+	if real, _, used := exec.ModelOutcome.UsedModel(); !used || real != "org/secondary" {
+		t.Fatalf("UsedModel() = (%q, _, %v), want (org/secondary, _, true)", real, used)
+	}
+
+	if _, err := h.Engine().RunBackwardWithToolCalls(context.Background(), exec, "from secondary", "", nil, false); err != nil {
+		t.Fatalf("RunBackwardWithToolCalls: %v", err)
+	}
+	if len(postResponseInputs) != 1 {
+		t.Fatalf("expected exactly 1 PostResponse invocation, got %d", len(postResponseInputs))
+	}
+	if got := postResponseInputs[0].GetModel(); got != "org/secondary" {
+		t.Errorf("PostResponseInput.Model = %q, want %q (the candidate that actually answered)", got, "org/secondary")
 	}
 }
 

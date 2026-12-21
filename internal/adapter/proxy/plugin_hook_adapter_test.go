@@ -400,3 +400,31 @@ func TestBuildEC_SecretScopeFollowsGraphOwner(t *testing.T) {
 		require.Equal(t, string(org.ID()), ec.SecretScopeID)
 	}
 }
+
+// PostResponse is the usage tracker's input: for a nested fallback it must
+// name the candidate that actually answered, not the eagerly resolved primary.
+func TestPostResponseAttributesUsageToTheNestedFallbackCandidate(t *testing.T) {
+	used := stubUsedModel{realModel: "mistral-real", modelID: "id-mistral"}
+	req := &genaiProxy.ProxyRequest{Metadata: map[string]any{
+		MetaModelID:  "id-gpt",
+		metaPipelineExecution: &pipeline.ForwardExecution{
+			ResolvedModel: "gpt-real",
+			ModelOutcome:  used,
+		},
+	}}
+
+	adapter := &PipelineHookAdapter{}
+	_, err := adapter.PostResponse(context.Background(), req, nil)
+	require.NoError(t, err)
+	require.Equal(t, "id-mistral", req.Metadata[MetaModelID])
+	require.Equal(t, "mistral-real", req.Metadata[MetaResolvedModel])
+}
+
+type stubUsedModel struct {
+	realModel string
+	modelID   model.LLMModelID
+}
+
+func (s stubUsedModel) UsedModel() (string, model.LLMModelID, bool) {
+	return s.realModel, s.modelID, true
+}
