@@ -99,6 +99,11 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 				lastTokens = &pipeline.TokensUsed{Prompt: u.PromptTokens(), Completion: u.CompletionTokens()}
 			}
 
+			// The relay hands over the upstream's events, and one chunk of
+			// another kind at most, the error ending a stream it gave up on:
+			// such a chunk closes the content. A stream of translated chunks
+			// is not expected here, and would be restored up to its first
+			// chunk only.
 			raw, isRaw := chunk.(llm.RawEventChunk)
 			closes := !isRaw || chunk.Error() != nil
 			if !closes {

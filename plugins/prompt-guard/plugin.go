@@ -178,7 +178,9 @@ type nodeState struct {
 //
 // A partial answer (had_error) is inspected like a whole one: what was
 // produced may still reach the caller, and a harmful output cut short is no
-// less harmful. A pattern the cut split in two may go unseen.
+// less harmful. A pattern the cut split in two may go unseen. An answer held
+// back for a caller who left is inspected too, and its event emitted, though
+// nobody received it: the plugin cannot tell.
 func (p *Plugin) PostResponse(ctx context.Context, in *proto.PostResponseInput) (*proto.PostResponseOutput, error) {
 	if in.GetResponseContent() == "" || len(in.GetNodeState()) == 0 {
 		return &proto.PostResponseOutput{}, nil
