@@ -179,10 +179,14 @@ func TestHandleQuota_ResolvesOrganization(t *testing.T) {
 		wantStatus int
 		wantOrg    model.OrgID
 	}{
-		{"only membership", quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}}, http.StatusOK, "org-a"},
+		{"only membership", quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}, contextMemberships: []model.OrgID{"org-a"}}, http.StatusOK, "org-a"},
 		// The proxy charges the first, oldest, membership: the budget
 		// reported is the one it spends.
-		{"several memberships without parameter", quotaTestCase{user: user, memberships: []model.OrgID{"org-b", "org-a"}}, http.StatusOK, "org-b"},
+		{"several memberships without parameter", quotaTestCase{user: user, memberships: []model.OrgID{"org-b", "org-a"}, contextMemberships: []model.OrgID{"org-b", "org-a"}}, http.StatusOK, "org-b"},
+		// The memberships middleware could not load them: the proxy charges
+		// no organization, so none is reported for it.
+		{"memberships the proxy could not read", quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}}, http.StatusBadRequest, ""},
+		{"memberships the proxy could not read, with a parameter", quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}, query: "?organization=org-a"}, http.StatusOK, "org-a"},
 		{"several memberships with a parameter", quotaTestCase{user: user, memberships: []model.OrgID{"org-b", "org-a"}, query: "?organization=org-a"}, http.StatusOK, "org-a"},
 		{"no membership", quotaTestCase{user: user}, http.StatusBadRequest, ""},
 		{"not a member", quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}, query: "?organization=org-b"}, http.StatusNotFound, ""},
@@ -209,7 +213,7 @@ func TestHandleQuota_ResolvesOrganization(t *testing.T) {
 }
 
 func TestHandleQuota_StoreFailures(t *testing.T) {
-	tc := quotaTestCase{user: quotaUser(), memberships: []model.OrgID{"org-a"}}
+	tc := quotaTestCase{user: quotaUser(), memberships: []model.OrgID{"org-a"}, contextMemberships: []model.OrgID{"org-a"}}
 	cases := map[string]struct {
 		quotas *fakeUserQuotas
 		spend  *fakeQuotaSpend

@@ -8,7 +8,6 @@ import (
 
 	"github.com/bornholm/go-x/slogx"
 	"github.com/xolo-gateway/xolo/internal/core/model"
-	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 )
 
@@ -175,11 +174,16 @@ func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.OrgID, i
 	}
 
 	if orgID == "" {
-		orgID = service.RequestOrgID("", memberships)
-		if orgID == "" {
+		// The organization the proxy charges, read from what it reads: the
+		// memberships of the context, with no store fallback. When those
+		// could not be loaded, it charges none, and the caller must name one.
+		orgID = scope.requestOrg(ctx)
+		switch {
+		case len(memberships) == 0:
+			return "", http.StatusBadRequest, "no active organization membership"
+		case orgID == "":
 			return "", http.StatusBadRequest, "missing organization parameter"
 		}
-		return orgID, http.StatusOK, ""
 	}
 	for _, m := range memberships {
 		if m.OrgID() == orgID {
