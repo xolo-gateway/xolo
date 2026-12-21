@@ -249,6 +249,53 @@ func TestPipeline_FinalMessagesJSON(t *testing.T) {
 	}
 }
 
+// TestPipeline_FallbackInsideVirtualModelReportsUsedModel covers #92: a model
+// node resolving a virtual model whose terminal node is a ModelFallback must
+// propagate the fallback's ModelOutcome to the parent execution, so usage and
+// PostResponse attribute the call to the candidate that actually answered.
+func TestPipeline_FallbackInsideVirtualModelReportsUsedModel(t *testing.T) {
+	resolver := pipelinetest.NewModelResolver().
+		WithModel("org/primary", postRespFailingClient{}).
+		WithResponse("org/secondary", "from secondary")
+
+	innerGraph := pipelinetest.NewGraph().
+		Generator("gen").
+		ModelFallback("fb", "org/primary", "org/secondary").
+		Sink("sink").
+		Edge("gen", "request", "fb", "request").
+		Edge("fb", "response", "sink", "response").
+		Build()
+	innerVM := model.NewVirtualModel("test-org", "fallback", "fallback vm")
+	innerVM.SetGraph(innerGraph)
+
+	outerGraph := pipelinetest.NewGraph().
+		Generator("gen").
+		ModelWithProxy("mdl", "test-org/fallback").
+		Sink("sink").
+		Edge("gen", "request", "mdl", "request").
+		Edge("mdl", "response", "sink", "response").
+		Build()
+
+	h := pipelinetest.New(
+		pipelinetest.WithModelResolver(resolver),
+		pipelinetest.WithVirtualModelStore(pipelinetest.NewVirtualModelStore(innerVM)),
+	)
+
+	exec, err := h.Engine().RunForward(context.Background(), outerGraph, pipelinetest.NewExecutionContext())
+	if err != nil {
+		t.Fatalf("RunForward failed: %v", err)
+	}
+	if exec.ModelOutcome == nil {
+		t.Fatal("the nested fallback's ModelOutcome must reach the parent execution")
+	}
+	if _, err := exec.ResolvedClient.ChatCompletion(context.Background()); err != nil {
+		t.Fatalf("resolved client should have fallen back to secondary: %v", err)
+	}
+	if real, _, used := exec.ModelOutcome.UsedModel(); !used || real != "org/secondary" {
+		t.Fatalf("UsedModel() = (%q, _, %v), want (org/secondary, _, true)", real, used)
+	}
+}
+
 func TestPipeline_CycleDetected(t *testing.T) {
 	vmA := model.NewVirtualModel("test-org", "a", "vm A")
 	vmAID := vmA.ID()

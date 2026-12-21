@@ -216,6 +216,10 @@ func nestedForwardResult(sub *ForwardExecution) *ForwardResult {
 		OutputValues:        out,
 		NestedExecutedNodes: sub.ExecutedNodes,
 		NestedModelSpan:     &modelSpan,
+		// The nested run may resolve its client through a ModelFallback: its
+		// outcome names the candidate that actually answered, which the
+		// parent engine would otherwise lose (#92).
+		ModelOutcome: sub.ModelOutcome,
 		// The tools of the nested pipeline are already offered by its own
 		// loops, inside ResolvedClient: they are reported here only for the
 		// parent graph to refuse a name both expose (#300).
