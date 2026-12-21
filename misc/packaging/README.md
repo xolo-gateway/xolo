@@ -55,7 +55,7 @@ PID 1, the Red Hat ones from the Universal Base Images, and runs
 `test/check.sh` there: installation, account and permissions, start of the
 service under the hardening of the unit, plugins loaded, reinstallation,
 removal. `XOLO_PACKAGE_TARGETS=rhel10 make test-packages` restricts the run.
-The `build` job of the `check` workflow runs it on every pull request.
+The `packages` job of the `check` workflow runs it on every pull request, with amd64 packages only.
 
 What it does not cover: SELinux in enforcing mode, which a container cannot
 exercise, and the `arm64` packages, built but installed nowhere.
