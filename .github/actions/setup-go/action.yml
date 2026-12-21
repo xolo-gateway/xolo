@@ -1,0 +1,36 @@
+name: Set up Go with a build cache
+description: >
+  Installs Go and restores the module and build caches of the calling job.
+  actions/setup-go keys its cache on go.sum alone, shared by every job: the
+  first job to end saved it, with whatever it had compiled, and the others,
+  finding the key, saved nothing. Each job here restores the latest cache of
+  its own kind, saved from main by the cache-save step at its end.
+inputs:
+  cache-name:
+    description: Name of the job's cache, one per job compiling different things.
+    required: true
+outputs:
+  cache-key:
+    description: Key under which the job saves its cache.
+    value: ${{ steps.key.outputs.key }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v5
+      with:
+        go-version: "1.27.0"
+        cache: false
+
+    - id: key
+      shell: bash
+      run: echo "key=go-${{ inputs.cache-name }}-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: |
+          go-${{ inputs.cache-name }}-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-
+          go-${{ inputs.cache-name }}-${{ runner.os }}-

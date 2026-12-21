@@ -7,17 +7,17 @@ on:
     branches: ["main"]
 
 jobs:
-  build:
+  test:
     env:
       CGO_ENABLED: 0
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - id: go
+        uses: ./.github/actions/setup-go
         with:
-          go-version: "1.27.0"
+          cache-name: test
 
       - name: Build
         run: go build -v ./...
@@ -33,6 +33,38 @@ jobs:
       - name: Test plugin SDK
         run: cd pkg/pluginsdk && go test ./...
 
+      - &save-go-cache
+        name: Save the Go cache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go.outputs.cache-key }}
+
+  # Builds the release artefacts as a snapshot and installs the RPM and Debian
+  # packages on RHEL 10, RHEL 9, Debian 13 and Debian 12, under systemd, and
+  # checks the service there (see misc/packaging/README.md). Runs beside the
+  # tests rather than after them. A pull request builds amd64 only, the
+  # architecture of the runner, the one the packages are installed on: arm64
+  # is built on main and by the release.
+  packages:
+    env:
+      CGO_ENABLED: 0
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - id: go
+        uses: ./.github/actions/setup-go
+        with:
+          cache-name: packages
+
+      - name: Build amd64 only
+        if: github.event_name == 'pull_request'
+        run: yq -i '.builds[].goarch = ["amd64"]' .goreleaser.yaml
+
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
@@ -41,13 +73,12 @@ jobs:
         env:
           REPO_OWNER: ${{ github.repository_owner }}
 
-      # Installs the RPM and Debian packages goreleaser just built on RHEL 10,
-      # RHEL 9, Debian 13 and Debian 12, under systemd, and checks the service
-      # there (see misc/packaging/README.md).
       - name: Test the packages
         run: make test-packages
 
-  # Runs the store suite against both storage backends. The `build` job above
+      - *save-go-cache
+
+  # Runs the store suite against both storage backends. The `test` job above
   # only covers SQLite; here testcontainers starts a throwaway PostgreSQL on the
   # runner's Docker daemon so every store behaviour is asserted on both.
   integration:
@@ -58,10 +89,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - id: go
+        uses: ./.github/actions/setup-go
         with:
-          go-version: "1.27.0"
+          cache-name: integration
 
       # Pre-pulling keeps the container start-up out of the test timeout and
       # makes an image pull failure a distinct, readable step failure.
@@ -70,6 +101,8 @@ jobs:
 
       - name: Integration tests
         run: make test-integration
+
+      - *save-go-cache
 
   # Drives a real server, built from the working tree, over HTTP against a fake
   # provider: built-in pipeline nodes, the shipped plugins and the events they
@@ -85,10 +118,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - id: go
+        uses: ./.github/actions/setup-go
         with:
-          go-version: "1.27.0"
+          cache-name: e2e
 
       - name: Cache NER models
         uses: actions/cache@v4
@@ -100,6 +133,8 @@ jobs:
 
       - name: End-to-end tests
         run: make test-e2e
+
+      - *save-go-cache
 
   # Builds docs/ exactly as the xolo-gateway/docs publication does (Zensical,
   # --strict, fr/en/es). Without it, a broken link or anchor only surfaces
@@ -129,10 +164,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - id: go
+        uses: ./.github/actions/setup-go
         with:
-          go-version: "1.27.0"
+          cache-name: generated
 
       - uses: actions/setup-node@v4
         with:
@@ -150,3 +185,5 @@ jobs:
             echo "::error::Generated files are out of date. Run 'make generate build-frontend' and commit the result."
             exit 1
           fi
+
+      - *save-go-cache
