@@ -399,8 +399,10 @@ ses éventuels ajustements (voir plus bas) :
 
 Les clés restent invisibles pour les utilisateurs. Ni leur tableau de bord ni
 les messages de refus ne les mentionnent. Les jauges personnelles sont
-celles de la clé où l'utilisateur a le plus de marge ou, s'il n'en a plus
-nulle part, de la clé qui lui en rendra le plus tôt. La page d'usage de l'organisation
+celles de la clé par laquelle passera sa prochaine requête, choisie comme le
+fait Xolo pour la router (il reste sur sa clé tant qu'elle n'est pas trop en
+avance sur la plus vide), ou, s'il n'a plus de marge nulle part, celles de la
+clé qui lui en rendra le plus tôt. La page d'usage de l'organisation
 détaille la consommation clé par clé, sous la carte du fournisseur, pour les
 personnes autorisées à consulter les fournisseurs.
 

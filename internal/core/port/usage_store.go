@@ -119,12 +119,13 @@ type UsageStore interface {
 	// model apart so a shared constraint can weigh it. Keys without usage in the
 	// window are absent from the result.
 	SumPlanUsageByKeySince(ctx context.Context, scope model.PlanUsageScope, since time.Time) (map[model.ProviderKeyID]map[model.LLMModelID]PlanUsageTotals, error)
-	// LastPlanUsageKey returns the API key of the provider that the user's most
-	// recent subscription-covered (plan_covered=true) request on the plan scope
-	// went through, and false when the user has none. A provider spreading its
-	// plan over several keys keeps each user on that key, where the upstream
-	// prompt cache of their conversations lives.
-	LastPlanUsageKey(ctx context.Context, scope model.PlanUsageScope, userID model.UserID) (model.ProviderKeyID, bool, error)
+	// LastPlanUsage returns the API key of the provider and the model of the
+	// user's most recent subscription-covered (plan_covered=true) request on
+	// the plan scope, and false when the user has none. A provider spreading
+	// its plan over several keys keeps each user on that key, where the
+	// upstream prompt cache of their conversations lives; the dashboard
+	// measures a per-model window for that model.
+	LastPlanUsage(ctx context.Context, scope model.PlanUsageScope, userID model.UserID) (LastPlanUsage, bool, error)
 	// AggregateCostByDimension returns cost sub-totals grouped by the given dimension, the
 	// record's org, currency and billing arrangement, honoring the filter. It lets the
 	// usage/dashboard charts bucket costs in SQL instead of loading every record into memory.
@@ -382,4 +383,11 @@ type PipelineUsage struct {
 	// AddedLatency is the histogram of the time its own nodes added to each
 	// request.
 	AddedLatency model.LatencyHistogram
+}
+
+// LastPlanUsage is where a user's most recent subscription-covered request
+// went: the API key of the provider and the model it targeted.
+type LastPlanUsage struct {
+	Key     model.ProviderKeyID
+	ModelID model.LLMModelID
 }

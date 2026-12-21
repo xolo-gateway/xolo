@@ -1,8 +1,10 @@
 package model
 
 import (
+	"cmp"
 	"hash/fnv"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
 	"time"
@@ -256,6 +258,57 @@ func KeyAffinity(userID UserID, key ProviderKeyID) uint64 {
 	_, _ = h.Write([]byte{0})
 	_, _ = h.Write([]byte(key))
 	return h.Sum64()
+}
+
+// The bounds of RebalanceMargin, as a share of a key's budget.
+const (
+	minRebalanceMargin = 0.10
+	maxRebalanceMargin = 0.30
+)
+
+// RebalanceMargin is how much fuller than the emptiest key a user's key may
+// get before the user leaves it, giving up the prompt cache it holds for
+// them. Each user has their own margin, drawn between minRebalanceMargin and
+// maxRebalanceMargin, so that as the gap between keys widens the users leave
+// a few at a time instead of all at once, which would only move the
+// imbalance to the other key. Once moved, a user stays on their new key until
+// it gets as far ahead in turn.
+//
+// The margin is drawn apart from KeyAffinity: the users that ranking placed
+// on a key are those it ranks first, and their margins would otherwise all
+// sit at the low end.
+func RebalanceMargin(userID UserID, key ProviderKeyID) float64 {
+	rank := float64(KeyAffinity(userID+"\x00margin", key)) / float64(math.MaxUint64)
+	return minRebalanceMargin + rank*(maxRebalanceMargin-minRebalanceMargin)
+}
+
+// OrderPoolKeys orders the keys of a pool open to a user the way a request of
+// theirs goes through them: the first is the key it is sent to, the others
+// the keys it may move to, in turn. fill is how much of its plan each key
+// consumed, the fullest of its windows; last is the key the user's latest
+// request went through, if hasLast.
+//
+// A user stays on their last key while it is open and not much fuller than
+// the emptiest one (see RebalanceMargin). Otherwise the keys go from the
+// emptiest, keys with as much room ranked per user (KeyAffinity), so that the
+// users arriving on an idle plan spread over the keys. The enforcer routes
+// requests with it, and the dashboard shows the gauges of the key it puts
+// first: both must agree, or a member watches a key they do not consume.
+func OrderPoolKeys(userID UserID, open []ProviderKeyID, fill map[ProviderKeyID]float64, last ProviderKeyID, hasLast bool) []ProviderKeyID {
+	ordered := slices.Clone(open)
+	slices.SortStableFunc(ordered, func(a, b ProviderKeyID) int {
+		if c := cmp.Compare(fill[a], fill[b]); c != 0 {
+			return c
+		}
+		return cmp.Compare(KeyAffinity(userID, a), KeyAffinity(userID, b))
+	})
+	if hasLast {
+		i := slices.Index(ordered, last)
+		if i > 0 && fill[last]-fill[ordered[0]] <= RebalanceMargin(userID, last) {
+			ordered = slices.Insert(slices.Delete(ordered, i, i+1), 0, last)
+		}
+	}
+	return ordered
 }
 
 // KeyOverrideRef names the adjustment of one key for one window of the plan.
