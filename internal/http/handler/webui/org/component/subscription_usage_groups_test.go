@@ -392,3 +392,15 @@ func TestSubscriptionUsage_AZeroBudgetGivesNoCountdown(t *testing.T) {
 		}
 	}
 }
+
+// An unused per-model constraint whose own budget is 0 still lets through the
+// models with a budget of their own: its gauge is not full, as the dashboard
+// keeps its key open.
+func TestNewSubscriptionGaugeRow_AZeroBaseBudgetWithModelBudgetsIsNotFull(t *testing.T) {
+	five := int64(5)
+	cu := perModelUsage("5h", 0, "", 0)
+	cu.Constraint.ModelBudgets = map[string]model.PlanBudget{"m": {TokenBudget: &five}}
+	if row := newSubscriptionGaugeRow(cu); row.Pct != 0 {
+		t.Errorf("gauge = %d%%, want 0%%: model m still has a budget", row.Pct)
+	}
+}

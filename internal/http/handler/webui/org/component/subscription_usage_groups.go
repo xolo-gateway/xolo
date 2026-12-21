@@ -155,9 +155,13 @@ func newSubscriptionGaugeRow(cu SubscriptionConstraintUsage) subscriptionGaugeRo
 	// unlimited.
 	hasTokens := c.TokenBudget != nil && *c.TokenBudget >= 0
 	hasValue := c.ValueBudget != nil && *c.ValueBudget >= 0
-	tokens := subscriptionGaugeRow{Kind: gaugeTokens, Pct: budgetPct(cu.TokensUsed, c.TokenBudget), Mode: cu.TokenMode,
+	// An unresolved per-model constraint whose own budget is 0 still lets
+	// through the models with a budget of their own: not full, as for the
+	// dashboard (see PlanConstraint.ZeroCapped).
+	zeroCapped := c.ZeroCapped()
+	tokens := subscriptionGaugeRow{Kind: gaugeTokens, Pct: budgetPct(cu.TokensUsed, c.TokenBudget, zeroCapped), Mode: cu.TokenMode,
 		SharePct: sharePct(cu.TokenMode, cu.TokensUsed, cu.TokenShare)}
-	value := subscriptionGaugeRow{Kind: gaugeValue, Pct: budgetPct(cu.ValueUsed, c.ValueBudget), Mode: cu.ValueMode,
+	value := subscriptionGaugeRow{Kind: gaugeValue, Pct: budgetPct(cu.ValueUsed, c.ValueBudget, zeroCapped), Mode: cu.ValueMode,
 		SharePct: sharePct(cu.ValueMode, cu.ValueUsed, cu.ValueShare)}
 	switch {
 	case hasTokens && hasValue:
@@ -207,13 +211,17 @@ func (g subscriptionConstraintGroup) neverFreesUp() bool {
 }
 
 // budgetPct is the consumption as a percentage of budget, full for a budget
-// of 0, which nothing may consume.
-func budgetPct(used int64, budget *int64) int {
+// of 0 when it caps the constraint, which nothing may then consume, or once
+// used.
+func budgetPct(used int64, budget *int64, zeroCapped bool) int {
 	if budget == nil {
 		return 0
 	}
 	if *budget == 0 {
-		return 100
+		if zeroCapped || used > 0 {
+			return 100
+		}
+		return 0
 	}
 	return clampPct(used, *budget)
 }
