@@ -43,6 +43,19 @@ type ScopeGrant struct {
 	// virtual model (see pipeline.PluginModelAccess). Nil holds them to none,
 	// for a node of a graph that delegates access and for a plugin UI.
 	Models pipeline.ModelAccess
+	// UI is set by the host on the grant of a request relayed to the UI of
+	// the plugin, and never on the grant of a pipeline call: what the plugin
+	// writes with it is written by the member using that UI.
+	UI bool
+}
+
+// administers reports whether a secret written to scope with the grant is
+// the write of an administrator to a pipeline of the organization: one made
+// from the UI of the plugin, in the scope of the organization. The secrets a
+// plugin writes while it serves a pipeline call, and the personal ones, are
+// its own runtime state.
+func (g ScopeGrant) administers(scope string) bool {
+	return g.UI && g.OrgID != "" && scope == g.OrgID
 }
 
 // requestGrant is the grant of a pipeline call: the organization and the

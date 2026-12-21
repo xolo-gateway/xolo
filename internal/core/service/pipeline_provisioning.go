@@ -104,7 +104,10 @@ func (s *ProvisioningService) PutVirtualModel(ctx context.Context, tenantID mode
 		if err != nil {
 			return errors.WithStack(err)
 		}
-		return errors.WithStack(secretcleanup.PruneRemovedNodes(ctx, tx.tx, string(orgID), oldGraph, graph))
+		if err := secretcleanup.PruneRemovedNodes(ctx, tx.tx, string(orgID), oldGraph, graph); err != nil {
+			return errors.WithStack(err)
+		}
+		return tx.forgetAddedNodeSecrets(ctx, orgID, graph, oldGraph)
 	})
 }
 
@@ -175,7 +178,10 @@ func (s *ProvisioningService) PutMiddleware(ctx context.Context, tenantID model.
 		if err != nil {
 			return errors.WithStack(err)
 		}
-		return errors.WithStack(secretcleanup.PruneRemovedNodes(ctx, tx.tx, string(orgID), oldGraph, graph))
+		if err := secretcleanup.PruneRemovedNodes(ctx, tx.tx, string(orgID), oldGraph, graph); err != nil {
+			return errors.WithStack(err)
+		}
+		return tx.forgetAddedNodeSecrets(ctx, orgID, graph, oldGraph)
 	})
 }
 

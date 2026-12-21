@@ -133,7 +133,12 @@ The business families (custom roles, team settings, applications, quotas,
 alerts, providers, LLM models, virtual models, middlewares, personal virtual
 models) go through it too; their runtime writes (alert evaluation state, quota
 usage, tokens) deliberately do not, and their columns stay out of
-`mutationColumns`: never put a secret or a hot-path write there. LLM models
+`mutationColumns`: never put a secret or a hot-path write there. Plugin node
+secrets follow the same split: one set from a plugin UI in the scope of an
+organization is an administrator write, routed by the host service to
+`ProvisioningService.SetPluginNodeSecret` (write authority and audit of the
+pipeline placing the node); one a plugin writes while serving a pipeline
+call, or a personal one, is runtime state written as is. LLM models
 and personal virtual models are read-only families (`model.IsReadOnlyFamily`):
 written by the web UI only, published like the others, outside
 `XOLO_OWNERSHIP`; only the columns that designate an LLM model (provider,

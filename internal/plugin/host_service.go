@@ -38,8 +38,10 @@ type XoloHostService struct {
 	// configStore holds the UI config handoff when set; configs stands in
 	// for it otherwise, in tests and tools, and only works on one instance.
 	configStore port.PluginUIConfigStore
-	mu          sync.RWMutex
-	configs     map[string]string // key: orgID+":"+pluginName → JSON
+	// administratorSecrets writes the node secrets set from a plugin UI.
+	administratorSecrets AdministratorSecrets
+	mu                   sync.RWMutex
+	configs              map[string]string // key: orgID+":"+pluginName → JSON
 }
 
 // UseConfigStore keeps the plugin UI config handoff in store instead of in
@@ -48,6 +50,50 @@ func (s *XoloHostService) UseConfigStore(store port.PluginUIConfigStore) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.configStore = store
+}
+
+// AdministratorSecrets writes the secret of a plugin node of an organization
+// for the member who set it in the UI of the plugin, nil to delete it. The
+// write obeys the write authority of the pipeline that places the node
+// (port.ErrOwnershipDenied otherwise) and is audited; value is in clear.
+// It is implemented by service.ProvisioningService.
+type AdministratorSecrets interface {
+	SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, pluginName, nodeID, key string, value *string) error
+}
+
+// UseAdministratorSecrets sets the writer of the node secrets a plugin UI
+// sets in the scope of an organization. Without one those writes are
+// refused, never written past the write authority.
+func (s *XoloHostService) UseAdministratorSecrets(writer AdministratorSecrets) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.administratorSecrets = writer
+}
+
+// writeSecretAsAdministrator writes a node secret of the organization of
+// grant for its user, nil to delete it.
+func (s *XoloHostService) writeSecretAsAdministrator(ctx context.Context, operation string, grant ScopeGrant, pluginName, nodeID, key string, value *string) error {
+	if err := port.ValidateSecretKey(grant.OrgID, pluginName, nodeID, key); err != nil {
+		return status.Error(codes.InvalidArgument, "scope, plugin, node and key are required")
+	}
+	s.mu.RLock()
+	writer := s.administratorSecrets
+	s.mu.RUnlock()
+	if writer == nil {
+		return status.Error(codes.Unavailable, "secret store not configured")
+	}
+	err := writer.SetPluginNodeSecret(ctx, model.OrgID(grant.OrgID), model.UserID(grant.UserID), pluginName, nodeID, key, value)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, port.ErrOwnershipDenied):
+		return status.Error(codes.PermissionDenied, "the secrets of this pipeline are managed by the control plane")
+	case errors.Is(err, port.ErrResourceDeleted):
+		return status.Error(codes.FailedPrecondition, "the organization is being deleted")
+	default:
+		logSecretFailure(ctx, operation, err, grant.OrgID, pluginName, nodeID, key)
+		return status.Error(codes.Internal, "secret operation failed")
+	}
 }
 
 func (s *XoloHostService) uiConfigStore() port.PluginUIConfigStore {

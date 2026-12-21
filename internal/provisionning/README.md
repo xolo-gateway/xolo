@@ -657,9 +657,9 @@ only where shown.
   rotate a key, here nor in the web UI, the provider's own or one of the
   other keys the web UI holds for it (`403 ownership_denied`); writing the
   same key again stays accepted. The same check applies when a write of a
-  virtual model or a middleware changes the secrets of its plugin nodes; the
-  secrets a plugin stores itself at runtime, through the host service, are
-  not checked.
+  virtual model or a middleware changes the secrets of its plugin nodes,
+  those an administrator sets from the UI of a plugin included (see
+  [Plugin node secrets written by a plugin](#plugin-node-secrets-written-by-a-plugin)).
 - **Deletions are immediate**: `DELETE …/{key}` answers `204`, with an
   optional `If-Match`, and publishes `<family>.deleted.v1`. Deleting a missing
   resource, or one of another organization, changes nothing, unless `If-Match`
@@ -750,6 +750,13 @@ their `PUT` or node by node:
   publishes no event; the audit records a fingerprint of the ciphertexts. A
   value equal to the stored one writes nothing. It still obeys the write
   authority of the family (`XOLO_OWNERSHIP`, `403`).
+- **An added plugin node starts without secrets.** A `PUT` of the pipeline
+  that adds a plugin node, or changes the plugin of one, removes what the
+  secret store already held for it: secrets left behind by a removal, or
+  written from the UI of the plugin before any pipeline placed the node (see
+  [Plugin node secrets written by a plugin](#plugin-node-secrets-written-by-a-plugin)).
+  A replay adds no node and removes nothing. Set the secrets of a node after
+  the `PUT` that adds it.
 - **Events.** Nodes are not a resource type of the feed: a node edit
   publishes `virtual_model.updated.v1` or `middleware.updated.v1` with the new
   `ETag` of the pipeline, one event per commit however many nodes changed. A
@@ -779,6 +786,38 @@ their `PUT` or node by node:
   another pipeline holds theirs (#165). A `graph` that does not decode answers
   `400` here as on the internal API, a graph that decodes but is refused
   answers `422` on both.
+
+#### Plugin node secrets written by a plugin
+
+A plugin also writes node secrets itself, through the host service
+(`SetSecret`, `DeleteSecret`). The host tells two writers apart by the
+capability of the call, which it issues itself:
+
+| Written | Scope | Write authority | Audit |
+|---|---|---|---|
+| from the UI of the plugin, opened by a member | organization | the family of the pipeline placing the node (`XOLO_OWNERSHIP`) | on that pipeline, the member as actor |
+| while the plugin serves a pipeline call | organization | not checked | none |
+| either way | personal (`~:<user id>`) | not checked | none |
+
+- **From the UI**, the secret is a local write to the virtual model or the
+  middleware that places the node, like an edit in the web UI: refused when
+  the control plane owns the family, the plugin receiving `PermissionDenied`.
+  A value equal to the stored one writes nothing. It moves no `ETag` and
+  publishes no event; the audit records the fingerprint, as for a node `PUT`.
+- **A node no pipeline places yet.** The editor opens the UI of a plugin on a
+  node before its graph is saved. Its secrets are accepted while the local
+  authority may write virtual models or middlewares, refused when the control
+  plane owns both; the audit records them when the graph is saved. A node the
+  Provisionning API adds later drops them.
+- **At runtime**, a plugin keeps state of its own there: the index key
+  pseudonymizer draws on the first call of a node, the OAuth tokens of a
+  member in mcp-bridge. Like the other runtime writes (alert evaluation
+  state, quota usage, tokens), they stay outside `XOLO_OWNERSHIP` and the
+  audit on purpose: refusing them would break the plugin on an instance whose
+  pipelines the control plane owns.
+- **Limit.** The distinction holds against a member, not against the plugin:
+  a plugin is code the operator installed, and one written for it could
+  write, from its UI, with the capability of a pipeline call it is serving.
 
 ### LLM models
 

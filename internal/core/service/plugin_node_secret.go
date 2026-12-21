@@ -1,0 +1,117 @@
+package service
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/pkg/errors"
+	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/port"
+)
+
+// SetPluginNodeSecret brings one secret of a plugin node of orgID to value,
+// nil to delete it, for the member who wrote it in the UI of the plugin.
+//
+// It is a local write to the pipeline that places the node, like an edit of
+// that pipeline in the web UI: the write authority of its family is checked
+// (XOLO_OWNERSHIP), and the audit records the change of the fingerprint of
+// its secrets, with the member as actor. A value equal to the stored one
+// writes nothing.
+//
+// The UI of a plugin opens on a node before its graph is saved, so the node
+// may be placed by no pipeline yet. Its secret is then accepted as long as
+// the local authority may write one of the pipeline families, the only ones
+// that could come to place it; the audit records it when the graph is saved.
+//
+// The secrets a plugin writes while it serves a pipeline call do not come
+// here: they are runtime state, outside the ownership policy and the audit.
+func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, pluginName, nodeID, key string, value *string) error {
+	if err := port.ValidateSecretKey(string(orgID), pluginName, nodeID, key); err != nil {
+		return errors.WithStack(err)
+	}
+	ctx = model.WithActor(ctx, model.Actor{UserID: userID, RequestID: model.NewRequestID()})
+	placement := model.PluginPlacement{Plugin: pluginName, Node: nodeID}
+	return s.transaction(ctx, func(tx *ProvisioningService) error {
+		writes, err := tx.nodeSecretWrites(ctx, string(orgID), []model.PluginPlacement{placement}, map[string]*string{key: value})
+		if err != nil || len(writes) == 0 {
+			return err
+		}
+		holders, err := tx.pluginNodeHolders(ctx, orgID, placement)
+		if err != nil {
+			return err
+		}
+		policy, authority := tx.OwnershipPolicy(), model.WriteAuthority(ctx)
+		if len(holders) == 0 && !policy.Allows(model.FamilyVirtualModel, authority) && !policy.Allows(model.FamilyMiddleware, authority) {
+			return errors.Wrapf(port.ErrOwnershipDenied, "%s, %s", model.FamilyVirtualModel, model.FamilyMiddleware)
+		}
+		for _, holder := range holders {
+			if !policy.Allows(holder.family, authority) {
+				return errors.Wrapf(port.ErrOwnershipDenied, "%s", holder.family)
+			}
+		}
+		// Saved though nothing of it changes: the write designates the
+		// pipeline to the audit, which then records the fingerprint of its
+		// secrets, as a node edit of the Provisionning API does.
+		for _, holder := range holders {
+			entity, err := tx.pipelineEntity(ctx, holder.family, holder.key)
+			if err != nil {
+				return errors.WithStack(err)
+			}
+			entity.SetUpdatedAt(time.Now())
+			if err := tx.savePipelineEntity(ctx, holder.family, entity); err != nil {
+				return errors.WithStack(err)
+			}
+		}
+		for _, write := range writes {
+			if err := write(ctx); err != nil {
+				return errors.WithStack(err)
+			}
+		}
+		return nil
+	})
+}
+
+// pluginNodeHolder designates a pipeline by its family and key.
+type pluginNodeHolder struct{ family, key string }
+
+// pluginNodeHolders lists the pipelines of orgID that place the plugin node:
+// one at most, but for the placements two pipelines shared before the
+// conflict was refused.
+func (tx *ProvisioningService) pluginNodeHolders(ctx context.Context, orgID model.OrgID, placement model.PluginPlacement) ([]pluginNodeHolder, error) {
+	var holders []pluginNodeHolder
+	vms, err := tx.tx.ListVirtualModels(ctx, orgID)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	for _, vm := range vms {
+		if slices.Contains(model.PluginPlacements(vm.Graph()), placement) {
+			holders = append(holders, pluginNodeHolder{model.FamilyVirtualModel, string(vm.ID())})
+		}
+	}
+	mws, err := tx.tx.ListMiddlewares(ctx, orgID)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	for _, mw := range mws {
+		if slices.Contains(model.PluginPlacements(mw.Graph()), placement) {
+			holders = append(holders, pluginNodeHolder{model.FamilyMiddleware, string(mw.ID())})
+		}
+	}
+	return holders, nil
+}
+
+// forgetAddedNodeSecrets removes what the secret store already holds for the
+// plugin nodes graph adds to previous, the graph it replaces: a node the
+// Provisionning API adds starts without secrets. Such secrets belong to no
+// pipeline, checkPipeline having refused a node another one places: they
+// were left behind by a removal, or written from the UI of the plugin before
+// any pipeline placed the node, which no write authority could check.
+func (tx *ProvisioningService) forgetAddedNodeSecrets(ctx context.Context, orgID model.OrgID, graph, previous *model.PipelineGraph) error {
+	for _, added := range model.AddedPluginPlacements(graph, previous) {
+		if err := tx.tx.DeleteAllForNode(ctx, string(orgID), added.Plugin, added.Node); err != nil {
+			return errors.WithStack(err)
+		}
+	}
+	return nil
+}
