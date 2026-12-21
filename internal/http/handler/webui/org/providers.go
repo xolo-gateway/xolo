@@ -593,8 +593,10 @@ func parseModelSizesFromForm(ctx context.Context, r *http.Request) (modelSizes, 
 		{"context_window", "org.model.context_window", whole(&sizes.contextWindow)},
 		{"output_window", "org.model.output_window", whole(&sizes.outputWindow)},
 		{"active_params", "org.model.active_params", func(v string) (err error) { sizes.activeParams, err = parseActiveParamsField(v); return err }},
-		{"tokens_per_sec_low", "org.model.throughput_min", decimal(&sizes.tokensPerSecLow)},
-		{"tokens_per_sec_high", "org.model.throughput_max", decimal(&sizes.tokensPerSecHigh)},
+		// The form labels the slowest throughput, tokens_per_sec_high, as the
+		// minimum (see modelThroughputFields).
+		{"tokens_per_sec_low", "org.model.throughput_max", decimal(&sizes.tokensPerSecLow)},
+		{"tokens_per_sec_high", "org.model.throughput_min", decimal(&sizes.tokensPerSecHigh)},
 	} {
 		if err := f.parse(r.FormValue(f.name)); err != nil {
 			return modelSizes{}, i18n.T(ctx, "org.errors.providers.model_field", i18n.T(ctx, f.label), localizedError(ctx, err))
@@ -1601,15 +1603,16 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 				i18n.T(ctx, "org.errors.providers.token_limit_interval"))
 			return
 		}
-		maxTokens, _ := strconv.Atoi(r.FormValue("token_limit_max_tokens"))
-		if maxTokens < 1 {
+		// An overflow is refused, not clamped to the largest int.
+		maxTokens, err := parseWholeField(r.FormValue("token_limit_max_tokens"))
+		if err != nil || maxTokens < 1 || maxTokens > math.MaxInt {
 			h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, existing, false,
 				i18n.T(ctx, "org.errors.providers.token_limit_max"))
 			return
 		}
 		tokenLimitConfig = &model.TokenLimitConfig{
 			Enabled:   true,
-			MaxTokens: maxTokens,
+			MaxTokens: int(maxTokens),
 			Interval:  interval,
 		}
 	}
@@ -1694,6 +1697,7 @@ func (h *Handler) renderModelFormError(w http.ResponseWriter, r *http.Request, c
 		Model:          m,
 		IsNew:          isNew,
 		Error:          errMsg,
+		Submitted:      r.Form,
 		AppLayoutVModel: common.AppLayoutVModel{
 			User:         user,
 			SelectedItem: "org-" + orgSlug + "-providers",

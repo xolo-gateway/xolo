@@ -515,7 +515,7 @@ Seuls ces quatre champs sont retirés. L'en-tête `anthropic-beta` d'une requêt
 | **Coût prompt cache/1M** | Prix pour les tokens servis depuis le cache |
 | **Coût complétion/1M**   | Prix par million de tokens en sortie        |
 
-Un prix laissé vide vaut 0. Xolo refuse l'enregistrement d'un prix illisible ou négatif, et réaffiche le formulaire avec un message qui nomme le champ. Un prix inférieur à 0,001 par million de tokens, la plus petite valeur enregistrable, est refusé aussi : il serait enregistré à 0, c'est-à-dire gratuit.
+Un prix laissé vide vaut 0. Xolo refuse l'enregistrement d'un prix illisible ou négatif, et réaffiche le formulaire tel que saisi, avec un message qui nomme le champ. Un prix inférieur à 0,001 par million de tokens, la plus petite valeur enregistrable, est refusé aussi : il serait enregistré à 0, c'est-à-dire gratuit.
 
 Les fenêtres, les paramètres actifs et les débits suivent la même règle : vide, la valeur est inconnue (0) ; illisible ou négative, elle est refusée avec un message qui nomme le champ.
 
