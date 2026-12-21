@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -18,15 +19,104 @@ import (
 type relayingClient struct {
 	multiChunkClient
 	events []string
+	// failed makes the last event the error chunk a provider ends a failed
+	// stream on, carrying this error.
+	failed error
 }
 
 func (c *relayingClient) RelayMessages(context.Context, []byte, http.Header) (<-chan llm.StreamChunk, error) {
 	ch := make(chan llm.StreamChunk, len(c.events))
 	for i, event := range c.events {
-		ch <- llm.NewRawEventChunk([]byte(event), llm.NewChatCompletionUsage(10, 5, 15), i == len(c.events)-1)
+		last := i == len(c.events)-1
+		if last && c.failed != nil {
+			ch <- llm.NewRawEventErrorChunk([]byte(event), c.failed, llm.NewChatCompletionUsage(10, 5, 15))
+			continue
+		}
+		// As the Anthropic relay does, only message_stop completes the
+		// stream: a stream cut before it has no completion chunk.
+		complete := parseRelayedEvent([]byte(event)).Type == "message_stop"
+		ch <- llm.NewRawEventChunk([]byte(event), llm.NewChatCompletionUsage(10, 5, 15), complete)
 	}
 	close(ch)
 	return ch, nil
+}
+
+// lingeringRelayClient relays its events, then holds the stream open until
+// the caller is gone and closes it: the provider stopping because the request
+// was canceled.
+type lingeringRelayClient struct {
+	multiChunkClient
+	events []string
+}
+
+func (c *lingeringRelayClient) RelayMessages(ctx context.Context, _ []byte, _ http.Header) (<-chan llm.StreamChunk, error) {
+	ch := make(chan llm.StreamChunk, len(c.events))
+	for _, event := range c.events {
+		complete := parseRelayedEvent([]byte(event)).Type == "message_stop"
+		ch <- llm.NewRawEventChunk([]byte(event), llm.NewChatCompletionUsage(10, 5, 15), complete)
+	}
+	go func() {
+		<-ctx.Done()
+		close(ch)
+	}()
+	return ch, nil
+}
+
+// A relayed answer is whole from message_delta on, on the passthrough relay
+// as on the restoring one: a caller leaving between message_delta and
+// message_stop leaves a whole answer, one leaving before it a partial one.
+func TestPipelineWrappedClient_RelayMessages_CallerLeavesHadError(t *testing.T) {
+	// The turn up to message_delta: the upstream never gets to message_stop.
+	closed := pseudonymizedTurn[:len(pseudonymizedTurn)-1]
+	for name, tc := range map[string]struct {
+		passthrough bool
+		events      []string
+		hadErr      bool
+	}{
+		"passthrough after message_delta":  {passthrough: true, events: closed},
+		"passthrough before message_delta": {passthrough: true, events: closed[:len(closed)-1], hadErr: true},
+		"restoring after message_delta":    {events: closed},
+		"restoring before message_delta":   {events: closed[:len(closed)-1], hadErr: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			exec := &recordingExecutor{done: make(chan struct{})}
+			registry := pipeline.NewRegistry()
+			if tc.passthrough {
+				registry.Register("rewrite", passiveRecordingExecutor{exec})
+			} else {
+				registry.Register("rewrite", exec)
+			}
+			wrapped := NewPipelineWrappedClient(&lingeringRelayClient{events: tc.events}, pipeline.NewEngine(registry), newTestForwardExecution(), pipeline.ExecutionContext{})
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			ch, err := wrapped.RelayMessages(ctx, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The caller reads up to message_delta when the stream has one,
+			// message_start alone otherwise, and leaves.
+			for chunk := range ch {
+				raw, ok := chunk.(llm.RawEventChunk)
+				if !ok {
+					t.Fatalf("chunk %T is not a relayed event", chunk)
+				}
+				if tc.hadErr || parseRelayedEvent(raw.RawEvent()).Type == "message_delta" {
+					break
+				}
+			}
+			cancel()
+
+			select {
+			case <-exec.done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("the backward pass did not run")
+			}
+			if exec.hadErr != tc.hadErr {
+				t.Errorf("backward pass hadError = %v, want %v", exec.hadErr, tc.hadErr)
+			}
+		})
+	}
 }
 
 func sse(eventType, data string) string {
@@ -314,6 +404,102 @@ func TestPipelineWrappedClient_RelayMessages_BackwardPassRunsOnce(t *testing.T) 
 			want := slices.Compact(eventTypes(tc.events))
 			if gotTypes := slices.Compact(eventTypes(got)); !slices.Equal(gotTypes, want) {
 				t.Errorf("event order = %v, want %v", gotTypes, want)
+			}
+		})
+	}
+}
+
+// The provider ends the stream on an error chunk amid the content: the client
+// gets what was held back, restored, then the error, and the backward pass is
+// told the answer is partial, as on the two other streaming paths.
+func TestPipelineWrappedClient_RelayMessages_ErrorChunkHadError(t *testing.T) {
+	events := []string{
+		sse("message_start", `{"type":"message_start","message":{"id":"msg_1"}}`),
+		sse("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`),
+		sse("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi PERSON_1, here"}}`),
+		sse("error", `{"type":"error","error":{"type":"overloaded_error"}}`),
+	}
+	upstream := errors.New("upstream overloaded")
+	rewriter := &countingRewriter{rewriteExecutor: rewriteExecutor{from: "PERSON_1", to: "Alice"}}
+	registry := pipeline.NewRegistry()
+	registry.Register("rewrite", rewriter)
+	wrapped := NewPipelineWrappedClient(&relayingClient{events: events, failed: upstream}, pipeline.NewEngine(registry), newTestForwardExecution(), pipeline.ExecutionContext{})
+
+	ch, err := wrapped.RelayMessages(context.Background(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	var streamErr error
+	for chunk := range ch {
+		if raw, ok := chunk.(llm.RawEventChunk); ok {
+			got = append(got, string(raw.RawEvent()))
+		}
+		if chunk.Error() != nil {
+			streamErr = chunk.Error()
+		}
+	}
+
+	if rewriter.count() != 1 || !rewriter.sawError() {
+		t.Errorf("backward passes = %d, hadError = %v, want 1 pass told the answer is partial", rewriter.count(), rewriter.sawError())
+	}
+	if text := relayedTexts(got)[0]; text != "Hi Alice, here" {
+		t.Errorf("text = %q, want the partial answer restored", text)
+	}
+	if !errors.Is(streamErr, upstream) {
+		t.Errorf("stream error = %v, want %v", streamErr, upstream)
+	}
+}
+
+// translatedRelayClient relays chunks that are not relayed events, as a
+// client falling back on a translated stream would.
+type translatedRelayClient struct {
+	multiChunkClient
+	chunks []llm.StreamChunk
+}
+
+func translatedDelta(text string) llm.StreamChunk {
+	return llm.NewStreamChunk(llm.NewStreamDelta(llm.RoleAssistant, text))
+}
+
+func (c *translatedRelayClient) RelayMessages(context.Context, []byte, http.Header) (<-chan llm.StreamChunk, error) {
+	ch := make(chan llm.StreamChunk, len(c.chunks))
+	for _, chunk := range c.chunks {
+		ch <- chunk
+	}
+	close(ch)
+	return ch, nil
+}
+
+// A chunk that is not a relayed event closes the content, and tells by itself
+// whether the answer is whole: a delta does not, a completion chunk does. The
+// pass runs once, on that first chunk: a delta followed by its completion is
+// told partial on purpose, the relay expecting no translated stream.
+func TestPipelineWrappedClient_RelayMessages_TranslatedChunkHadError(t *testing.T) {
+	completion := llm.NewCompleteStreamChunk(llm.NewChatCompletionUsage(10, 5, 15))
+	for name, tc := range map[string]struct {
+		chunks   []llm.StreamChunk
+		hadError bool
+	}{
+		"delta":                 {chunks: []llm.StreamChunk{translatedDelta("Hi")}, hadError: true},
+		"completion":            {chunks: []llm.StreamChunk{completion}},
+		"delta then completion": {chunks: []llm.StreamChunk{translatedDelta("Hi"), completion}, hadError: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rewriter := &countingRewriter{rewriteExecutor: rewriteExecutor{from: "PERSON_1", to: "Alice"}}
+			registry := pipeline.NewRegistry()
+			registry.Register("rewrite", rewriter)
+			client := &translatedRelayClient{chunks: tc.chunks}
+			wrapped := NewPipelineWrappedClient(client, pipeline.NewEngine(registry), newTestForwardExecution(), pipeline.ExecutionContext{})
+
+			ch, err := wrapped.RelayMessages(context.Background(), nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range ch {
+			}
+			if rewriter.count() != 1 || rewriter.sawError() != tc.hadError {
+				t.Errorf("backward passes = %d, hadError = %v, want 1 pass with hadError = %v", rewriter.count(), rewriter.sawError(), tc.hadError)
 			}
 		})
 	}
