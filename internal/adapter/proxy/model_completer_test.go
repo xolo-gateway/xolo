@@ -48,9 +48,13 @@ func TestCompleterSendsASessionHeader(t *testing.T) {
 // eagerly resolved primary (#361).
 func TestCompleterReportsTheFallbackCandidateThatAnswered(t *testing.T) {
 	w := newTeamsWorld(t)
+	asked := make(chan string, 4)
 	upstream := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		if !strings.Contains(string(body), "mistral-real") {
+		if strings.Contains(string(body), "mistral-real") {
+			asked <- "mistral-real"
+		} else {
+			asked <- "gpt-real"
 			http.Error(rw, `{"error":"primary down"}`, http.StatusInternalServerError)
 			return
 		}
@@ -77,4 +81,6 @@ func TestCompleterReportsTheFallbackCandidateThatAnswered(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "ok", res.Content)
 	require.Equal(t, "mistral-real", res.ResolvedModel)
+	require.Equal(t, []string{"gpt-real", "mistral-real"}, []string{<-asked, <-asked},
+		"the primary must be tried first, then the fallback candidate")
 }
