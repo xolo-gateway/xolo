@@ -86,7 +86,7 @@ templ InvitesPage(vmodel InvitesPageVModel) {
 									}
 									@table.Cell(table.CellProps{Class: "text-muted-foreground"}) {
 										if inv.ExpiresAt() != nil {
-											{ inv.ExpiresAt().Format("2006-01-02") }
+											@common.Time(*inv.ExpiresAt(), "2006-01-02")
 										} else {
 											{ i18n.T(ctx, "org.invites.never") }
 										}

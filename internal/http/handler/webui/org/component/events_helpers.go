@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
-	"time"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
@@ -106,15 +105,5 @@ func sortedAttrs(attrs map[string]string) []kv {
 	return result
 }
 
-// formatEventTime renders a timestamp for the event tables.
-func formatEventTime(t time.Time) string {
-	return t.Local().Format("2006-01-02 15:04:05")
-}
-
-// formatIncidentTime renders an optional resolved-at timestamp.
-func formatOptionalTime(t *time.Time) string {
-	if t == nil {
-		return "—"
-	}
-	return t.Local().Format("2006-01-02 15:04:05")
-}
+// eventTimeLayout is the layout of the timestamps of the event tables.
+const eventTimeLayout = "2006-01-02 15:04:05"

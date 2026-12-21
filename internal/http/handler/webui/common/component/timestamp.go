@@ -1,0 +1,69 @@
+package component
+
+import (
+	"context"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/a-h/templ"
+)
+
+// TimeSlot stands for a timestamp in a translated sentence handed to
+// TimePhrase: pass it as the argument the message formats.
+const TimeSlot = "\uFFFC"
+
+// Stamp is an instant and the layout it is shown in.
+type Stamp struct {
+	At     time.Time
+	Layout string
+}
+
+// At pairs an instant with its layout, for TimePhrase.
+func At(t time.Time, layout string) Stamp {
+	return Stamp{At: t, Layout: layout}
+}
+
+// FormatTime renders t for a reader who cannot be asked their time zone: in
+// the server's zone, whatever location t carries — a SQLite row keeps the
+// offset it was written with — and stating that zone when the layout shows a
+// time of day.
+//
+// It is the text Time falls back to, and what a timestamp that cannot be an
+// element (a CSV cell, a plain-text banner) should use.
+func FormatTime(t time.Time, layout string) string {
+	local := t.Local()
+	if !strings.Contains(layout, "15") {
+		return local.Format(layout)
+	}
+	return local.Format(layout + " UTC-07:00")
+}
+
+// timeAttr is the machine-readable instant xolo.js converts.
+func timeAttr(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
+}
+
+// TimePhrase renders a translated sentence whose timestamps are converted like
+// Time. The message is formatted with TimeSlot in place of each timestamp, and
+// the stamps fill the slots in order:
+//
+//	@TimePhrase(i18n.T(ctx, "some.key", TimeSlot), At(t, "2006-01-02 15:04"))
+//
+// It is written by hand: a templ loop would put a space around each element,
+// hence before the punctuation that follows a timestamp.
+func TimePhrase(message string, stamps ...Stamp) templ.Component {
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		for i, segment := range strings.Split(message, TimeSlot) {
+			if i > 0 && i <= len(stamps) {
+				if err := Time(stamps[i-1].At, stamps[i-1].Layout).Render(ctx, w); err != nil {
+					return err
+				}
+			}
+			if _, err := io.WriteString(w, templ.EscapeString(segment)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

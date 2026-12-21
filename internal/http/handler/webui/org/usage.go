@@ -794,7 +794,7 @@ func (h *Handler) serveOrgUsageCSV(w http.ResponseWriter, r *http.Request, org m
 			rec.Currency(),
 			fmt.Sprintf("%.6f", energyWh),
 			fmt.Sprintf("%.6f", co2Grams),
-			rec.CreatedAt().Format("2006-01-02 15:04:05"),
+			rec.CreatedAt().Local().Format(time.RFC3339),
 		})
 	}
 }

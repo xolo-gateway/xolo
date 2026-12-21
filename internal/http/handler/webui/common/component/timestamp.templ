@@ -1,0 +1,24 @@
+package component
+
+import "time"
+
+// Time renders an instant in the viewer's time zone.
+//
+// The server cannot know that zone: it writes the instant in its own, labelled
+// (FormatTime), and xolo.js rewrites the text from the `datetime` attribute in
+// the browser's. The layout is a Go layout restricted to the numeric elements
+// 2006, 01, 02, 15, 04 and 05, the ones xolo.js knows how to fill.
+//
+// Every timestamp of the interface goes through here: formatting a time.Time
+// in a template shows the server's zone, or the one a row was written in,
+// without saying so (#309).
+templ Time(t time.Time, layout string) {
+	<time datetime={ timeAttr(t) } data-xolo-time={ layout }>{ FormatTime(t, layout) }</time>
+}
+
+// MonoTime is Time in the monospace face of Mono.
+templ MonoTime(t time.Time, layout string) {
+	<span class="font-mono text-xs text-muted-foreground">
+		@Time(t, layout)
+	</span>
+}

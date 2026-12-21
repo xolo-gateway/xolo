@@ -281,7 +281,7 @@ templ DashboardPage(vmodel DashboardPageVModel) {
 									} else {
 									@table.Row() {
 										@table.Cell() {
-											{ dr.Record.CreatedAt().Format("2006-01-02 15:04") }
+											@common.Time(dr.Record.CreatedAt(), "2006-01-02 15:04")
 										}
 										@table.Cell() {
 											<span class="font-mono">{ dr.DisplayModelName }</span>
@@ -424,7 +424,7 @@ templ personalOrgBudget(ou OrgUsage) {
 templ failureRow(vmodel DashboardPageVModel, failure *model.RequestFailure) {
 	@table.Row() {
 		@table.Cell() {
-			{ failure.CreatedAt.Format("2006-01-02 15:04") }
+			@common.Time(failure.CreatedAt, "2006-01-02 15:04")
 		}
 		@table.Cell() {
 			<span class="font-mono">{ failure.ProxyModelName }</span>
