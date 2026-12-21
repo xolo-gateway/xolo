@@ -888,15 +888,21 @@ func (a *PipelineHookAdapter) buildEC(ctx context.Context, req *genaiProxy.Proxy
 // withProtoLists sets the models and virtual models handed to plugins: those
 // the request may reach, its own access plus the static references of a
 // delegating graph. Access is read from the listed models themselves, with no
-// lookup per model.
+// lookup per model: a model off the API is out of the request's own access,
+// as requestModelAccess.CanUse refuses it.
 func (a *PipelineHookAdapter) withProtoLists(ctx context.Context, ec pipeline.ExecutionContext, orgID model.OrgID) pipeline.ExecutionContext {
 	perms, err := httpCtx.ResolvePermissions(ctx, orgID)
 	if err != nil {
+		// Only what needs no permission is listed then, the static
+		// references of a delegating graph: a plugin is never offered a
+		// model the request may not reach.
 		slog.WarnContext(ctx, "pipeline: could not resolve permissions for the model lists", slog.Any("error", err))
-		return ec
 	}
-	reachable := func(local, id, kind string) bool {
-		return ec.Access == nil || ec.Delegates(local) || perms.CanUseModel(ec.TeamID, id, kind)
+	reachable := func(local, id, kind string, published bool) bool {
+		if ec.Access == nil || ec.Delegates(local) {
+			return true
+		}
+		return err == nil && published && perms.CanUseModel(ec.TeamID, id, kind)
 	}
 	ec.ProtoModels = buildProtoModels(ctx, a.providerStore, orgID, reachable)
 	ec.ProtoVMs = buildProtoVMs(ctx, a.virtualModelStore, orgID, reachable)
@@ -959,8 +965,10 @@ func extractMessagesJSON(body []byte) string {
 }
 
 // buildProtoModels builds the list of available LLM models for the execution
-// context, those reachable reports true for.
-func buildProtoModels(ctx context.Context, ps port.ProviderStore, orgID model.OrgID, reachable func(local, id, kind string) bool) []*proto.ModelInfo {
+// context, those reachable reports true for, told whether each is published
+// on the API. A model is taken off it when the tenant settings can not be
+// read: the request's own access then reaches none.
+func buildProtoModels(ctx context.Context, ps port.ProviderStore, orgID model.OrgID, reachable func(local, id, kind string, published bool) bool) []*proto.ModelInfo {
 	if ps == nil {
 		return nil
 	}
@@ -969,9 +977,14 @@ func buildProtoModels(ctx context.Context, ps port.ProviderStore, orgID model.Or
 		slog.WarnContext(ctx, "could not list models for pipeline context", slog.Any("error", err))
 		return nil
 	}
+	settings, settingsErr := httpCtx.TenantSettings(ctx)
+	if settingsErr != nil {
+		slog.WarnContext(ctx, "could not read the tenant settings for pipeline context", slog.Any("error", settingsErr))
+	}
 	out := make([]*proto.ModelInfo, 0, len(models))
 	for _, m := range models {
-		if reachable != nil && !reachable(m.ProxyName(), string(m.ID()), rbac.ModelKindLLM) {
+		published := settingsErr == nil && settings.LLMModelPublished(m)
+		if reachable != nil && !reachable(m.ProxyName(), string(m.ID()), rbac.ModelKindLLM, published) {
 			continue
 		}
 		// A plugin calls models through the host's chat completion, which
@@ -996,7 +1009,7 @@ func buildProtoModels(ctx context.Context, ps port.ProviderStore, orgID model.Or
 
 // buildProtoVMs builds the list of virtual models for the execution context,
 // those reachable reports true for.
-func buildProtoVMs(ctx context.Context, vs port.VirtualModelStore, orgID model.OrgID, reachable func(local, id, kind string) bool) []*proto.VirtualModelInfo {
+func buildProtoVMs(ctx context.Context, vs port.VirtualModelStore, orgID model.OrgID, reachable func(local, id, kind string, published bool) bool) []*proto.VirtualModelInfo {
 	if vs == nil {
 		return nil
 	}
@@ -1006,7 +1019,7 @@ func buildProtoVMs(ctx context.Context, vs port.VirtualModelStore, orgID model.O
 	}
 	out := make([]*proto.VirtualModelInfo, 0, len(vms))
 	for _, vm := range vms {
-		if reachable != nil && !reachable(vm.Name(), string(vm.ID()), rbac.ModelKindVirtual) {
+		if reachable != nil && !reachable(vm.Name(), string(vm.ID()), rbac.ModelKindVirtual, vm.Published()) {
 			continue
 		}
 		out = append(out, &proto.VirtualModelInfo{

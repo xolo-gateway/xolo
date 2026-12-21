@@ -54,8 +54,11 @@ type ForwardExecution struct {
 // ExecutedNode pairs a node with the opaque state returned by its Forward call.
 type ExecutedNode struct {
 	PluginContext *proto.RequestContext
-	Node          model.PipelineNode
-	NodeState     []byte
+	// PluginModels is the access the plugin's calls to the host are held to
+	// during the backward pass; nil for none.
+	PluginModels ModelAccess
+	Node         model.PipelineNode
+	NodeState    []byte
 	// NoResponseRewrite records that this node declared, during its forward
 	// pass, that it will not rewrite the response for this execution.
 	NoResponseRewrite bool
@@ -129,7 +132,7 @@ func (e *Engine) RunForward(ctx context.Context, graph *model.PipelineGraph, ec 
 		// Splice the executed nodes of any nested pipeline before this node's own
 		// entry, so the backward pass covers them (in reverse) too.
 		executed = append(executed, result.NestedExecutedNodes...)
-		executed = append(executed, ExecutedNode{PluginContext: result.PluginContext, Node: *node, NodeState: result.NodeState, NoResponseRewrite: result.NoResponseRewrite, Graph: ec.Graph})
+		executed = append(executed, ExecutedNode{PluginContext: result.PluginContext, PluginModels: result.PluginModels, Node: *node, NodeState: result.NodeState, NoResponseRewrite: result.NoResponseRewrite, Graph: ec.Graph})
 
 		// Store output values in the value context.
 		for port, val := range result.OutputValues {
@@ -295,6 +298,7 @@ func (e *Engine) RunBackwardWithToolCalls(
 			Node:            en.Node,
 			NodeState:       en.NodeState,
 			PluginContext:   en.PluginContext,
+			PluginModels:    en.PluginModels,
 			Model:           modelForBackward,
 			ResponseContent: current,
 			ToolCallsJSON:   currentToolCalls,

@@ -200,6 +200,15 @@ No HTTP request reaches the gateway on this path: the plugins of a virtual
 model it resolves get an empty `HeadersJson`, whatever headers the original
 request carried.
 
+The model is held to the access of the request the plugin serves, as a model
+node picking a name at run time is. In a personal virtual model, a plugin
+reaches only the models the member may use: their rights, the models published
+on the API, and, when the platform exposes only virtual models, no LLM model.
+A model withheld from it answers `NotFound`, as one that does not exist, and
+`ListModels` leaves it out. In an organization virtual model or a middleware,
+whose author configured the node, the plugin reaches every model of the
+organization, those taken off the API included.
+
 ```go
 resp, err := host.ChatCompletion(ctx, &proto.HostChatCompletionRequest{
     OrgId:        in.GetCtx().GetOrgId(),

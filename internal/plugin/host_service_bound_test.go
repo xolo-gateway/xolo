@@ -6,8 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/pipeline"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 	"google.golang.org/grpc"
@@ -359,4 +362,96 @@ func TestCapabilityInterceptor(t *testing.T) {
 	// A call without one gets none.
 	require.NoError(t, caps.interceptor(t.Context(), "/Describe", &proto.DescribeRequest{}, nil, nil, invoker))
 	require.Empty(t, seen)
+}
+
+// denyAccess lets a request use the models it names, and no other.
+type denyAccess map[string]bool
+
+func (a denyAccess) CanUse(_ context.Context, name string) (bool, error) {
+	return a[name], nil
+}
+
+// The capability of a call carries the model access of the request the call
+// serves, which the bound host then holds the plugin's model calls to.
+func TestCapabilityInterceptorCarriesTheModelAccess(t *testing.T) {
+	caps := newCapabilities()
+	var token string
+	invoker := func(ctx context.Context, _ string, _, _ any, _ *grpc.ClientConn, _ ...grpc.CallOption) error {
+		md, _ := metadata.FromOutgoingContext(ctx)
+		token = md.Get(pluginsdk.CapabilityMetadataKey)[0]
+		return nil
+	}
+	access := denyAccess{"small": true}
+	ctx := pipeline.WithPluginModelAccess(t.Context(), access)
+	in := &proto.PreRequestInput{Ctx: &proto.RequestContext{OrgId: "org-a", UserId: "user-1"}}
+	require.NoError(t, caps.interceptor(ctx, "/PreRequest", in, nil, nil, invoker))
+	grant, ok := caps.lookup(token)
+	require.True(t, ok)
+	require.Equal(t, pipeline.ModelAccess(access), grant.Models)
+
+	require.NoError(t, caps.interceptor(t.Context(), "/PreRequest", in, nil, nil, invoker))
+	grant, _ = caps.lookup(token)
+	require.Nil(t, grant.Models, "a call holding its plugin to no access")
+}
+
+func TestBoundHostServiceHoldsTheModelCallsToTheCallsAccess(t *testing.T) {
+	f := newBoundFixture(t)
+	access := denyAccess{"small": true}
+	token, release := f.caps.issue(ScopeGrant{OrgID: "org-a", UserID: "user-1", Models: access})
+	t.Cleanup(release)
+	ctx := withCapability(t.Context(), token)
+
+	_, err := f.bound.ChatCompletion(ctx, &proto.HostChatCompletionRequest{
+		OrgId: "org-a", Model: "small", Messages: []*proto.ChatMessage{{Role: "user", Content: "hi"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, f.completer.requests, 1)
+	require.Equal(t, pipeline.ModelAccess(access), f.completer.requests[0].Access)
+}
+
+// refusingCompleter answers as the model executor does for a model the
+// request may not use.
+type refusingCompleter struct{}
+
+func (refusingCompleter) Complete(_ context.Context, req ModelCompletionRequest) (*ModelCompletionResult, error) {
+	return nil, errors.Wrapf(&pipeline.ModelAccessError{Name: req.ProxyName}, "resolve model %q", req.ProxyName)
+}
+
+// A model withheld from the plugin answers as one that does not exist.
+func TestChatCompletionAnswersAWithheldModelAsNotFound(t *testing.T) {
+	host := NewXoloHostService(nil, nil, nil, nil, "")
+	host.SetModelCompleter(refusingCompleter{})
+	_, err := host.chatCompletion(t.Context(), &proto.HostChatCompletionRequest{
+		OrgId: "org-a", Model: "big", Messages: []*proto.ChatMessage{{Role: "user", Content: "hi"}},
+	}, denyAccess{})
+	require.Equal(t, codes.NotFound, status.Code(err))
+}
+
+type listingProviderStore struct {
+	port.ProviderStore
+	models []model.LLMModel
+}
+
+func (s listingProviderStore) ListEnabledLLMModels(context.Context, model.OrgID) ([]model.LLMModel, error) {
+	return s.models, nil
+}
+
+// A plugin is offered only the models it may call.
+func TestBoundHostServiceListsTheModelsTheCallMayReach(t *testing.T) {
+	f := newBoundFixture(t)
+	f.host.providerStore = listingProviderStore{models: []model.LLMModel{
+		model.NewLLMModel("prov", "org-a", "small", "small-1", "", 0, 0),
+		model.NewLLMModel("prov", "org-a", "big", "big-1", "", 0, 0),
+	}}
+	token, release := f.caps.issue(ScopeGrant{OrgID: "org-a", UserID: "user-1", Models: denyAccess{"small": true}})
+	t.Cleanup(release)
+
+	resp, err := f.bound.ListModels(withCapability(t.Context(), token), &proto.ListModelsForOrgRequest{OrgId: "org-a"})
+	require.NoError(t, err)
+	require.Len(t, resp.Models, 1)
+	require.Equal(t, "small", resp.Models[0].ProxyName)
+
+	resp, err = f.bound.ListModels(f.ctx, &proto.ListModelsForOrgRequest{OrgId: "org-a"})
+	require.NoError(t, err)
+	require.Len(t, resp.Models, 2, "a call holding its plugin to no access lists every model")
 }

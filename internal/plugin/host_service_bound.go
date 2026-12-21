@@ -109,19 +109,23 @@ func (s *pluginBoundHostService) DeleteSecret(ctx context.Context, req *proto.De
 	return s.XoloHostService.DeleteSecret(ctx, req)
 }
 
-// ListModels lists the models of the call's organization only.
+// ListModels lists the models of the call's organization only, those the
+// call's access lets the plugin call.
 func (s *pluginBoundHostService) ListModels(ctx context.Context, req *proto.ListModelsForOrgRequest) (*proto.ListModelsForOrgResponse, error) {
-	if _, err := s.authorize(ctx, "ListModels", s.pluginName, func(g ScopeGrant) bool {
+	grant, err := s.authorize(ctx, "ListModels", s.pluginName, func(g ScopeGrant) bool {
 		return g.allowsOrg(req.GetOrgId())
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, err
 	}
-	return s.XoloHostService.ListModels(ctx, req)
+	return s.XoloHostService.listModels(ctx, req, grant.Models)
 }
 
 // ChatCompletion calls a model of the call's organization, for the call's
 // user: a request naming no user is attributed to the call's, so that a
-// plugin cannot drop the attribution of what it spends.
+// plugin cannot drop the attribution of what it spends. The model is held to
+// the call's access: a plugin serving a personal virtual model reaches only
+// what the request may use itself.
 func (s *pluginBoundHostService) ChatCompletion(ctx context.Context, req *proto.HostChatCompletionRequest) (*proto.HostChatCompletionResponse, error) {
 	grant, err := s.authorize(ctx, "ChatCompletion", s.pluginName, func(g ScopeGrant) bool {
 		return g.allowsOrg(req.GetOrgId()) && g.allowsUser(req.GetUserId())
@@ -133,7 +137,7 @@ func (s *pluginBoundHostService) ChatCompletion(ctx context.Context, req *proto.
 	if bound.UserId == "" {
 		bound.UserId = grant.UserID
 	}
-	return s.XoloHostService.ChatCompletion(ctx, bound)
+	return s.XoloHostService.chatCompletion(ctx, bound, grant.Models)
 }
 
 // EmitEvent attributes the event to the calling plugin and to the call it

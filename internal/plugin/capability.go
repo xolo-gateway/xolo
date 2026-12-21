@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xolo-gateway/xolo/internal/pipeline"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 	"google.golang.org/grpc"
@@ -37,6 +38,11 @@ type ScopeGrant struct {
 	// ConfigScopes are the scope IDs whose plugin UI config the plugin may
 	// read and write. Empty outside a plugin UI request.
 	ConfigScopes []string
+	// Models is the access of the request the call serves, which the models
+	// the plugin lists and calls are held to: those of a node of a personal
+	// virtual model (see pipeline.PluginModelAccess). Nil holds them to none,
+	// for a node of a graph that delegates access and for a plugin UI.
+	Models pipeline.ModelAccess
 }
 
 // requestGrant is the grant of a pipeline call: the organization and the
@@ -177,7 +183,9 @@ func (c *capabilities) interceptor(ctx context.Context, method string, req, repl
 	if !ok || holder.GetCtx() == nil {
 		return invoker(ctx, method, req, reply, cc, opts...)
 	}
-	token, release := c.issue(requestGrant(holder.GetCtx()))
+	grant := requestGrant(holder.GetCtx())
+	grant.Models = pipeline.PluginModelAccess(ctx)
+	token, release := c.issue(grant)
 	defer release()
 	return invoker(withOutgoingCapability(ctx, token), method, req, reply, cc, opts...)
 }
