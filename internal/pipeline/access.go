@@ -117,7 +117,18 @@ func (ec ExecutionContext) pluginModelAccess(ctx context.Context) ModelAccess {
 	if ec.Access == nil || ec.Delegated != nil {
 		return nil
 	}
-	return boundModelAccess{access: ec.Access, values: context.WithoutCancel(ctx)}
+	return BindModelAccess(ctx, ec.Access)
+}
+
+// BindModelAccess binds access to the request ctx is the context of: the
+// returned access checks a name with that request's values whatever context
+// it is called with, and WithRequestValues resolves it with them. Nil for a
+// nil access.
+func BindModelAccess(ctx context.Context, access ModelAccess) ModelAccess {
+	if access == nil {
+		return nil
+	}
+	return boundModelAccess{access: access, values: context.WithoutCancel(ctx)}
 }
 
 // boundModelAccess checks a model name against the access of a request, from
@@ -145,6 +156,18 @@ func (c valuesFrom) Value(key any) any {
 		return v
 	}
 	return c.Context.Value(key)
+}
+
+// WithRequestValues returns ctx with the values of the request access was
+// bound to by the pipeline, for a call of a plugin to the host: the model it
+// names must then be resolved as the access check read it, in the request's
+// tenant. ctx is returned as is for an access bound to no request.
+func WithRequestValues(ctx context.Context, access ModelAccess) context.Context {
+	bound, ok := access.(boundModelAccess)
+	if !ok {
+		return ctx
+	}
+	return valuesFrom{Context: ctx, values: bound.values}
 }
 
 type pluginModelAccessKey struct{}

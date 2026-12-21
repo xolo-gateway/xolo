@@ -1,9 +1,13 @@
 package proxy
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/pipeline"
 	"github.com/xolo-gateway/xolo/internal/pipeline/pipelinetest"
 	"github.com/xolo-gateway/xolo/internal/plugin"
@@ -59,4 +63,57 @@ func protoModelNames(ec pipeline.ExecutionContext) []string {
 		names = append(names, m.ProxyName)
 	}
 	return names
+}
+
+// tenantOrgStore holds a second organization, "beta", found by its slug only
+// within a tenant, as the gorm store filters on tenant_id.
+type tenantOrgStore struct {
+	teamsOrgStore
+	beta model.Organization
+}
+
+func (s tenantOrgStore) GetOrgBySlug(ctx context.Context, tenantID model.TenantID, slug string) (model.Organization, error) {
+	if slug == s.beta.Slug() && tenantID != "" {
+		return s.beta, nil
+	}
+	return s.teamsOrgStore.GetOrgBySlug(ctx, tenantID, slug)
+}
+
+// GetUserMemberships: the world's user is a member of its organization only.
+func (s tenantOrgStore) GetUserMemberships(context.Context, model.UserID) ([]model.Membership, error) {
+	return []model.Membership{model.NewMembership(s.w.user.ID(), s.w.org.ID())}, nil
+}
+
+// The plugin's call to the host comes on a context without the request's
+// tenant. A name of another organization the access check let through, as
+// that organization holds no such model, must resolve there too, never as
+// the request's own model of the same local name, withheld from the request.
+func TestCompleteResolvesANameAsTheAccessCheckReadIt(t *testing.T) {
+	w := newTeamsWorld(t)
+	w.unpublish("mistral")
+	calls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		calls++
+		rw.Header().Set("Content-Type", "application/json")
+		_, _ = rw.Write([]byte(`{"id":"c","object":"chat.completion","model":"m","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	}))
+	t.Cleanup(upstream.Close)
+	provider := model.NewProvider(w.org.ID(), "openai", "openai", upstream.URL, w.provider.APIKey(), "USD")
+	provider.SetID(w.provider.ID())
+	w.provider = provider
+
+	orgs := tenantOrgStore{teamsOrgStore: teamsOrgStore{w: w}, beta: model.NewOrganization(testTenantID, "beta", "Beta", "")}
+	router := NewOrgModelRouter(teamsProviderStore{w: w}, orgs, teamsTestSecretKey)
+	adapter := NewPipelineHookAdapter(pipelinetest.NewPluginProvider(), w.vms, teamsPVMStore{w: w}, teamsProviderStore{w: w}, orgs, nil, router)
+	access := pipeline.BindModelAccess(w.orgWide(), newRequestModelAccess(w.org, "", "", orgs, teamsProviderStore{w: w}, w.vms))
+
+	_, err := adapter.Complete(context.Background(), plugin.ModelCompletionRequest{
+		OrgID:     w.org.ID(),
+		UserID:    w.user.ID(),
+		ProxyName: "beta/mistral",
+		Access:    access,
+		Messages:  []plugin.ChatMessage{{Role: "user", Content: "Classify this."}},
+	})
+	require.Error(t, err)
+	require.Zero(t, calls, "the request's own mistral, off the API, was reached")
 }

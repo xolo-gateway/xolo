@@ -254,9 +254,13 @@ func (s *XoloHostService) listModels(ctx context.Context, req *proto.ListModelsF
 	}
 	allowed := make([]*proto.ModelInfo, 0, len(resp.Models))
 	for _, m := range resp.Models {
+		// A model whose access could not be checked is left out, and the
+		// others still listed: the plugin is never offered a model it may
+		// not call, and one failed lookup does not hide them all.
 		ok, err := access.CanUse(ctx, m.ProxyName)
 		if err != nil {
-			return nil, status.Errorf(codes.Internal, "list models: %v", err)
+			slog.WarnContext(ctx, "host service: could not check a model a plugin may call", slog.String("model", m.ProxyName), slog.Any("error", err))
+			continue
 		}
 		if ok {
 			allowed = append(allowed, m)

@@ -25,11 +25,27 @@ func (a *PipelineHookAdapter) Complete(ctx context.Context, req plugin.ModelComp
 		return nil, errors.New("model executor not configured")
 	}
 
+	// A model held to the access of a request is resolved with that request's
+	// values, its tenant included, and the slug of its organization: the
+	// access check reads a qualified name that way, and the resolution must
+	// read it the same way, or a name it let through as another
+	// organization's would resolve in the request's own.
+	var orgSlug string
+	if req.Access != nil {
+		ctx = pipeline.WithRequestValues(ctx, req.Access)
+		org, err := a.orgStore.GetOrgByID(ctx, req.OrgID)
+		if err != nil {
+			return nil, errors.Wrapf(err, "resolve model %q", req.ProxyName)
+		}
+		orgSlug = org.Slug()
+	}
+
 	// No HTTP request reaches the gateway here: the plugins of a virtual
 	// model resolved below get no request header (HeadersJSON stays empty).
 	ec := pipeline.ExecutionContext{
 		SecretScopeID:   string(req.OrgID),
 		OrgID:           string(req.OrgID),
+		OrgSlug:         orgSlug,
 		UserID:          string(req.UserID),
 		Access:          req.Access,
 		VisitedVMs:      map[model.VirtualModelID]struct{}{},
