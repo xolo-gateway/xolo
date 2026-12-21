@@ -13,6 +13,7 @@ import (
 
 // ── Models Page ───────────────────────────────────────────────────────────────
 templ ModelsPage(vmodel ModelsPageVModel) {
+	{{ hidden := virtualModelsOnly(ctx) }}
 	@common.AppLayout(vmodel.AppLayoutVModel, common.WithTitle(i18n.T(ctx, "org.models.page_title", vmodel.Provider.Name()))) {
 		@common.PageHeader(common.PageHeaderProps{
 			Title:    i18n.T(ctx, "org.models.title"),
@@ -80,7 +81,7 @@ templ ModelsPage(vmodel ModelsPageVModel) {
 				@common.InfoBanner(common.TonePositive, i18n.T(ctx, "org.models.success"))
 			</div>
 		}
-		if virtualModelsOnly(ctx) {
+		if hidden {
 			<div class="mb-3.5">
 				@common.InfoBanner(common.ToneNeutral, i18n.T(ctx, "org.models.virtual_models_only"))
 			</div>
@@ -183,7 +184,7 @@ templ ModelsPage(vmodel ModelsPageVModel) {
 											} else {
 												@common.Badge(common.ToneNeutral, i18n.T(ctx, "org.models.badge_disabled"))
 											}
-											if !m.Published() || virtualModelsOnly(ctx) {
+											if !m.Published() || hidden {
 												<span title={ i18n.T(ctx, "org.models.badge_unpublished_hint") }>
 													@common.Badge(common.ToneNeutral, i18n.T(ctx, "org.models.badge_unpublished"))
 												</span>

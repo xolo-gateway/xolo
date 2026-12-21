@@ -1595,7 +1595,7 @@
   "admin.plugins.title": "Plugins",
   "admin.settings.title": "Ajustes",
   "admin.settings.heading": "Ajustes",
-  "admin.settings.subtitle": "Opciones que se aplican a todas las organizaciones de esta plataforma.",
+  "admin.settings.subtitle": "Opciones que se aplican a todas las organizaciones.",
   "admin.settings.models": "Modelos",
   "admin.settings.virtual_models_only": "Exponer solo los modelos virtuales en la API",
   "admin.settings.virtual_models_only_help": "La API solo lista y sirve los modelos virtuales. Los modelos de los proveedores ya no se listan ni se pueden llamar por su nombre, sea cual sea su propia publicación, pero los modelos virtuales y los middlewares los siguen usando.",

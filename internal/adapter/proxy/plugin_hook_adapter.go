@@ -426,11 +426,22 @@ func (a *PipelineHookAdapter) applyMiddlewares(ctx context.Context, req *genaiPr
 		if llmModel.Kind() != model.ModelKindCompletion {
 			return false, nil
 		}
-		// A settings read that fails is left to the router, which reads
-		// them too and answers the error.
 		settings, err := httpCtx.TenantSettings(ctx)
-		if err != nil || !settings.LLMModelPublished(llmModel) {
-			return false, nil //nolint:nilerr
+		if err != nil {
+			slog.ErrorContext(ctx, "pipeline: could not read the tenant settings", slog.Any("error", err))
+			return true, &genaiProxy.HookResult{
+				Response: &genaiProxy.ProxyResponse{
+					StatusCode: http.StatusInternalServerError,
+					Body: map[string]any{"error": map[string]any{
+						"type":    "server_error",
+						"message": "Could not resolve the middlewares of the request.",
+						"code":    "pipeline_error",
+					}},
+				},
+			}
+		}
+		if !settings.LLMModelPublished(llmModel) {
+			return false, nil
 		}
 		ref = model.ModelRef{Kind: model.ModelRefKindLLM, ID: string(llmModel.ID())}
 	} else {

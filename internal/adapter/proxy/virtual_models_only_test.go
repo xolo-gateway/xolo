@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -87,4 +88,25 @@ func TestVirtualModelsOnlyMiddlewareLeavesLLMModelsToTheRouter(t *testing.T) {
 	require.Nil(t, result, "left to the router")
 	_, _, err = router.ResolveModel(ctx, req)
 	requireNotFound(t, err, "acme/mistral")
+}
+
+// A settings read that fails stops a request a middleware would handle,
+// instead of letting it go on without its middlewares.
+func TestVirtualModelsOnlyMiddlewareRefusesOnASettingsError(t *testing.T) {
+	w := newTeamsWorld(t)
+	mw := model.NewMiddleware(w.org.ID(), "audit", "")
+	mw.SetEnabled(true)
+	mw.SetAppliesToAll(true)
+	mw.SetGraph(pipelinetest.NewGraph().Generator("in").ModelPassthrough("m").Sink("out").
+		Edge("in", "request", "m", "request").Edge("m", "response", "out", "response").Build())
+	router := NewOrgModelRouter(teamsProviderStore{w: w}, teamsOrgStore{w: w}, teamsTestSecretKey)
+	adapter := NewPipelineHookAdapter(pipelinetest.NewPluginProvider(), w.vms, teamsPVMStore{w: w}, teamsProviderStore{w: w},
+		teamsOrgStore{w: w}, teamsMiddlewareStore{mws: []model.Middleware{mw}}, router)
+	ctx := httpCtx.SetTenantSettingsResolver(w.orgWide(), func(context.Context) (model.TenantSettings, error) {
+		return model.TenantSettings{}, errors.New("database unavailable")
+	})
+
+	result, err := adapter.PreRequest(ctx, w.request("acme/mistral"))
+	require.NoError(t, err)
+	require.Equal(t, "pipeline_error", errorCode(t, result))
 }
