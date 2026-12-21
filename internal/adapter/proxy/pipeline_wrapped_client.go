@@ -112,10 +112,18 @@ type answerState struct {
 // completion, a provider reporting the cancellation of a request it had
 // already answered for one, leaves the answer whole.
 func (a *answerState) observe(chunk llm.StreamChunk) {
+	a.observeRelayed(chunk, relayedEvent{})
+}
+
+// observeRelayed is observe on a stream that may relay the upstream's events,
+// event being the one chunk relays, if any. A relayed answer is whole from
+// the event closing its content, see relayedEvent.closesAnswer, though the
+// chunk completing the stream comes later: both relay paths read it here.
+func (a *answerState) observeRelayed(chunk llm.StreamChunk, event relayedEvent) {
 	if !a.complete && chunk.Error() != nil {
 		a.failed = true
 	}
-	a.complete = a.complete || chunk.IsComplete()
+	a.complete = a.complete || chunk.IsComplete() || (chunk.Error() == nil && event.closesAnswer())
 }
 
 // partial reports whether the answer is not whole.
@@ -376,8 +384,11 @@ func (c *PipelineWrappedClient) streamPassthrough(ctx context.Context, sourceCh 
 
 		for chunk := range sourceCh {
 			call.observe(chunk)
-			answer.observe(chunk)
-			buf.WriteString(chunkText(chunk))
+			// A relayed event is parsed once, for the text it carries and
+			// for what it tells of the answer.
+			event, relayed := relayedEventOf(chunk)
+			answer.observeRelayed(chunk, event)
+			buf.WriteString(chunkText(chunk, event, relayed))
 			if u := chunk.Usage(); u != nil {
 				lastTokens = &pipeline.TokensUsed{
 					Prompt:     u.PromptTokens(),
