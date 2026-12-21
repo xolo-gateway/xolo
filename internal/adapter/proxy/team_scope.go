@@ -11,6 +11,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
+	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	authn "github.com/xolo-gateway/xolo/internal/http/middleware/authn"
 )
@@ -241,57 +242,46 @@ func (h *TeamScopeHook) setScope(req *genaiProxy.ProxyRequest, name model.ModelN
 	req.Model = name.OrgLevel().String()
 }
 
-// personalTeam attributes a personal virtual model: to the bound team, else
-// the team its owner picked, else the single path left.
-//
-// A team picked by the owner that the owner can no longer charge, because it
-// left the team or the team was deleted, refuses the request until the owner
-// picks another one: the team it designated to pay is never swapped for
-// another payer behind its back. A team of another organization is refused
-// too: this organization can not charge it, and charging another one instead
-// would be that swap.
-//
-// Only a model whose owner picked no team falls back on the path left: the
-// organization alone with the organization-wide access or when the owner is
-// in no team, the owner's single team, else model_team_required.
+// personalTeam attributes a personal virtual model by
+// service.ResolvePersonalCharge, the rule the model listing describes too:
+// to the bound team, else the team its owner picked, else the single path
+// left. It reads the model only to know the team its owner picked, and the
+// team only to tell the owner why that team can no longer pay.
 func (h *TeamScopeHook) personalTeam(ctx context.Context, orgID model.OrgID, perms rbac.PermissionSet, bound rbac.TeamRef, name model.ModelName) (rbac.TeamRef, error) {
-	if bound.ID != "" {
-		return bound, nil
-	}
-	if h.personalVMStore != nil {
+	var configured model.TeamID
+	if bound.ID == "" && h.personalVMStore != nil {
 		if u := httpCtx.User(ctx); u != nil {
 			pvm, err := h.personalVMStore.GetPersonalVirtualModelByName(ctx, u.ID(), name.Local)
 			if err != nil && !errors.Is(err, port.ErrNotFound) {
 				// Reading it as "no model" would charge another payer: fail the request.
 				return rbac.TeamRef{}, errors.WithStack(err)
 			}
-			if err == nil && pvm.TeamID() != "" {
-				if team, ok := teamRefOf(perms, string(pvm.TeamID())); ok {
-					return team, nil
-				}
-				team, err := h.teamStore.GetTeamByID(ctx, pvm.TeamID())
-				switch {
-				case err == nil && team.OrgID() != orgID:
-					return rbac.TeamRef{}, &teamScopeAnswer{result: teamRequired(
-						"personal virtual model '" + name.String() + "' charges a team of another organization: pick a team of this organization in its settings")}
-				case err == nil || errors.Is(err, port.ErrNotFound):
-					return rbac.TeamRef{}, &teamScopeAnswer{result: teamRequired(
-						"the team personal virtual model '" + name.String() + "' charges is no longer available to you: pick another team in its settings")}
-				default:
-					return rbac.TeamRef{}, errors.WithStack(err)
-				}
+			if err == nil {
+				configured = pvm.TeamID()
 			}
 		}
 	}
-	if perms.HasOrgWideModelAccess(rbac.ModelKindLLM) {
-		return rbac.TeamRef{}, nil
-	}
-	teams := perms.Teams()
-	switch len(teams) {
-	case 0:
-		return rbac.TeamRef{}, nil
-	case 1:
-		return teams[0], nil
+
+	charge := service.ResolvePersonalCharge(perms, model.TeamID(bound.ID), configured)
+	switch charge.Refusal {
+	case service.PersonalChargeAccepted:
+		return charge.Team, nil
+	case service.PersonalChargeBoundTeamLeft:
+		// Unreachable: PreRequest refuses such a token before. Answered the
+		// same way should that change.
+		return rbac.TeamRef{}, &teamScopeAnswer{result: teamForbidden(name.String(), "the token is bound to a team it can no longer use")}
+	case service.PersonalChargeConfiguredTeamUnavailable:
+		team, err := h.teamStore.GetTeamByID(ctx, configured)
+		switch {
+		case err == nil && team.OrgID() != orgID:
+			return rbac.TeamRef{}, &teamScopeAnswer{result: teamRequired(
+				"personal virtual model '" + name.String() + "' charges a team of another organization: pick a team of this organization in its settings")}
+		case err == nil || errors.Is(err, port.ErrNotFound):
+			return rbac.TeamRef{}, &teamScopeAnswer{result: teamRequired(
+				"the team personal virtual model '" + name.String() + "' charges is no longer available to you: pick another team in its settings")}
+		default:
+			return rbac.TeamRef{}, errors.WithStack(err)
+		}
 	}
 	return rbac.TeamRef{}, &teamScopeAnswer{result: teamRequired(
 		"personal virtual model '" + name.String() + "' has no team in this organization: pick the team it charges in its settings, or use a token bound to a team")}

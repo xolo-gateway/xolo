@@ -27,31 +27,10 @@ func named(ctx context.Context, card *openRouterModel, org model.Organization, n
 	card.Xolo.Source = source
 }
 
-// tokenTeam is the team a token bound to a team charges every request to,
-// whatever team a personal virtual model configures (see
-// TeamScopeHook.personalTeam).
-type tokenTeam struct {
-	// org is the token's organization, nil when the team is no longer one of
-	// the principal's there: the proxy then refuses the token's requests, and
-	// no team is charged.
-	org  model.Organization
-	team rbac.TeamRef
-}
-
-// teamOfPerms returns the team id among those of perms, false when the
-// principal is not in it.
-func teamOfPerms(perms rbac.PermissionSet, id model.TeamID) (rbac.TeamRef, bool) {
-	for _, t := range perms.Teams() {
-		if t.ID == string(id) {
-			return t, true
-		}
-	}
-	return rbac.TeamRef{}, false
-}
-
 // personalCharge is where the requests of a personal virtual model are
-// charged: the organization of the token, the only one the proxy serves a
-// personal virtual model in, with the permissions of the principal there.
+// charged: the organization of the request (service.RequestOrgID), the only
+// one the proxy serves a personal virtual model in, with the permissions of
+// the principal there.
 type personalCharge struct {
 	org   model.Organization
 	perms rbac.PermissionSet
@@ -60,35 +39,28 @@ type personalCharge struct {
 }
 
 // team returns the team pvm's requests are charged to, false when they are
-// charged to the organization alone or refused. It follows
-// TeamScopeHook.personalTeam: the bound team, else the team the model
-// configures, else, when the model configures none, the principal's single
-// team. A bound or configured team the principal is not in is refused by the
-// proxy, and so is a model that configures no team when the principal is in
-// several teams and has no organization-wide access.
+// charged to the organization alone or refused. It applies the rules the
+// proxy applies: service.CanUsePersonalVirtualModels, then
+// service.ResolvePersonalCharge.
 func (c *personalCharge) team(pvm model.PersonalVirtualModel) (rbac.TeamRef, bool) {
-	if c.bound != "" {
-		return teamOfPerms(c.perms, c.bound)
-	}
-	if pvm.TeamID() != "" {
-		return teamOfPerms(c.perms, pvm.TeamID())
-	}
-	if c.perms.HasOrgWideModelAccess(rbac.ModelKindLLM) {
+	if !service.CanUsePersonalVirtualModels(c.perms) {
 		return rbac.TeamRef{}, false
 	}
-	if teams := c.perms.Teams(); len(teams) == 1 {
-		return teams[0], true
+	charge := service.ResolvePersonalCharge(c.perms, c.bound, pvm.TeamID())
+	if charge.Refusal != service.PersonalChargeAccepted || charge.Team.ID == "" {
+		return rbac.TeamRef{}, false
 	}
-	return rbac.TeamRef{}, false
+	return charge.Team, true
 }
 
 // personalSource returns the source of a personal card. It names the team the
 // model's requests are charged to, with its organization, when a team is.
-// charge is nil when the listing has no token organization: the proxy then
+// charge is nil when the request would be attributed to no organization of
+// the listing: the caller has none, or it is not active. The proxy then
 // refuses a personal virtual model, and no team is charged. The team is taken
 // from the permissions of the principal, so it is always one of its teams in
-// the token's organization, and its slug is known even when its display name
-// cannot be read.
+// the organization of the request, and its slug is known even when its
+// display name cannot be read.
 func personalSource(ctx context.Context, pvm model.PersonalVirtualModel, charge *personalCharge, labels *teamLabels) *modelSource {
 	source := &modelSource{Scope: sourceScopePersonal, Model: pvm.Name()}
 	if charge == nil {

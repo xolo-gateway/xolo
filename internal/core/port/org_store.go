@@ -23,6 +23,9 @@ type OrgStore interface {
 	GetMembership(ctx context.Context, id model.MembershipID) (model.Membership, error)
 	GetUserOrgMembership(ctx context.Context, userID model.UserID, orgID model.OrgID) (model.Membership, error)
 	ListOrgMembers(ctx context.Context, orgID model.OrgID, opts ListOrgMembersOptions) ([]model.Membership, int64, error)
+	// GetUserMemberships returns the active memberships of the user in
+	// active organizations, oldest first: a request with no token
+	// organization is attributed to the first one (service.RequestOrgID).
 	GetUserMemberships(ctx context.Context, userID model.UserID) ([]model.Membership, error)
 	IsMember(ctx context.Context, userID model.UserID, orgID model.OrgID) (bool, error)
 	SetMembershipStatus(ctx context.Context, id model.MembershipID, status model.Status) error

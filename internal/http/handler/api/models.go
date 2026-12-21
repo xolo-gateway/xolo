@@ -71,10 +71,10 @@ type modelSource struct {
 	// organization of Team, given with it.
 	Org *sourceRef `json:"org,omitempty"`
 	// Team is the team of a team-scoped name. On a personal card, it is the
-	// team the model's requests are charged to in the token's organization,
-	// as the proxy picks it (see personalCharge.team). It is left out, with
-	// Org, when no team is charged: the organization alone is, or the proxy
-	// refuses the model.
+	// team the model's requests are charged to in the organization of the
+	// request, as the proxy picks it (see personalCharge.team). It is left
+	// out, with Org, when no team is charged: the organization alone is, or
+	// the proxy refuses the model.
 	Team *sourceRef `json:"team,omitempty"`
 	// Model is the local name of the model.
 	Model string `json:"model"`
@@ -269,8 +269,10 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 	}
 	cards := h.modelCards.NewResolver(ctx, orgIDs, defaultOrg, userID)
 	labels := newTeamLabels(h.teamStore)
-	// charge is where personal cards are charged: the token's organization,
-	// set once its permissions are resolved below; nil without one.
+	// charge is where personal cards are charged: the organization a request
+	// of the caller is attributed to, set once its permissions are resolved
+	// below; nil when it is none of the listing.
+	chargeOrg := scope.requestOrg(ctx)
 	var charge *personalCharge
 
 	data := make([]openRouterModel, 0)
@@ -282,10 +284,10 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 			modelsListingError(ctx, w, "could not resolve permissions", err, orgID)
 			return
 		}
-		if perms.IsOwner() || perms.Has(rbac.PermPersonalVMCreate) {
+		if service.CanUsePersonalVirtualModels(perms) {
 			canUsePersonalVM = true
 		}
-		if orgID == scope.tokenOrg {
+		if orgID == chargeOrg {
 			charge = &personalCharge{org: org, perms: perms, bound: bound}
 		}
 		models, err := h.providerStore.ListEnabledLLMModels(ctx, orgID)

@@ -52,10 +52,8 @@ func ListedModelNameStrings(entries []ListedModelName) []string {
 }
 
 func teamRefOf(perms rbac.PermissionSet, teamID string) rbac.TeamRef {
-	for _, t := range perms.Teams() {
-		if t.ID == teamID {
-			return t
-		}
+	if t, ok := teamOfPerms(perms, teamID); ok {
+		return t
 	}
 	return rbac.TeamRef{ID: teamID}
 }

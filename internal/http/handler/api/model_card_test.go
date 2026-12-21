@@ -219,6 +219,8 @@ func (sc cardScenario) serve(t *testing.T) []byte {
 		Provider: "oidc", Subject: "u", OrgID: string(sc.tokenOrg), TeamID: string(sc.boundTeam), TokenID: "tok", TenantID: string(testTenantID),
 	})
 	ctx = httpCtx.SetUser(ctx, user)
+	// As the memberships middleware does, in the order of sc.orgs.
+	ctx = httpCtx.SetMemberships(ctx, memberships)
 	ctx = httpCtx.SetPermissionResolver(ctx, func(_ context.Context, orgID model.OrgID) (rbac.PermissionSet, error) {
 		return perms(orgID), nil
 	})

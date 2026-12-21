@@ -370,10 +370,11 @@ func TestModelSource_Personal(t *testing.T) {
 			tokenOrg: org.ID(),
 		},
 		{
-			// The proxy serves a personal virtual model to a token of an
-			// organization only.
-			name:  "no token organization",
-			perms: member(true, legal),
+			// A session is charged in its first membership's organization,
+			// acme here, like a token of acme.
+			name:    "session",
+			perms:   member(true, legal),
+			charged: []string{"resume-reunions"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -401,6 +402,86 @@ func TestModelSource_Personal(t *testing.T) {
 			requireIDFromSource(t, cards)
 		})
 	}
+}
+
+// A caller with no token organization, a session or an identity provider's
+// bearer token, is charged in its first membership's organization, as the
+// proxy attributes its requests (service.RequestOrgID): the personal card
+// reads the permissions of that organization only.
+func TestModelSource_PersonalForASession(t *testing.T) {
+	acme := model.NewOrganization(testTenantID, "acme", "Acme", "")
+	globex := model.NewOrganization(testTenantID, "globex", "Globex", "")
+	legal := model.NewTeam(acme.ID(), "juridique", "Juridique", "")
+	ops := model.NewTeam(globex.ID(), "ops", "Ops", "")
+	store := &sourceTeamStore{teams: []model.Team{legal, ops}}
+
+	plain := model.NewPersonalVirtualModel(cardUser.ID(), "plain", "")
+	billed := model.NewPersonalVirtualModel(cardUser.ID(), "resume-reunions", "")
+	billed.SetTeamID(legal.ID())
+	pvms := []model.PersonalVirtualModel{plain, billed}
+
+	// In acme, the member is in legal alone, with no organization-wide
+	// access; in globex, in ops alone.
+	perms := func(personalInAcme bool) func(model.OrgID) rbac.PermissionSet {
+		return func(orgID model.OrgID) rbac.PermissionSet {
+			if orgID == acme.ID() {
+				var codes []string
+				if personalInAcme {
+					codes = []string{string(rbac.PermPersonalVMCreate)}
+				}
+				return rbac.NewPermissionSet(codes, []rbac.TeamAccess{{TeamID: string(legal.ID()), Slug: legal.Slug()}})
+			}
+			return rbac.NewPermissionSet([]string{string(rbac.PermPersonalVMCreate)}, []rbac.TeamAccess{{TeamID: string(ops.ID()), Slug: ops.Slug()}})
+		}
+	}
+	source := func(org model.Organization, team model.Team, name string) *cardSource {
+		return &cardSource{
+			Scope: "personal",
+			Org:   &cardLabel{Slug: org.Slug(), Name: org.Name()},
+			Team:  &cardLabel{Slug: team.Slug(), Name: team.Name()},
+			Model: name,
+		}
+	}
+
+	t.Run("charged in the first membership's organization", func(t *testing.T) {
+		cards := cardScenario{
+			orgs:  []model.Organization{acme, globex},
+			pvms:  pvms,
+			teams: store,
+			perms: perms(true),
+		}.call(t)
+
+		require.Equal(t, source(acme, legal, "plain"), cards["~/plain"].Xolo.Source, "the single team of acme")
+		require.Equal(t, source(acme, legal, "resume-reunions"), cards["~/resume-reunions"].Xolo.Source, "the configured team")
+		requireIDFromSource(t, cards)
+	})
+
+	t.Run("other memberships are not read", func(t *testing.T) {
+		cards := cardScenario{
+			orgs:  []model.Organization{globex, acme},
+			pvms:  pvms,
+			teams: store,
+			perms: perms(true),
+		}.call(t)
+
+		// globex comes first: the configured team, of acme, is refused there.
+		require.Equal(t, source(globex, ops, "plain"), cards["~/plain"].Xolo.Source, "the single team of globex")
+		require.Equal(t, &cardSource{Scope: "personal", Model: "resume-reunions"}, cards["~/resume-reunions"].Xolo.Source)
+	})
+
+	t.Run("no attribution where personal models are refused", func(t *testing.T) {
+		// Listed for globex's permission, refused by the proxy in acme.
+		cards := cardScenario{
+			orgs:  []model.Organization{acme, globex},
+			pvms:  pvms,
+			teams: store,
+			perms: perms(false),
+		}.call(t)
+
+		for _, pvm := range pvms {
+			require.Equal(t, &cardSource{Scope: "personal", Model: pvm.Name()}, cards["~/"+pvm.Name()].Xolo.Source, pvm.Name())
+		}
+	})
 }
 
 func TestModelSource_TeamsUnreadable(t *testing.T) {
