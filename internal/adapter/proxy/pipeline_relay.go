@@ -58,7 +58,8 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 		// The pass is told the answer is partial by the rule of the other
 		// paths, see answerState. Here the answer is whole from the event
 		// that closes its content, message_delta, rather than from the last
-		// event of the stream: the state is set where the content closes.
+		// event of the stream: the chunk closing the content is the one
+		// observed.
 		var answer answerState
 		ran := false
 		flush := func() []llm.StreamChunk {
@@ -127,11 +128,14 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 				// The model has answered: its call ends here, before the
 				// backward pass the flush runs, as on the other paths.
 				call.end()
-				// A relayed event closing the content without an error is
-				// message_delta: the answer is whole. A chunk that is not a
-				// relayed event says so itself, as on the other paths.
-				answer.failed = chunk.Error() != nil
-				answer.complete = !answer.failed && (isRaw || chunk.IsComplete())
+				// The chunk tells of the answer as on the other paths, with
+				// one case of this path's own: a relayed event closing the
+				// content without an error is message_delta, and the answer
+				// is whole though that event does not complete the stream.
+				answer.observe(chunk)
+				if isRaw && !answer.failed {
+					answer.complete = true
+				}
 				if !sendAll(flush()) {
 					return
 				}
