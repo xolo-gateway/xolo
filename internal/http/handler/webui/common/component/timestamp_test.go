@@ -3,9 +3,15 @@ package component
 import (
 	"bytes"
 	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // inZone runs the test with the server in the given zone.
@@ -99,5 +105,58 @@ func TestFormatDayKeepsTheDayPicked(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// timeCall matches a call that hands a layout to Time, MonoTime, At or
+// FormatTime, and captures that last argument.
+var timeCall = regexp.MustCompile(`\b(?:Time|MonoTime|At|FormatTime)\((?:[^()]|\([^()]*\))*,\s*([^,()]+)\)`)
+
+// xolo.js only fills the numeric elements 2006, 01, 02, 15, 04 and 05, and
+// FormatTime names the zone when it finds 15: a layout with another element
+// (a month name, a 12-hour clock, a zone) would be half converted in the
+// browser, or labelled wrongly. Every call site must spell such a layout out.
+func TestEveryTimeLayoutIsOneTheBrowserCanFill(t *testing.T) {
+	elements := strings.NewReplacer("2006", "", "01", "", "02", "", "15", "", "04", "", "05", "")
+	root := filepath.Join("..", "..")
+	calls := 0
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := entry.Name()
+		if entry.IsDir() {
+			if name == "templui" || name == "assets" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		source := strings.HasSuffix(name, ".templ") ||
+			strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_templ.go") && !strings.HasSuffix(name, "_test.go")
+		if !source || strings.HasPrefix(name, "timestamp.") {
+			return nil
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, match := range timeCall.FindAllStringSubmatch(string(content), -1) {
+			calls++
+			layout, err := strconv.Unquote(strings.TrimSpace(match[1]))
+			if err != nil {
+				t.Errorf("%s: %s does not spell its layout out as a string literal", path, match[0])
+				continue
+			}
+			if rest := elements.Replace(layout); strings.ContainsAny(rest, "0123456789") || strings.IndexFunc(rest, unicode.IsLetter) >= 0 {
+				t.Errorf("%s: layout %q has an element other than 2006, 01, 02, 15, 04 and 05", path, layout)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls < 10 {
+		t.Errorf("found %d timestamp call sites, the pattern no longer matches them", calls)
 	}
 }

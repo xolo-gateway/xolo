@@ -197,7 +197,7 @@ func incidentCard(view IncidentView) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = common.TimePhrase(i18n.T(ctx, "org.events.incidents.started_at", common.TimeSlot), common.At(view.Incident.StartedAt(), eventTimeLayout)).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = common.TimePhrase(i18n.T(ctx, "org.events.incidents.started_at", common.TimeSlot), common.At(view.Incident.StartedAt(), "2006-01-02 15:04:05")).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -211,7 +211,7 @@ func incidentCard(view IncidentView) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = common.TimePhrase(i18n.T(ctx, "org.events.incidents.resolved_at", common.TimeSlot), common.At(*view.Incident.ResolvedAt(), eventTimeLayout)).Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = common.TimePhrase(i18n.T(ctx, "org.events.incidents.resolved_at", common.TimeSlot), common.At(*view.Incident.ResolvedAt(), "2006-01-02 15:04:05")).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -347,7 +347,7 @@ func incidentCard(view IncidentView) templ.Component {
 								if templ_7745c5c3_Err != nil {
 									return templ_7745c5c3_Err
 								}
-								templ_7745c5c3_Err = common.Time(e.CreatedAt(), eventTimeLayout).Render(ctx, templ_7745c5c3_Buffer)
+								templ_7745c5c3_Err = common.Time(e.CreatedAt(), "2006-01-02 15:04:05").Render(ctx, templ_7745c5c3_Buffer)
 								if templ_7745c5c3_Err != nil {
 									return templ_7745c5c3_Err
 								}

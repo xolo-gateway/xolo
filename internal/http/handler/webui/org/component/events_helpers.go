@@ -104,6 +104,3 @@ func sortedAttrs(attrs map[string]string) []kv {
 	sort.Slice(result, func(i, j int) bool { return result[i].Key < result[j].Key })
 	return result
 }
-
-// eventTimeLayout is the layout of the timestamps of the event tables.
-const eventTimeLayout = "2006-01-02 15:04:05"

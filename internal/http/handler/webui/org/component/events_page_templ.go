@@ -717,7 +717,7 @@ func eventRow(e model.Event, actors map[model.UserID]EventActor) templ.Component
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = common.Time(e.CreatedAt(), eventTimeLayout).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = common.Time(e.CreatedAt(), "2006-01-02 15:04:05").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
