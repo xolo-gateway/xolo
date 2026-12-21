@@ -264,13 +264,14 @@ templ progressBar(pct int, label string, danger bool) {
 // subscriptionGroupTiming describes the window of a constraint group. A fixed
 // window resets at the same instant for every model, so its countdown belongs
 // here; a sliding window frees up per model, so its countdown stays on the rows.
+// A group held by zero budgets gives no countdown: the reset frees none of it.
 func subscriptionGroupTiming(ctx context.Context, g subscriptionConstraintGroup) string {
 	if g.Constraint.Kind == model.ConstraintConcurrency {
 		return i18n.T(ctx, "org.subscription.concurrency")
 	}
 	duration := formatDurationLabel(ctx, g.Constraint.Duration.Duration())
 	if g.Anchored {
-		if g.ResetAt.IsZero() {
+		if g.ResetAt.IsZero() || g.neverFreesUp() {
 			return i18n.T(ctx, "org.subscription.fixed_window_of", duration)
 		}
 		return i18n.T(ctx, "org.subscription.fixed_window_reset", duration, formatUntil(ctx, g.ResetAt))
@@ -331,9 +332,12 @@ func subscriptionGaugeFigures(ctx context.Context, g subscriptionConstraintGroup
 		parts = append(parts, i18n.T(ctx, "org.subscription.tokens_count", formatLargeInt(cu.TokensUsed)))
 	}
 	// Sliding window: usage frees up progressively as the oldest records age out.
-	// The idle per-model row already has its note.
+	// The idle per-model row already has its note. A zero budget frees up
+	// nothing as its usage ages out.
 	if !g.Anchored && !cu.OldestUsage.IsZero() {
-		parts = append(parts, i18n.T(ctx, "org.subscription.frees_in", formatTimeUntilReset(ctx, cu.OldestUsage, cu.Constraint.Duration.Duration())))
+		if !cu.Constraint.ZeroCapped() {
+			parts = append(parts, i18n.T(ctx, "org.subscription.frees_in", formatTimeUntilReset(ctx, cu.OldestUsage, cu.Constraint.Duration.Duration())))
+		}
 	} else if !g.Anchored && !g.IdlePerModel && cu.TokensUsed == 0 && cu.ValueUsed == 0 {
 		parts = append(parts, i18n.T(ctx, "org.subscription.no_usage"))
 	}

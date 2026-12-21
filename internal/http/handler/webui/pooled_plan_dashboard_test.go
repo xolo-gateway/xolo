@@ -226,3 +226,52 @@ func TestKeyDashboardGauges_AKnownFreeingBoundsAnUnknownOne(t *testing.T) {
 		t.Errorf("closed = %v, unknown = %v, want a closed key with an unknown freeing", blind.closed, blind.freeUnknown)
 	}
 }
+
+// A key capped at zero never reopens: the reset of its window must not rank it
+// before a key whose share does free up, however late.
+func TestPickDashboardKey_AZeroBudgetNeverFreesUp(t *testing.T) {
+	now := time.Now()
+	zero, budget := int64(0), int64(10)
+	key := func(c model.PlanConstraint, used int64, reset time.Duration) keyDashboardGauges {
+		var g keyDashboardGauges
+		g.measure([]orgcomponent.SubscriptionConstraintUsage{{
+			Constraint: c, TokensUsed: used, ValueUsed: used, Anchored: true, ResetAt: now.Add(reset),
+		}}, now)
+		return g
+	}
+	usedUp := key(model.PlanConstraint{TokenBudget: &budget}, 10, 4*time.Hour)
+
+	for name, c := range map[string]model.PlanConstraint{
+		"tokens": {TokenBudget: &zero},
+		"value":  {ValueBudget: &zero},
+		"both":   {TokenBudget: &budget, ValueBudget: &zero},
+	} {
+		t.Run(name, func(t *testing.T) {
+			capped := key(c, 0, time.Hour)
+			if !capped.closed || !capped.freeUnknown {
+				t.Errorf("closed = %v, freeUnknown = %v, want a closed key that never frees up", capped.closed, capped.freeUnknown)
+			}
+			if got := pickDashboardKey([]keyDashboardGauges{capped, usedUp}); got != 1 {
+				t.Errorf("shown key = %d, want the one that frees up", got)
+			}
+		})
+	}
+}
+
+// An unused per-model constraint whose own budget is 0 still lets through the
+// models with a budget of their own: its key stays open.
+func TestPickDashboardKey_AZeroBaseBudgetWithModelBudgetsStaysOpen(t *testing.T) {
+	now := time.Now()
+	zero, five := int64(0), int64(5)
+	var g keyDashboardGauges
+	g.measure([]orgcomponent.SubscriptionConstraintUsage{{
+		Constraint: model.PlanConstraint{
+			Kind: model.ConstraintRollingWindow, Scope: model.PlanScopeModel, Duration: model.PlanDuration(5 * time.Hour),
+			TokenBudget: &zero, ModelBudgets: map[string]model.PlanBudget{"m": {TokenBudget: &five}},
+		},
+		ResetAt: now.Add(time.Hour),
+	}}, now)
+	if g.closed {
+		t.Error("closed = true, want an open key: model m still has a budget")
+	}
+}
