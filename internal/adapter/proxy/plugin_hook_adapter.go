@@ -893,14 +893,16 @@ func (a *PipelineHookAdapter) buildEC(ctx context.Context, req *genaiProxy.Proxy
 func (a *PipelineHookAdapter) withProtoLists(ctx context.Context, ec pipeline.ExecutionContext, orgID model.OrgID) pipeline.ExecutionContext {
 	perms, err := httpCtx.ResolvePermissions(ctx, orgID)
 	if err != nil {
-		// The lists are left empty rather than whole: a plugin is never
-		// offered a model the request may not reach.
+		// Only what needs no permission is listed then, the static
+		// references of a delegating graph: a plugin is never offered a
+		// model the request may not reach.
 		slog.WarnContext(ctx, "pipeline: could not resolve permissions for the model lists", slog.Any("error", err))
-		ec.ProtoModels, ec.ProtoVMs = nil, nil
-		return ec
 	}
 	reachable := func(local, id, kind string, published bool) bool {
-		return ec.Access == nil || ec.Delegates(local) || published && perms.CanUseModel(ec.TeamID, id, kind)
+		if ec.Access == nil || ec.Delegates(local) {
+			return true
+		}
+		return err == nil && published && perms.CanUseModel(ec.TeamID, id, kind)
 	}
 	ec.ProtoModels = buildProtoModels(ctx, a.providerStore, orgID, reachable)
 	ec.ProtoVMs = buildProtoVMs(ctx, a.virtualModelStore, orgID, reachable)

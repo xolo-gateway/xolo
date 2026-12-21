@@ -6,8 +6,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/rbac"
+	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/pipeline"
 	"github.com/xolo-gateway/xolo/internal/pipeline/pipelinetest"
 	"github.com/xolo-gateway/xolo/internal/plugin"
@@ -116,4 +119,24 @@ func TestCompleteResolvesANameAsTheAccessCheckReadIt(t *testing.T) {
 	})
 	require.Error(t, err)
 	require.Zero(t, calls, "the request's own mistral, off the API, was reached")
+}
+
+// When the permissions of the request can not be resolved, the plugins are
+// offered only what needs none: the static references of a delegating graph.
+func TestPluginModelListsKeepTheDelegatedModelsWhenPermissionsFail(t *testing.T) {
+	w := newTeamsWorld(t)
+	w.unpublish("mistral")
+	a := w.adapter()
+	access := newRequestModelAccess(w.org, "", "", teamsOrgStore{w: w}, teamsProviderStore{w: w}, w.vms)
+	ctx := httpCtx.SetPermissionResolver(w.orgWide(), func(context.Context, model.OrgID) (rbac.PermissionSet, error) {
+		return rbac.PermissionSet{}, errors.New("store down")
+	})
+
+	personal := a.withProtoLists(ctx, pipeline.ExecutionContext{Access: access}, w.org.ID())
+	require.Empty(t, protoModelNames(personal))
+
+	graph := pipelinetest.NewGraph().Generator("in").ModelWithProxy("m", "mistral").Sink("out").
+		Edge("in", "request", "m", "request").Edge("m", "response", "out", "response").Build()
+	delegating := a.withProtoLists(ctx, pipeline.ExecutionContext{Access: access, OrgSlug: w.org.Slug()}.Delegating(graph), w.org.ID())
+	require.Equal(t, []string{"mistral"}, protoModelNames(delegating))
 }
