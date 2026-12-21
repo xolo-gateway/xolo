@@ -121,6 +121,9 @@ type UsedModelReporter interface {
 type ForwardResult struct {
 	// PluginContext retains the graph owner and node metadata for the backward pass.
 	PluginContext *proto.RequestContext
+	// PluginModels is the access the plugin's calls to the host are held to
+	// during the backward pass, as during this one; nil for none.
+	PluginModels ModelAccess
 	// ModelOutcome, when set by a terminal node, reports after the call which
 	// model actually answered.
 	ModelOutcome UsedModelReporter
@@ -168,7 +171,10 @@ type ForwardResult struct {
 // BackwardInput is what a node's Backward execution is given.
 type BackwardInput struct {
 	PluginContext *proto.RequestContext
-	Node          model.PipelineNode
+	// PluginModels is the access the plugin's calls to the host are held to,
+	// as during the forward pass; nil for none.
+	PluginModels ModelAccess
+	Node         model.PipelineNode
 	// NodeState is the blob Forward returned for the same node in the same
 	// execution.
 	NodeState []byte

@@ -56,10 +56,15 @@ func (e *PluginExecutor) Forward(ctx context.Context, node model.PipelineNode, i
 		HeadersJson:   ec.HeadersJSON,
 	}
 
+	// Every call of the plugin for this node, the tool calls and the
+	// backward pass included, holds its calls to the host to the same access.
+	models := ec.pluginModelAccess(ctx)
+	ctx = WithPluginModelAccess(ctx, models)
+
 	// A node whose plugin inspects tool results registers itself for the
 	// tool loop, in addition to whatever else it does this pass.
 	if hasCapability(desc, proto.PluginDescriptor_TOOL_RESULT_INSPECTOR) && ec.ToolInspectors != nil {
-		ec.ToolInspectors.Register(&pluginToolInspector{client: client, reqCtx: reqCtx})
+		ec.ToolInspectors.Register(&pluginToolInspector{client: client, reqCtx: reqCtx, models: models})
 	}
 
 	// Dispatch based on capability and keep this node's scope for PostResponse.
@@ -70,12 +75,13 @@ func (e *PluginExecutor) Forward(ctx context.Context, node model.PipelineNode, i
 	case hasCapability(desc, proto.PluginDescriptor_RESOLVE_MODEL):
 		result, err = e.forwardResolveModel(ctx, client, reqCtx, node, inputs, ec)
 	case hasCapability(desc, proto.PluginDescriptor_TOOL_PROVIDER):
-		result, err = e.forwardToolProvider(ctx, client, reqCtx, node, inputs, ec)
+		result, err = e.forwardToolProvider(ctx, client, reqCtx, models, inputs, ec)
 	default:
 		result = &ForwardResult{OutputValues: inputs}
 	}
 	if result != nil {
 		result.PluginContext = reqCtx
+		result.PluginModels = models
 	}
 	return result, err
 }
@@ -96,7 +102,7 @@ func (e *PluginExecutor) forwardToolProvider(
 	ctx context.Context,
 	client proto.XoloPluginClient,
 	reqCtx *proto.RequestContext,
-	_ model.PipelineNode,
+	models ModelAccess,
 	inputs map[string]interface{},
 	ec ExecutionContext,
 ) (*ForwardResult, error) {
@@ -108,7 +114,7 @@ func (e *PluginExecutor) forwardToolProvider(
 	tools := make([]llm.Tool, 0, len(out.Tools))
 	byName := make(map[string]llm.Tool, len(out.Tools))
 	for _, td := range out.Tools {
-		tool := newGRPCTool(client, reqCtx, td)
+		tool := newGRPCTool(client, reqCtx, models, td)
 		tools = append(tools, tool)
 		byName[td.Name] = tool
 	}
@@ -183,8 +189,9 @@ func registerConversationValues(dst *ConversationTools, values []*proto.Conversa
 }
 
 // newGRPCTool wraps a single plugin-advertised tool as an llm.Tool whose
-// Execute calls back into the plugin via gRPC CallTool.
-func newGRPCTool(client proto.XoloPluginClient, reqCtx *proto.RequestContext, td *proto.ToolDescriptor) llm.Tool {
+// Execute calls back into the plugin via gRPC CallTool, its calls to the host
+// held to models.
+func newGRPCTool(client proto.XoloPluginClient, reqCtx *proto.RequestContext, models ModelAccess, td *proto.ToolDescriptor) llm.Tool {
 	var schema map[string]any
 	if td.InputSchemaJson != "" {
 		_ = json.Unmarshal([]byte(td.InputSchemaJson), &schema)
@@ -194,7 +201,7 @@ func newGRPCTool(client proto.XoloPluginClient, reqCtx *proto.RequestContext, td
 		if err != nil {
 			return nil, errors.Wrap(err, "marshal tool call arguments")
 		}
-		out, err := client.CallTool(ctx, &proto.CallToolInput{
+		out, err := client.CallTool(WithPluginModelAccess(ctx, models), &proto.CallToolInput{
 			Ctx:           reqCtx,
 			Name:          td.Name,
 			ArgumentsJson: string(argsJSON),
@@ -339,7 +346,7 @@ func (e *PluginExecutor) Backward(ctx context.Context, in BackwardInput) (*Backw
 		completion = in.Tokens.Completion
 	}
 
-	out, err := client.PostResponse(ctx, &proto.PostResponseInput{
+	out, err := client.PostResponse(WithPluginModelAccess(ctx, in.PluginModels), &proto.PostResponseInput{
 		Ctx:                   in.PluginContext,
 		Model:                 in.Model,
 		PromptTokens:          prompt,
@@ -408,10 +415,12 @@ func modelFromInputs(inputs map[string]interface{}) string {
 type pluginToolInspector struct {
 	client proto.XoloPluginClient
 	reqCtx *proto.RequestContext
+	// models is the access the plugin's calls to the host are held to.
+	models ModelAccess
 }
 
 func (p *pluginToolInspector) InspectToolResult(ctx context.Context, toolName, content string) (bool, string, error) {
-	out, err := p.client.InspectToolResult(ctx, &proto.InspectToolResultInput{
+	out, err := p.client.InspectToolResult(WithPluginModelAccess(ctx, p.models), &proto.InspectToolResultInput{
 		Ctx:      p.reqCtx,
 		ToolName: toolName,
 		Content:  content,

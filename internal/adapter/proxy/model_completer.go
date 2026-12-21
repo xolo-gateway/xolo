@@ -17,7 +17,9 @@ import (
 //
 // The call is made on behalf of a plugin, outside of the proxied request's
 // hook chain: it is therefore neither quota-checked nor recorded as usage.
-// Callers should point it at cheap models.
+// Callers should point it at cheap models. The model is held to req.Access,
+// the access of the request the plugin serves, as a model node picking a name
+// at run time is.
 func (a *PipelineHookAdapter) Complete(ctx context.Context, req plugin.ModelCompletionRequest) (*plugin.ModelCompletionResult, error) {
 	if a.modelExecutor == nil {
 		return nil, errors.New("model executor not configured")
@@ -29,6 +31,7 @@ func (a *PipelineHookAdapter) Complete(ctx context.Context, req plugin.ModelComp
 		SecretScopeID:   string(req.OrgID),
 		OrgID:           string(req.OrgID),
 		UserID:          string(req.UserID),
+		Access:          req.Access,
 		VisitedVMs:      map[model.VirtualModelID]struct{}{},
 		PersonalVMStore: a.personalVMStore,
 	}

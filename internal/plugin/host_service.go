@@ -10,6 +10,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/crypto"
+	"github.com/xolo-gateway/xolo/internal/pipeline"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -82,9 +83,12 @@ type ModelCompleter interface {
 
 // ModelCompletionRequest is the host-side form of HostChatCompletionRequest.
 type ModelCompletionRequest struct {
-	OrgID        model.OrgID
-	UserID       model.UserID
-	ProxyName    string
+	OrgID     model.OrgID
+	UserID    model.UserID
+	ProxyName string
+	// Access is the access of the request the plugin serves, which the model
+	// and those it resolves to are held to; nil holds them to none.
+	Access       pipeline.ModelAccess
 	Messages     []ChatMessage
 	Temperature  *float64
 	MaxTokens    *int
@@ -113,8 +117,16 @@ func (s *XoloHostService) SetModelCompleter(c ModelCompleter) {
 	s.completer = c
 }
 
-// ChatCompletion calls a model of the org for a plugin.
+// ChatCompletion calls a model of the org for a plugin, with no access check:
+// the host serves each plugin through pluginBoundHostService, which holds it to
+// the access of the call it serves.
 func (s *XoloHostService) ChatCompletion(ctx context.Context, req *proto.HostChatCompletionRequest) (*proto.HostChatCompletionResponse, error) {
+	return s.chatCompletion(ctx, req, nil)
+}
+
+// chatCompletion calls a model of the org for a plugin, the model and those it
+// resolves to held to access when it is not nil.
+func (s *XoloHostService) chatCompletion(ctx context.Context, req *proto.HostChatCompletionRequest, access pipeline.ModelAccess) (*proto.HostChatCompletionResponse, error) {
 	s.mu.RLock()
 	completer := s.completer
 	s.mu.RUnlock()
@@ -132,6 +144,7 @@ func (s *XoloHostService) ChatCompletion(ctx context.Context, req *proto.HostCha
 		OrgID:        model.OrgID(req.OrgId),
 		UserID:       model.UserID(req.UserId),
 		ProxyName:    req.Model,
+		Access:       access,
 		JSONResponse: req.JsonResponse,
 	}
 	for _, m := range req.Messages {
@@ -153,6 +166,13 @@ func (s *XoloHostService) ChatCompletion(ctx context.Context, req *proto.HostCha
 		// retry would fail the same way.
 		if errors.Is(err, model.ErrNotAConversationModel) {
 			return nil, status.Errorf(codes.InvalidArgument, "chat completion: %v", err)
+		}
+		// A model the request may not use: the same answer as for one that
+		// does not exist, so that a plugin learns nothing of the models
+		// withheld from it.
+		var denied *pipeline.ModelAccessError
+		if errors.As(err, &denied) {
+			return nil, status.Errorf(codes.NotFound, "chat completion: model %q not available", req.Model)
 		}
 		return nil, status.Errorf(codes.Internal, "chat completion: %v", err)
 	}
@@ -219,7 +239,33 @@ func (s *XoloHostService) ReadConfig(ctx context.Context, orgID, pluginName stri
 	return cfg, nil
 }
 
+// ListModels lists the completion models and virtual models of the org, with
+// no access check: see ChatCompletion.
 func (s *XoloHostService) ListModels(ctx context.Context, req *proto.ListModelsForOrgRequest) (*proto.ListModelsForOrgResponse, error) {
+	return s.listModels(ctx, req, nil)
+}
+
+// listModels lists the completion models and virtual models of the org, those
+// access lets through when it is not nil: the models a plugin may call.
+func (s *XoloHostService) listModels(ctx context.Context, req *proto.ListModelsForOrgRequest, access pipeline.ModelAccess) (*proto.ListModelsForOrgResponse, error) {
+	resp, err := s.listOrgModels(ctx, req)
+	if err != nil || access == nil {
+		return resp, err
+	}
+	allowed := make([]*proto.ModelInfo, 0, len(resp.Models))
+	for _, m := range resp.Models {
+		ok, err := access.CanUse(ctx, m.ProxyName)
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "list models: %v", err)
+		}
+		if ok {
+			allowed = append(allowed, m)
+		}
+	}
+	return &proto.ListModelsForOrgResponse{Models: allowed}, nil
+}
+
+func (s *XoloHostService) listOrgModels(ctx context.Context, req *proto.ListModelsForOrgRequest) (*proto.ListModelsForOrgResponse, error) {
 	if s.providerStore == nil {
 		return &proto.ListModelsForOrgResponse{}, nil
 	}

@@ -23,7 +23,9 @@ import (
 type HostClient interface {
 	GetConfig(ctx context.Context, orgID, pluginName string) (string, error)
 	SaveConfig(ctx context.Context, orgID, pluginName, configJSON string) error
-	// ListModels returns all enabled LLM models available for the given org.
+	// ListModels returns the enabled completion models and the virtual models
+	// of the given org that the call being served may reach: in a personal
+	// virtual model, only those its request may use.
 	ListModels(ctx context.Context, orgID string) ([]*proto.ModelInfo, error)
 	// GetSecret returns the value stored for (scopeID, pluginName, nodeID, key),
 	// and whether it was found.
@@ -38,7 +40,9 @@ type HostClient interface {
 	// served: an event is platform-wide only outside any organization.
 	EmitEvent(ctx context.Context, event Event) error
 	// ChatCompletion calls a model of the org through the gateway (real or
-	// virtual, resolved like any request) and returns the answer.
+	// virtual, resolved like any request) and returns the answer. The model
+	// is held to the access of the call being served, as ListModels: one it
+	// may not reach answers codes.NotFound.
 	ChatCompletion(ctx context.Context, req *proto.HostChatCompletionRequest) (*proto.HostChatCompletionResponse, error)
 }
 

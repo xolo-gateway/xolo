@@ -105,3 +105,64 @@ func (ec ExecutionContext) parseModelName(name string) (model.ModelName, bool) {
 		return org == ec.OrgSlug && ec.TeamSlug != "" && segment == ec.TeamSlug
 	})
 }
+
+// pluginModelAccess returns the access the calls of a plugin to the host are
+// held to while it serves a node of this execution: those of the request, read
+// from ctx, the request's context. Nil when they are not checked: when the
+// execution checks nothing, and in a graph that delegates access, an
+// organization virtual model or a middleware, whose author configured the
+// plugin node and the models it calls. In a personal virtual model, a plugin
+// reaches only what the request may use itself, as a model node does.
+func (ec ExecutionContext) pluginModelAccess(ctx context.Context) ModelAccess {
+	if ec.Access == nil || ec.Delegated != nil {
+		return nil
+	}
+	return boundModelAccess{access: ec.Access, values: context.WithoutCancel(ctx)}
+}
+
+// boundModelAccess checks a model name against the access of a request, from
+// a call of a plugin to the host: that call's context carries none of the
+// request's values (its tenant, its permissions, the tenant settings), which
+// are read from the request's context instead.
+type boundModelAccess struct {
+	access ModelAccess
+	values context.Context
+}
+
+func (b boundModelAccess) CanUse(ctx context.Context, name string) (bool, error) {
+	return b.access.CanUse(valuesFrom{Context: ctx, values: b.values}, name)
+}
+
+// valuesFrom is ctx, its deadline and cancellation included, whose values are
+// looked up in values first.
+type valuesFrom struct {
+	context.Context
+	values context.Context
+}
+
+func (c valuesFrom) Value(key any) any {
+	if v := c.values.Value(key); v != nil {
+		return v
+	}
+	return c.Context.Value(key)
+}
+
+type pluginModelAccessKey struct{}
+
+// WithPluginModelAccess sets the access the calls of a plugin to the host are
+// held to, for the call to the plugin ctx is used for. A nil access sets none.
+func WithPluginModelAccess(ctx context.Context, access ModelAccess) context.Context {
+	if access == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, pluginModelAccessKey{}, access)
+}
+
+// PluginModelAccess returns the access the calls of a plugin to the host are
+// held to, for the call of the host to the plugin ctx is the context of: the
+// host issues the plugin a capability for that call, which carries it. Nil
+// when the call holds them to none.
+func PluginModelAccess(ctx context.Context) ModelAccess {
+	access, _ := ctx.Value(pluginModelAccessKey{}).(ModelAccess)
+	return access
+}
