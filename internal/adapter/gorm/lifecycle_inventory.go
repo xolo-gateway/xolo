@@ -41,6 +41,7 @@ type lifecycleTable struct {
 var lifecycleTables = []lifecycleTable{
 	{table: "tenants", tenant: "r.id", family: model.FamilyTenant},
 	{table: "domains", tenant: "r.tenant_id", family: model.FamilyTenantDomain, key: []string{"hostname"}},
+	{table: "tenant_settings", tenant: "r.tenant_id", key: []string{"tenant_id"}},
 	{table: "organizations", tenant: "r.tenant_id", org: "r.id", family: model.FamilyOrganization},
 	// An application authenticates through a shadow user of its organization.
 	{table: "users", tenant: "r.tenant_id", org: "CASE WHEN r.provider = 'application' THEN (SELECT org_id FROM applications WHERE id = r.subject) END", member: "r.id", family: model.FamilyMember},
@@ -195,7 +196,7 @@ var purgeOrder = []string{
 	"middlewares", "virtual_models", "role_permissions", "llm_models", "providers",
 	"invite_tokens", "auth_tokens", "application_roles", "membership_roles",
 	"memberships", "personal_virtual_models", "user_preferences", "user_roles",
-	"users", "applications", "roles", "organizations", "domains", "tenants",
+	"users", "applications", "roles", "organizations", "tenant_settings", "domains", "tenants",
 }
 
 // lifecycleTableOf returns the inventory entry of table. The names are

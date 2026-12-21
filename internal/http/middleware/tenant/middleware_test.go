@@ -226,3 +226,70 @@ func TestNewResolverRequiresAbsoluteBaseURL(t *testing.T) {
 		}
 	}
 }
+
+type fixedTenantSettings map[model.TenantID]model.TenantSettings
+
+func (s fixedTenantSettings) GetTenantSettings(_ context.Context, id model.TenantID) (model.TenantSettings, error) {
+	return s[id], nil
+}
+
+func (s fixedTenantSettings) SaveTenantSettings(context.Context, model.TenantID, model.TenantSettings) error {
+	return nil
+}
+
+// SettingsMiddleware reads the settings of the resolved tenant, on demand.
+func TestSettingsMiddleware_ReadsTheRequestTenant(t *testing.T) {
+	acme := model.NewTenant("acme", "Acme", "")
+	other := model.NewTenant("other", "Other", "")
+	store := fixedTenantSettings{acme.ID(): {VirtualModelsOnly: true}}
+
+	var got []bool
+	handler := tenant.SettingsMiddleware(store)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		settings, err := httpCtx.TenantSettings(r.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, settings.VirtualModelsOnly)
+	}))
+	for _, tenant := range []model.Tenant{acme, other} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		handler.ServeHTTP(httptest.NewRecorder(), req.WithContext(httpCtx.SetTenant(req.Context(), tenant)))
+	}
+	if len(got) != 2 || !got[0] || got[1] {
+		t.Fatalf("got %v, want [true false]", got)
+	}
+}
+
+type countingTenantSettings struct{ reads int }
+
+func (s *countingTenantSettings) GetTenantSettings(context.Context, model.TenantID) (model.TenantSettings, error) {
+	s.reads++
+	return model.TenantSettings{VirtualModelsOnly: true}, nil
+}
+
+func (s *countingTenantSettings) SaveTenantSettings(context.Context, model.TenantID, model.TenantSettings) error {
+	return nil
+}
+
+// The settings are read once per request, on first use, and never by a
+// request that does not use them.
+func TestSettingsMiddleware_ReadsOncePerRequest(t *testing.T) {
+	store := &countingTenantSettings{}
+	reads := 0
+	handler := tenant.SettingsMiddleware(store)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for range reads {
+			if _, err := httpCtx.TenantSettings(r.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}))
+	acme := model.NewTenant("acme", "Acme", "")
+	for _, n := range []int{0, 3, 2} {
+		reads = n
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		handler.ServeHTTP(httptest.NewRecorder(), req.WithContext(httpCtx.SetTenant(req.Context(), acme)))
+	}
+	if store.reads != 2 {
+		t.Fatalf("store reads = %d, want one per request that used them", store.reads)
+	}
+}

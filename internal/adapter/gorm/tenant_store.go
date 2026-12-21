@@ -153,6 +153,10 @@ func (s *Store) DeleteTenant(ctx context.Context, id model.TenantID) error {
 			return errors.WithStack(err)
 		}
 
+		if err := db.Delete(&TenantSettings{}, "tenant_id = ?", string(id)).Error; err != nil {
+			return errors.WithStack(err)
+		}
+
 		// Subscriptions have no projection: their authority is checked here,
 		// the other families of the cascade when they are published.
 		var subscriptions int64

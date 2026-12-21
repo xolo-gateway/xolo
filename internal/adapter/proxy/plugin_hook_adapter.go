@@ -423,7 +423,24 @@ func (a *PipelineHookAdapter) applyMiddlewares(ctx context.Context, req *genaiPr
 	} else if llmModel, llmErr := a.providerStore.GetLLMModelByProxyName(ctx, org.ID(), localName); llmErr == nil && llmModel != nil {
 		// A middleware serves completion models only: on another model the
 		// router refuses the completion, after its access check.
-		if llmModel.Kind() != model.ModelKindCompletion || !llmModel.Published() {
+		if llmModel.Kind() != model.ModelKindCompletion {
+			return false, nil
+		}
+		settings, err := httpCtx.TenantSettings(ctx)
+		if err != nil {
+			slog.ErrorContext(ctx, "pipeline: could not read the tenant settings", slog.Any("error", err))
+			return true, &genaiProxy.HookResult{
+				Response: &genaiProxy.ProxyResponse{
+					StatusCode: http.StatusInternalServerError,
+					Body: map[string]any{"error": map[string]any{
+						"type":    "server_error",
+						"message": "Could not resolve the middlewares of the request.",
+						"code":    "pipeline_error",
+					}},
+				},
+			}
+		}
+		if !settings.LLMModelPublished(llmModel) {
 			return false, nil
 		}
 		ref = model.ModelRef{Kind: model.ModelRefKindLLM, ID: string(llmModel.ID())}

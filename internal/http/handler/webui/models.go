@@ -284,10 +284,15 @@ func (h *Handler) directCatalogModels(ctx context.Context, perms rbac.Permission
 		providers[p.ID()] = p
 	}
 
+	settings, err := httpCtx.TenantSettings(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "could not read the tenant settings", slogx.Error(err), slog.String("orgID", string(orgID)))
+		return nil
+	}
 	var models []component.CatalogModel
 	for _, llmModel := range llmModels {
 		// The catalogue shows what the API lists.
-		if !llmModel.Published() {
+		if !settings.LLMModelPublished(llmModel) {
 			continue
 		}
 		names := service.ListedModelNames(perms, "", orgSlugOf(org), llmModel.ProxyName(), string(llmModel.ID()), rbac.ModelKindLLM)

@@ -131,7 +131,7 @@ func MigrateDatabase(ctx context.Context, db *gorm.DB, artifact *RecoveryArtifac
 
 				err := tx.AutoMigrate(
 					// Tenant store
-					&Tenant{},
+					&Tenant{}, &TenantSettings{},
 					// User store
 					&User{}, &AuthToken{}, &UserRole{}, &UserPreferences{},
 					// Org store
@@ -960,6 +960,13 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 			ID:       modelPublicationMigrationID,
 			Migrate:  migrateModelPublication,
 			Rollback: rollbackModelPublication,
+		},
+		{
+			// The settings a platform administrator sets for a tenant
+			// (#328).
+			ID:       tenantSettingsMigrationID,
+			Migrate:  migrateTenantSettings,
+			Rollback: rollbackTenantSettings,
 		},
 	}
 }

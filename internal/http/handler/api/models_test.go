@@ -516,3 +516,45 @@ func TestHandleModels_LeavesOutUnpublishedModels(t *testing.T) {
 		t.Fatalf("unexpected model set\nwant: %v\ngot:  %v", want, got)
 	}
 }
+
+// TestHandleModels_VirtualModelsOnly pins that a tenant exposing only its
+// virtual models lists none of its LLM models (#328).
+func TestHandleModels_VirtualModelsOnly(t *testing.T) {
+	org := model.NewOrganization(testTenantID, "acme", "ACME", "")
+	llm := model.NewLLMModel(model.NewProviderID(), org.ID(), "gpt-4o", "openai/gpt-4o", "", 100, 200)
+	vm := model.NewVirtualModel(org.ID(), "assistant", "")
+
+	h := api.NewHandler(
+		&fakeProviderStoreForModels{enabledModels: map[string][]model.LLMModel{string(org.ID()): {llm}}},
+		&fakeOrgStoreForModels{orgsByID: map[string]model.Organization{string(org.ID()): org}},
+		&fakeVirtualModelStoreForModels{models: map[string][]model.VirtualModel{string(org.ID()): {vm}}},
+		nil, nil, nil, nil, nil)
+
+	user := model.NewUser(testTenantID, "oidc", "alice", "alice@example.com", "Alice", true, "user")
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/models", nil)
+	ctx := authn.SetContextUser(req.Context(), &authn.User{Provider: "oidc", Subject: "alice", OrgID: string(org.ID()), TokenID: "tok", TenantID: string(testTenantID)})
+	ctx = httpCtx.SetUser(ctx, user)
+	ctx = httpCtx.SetPermissionResolver(ctx, func(context.Context, model.OrgID) (rbac.PermissionSet, error) {
+		return rbac.NewPermissionSet([]string{string(rbac.PermModelUseOrg), string(rbac.PermModelUseVirtual)}, nil), nil
+	})
+	ctx = httpCtx.SetTenantSettingsResolver(ctx, func(context.Context) (model.TenantSettings, error) {
+		return model.TenantSettings{VirtualModelsOnly: true}, nil
+	})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req.WithContext(ctx))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(resp.Data) != 1 || resp.Data[0].ID != "acme/assistant" {
+		t.Fatalf("models = %+v, want the virtual model only", resp.Data)
+	}
+}

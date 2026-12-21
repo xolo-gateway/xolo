@@ -1,12 +1,14 @@
 package org
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 )
 
 // The model form offers the "Published on the API" switch, checked for a new
@@ -66,4 +68,45 @@ func publishedSwitchChecked(t *testing.T, body string) bool {
 	}
 	start := strings.LastIndex(body[:i], "<")
 	return strings.Contains(body[start:i+strings.Index(body[i:], ">")], "checked")
+}
+
+// On a tenant exposing only its virtual models, the form shows the switch
+// off and disabled, and a save keeps each model's own choice, published for
+// a new one, so that turning the option off restores it (#328).
+func TestModelForm_VirtualModelsOnlyKeepsThePublication(t *testing.T) {
+	modelFormContext = func(ctx context.Context) context.Context {
+		return httpCtx.SetTenantSettingsResolver(ctx, func(context.Context) (model.TenantSettings, error) {
+			return model.TenantSettings{VirtualModelsOnly: true}, nil
+		})
+	}
+	t.Cleanup(func() { modelFormContext = nil })
+
+	rr, s := postCreateModel(t, url.Values{"proxy_name": {"gpt"}, "real_model": {"gpt-4o"}})
+	if rr.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d: %s", rr.Code, rr.Body.String())
+	}
+	if !s.created[0].Published() {
+		t.Error("a new model is published, for when the option is turned off")
+	}
+
+	for _, published := range []bool{true, false} {
+		existing := model.NewLLMModel("", "", "gpt", "gpt-4o", "", 0, 0)
+		existing.SetPublished(published)
+		rr, s = postUpdateModel(t, existing, url.Values{"proxy_name": {"gpt"}, "real_model": {"gpt-4o"}})
+		if rr.Code != http.StatusSeeOther {
+			t.Fatalf("status = %d: %s", rr.Code, rr.Body.String())
+		}
+		if s.saved[0].Published() != published {
+			t.Errorf("published = %v, want the stored %v", s.saved[0].Published(), published)
+		}
+	}
+
+	rr, _ = postCreateModel(t, url.Values{"proxy_name": {"m"}, "real_model": {"m-real"}, "kind": {"rerank"}})
+	body := rr.Body.String()
+	if strings.Contains(body, `name="published"`) {
+		t.Error("the disabled switch must not post a value")
+	}
+	if !strings.Contains(body, "La plateforme n&#39;expose que les modèles virtuels") {
+		t.Error("the form must say why the model is off the API")
+	}
 }

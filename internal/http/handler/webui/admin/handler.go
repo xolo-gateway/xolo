@@ -26,6 +26,7 @@ type Handler struct {
 	taskRunner          port.TaskRunner
 	exchangeRateService *service.ExchangeRateService
 	pluginManager       pluginManagerIface
+	tenantSettingsStore port.TenantSettingsStore
 }
 
 // ServeHTTP implements http.Handler.
@@ -72,6 +73,10 @@ func NewHandler(userStore port.UserStore, orgStore port.OrgStore, roleStore port
 	// Plugin diagnostics
 	h.mux.Handle("GET /plugins", assertAdmin(http.HandlerFunc(h.getPluginsDiagnosticsPage)))
 
+	// Tenant settings
+	h.mux.Handle("GET /settings", assertAdmin(http.HandlerFunc(h.getSettingsPage)))
+	h.mux.Handle("POST /settings", assertAdmin(http.HandlerFunc(h.postSettings)))
+
 	return h
 }
 
@@ -84,6 +89,13 @@ func (h *Handler) getForbiddenPage(w http.ResponseWriter, r *http.Request) {
 		i18n.T(r.Context(), "error.forbidden_page"),
 		http.StatusForbidden,
 	))
+}
+
+// WithTenantSettings serves the settings page of the current tenant from
+// store; without it, the page answers 404.
+func (h *Handler) WithTenantSettings(store port.TenantSettingsStore) *Handler {
+	h.tenantSettingsStore = store
+	return h
 }
 
 var _ http.Handler = &Handler{}
