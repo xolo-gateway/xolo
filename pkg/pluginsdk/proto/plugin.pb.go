@@ -2067,8 +2067,17 @@ type PostResponseInput struct {
 	Model            string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
 	PromptTokens     int64                  `protobuf:"varint,3,opt,name=prompt_tokens,json=promptTokens,proto3" json:"prompt_tokens,omitempty"`
 	CompletionTokens int64                  `protobuf:"varint,4,opt,name=completion_tokens,json=completionTokens,proto3" json:"completion_tokens,omitempty"`
-	HadError         bool                   `protobuf:"varint,5,opt,name=had_error,json=hadError,proto3" json:"had_error,omitempty"`
-	// response_content is the full LLM response text passed for post-processing.
+	// had_error tells that the answer is not whole: the provider reported an
+	// error, the stream ended without its completion, or the caller left before
+	// the end. It does not tell that nothing was delivered: response_content
+	// then carries what was produced, which may have reached the caller or be
+	// about to. A plugin that inspects or rewrites the answer must do so
+	// whatever had_error says; one that records the exchange can use it to
+	// count the answer as partial. A caller leaving once the answer is whole
+	// leaves it false.
+	HadError bool `protobuf:"varint,5,opt,name=had_error,json=hadError,proto3" json:"had_error,omitempty"`
+	// response_content is the LLM response text passed for post-processing: the
+	// full text, or what was produced of it when had_error is set.
 	ResponseContent string `protobuf:"bytes,6,opt,name=response_content,json=responseContent,proto3" json:"response_content,omitempty"`
 	// node_state is the opaque blob returned by the plugin's PreRequest call
 	// for the same pipeline execution.

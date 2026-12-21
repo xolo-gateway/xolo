@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -18,12 +19,20 @@ import (
 type relayingClient struct {
 	multiChunkClient
 	events []string
+	// failed makes the last event the error chunk a provider ends a failed
+	// stream on, carrying this error.
+	failed error
 }
 
 func (c *relayingClient) RelayMessages(context.Context, []byte, http.Header) (<-chan llm.StreamChunk, error) {
 	ch := make(chan llm.StreamChunk, len(c.events))
 	for i, event := range c.events {
-		ch <- llm.NewRawEventChunk([]byte(event), llm.NewChatCompletionUsage(10, 5, 15), i == len(c.events)-1)
+		last := i == len(c.events)-1
+		if last && c.failed != nil {
+			ch <- llm.NewRawEventErrorChunk([]byte(event), c.failed, llm.NewChatCompletionUsage(10, 5, 15))
+			continue
+		}
+		ch <- llm.NewRawEventChunk([]byte(event), llm.NewChatCompletionUsage(10, 5, 15), last)
 	}
 	close(ch)
 	return ch, nil
@@ -316,6 +325,48 @@ func TestPipelineWrappedClient_RelayMessages_BackwardPassRunsOnce(t *testing.T) 
 				t.Errorf("event order = %v, want %v", gotTypes, want)
 			}
 		})
+	}
+}
+
+// The provider ends the stream on an error chunk amid the content: the client
+// gets what was held back, restored, then the error, and the backward pass is
+// told the answer is partial, as on the two other streaming paths.
+func TestPipelineWrappedClient_RelayMessages_ErrorChunkHadError(t *testing.T) {
+	events := []string{
+		sse("message_start", `{"type":"message_start","message":{"id":"msg_1"}}`),
+		sse("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`),
+		sse("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi PERSON_1, here"}}`),
+		sse("error", `{"type":"error","error":{"type":"overloaded_error"}}`),
+	}
+	upstream := errors.New("upstream overloaded")
+	rewriter := &countingRewriter{rewriteExecutor: rewriteExecutor{from: "PERSON_1", to: "Alice"}}
+	registry := pipeline.NewRegistry()
+	registry.Register("rewrite", rewriter)
+	wrapped := NewPipelineWrappedClient(&relayingClient{events: events, failed: upstream}, pipeline.NewEngine(registry), newTestForwardExecution(), pipeline.ExecutionContext{})
+
+	ch, err := wrapped.RelayMessages(context.Background(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	var streamErr error
+	for chunk := range ch {
+		if raw, ok := chunk.(llm.RawEventChunk); ok {
+			got = append(got, string(raw.RawEvent()))
+		}
+		if chunk.Error() != nil {
+			streamErr = chunk.Error()
+		}
+	}
+
+	if rewriter.count() != 1 || !rewriter.sawError() {
+		t.Errorf("backward passes = %d, hadError = %v, want 1 pass told the answer is partial", rewriter.count(), rewriter.sawError())
+	}
+	if text := relayedTexts(got)[0]; text != "Hi Alice, here" {
+		t.Errorf("text = %q, want the partial answer restored", text)
+	}
+	if !errors.Is(streamErr, upstream) {
+		t.Errorf("stream error = %v, want %v", streamErr, upstream)
 	}
 }
 

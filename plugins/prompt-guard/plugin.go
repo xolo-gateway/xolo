@@ -175,8 +175,12 @@ type nodeState struct {
 // successful injection produces and PreRequest cannot see. It emits its own
 // security.data_exfiltration event above response_event_above and, above
 // response_redact_above, strips the offending spans from the answer.
+//
+// A partial answer (had_error) is inspected like a whole one: what was
+// produced may still reach the caller, and a harmful output cut short is no
+// less harmful. A pattern the cut split in two may go unseen.
 func (p *Plugin) PostResponse(ctx context.Context, in *proto.PostResponseInput) (*proto.PostResponseOutput, error) {
-	if in.GetHadError() || in.GetResponseContent() == "" || len(in.GetNodeState()) == 0 {
+	if in.GetResponseContent() == "" || len(in.GetNodeState()) == 0 {
 		return &proto.PostResponseOutput{}, nil
 	}
 	var st nodeState

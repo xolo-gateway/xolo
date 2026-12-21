@@ -55,12 +55,17 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 		// the moment the pass starts, see detachedBackwardContext.
 		var held heldBlocks
 		var lastTokens *pipeline.TokensUsed
+		// The pass is told the answer is partial by the rule of the other
+		// paths, see answerState. Here the answer is whole from the event
+		// that closes its content, message_delta, rather than from the last
+		// event of the stream: the state is set where the content closes.
+		var answer answerState
 		ran := false
-		flush := func(hadError bool) []llm.StreamChunk {
+		flush := func() []llm.StreamChunk {
 			ran = true
 			backCtx, cancel := c.detachedBackwardContext(ctx)
 			defer cancel()
-			return c.restore(backCtx, &held, lastTokens, hadError)
+			return c.restore(backCtx, &held, lastTokens, answer.partial())
 		}
 		send := func(chunk llm.StreamChunk) bool {
 			select {
@@ -73,7 +78,7 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 				call.fail(incompleteStream(ctx))
 				call.end()
 				if !ran {
-					flush(true)
+					flush()
 				}
 				return false
 			}
@@ -122,7 +127,9 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 				// The model has answered: its call ends here, before the
 				// backward pass the flush runs, as on the other paths.
 				call.end()
-				if !sendAll(flush(chunk.Error() != nil)) {
+				answer.failed = chunk.Error() != nil
+				answer.complete = !answer.failed
+				if !sendAll(flush()) {
 					return
 				}
 			}
@@ -136,7 +143,7 @@ func (c *PipelineWrappedClient) relayRestoring(ctx context.Context, source <-cha
 		if !ran {
 			call.fail(incompleteStream(ctx))
 			call.end()
-			sendAll(flush(true))
+			sendAll(flush())
 		}
 	}()
 

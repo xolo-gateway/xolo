@@ -97,6 +97,32 @@ func (s *callSpan) end() {
 	s.once.Do(func() { s.span.End(s.err) })
 }
 
+// answerState follows a streamed answer to tell the backward pass whether it
+// is whole. It is the one rule behind BackwardInput.HadError on the streaming
+// paths: the answer is partial when the provider reported an error, or when
+// the stream ended without its completion. The caller leaving is not part of
+// it: an answer the provider finished is whole, whether someone reads it or
+// not.
+type answerState struct {
+	failed   bool
+	complete bool
+}
+
+// observe records what chunk tells of the answer. An error that follows the
+// completion, a provider reporting the cancellation of a request it had
+// already answered for one, leaves the answer whole.
+func (a *answerState) observe(chunk llm.StreamChunk) {
+	if !a.complete && chunk.Error() != nil {
+		a.failed = true
+	}
+	a.complete = a.complete || chunk.IsComplete()
+}
+
+// partial reports whether the answer is not whole.
+func (a answerState) partial() bool {
+	return a.failed || !a.complete
+}
+
 // NewPipelineWrappedClient creates a PipelineWrappedClient.
 func NewPipelineWrappedClient(
 	inner llm.Client,
@@ -183,13 +209,13 @@ func (c *PipelineWrappedClient) ChatCompletionStream(ctx context.Context, funcs 
 		var buf bytes.Buffer
 		var lastTokens *pipeline.TokensUsed
 		calls := &streamedToolCalls{}
-		complete := false
+		var answer answerState
 		var usage llm.ChatCompletionUsage
 
 		for chunk := range sourceCh {
 			call.observe(chunk)
+			answer.observe(chunk)
 			chunks = append(chunks, chunk)
-			complete = complete || chunk.IsComplete()
 			if d := chunk.Delta(); d != nil {
 				buf.WriteString(d.Content())
 				calls.collect(d.ToolCalls())
@@ -204,7 +230,7 @@ func (c *PipelineWrappedClient) ChatCompletionStream(ctx context.Context, funcs 
 		}
 		// The call ends with the stream, before the backward pass and the
 		// emission of the buffered answer.
-		if !complete {
+		if !answer.complete {
 			call.fail(incompleteStream(ctx))
 		}
 		call.end()
@@ -220,10 +246,10 @@ func (c *PipelineWrappedClient) ChatCompletionStream(ctx context.Context, funcs 
 
 		// The caller went away: nothing will read the answer. The backward
 		// pass still runs so nodes that record state see it, told partial
-		// only when the provider did not finish it, as on the passthrough
-		// path: the caller leaving and the answer being cut are two things.
+		// only when the provider did not finish it, see answerState: the
+		// caller leaving and the answer being cut are two things.
 		if ctx.Err() != nil {
-			if _, err := c.engine.RunBackwardWithToolCalls(backCtx, c.forwardExec, content, calls.json(), lastTokens, !complete); err != nil {
+			if _, err := c.engine.RunBackwardWithToolCalls(backCtx, c.forwardExec, content, calls.json(), lastTokens, answer.partial()); err != nil {
 				slog.WarnContext(ctx, "pipeline backward pass (stream) failed", slog.Any("error", err))
 			}
 			// The proxy still needs one chunk: on a stream closed empty it
@@ -234,7 +260,7 @@ func (c *PipelineWrappedClient) ChatCompletionStream(ctx context.Context, funcs 
 			// caller's context is dead, so emit would drop it, and a full
 			// buffer must not hold this goroutine with no reader.
 			last := llm.NewStreamChunkWithUsage(llm.NewStreamDelta(llm.RoleAssistant, ""), usage)
-			if complete {
+			if answer.complete {
 				last = llm.NewCompleteStreamChunk(usage)
 			}
 			select {
@@ -245,7 +271,10 @@ func (c *PipelineWrappedClient) ChatCompletionStream(ctx context.Context, funcs 
 			return
 		}
 
-		outcome, backErr := c.engine.RunBackwardWithToolCalls(backCtx, c.forwardExec, content, calls.json(), lastTokens, false)
+		// A provider error chunk, or a stream that stopped short, still leaves
+		// what was produced for the caller: the nodes are told it is partial
+		// and rewrite it all the same, since it is delivered.
+		outcome, backErr := c.engine.RunBackwardWithToolCalls(backCtx, c.forwardExec, content, calls.json(), lastTokens, answer.partial())
 		modified := content
 		rewrittenCalls := []llm.ToolCallDelta(nil)
 		if backErr != nil {
@@ -343,11 +372,11 @@ func (c *PipelineWrappedClient) streamPassthrough(ctx context.Context, sourceCh 
 
 		var buf bytes.Buffer
 		var lastTokens *pipeline.TokensUsed
-		complete := false
+		var answer answerState
 
 		for chunk := range sourceCh {
 			call.observe(chunk)
-			complete = complete || chunk.IsComplete()
+			answer.observe(chunk)
 			buf.WriteString(chunkText(chunk))
 			if u := chunk.Usage(); u != nil {
 				lastTokens = &pipeline.TokensUsed{
@@ -360,15 +389,18 @@ func (c *PipelineWrappedClient) streamPassthrough(ctx context.Context, sourceCh 
 			case outCh <- chunk:
 			case <-ctx.Done():
 				// The caller is gone. Still run the backward pass below so
-				// nodes that record state (usage, quotas…) see the partial
-				// response instead of nothing.
-				call.fail(ctx.Err())
+				// nodes that record state (usage, quotas…) see the response
+				// instead of nothing: partial, unless the chunk the caller
+				// did not wait for was the one completing it.
+				if !answer.complete {
+					call.fail(ctx.Err())
+				}
 				call.end()
-				c.runBackwardDetached(ctx, buf.String(), lastTokens, true)
+				c.runBackwardDetached(ctx, buf.String(), lastTokens, answer.partial())
 				return
 			}
 		}
-		if !complete {
+		if !answer.complete {
 			call.fail(incompleteStream(ctx))
 		}
 		call.end()
@@ -385,8 +417,9 @@ func (c *PipelineWrappedClient) streamPassthrough(ctx context.Context, sourceCh 
 		// The caller may leave right after the last chunk: the backward pass
 		// outlives it, as on the other paths. A caller leaving earlier makes
 		// the provider stop, and the source then ends without its completion
-		// chunk: the nodes are told the answer is partial.
-		c.runBackwardDetached(ctx, buf.String(), lastTokens, ctx.Err() != nil && !complete)
+		// chunk: the nodes are told the answer is partial, as they are when
+		// the provider itself fails or stops short, see answerState.
+		c.runBackwardDetached(ctx, buf.String(), lastTokens, answer.partial())
 	}()
 
 	return outCh
