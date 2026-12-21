@@ -609,9 +609,10 @@ func TestMiddlewaresRunByLevel(t *testing.T) {
 func TestCompleterResolvesQualifiedNames(t *testing.T) {
 	w := newTeamsWorld(t)
 	ctx := w.ctx([]string{string(rbac.PermModelUseOrg)}, nil, nil)
-	_, realModel, _, err := w.adapter().modelExecutor.ResolveClient(ctx, "acme/gpt", pipelineEC(w))
+	_, realModel, outcome, err := w.adapter().modelExecutor.ResolveClient(ctx, "acme/gpt", pipelineEC(w))
 	require.NoError(t, err)
 	require.Equal(t, "gpt-real", realModel)
+	require.Nil(t, outcome, "a plain model node cannot switch models")
 }
 
 // failingOrgStore fails every organization lookup by slug.

@@ -81,6 +81,7 @@ func TestCompleterReportsTheFallbackCandidateThatAnswered(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "ok", res.Content)
 	require.Equal(t, "mistral-real", res.ResolvedModel)
-	require.Equal(t, []string{"gpt-real", "mistral-real"}, []string{<-asked, <-asked},
-		"the primary must be tried first, then the fallback candidate")
+	require.Len(t, asked, 2, "the primary must be tried, then the fallback candidate")
+	require.Equal(t, "gpt-real", <-asked)
+	require.Equal(t, "mistral-real", <-asked)
 }
