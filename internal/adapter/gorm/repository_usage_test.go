@@ -610,19 +610,19 @@ func scenarioUsageStorePlanUsageByKey(t *testing.T, store *xologorm.Store) {
 	}
 
 	for user, want := range map[model.UserID]model.ProviderKeyID{f.userA: "k3", f.userB: "k3"} {
-		key, ok, err := store.LastPlanUsageKey(ctx, provider, user)
+		last, ok, err := store.LastPlanUsage(ctx, provider, user)
 		if err != nil {
-			t.Fatalf("LastPlanUsageKey: %v", err)
+			t.Fatalf("LastPlanUsage: %v", err)
 		}
-		if !ok || key != want {
-			t.Errorf("LastPlanUsageKey = (%q, %v), want (%q, true)", key, ok, want)
+		if !ok || last.Key != want || last.ModelID == "" {
+			t.Errorf("LastPlanUsage = (%+v, %v), want key %q and its model", last, ok, want)
 		}
 	}
-	if _, ok, err := store.LastPlanUsageKey(ctx, provider, model.NewUserID()); err != nil || ok {
-		t.Errorf("LastPlanUsageKey (no usage) = (%v, %v), want none", ok, err)
+	if _, ok, err := store.LastPlanUsage(ctx, provider, model.NewUserID()); err != nil || ok {
+		t.Errorf("LastPlanUsage (no usage) = (%v, %v), want none", ok, err)
 	}
 	// Another provider's usage is not the user's key on this one.
-	if _, ok, err := store.LastPlanUsageKey(ctx, model.PlanUsageScope{OrgID: f.orgID, ProviderID: f.otherProvID}, f.userA); err != nil || ok {
-		t.Errorf("LastPlanUsageKey (other provider) = (%v, %v), want none", ok, err)
+	if _, ok, err := store.LastPlanUsage(ctx, model.PlanUsageScope{OrgID: f.orgID, ProviderID: f.otherProvID}, f.userA); err != nil || ok {
+		t.Errorf("LastPlanUsage (other provider) = (%v, %v), want none", ok, err)
 	}
 }

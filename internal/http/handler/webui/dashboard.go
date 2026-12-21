@@ -693,6 +693,24 @@ func (h *Handler) pooledDashboardUsage(
 	// request's; a key whose window an override moves reads its own.
 	ctx = port.WithPlanUsageMemo(ctx, userID)
 
+	// The key and the model of the viewer's last request: the enforcer keeps
+	// them on that key, and the dashboard measures a per-model window for
+	// that model. Not fatal: they are then shown the key a newcomer gets.
+	last, hasLast, err := h.usageStore.LastPlanUsage(ctx, model.PlanUsageScope{OrgID: p.OrgID(), ProviderID: p.ID()}, userID)
+	if err != nil {
+		slog.WarnContext(ctx, "could not read the user's last provider key", slogx.Error(err))
+		hasLast = false
+	}
+	var lastModel model.LLMModel
+	if hasLast {
+		for _, m := range models {
+			if m.ID() == last.ModelID {
+				lastModel = m
+				break
+			}
+		}
+	}
+
 	gauges := make([]keyDashboardGauges, len(keys))
 	for k, key := range keys {
 		scope := model.PlanUsageScope{OrgID: p.OrgID(), ProviderID: p.ID(), ByKey: true, KeyID: key}
@@ -706,16 +724,9 @@ func (h *Handler) pooledDashboardUsage(
 			gauges[k].constraints[i] = rows
 			gauges[k].measure(rows, now)
 		}
-		gauges[k].keyFill = h.keyPlanFill(ctx, p, kp, key, models, now)
+		gauges[k].keyFill = h.keyPlanFill(ctx, p, kp, key, models, lastModel, now)
 	}
-	// The key the viewer's last request went through, which the enforcer
-	// keeps them on. Not fatal: they are then shown the key a newcomer gets.
-	last, hasLast, err := h.usageStore.LastPlanUsageKey(ctx, model.PlanUsageScope{OrgID: p.OrgID(), ProviderID: p.ID()}, userID)
-	if err != nil {
-		slog.WarnContext(ctx, "could not read the user's last provider key", slogx.Error(err))
-		hasLast = false
-	}
-	shown := pickDashboardKey(gauges, keys, userID, last, hasLast)
+	shown := pickDashboardKey(gauges, keys, userID, last.Key, hasLast)
 
 	result := make([]orgcomponent.SubscriptionConstraintUsage, 0, len(pooled.Constraints))
 	for i, c := range pooled.Constraints {
@@ -781,17 +792,27 @@ func (g *keyDashboardGauges) measure(rows []orgcomponent.SubscriptionConstraintU
 // keyPlanFill is how much of its own plan one key of a pool consumed, all
 // users together: the fullest of its rolling windows, each read in the key's
 // own window and weighed as the enforcer weighs it. A per-model window is
-// left out, since the dashboard answers for no model in particular; so is a
-// window whose usage could not be read.
-func (h *Handler) keyPlanFill(ctx context.Context, p model.Provider, kp *model.SubscriptionPlan, key model.ProviderKeyID, models []model.LLMModel, now time.Time) float64 {
+// measured for lastModel, the model of the viewer's last request, as the
+// enforcer measures it for the requested model; it is left out when the
+// viewer has none, as is a window whose usage could not be read.
+func (h *Handler) keyPlanFill(ctx context.Context, p model.Provider, kp *model.SubscriptionPlan, key model.ProviderKeyID, models []model.LLMModel, lastModel model.LLMModel, now time.Time) float64 {
 	fill := 0.0
 	for _, c := range kp.Constraints {
-		if c.Kind != model.ConstraintRollingWindow || c.PerModel() || c.Duration.Duration() <= 0 ||
-			(c.TokenBudget == nil && c.ValueBudget == nil) {
+		if c.Kind != model.ConstraintRollingWindow || c.Duration.Duration() <= 0 {
 			continue
 		}
 		scope := model.PlanUsageScope{OrgID: p.OrgID(), ProviderID: p.ID(), ByKey: true, KeyID: key,
 			KeyWindows: model.KeyWindows(p, c.Label, now)}
+		if c.PerModel() {
+			if lastModel == nil {
+				continue
+			}
+			c = c.ForModel(lastModel.RealModel())
+			scope.ModelIDs = model.UpstreamModelIDs(models, lastModel)
+		}
+		if c.TokenBudget == nil && c.ValueBudget == nil {
+			continue
+		}
 		usage, err := h.dashboardPlanUsage(ctx, c, scope, models, "", c.CurrentWindowStart(now))
 		if err != nil {
 			slog.WarnContext(ctx, "could not sum a pooled key's plan usage", slogx.Error(err))

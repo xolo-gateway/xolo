@@ -216,7 +216,8 @@ func (e *XoloSubscriptionEnforcer) PreRequest(ctx context.Context, req *genaiPro
 func (e *XoloSubscriptionEnforcer) pickKey(ctx context.Context, scope planScope, p model.Provider, keys []model.ProviderKeyID) (model.ProviderKeyID, []model.ProviderKeyID, *planDenial, error) {
 	sticky, hasSticky := model.ProviderKeyID(""), false
 	if scope.UserID != "" {
-		last, ok, err := e.usageStore.LastPlanUsageKey(ctx, model.PlanUsageScope{OrgID: scope.OrgID, ProviderID: scope.ProviderID}, scope.UserID)
+		lastUsage, ok, err := e.usageStore.LastPlanUsage(ctx, model.PlanUsageScope{OrgID: scope.OrgID, ProviderID: scope.ProviderID}, scope.UserID)
+		last := lastUsage.Key
 		if err != nil {
 			// Not fatal: the user is placed as a newcomer, at worst on a key
 			// whose cache holds none of their conversations.

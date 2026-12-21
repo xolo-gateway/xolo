@@ -21,9 +21,9 @@ type pooledPlanUsageStore struct {
 	last map[model.UserID]model.ProviderKeyID
 }
 
-func (s *pooledPlanUsageStore) LastPlanUsageKey(_ context.Context, _ model.PlanUsageScope, user model.UserID) (model.ProviderKeyID, bool, error) {
+func (s *pooledPlanUsageStore) LastPlanUsage(_ context.Context, _ model.PlanUsageScope, user model.UserID) (port.LastPlanUsage, bool, error) {
 	key, ok := s.last[user]
-	return key, ok, nil
+	return port.LastPlanUsage{Key: key}, ok, nil
 }
 
 func (s *pooledPlanUsageStore) sum(scope model.PlanUsageScope, user model.UserID) int64 {
@@ -308,5 +308,34 @@ func TestPickDashboardKey_AZeroBaseBudgetWithModelBudgetsStaysOpen(t *testing.T)
 	}}, now)
 	if g.closed {
 		t.Error("closed = true, want an open key: model m still has a budget")
+	}
+}
+
+// A per-model window counts in a key's fill for the model of the viewer's
+// last request, as the enforcer counts it for the requested model: a plan
+// made only of per-model windows still ranks its keys by how full they are.
+func TestKeyPlanFill_MeasuresAPerModelWindowForTheViewersLastModel(t *testing.T) {
+	now := time.Now()
+	glmBudget := int64(10_000_000)
+	p := model.NewProvider("org-1", "OpenCode", "openai", "https://opencode.ai/zen/go/v1", "key", "USD")
+	p.SetBillingMode(model.BillingModeSubscription)
+	p.SetSubscriptionPlan(&model.SubscriptionPlan{Constraints: []model.PlanConstraint{{
+		Kind:         model.ConstraintRollingWindow,
+		Label:        "5h",
+		Duration:     model.PlanDuration(5 * time.Hour),
+		Scope:        model.PlanScopeModel,
+		ModelBudgets: map[string]model.PlanBudget{"glm-5.3": {ValueBudget: &glmBudget}},
+	}}})
+	glm := model.NewLLMModel(p.ID(), "org-1", "glm", "glm-5.3", "", 0, 0)
+	store := &pooledPlanUsageStore{value: map[model.UserID]map[model.ProviderKeyID]int64{
+		"bob": {model.PrimaryProviderKey: 4_000_000},
+	}}
+	h := &Handler{usageStore: store}
+
+	if fill := h.keyPlanFill(context.Background(), p, p.SubscriptionPlan(), model.PrimaryProviderKey, []model.LLMModel{glm}, glm, now); fill != 0.4 {
+		t.Errorf("fill = %v, want 0.4 of the glm budget", fill)
+	}
+	if fill := h.keyPlanFill(context.Background(), p, p.SubscriptionPlan(), model.PrimaryProviderKey, []model.LLMModel{glm}, nil, now); fill != 0 {
+		t.Errorf("fill = %v, want 0 without a last model", fill)
 	}
 }

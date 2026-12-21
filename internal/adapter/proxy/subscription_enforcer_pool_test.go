@@ -102,9 +102,9 @@ func (s *poolUsageStore) SumPlanUsageByKeySince(ctx context.Context, scope model
 	return result, nil
 }
 
-func (s *poolUsageStore) LastPlanUsageKey(_ context.Context, _ model.PlanUsageScope, user model.UserID) (model.ProviderKeyID, bool, error) {
+func (s *poolUsageStore) LastPlanUsage(_ context.Context, _ model.PlanUsageScope, user model.UserID) (port.LastPlanUsage, bool, error) {
 	key, ok := s.last[user]
-	return key, ok, nil
+	return port.LastPlanUsage{Key: key}, ok, nil
 }
 
 type poolFixture struct {
