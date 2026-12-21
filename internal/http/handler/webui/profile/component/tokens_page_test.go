@@ -349,3 +349,56 @@ func TestTokensPage_OrgRequiredWithNoMembershipsHidesAlert(t *testing.T) {
 		t.Errorf("label_required alert must still surface even with no memberships")
 	}
 }
+
+// A token expiry is a calendar day stored as midnight UTC: a server west of
+// UTC must still show the day picked, and the browser must not convert it
+// (#309).
+func TestTokensPage_ShowsTheExpiryDayPickedWestOfUTC(t *testing.T) {
+	zone, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skipf("zone unavailable: %v", err)
+	}
+	previous := time.Local
+	time.Local = zone
+	t.Cleanup(func() { time.Local = previous })
+
+	const tenantID model.TenantID = "test-tenant"
+	user := model.NewUser(tenantID, "test", "subject", "user@xolo.test", "Ada", true, model.PlatformRoleUser)
+	org := model.NewOrganization(tenantID, "acme", "Acme", "Acme corp")
+
+	expiry, err := time.Parse("2006-01-02", "2026-12-31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// PostgreSQL hands the value back in the server's zone.
+	expiry = expiry.Local()
+
+	ctx := httpCtx.SetBaseURL(context.Background(), "http://xolo.test")
+	ctx = httpCtx.SetUser(ctx, user)
+	ctx = httpCtx.SetMemberships(ctx, nil)
+
+	vmodel := TokensPageVModel{
+		OrgMemberships: []model.Membership{newMembershipWithOrg(user, org)},
+		AuthTokens:     []model.AuthToken{model.NewAuthToken(user, org.ID(), "ci", "secret", &expiry)},
+		AppLayoutVModel: common.AppLayoutVModel{
+			User:         user,
+			SelectedItem: "tokens",
+			Context:      common.ContextPersonal,
+		},
+	}
+
+	var out strings.Builder
+	if err := TokensPage(vmodel).Render(ctx, &out); err != nil {
+		t.Fatal(err)
+	}
+	html := out.String()
+	if !strings.Contains(html, "31/12/2026") {
+		t.Errorf("the page does not show the day picked, 31/12/2026")
+	}
+	if strings.Contains(html, "30/12/2026") {
+		t.Errorf("the page shows the day before the one picked")
+	}
+	if strings.Contains(html, "data-xolo-time") {
+		t.Errorf("the page asks the browser to convert a calendar day")
+	}
+}

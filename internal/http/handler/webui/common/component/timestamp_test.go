@@ -81,3 +81,23 @@ func TestTimePhraseFillsTheSlotsInOrder(t *testing.T) {
 		t.Errorf("TimePhrase left a slot in %s", got)
 	}
 }
+
+// A day picked in a form is stored as midnight UTC: west of UTC, converting it
+// would show the day before.
+func TestFormatDayKeepsTheDayPicked(t *testing.T) {
+	picked, err := time.Parse("2006-01-02", "2026-12-31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, zone := range []string{"America/New_York", "Europe/Paris", "UTC"} {
+		t.Run(zone, func(t *testing.T) {
+			inZone(t, zone)
+			// PostgreSQL returns the value in the server's zone.
+			for _, at := range []time.Time{picked, picked.Local()} {
+				if got, want := FormatDay(at, "2006-01-02"), "2026-12-31"; got != want {
+					t.Errorf("FormatDay(%s) = %q, want %q", at, got, want)
+				}
+			}
+		})
+	}
+}

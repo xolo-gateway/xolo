@@ -39,6 +39,15 @@ func FormatTime(t time.Time, layout string) string {
 	return local.Format(layout + " UTC-07:00")
 }
 
+// FormatDay renders a calendar day: a value a form took as a day and stored as
+// midnight UTC, like the expiry of an invitation or of a personal token. It is
+// read back in UTC and never converted — neither Time nor FormatTime fit: in a
+// zone west of UTC, the server's or the viewer's, the day picked would show as
+// the one before.
+func FormatDay(t time.Time, layout string) string {
+	return t.UTC().Format(layout)
+}
+
 // timeAttr is the machine-readable instant xolo.js converts.
 func timeAttr(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
