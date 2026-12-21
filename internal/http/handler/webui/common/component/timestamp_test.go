@@ -109,8 +109,43 @@ func TestFormatDayKeepsTheDayPicked(t *testing.T) {
 }
 
 // timeCall matches a call that hands a layout to Time, MonoTime, At or
-// FormatTime, and captures that last argument.
-var timeCall = regexp.MustCompile(`\b(?:Time|MonoTime|At|FormatTime)\((?:[^()]|\([^()]*\))*,\s*([^,()]+)\)`)
+// FormatTime of this package, bare or behind one of the names it is imported
+// under, and captures that last argument. A method of the same name on another
+// value (x.Time(a, b)) is not one of them. FormatDay is left out on purpose:
+// the browser never fills its layout.
+var timeCall = regexp.MustCompile(`(?m)(?:^|[^.\w])(?:(?:common|commonComp)\.)?(?:Time|MonoTime|At|FormatTime)\((?:[^()]|\([^()]*\))*,\s*([^,()]+)\)`)
+
+func TestTimeCallOnlyMatchesThisPackage(t *testing.T) {
+	for source, want := range map[string]bool{
+		`@common.MonoTime(rec.CreatedAt(), "02/01 15:04:05")`: true,
+		`commonComp.At(h.OldestIncident, "02/01/2006 15:04")`: true,
+		`@Time(vm.CreatedAt, "2006-01-02 15:04")`:             true,
+		`commonComp.FormatTime(latest, "15:04")`:              true,
+		`clock.Time(a, "15:04")`:                              false,
+		`series.At(i, "x")`:                                   false,
+		`common.FormatDay(*inv.ExpiresAt(), "2006-01-02")`:    false,
+		`view.Incident.StartedAt(), "2006-01-02 15:04:05")`:   false,
+	} {
+		if got := timeCall.MatchString(source); got != want {
+			t.Errorf("timeCall matches %q: %v, want %v", source, got, want)
+		}
+	}
+}
+
+// A translation that lost its verb must not hide the timestamp.
+func TestTimePhraseKeepsAStampWithoutSlot(t *testing.T) {
+	inZone(t, "UTC")
+	at := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+
+	var out bytes.Buffer
+	if err := TimePhrase("no slot here", At(at, "15:04")).Render(context.Background(), &out); err != nil {
+		t.Fatal(err)
+	}
+	want := `no slot here <time datetime="2026-12-21T09:00:00Z" data-xolo-time="15:04">09:00 UTC+00:00</time>`
+	if got := out.String(); got != want {
+		t.Errorf("TimePhrase rendered\n%s\nwant\n%s", got, want)
+	}
+}
 
 // xolo.js only fills the numeric elements 2006, 01, 02, 15, 04 and 05, and
 // FormatTime names the zone when it finds 15: a layout with another element

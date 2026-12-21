@@ -59,17 +59,30 @@ func timeAttr(t time.Time) string {
 //
 //	@TimePhrase(i18n.T(ctx, "some.key", TimeSlot), At(t, "2006-01-02 15:04"))
 //
+// A stamp left without a slot, by a translation that lost its verb, is written
+// after the sentence rather than dropped: a misplaced timestamp is read, a
+// missing one is not noticed.
+//
 // It is written by hand: a templ loop would put a space around each element,
 // hence before the punctuation that follows a timestamp.
 func TimePhrase(message string, stamps ...Stamp) templ.Component {
 	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
-		for i, segment := range strings.Split(message, TimeSlot) {
+		segments := strings.Split(message, TimeSlot)
+		for i, segment := range segments {
 			if i > 0 && i <= len(stamps) {
 				if err := Time(stamps[i-1].At, stamps[i-1].Layout).Render(ctx, w); err != nil {
 					return err
 				}
 			}
 			if _, err := io.WriteString(w, templ.EscapeString(segment)); err != nil {
+				return err
+			}
+		}
+		for _, stamp := range stamps[min(len(stamps), len(segments)-1):] {
+			if _, err := io.WriteString(w, " "); err != nil {
+				return err
+			}
+			if err := Time(stamp.At, stamp.Layout).Render(ctx, w); err != nil {
 				return err
 			}
 		}
