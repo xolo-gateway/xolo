@@ -52,7 +52,7 @@ func (a *PipelineHookAdapter) Complete(ctx context.Context, req plugin.ModelComp
 		PersonalVMStore: a.personalVMStore,
 	}
 
-	client, realModel, err := a.modelExecutor.ResolveClient(ctx, req.ProxyName, ec)
+	client, realModel, outcome, err := a.modelExecutor.ResolveClient(ctx, req.ProxyName, ec)
 	if err != nil {
 		return nil, errors.Wrapf(err, "resolve model %q", req.ProxyName)
 	}
@@ -79,6 +79,14 @@ func (a *PipelineHookAdapter) Complete(ctx context.Context, req plugin.ModelComp
 	resp, err := client.ChatCompletion(ctx, opts...)
 	if err != nil {
 		return nil, errors.Wrapf(err, "chat completion on %q", req.ProxyName)
+	}
+
+	// A fallback chain answers with a candidate other than the eagerly
+	// resolved one: report the model that actually answered (#361).
+	if outcome != nil {
+		if used, _, ok := outcome.UsedModel(); ok && used != "" {
+			realModel = used
+		}
 	}
 
 	res := &plugin.ModelCompletionResult{ResolvedModel: realModel}

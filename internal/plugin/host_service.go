@@ -102,6 +102,11 @@ type ChatMessage struct {
 }
 
 // ModelCompletionResult is what the model answered.
+//
+// ResolvedModel is the real model name that answered the call: for a fallback
+// chain, the candidate that actually served it. Only the name is reported, not
+// the internal LLMModelID, since nothing is attributed or recorded on this
+// path.
 type ModelCompletionResult struct {
 	Content          string
 	PromptTokens     int64
