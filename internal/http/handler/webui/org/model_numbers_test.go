@@ -158,6 +158,21 @@ func TestUpdateModel_RefusesAnUnreadableTokenLimit(t *testing.T) {
 		})
 	}
 
+	// 307445736 minutes would wrap into a window of about 86 seconds.
+	t.Run("interval overflow", func(t *testing.T) {
+		rr, s := postUpdateModel(t, existing, url.Values{
+			"proxy_name": {"qwen"}, "real_model": {"qwen3.8-max"},
+			"token_limit_enabled": {"on"}, "token_limit_interval_value": {"307445736"}, "token_limit_interval_unit": {"min"},
+			"token_limit_max_tokens": {"1000"},
+		})
+		if rr.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("status = %d, want 422", rr.Code)
+		}
+		if len(s.saved) != 0 {
+			t.Errorf("saved %d models, want none", len(s.saved))
+		}
+	})
+
 	rr, s := postUpdateModel(t, existing, url.Values{
 		"proxy_name": {"qwen"}, "real_model": {"qwen3.8-max"},
 		"token_limit_enabled": {"on"}, "token_limit_interval_value": {"60"}, "token_limit_interval_unit": {"s"},

@@ -1395,6 +1395,10 @@ func parseDurationField(r *http.Request, valueField, unitField string) (time.Dur
 	default: // "s" or empty
 		multiplier = time.Second
 	}
+	// A value past the largest duration would wrap into a short but valid window.
+	if v > math.MaxInt64/int64(multiplier) {
+		return 0, errors.New(i18n.T(r.Context(), "org.errors.providers.positive_integer_field", valueField))
+	}
 	return time.Duration(v) * multiplier, nil
 }
 
