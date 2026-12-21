@@ -2,7 +2,9 @@ package gorm_test
 
 import (
 	"context"
+	"slices"
 	"testing"
+	"time"
 
 	xologorm "github.com/xolo-gateway/xolo/internal/adapter/gorm"
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -149,6 +151,56 @@ func scenarioOrgStoreListPagination(t *testing.T, store *xologorm.Store) {
 	if len(orgs) != 1 {
 		t.Errorf("expected 1 org on the second page, got %d", len(orgs))
 	}
+}
+
+// The memberships of a user come oldest first, whatever row was written
+// last: a request with no token organization is attributed to the first one,
+// read again on every request.
+func TestOrgStore_UserMembershipsOldestFirst(t *testing.T) {
+	eachBackend(t, func(t *testing.T, store *xologorm.Store) {
+		ctx := context.Background()
+		member := newUser("s-member", "member@example.com", "Member", true)
+		if err := store.SaveUser(ctx, member); err != nil {
+			t.Fatalf("SaveUser: %v", err)
+		}
+		var want []model.OrgID
+		var first model.MembershipID
+		for _, slug := range []string{"zeta", "alpha", "mu"} {
+			org := model.NewOrganization(testTenantID, slug, slug, "")
+			if err := store.CreateOrg(ctx, org); err != nil {
+				t.Fatalf("CreateOrg %s: %v", slug, err)
+			}
+			membership := model.NewMembership(member.ID(), org.ID())
+			if err := store.AddMember(ctx, membership); err != nil {
+				t.Fatalf("AddMember %s: %v", slug, err)
+			}
+			if first == "" {
+				first = membership.ID()
+			}
+			want = append(want, org.ID())
+			// Distinct creation times, on every backend's precision.
+			time.Sleep(5 * time.Millisecond)
+		}
+		// Rewriting the oldest row moves it to the end of a PostgreSQL heap.
+		if err := store.SetMembershipStatus(ctx, first, model.StatusSuspended); err != nil {
+			t.Fatalf("SetMembershipStatus (suspend): %v", err)
+		}
+		if err := store.SetMembershipStatus(ctx, first, model.StatusActive); err != nil {
+			t.Fatalf("SetMembershipStatus (reactivate): %v", err)
+		}
+
+		memberships, err := store.GetUserMemberships(ctx, member.ID())
+		if err != nil {
+			t.Fatalf("GetUserMemberships: %v", err)
+		}
+		var got []model.OrgID
+		for _, m := range memberships {
+			got = append(got, m.OrgID())
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("memberships in order %v, want the oldest first %v", got, want)
+		}
+	})
 }
 
 func TestOrgStore_Memberships(t *testing.T) {

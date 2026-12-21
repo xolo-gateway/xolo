@@ -9,6 +9,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/authn"
 )
@@ -34,6 +35,16 @@ type callerScope struct {
 	// provider. Such a principal with no membership reaches no organization,
 	// and nothing binds it to one: its listings are empty.
 	memberships []model.Membership
+}
+
+// requestOrg returns the organization a request of the caller to the proxy
+// is attributed to (service.RequestOrgID), from what the proxy reads: the
+// token's organization, else the first of the memberships the memberships
+// middleware loaded. When that middleware could not load them, the proxy
+// attributes the request to no organization, and so does requestOrg, even
+// though the listing read them from the store.
+func (s callerScope) requestOrg(ctx context.Context) model.OrgID {
+	return service.RequestOrgID(s.tokenOrg, httpCtx.Memberships(ctx))
 }
 
 // orgIDs lists the organizations of the scope: the token's, else those of

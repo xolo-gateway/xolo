@@ -162,11 +162,28 @@ Chaque modèle de `GET /api/v1/models` suit le format OpenRouter :
 Xolo y ajoute un objet `xolo` :
 
 ```json
-"xolo": {"capabilities_declared": true, "currency": "EUR"}
+"xolo": {
+  "capabilities_declared": true,
+  "currency": "EUR",
+  "kind": "completion",
+  "source": {
+    "scope": "team",
+    "org": {"slug": "acme", "name": "Acme"},
+    "team": {"slug": "juridique", "name": "Juridique"},
+    "model": "gpt-4o"
+  }
+}
 ```
 
 - `capabilities_declared` vaut `false` pour un modèle virtuel dont le pipeline ne permet pas de déduire les capacités et qui n'en déclare pas dans son catalogue. Sa fiche ressemble alors à celle d'un modèle texte seul et gratuit. Ces valeurs nulles signifient « inconnu », pas « absent ».
 - `currency` est la devise du fournisseur du modèle. Elle est absente quand le prix n'est pas connu, par exemple pour un modèle virtuel non déduit, pour des candidats facturés dans des devises différentes, ou quand la liste des fournisseurs n'a pas pu être lue.
+- `kind` indique les routes auxquelles le modèle répond : `completion`, `embeddings` pour `/embeddings`, ou `decision` pour `/decisions` seulement.
+- `source` indique d'où vient le nom de la fiche, pour qu'un client n'ait jamais à analyser l'`id` : un nom local peut contenir `/`, et `acme/meta/llama` peut être le modèle `meta/llama` de l'organisation `acme`.
+  - `scope` vaut `org` pour un nom `<organisation>/<modèle>`, `team` pour `<organisation>/<équipe>/<modèle>`, `personal` pour `~/<modèle>`.
+  - `org` et `team` donnent le `slug` et le nom affichable `name`. `org` est renseigné pour les portées `org` et `team`, `team` pour la portée `team` ; une fiche personnelle peut porter les deux, comme décrit plus bas. Un `name` qui n'a pas pu être lu est vide.
+  - `model` est le nom local. Avec `org.slug`, il regroupe les fiches d'un même modèle listé sous plusieurs noms.
+  - Sur une fiche personnelle, `team` est l'équipe à laquelle les requêtes du modèle sont imputées dans l'organisation de la requête, avec cette organisation dans `org`. Cette organisation est celle du jeton, sinon, pour une session ou un jeton d'un fournisseur d'identité, l'organisation que le membre a rejointe en premier : l'équipe du jeton quand il est rattaché à une équipe, sinon l'équipe configurée sur le modèle, sinon, quand le modèle n'en configure aucune et que le membre n'a pas l'accès à toute l'organisation, la seule équipe du membre. Les deux sont absents quand aucune équipe n'est imputée : l'organisation seule l'est, ou la requête serait refusée (le membre n'est plus dans cette équipe, doit en choisir une parmi plusieurs, ou ne peut pas utiliser de modèles virtuels personnels dans cette organisation).
+  - Une fiche sans `source` vient d'une version antérieure de Xolo.
 
 > **Note** : Dans les versions antérieures à la correction du ticket [#48](https://github.com/xolo-gateway/xolo/issues/48), un jeton d'application recevait une liste vide sur `GET /api/v1/models`.
 

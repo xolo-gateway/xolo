@@ -251,7 +251,7 @@ func (h *Handler) loadCatalogModels(ctx context.Context, userID model.UserID, me
 					if !vm.Published() {
 						continue
 					}
-					names := service.ListedModelNames(perms, "", orgSlugOf(org), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual)
+					names := service.ListedModelNameStrings(service.ListedModelNames(perms, "", orgSlugOf(org), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual))
 					if len(names) == 0 {
 						continue
 					}
@@ -295,7 +295,7 @@ func (h *Handler) directCatalogModels(ctx context.Context, perms rbac.Permission
 		if !settings.LLMModelPublished(llmModel) {
 			continue
 		}
-		names := service.ListedModelNames(perms, "", orgSlugOf(org), llmModel.ProxyName(), string(llmModel.ID()), rbac.ModelKindLLM)
+		names := service.ListedModelNameStrings(service.ListedModelNames(perms, "", orgSlugOf(org), llmModel.ProxyName(), string(llmModel.ID()), rbac.ModelKindLLM))
 		if len(names) == 0 {
 			continue
 		}

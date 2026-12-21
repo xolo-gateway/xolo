@@ -663,7 +663,7 @@ func (a *PipelineHookAdapter) ListModels(ctx context.Context) ([]genaiProxy.Mode
 				if !vm.Published() {
 					continue
 				}
-				for _, name := range service.ListedModelNames(perms, bound, org.Slug(), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual) {
+				for _, name := range service.ListedModelNameStrings(service.ListedModelNames(perms, bound, org.Slug(), vm.Name(), string(vm.ID()), rbac.ModelKindVirtual)) {
 					infos = append(infos, genaiProxy.ModelInfo{ID: name, OwnedBy: "xolo"})
 				}
 			}
@@ -736,7 +736,7 @@ func (a *PipelineHookAdapter) assertVirtualModelAccess(ctx context.Context, req 
 	if isPersonal {
 		// The models a personal virtual model reaches are checked one by
 		// one as the pipeline runs: it delegates nothing.
-		if perms.Has(rbac.PermPersonalVMCreate) {
+		if service.CanUsePersonalVirtualModels(perms) {
 			return nil
 		}
 	} else if perms.CanUseModel(string(TeamIDFromMeta(req.Metadata)), string(vm.ID()), rbac.ModelKindVirtual) {

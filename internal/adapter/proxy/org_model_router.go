@@ -404,7 +404,7 @@ func (r *OrgModelRouter) ListModels(ctx context.Context) ([]genaiProxy.ModelInfo
 		if !settings.LLMModelPublished(m) {
 			continue
 		}
-		for _, name := range service.ListedModelNames(perms, bound, org.Slug(), m.ProxyName(), string(m.ID()), rbac.ModelKindLLM) {
+		for _, name := range service.ListedModelNameStrings(service.ListedModelNames(perms, bound, org.Slug(), m.ProxyName(), string(m.ID()), rbac.ModelKindLLM)) {
 			infos = append(infos, genaiProxy.ModelInfo{ID: name, OwnedBy: "xolo"})
 		}
 	}

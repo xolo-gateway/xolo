@@ -68,7 +68,20 @@ type cardEntry struct {
 		CapabilitiesDeclared bool            `json:"capabilities_declared"`
 		Currency             string          `json:"currency"`
 		Kind                 model.ModelKind `json:"kind"`
+		Source               *cardSource     `json:"source"`
 	} `json:"xolo"`
+}
+
+type cardSource struct {
+	Scope string     `json:"scope"`
+	Org   *cardLabel `json:"org"`
+	Team  *cardLabel `json:"team"`
+	Model string     `json:"model"`
+}
+
+type cardLabel struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
 }
 
 func realModel(org model.Organization, name string, ctxWindow int64, caps model.ModelCapabilities, promptCost, completionCost int64) *model.BaseLLMModel {
@@ -135,9 +148,33 @@ type cardScenario struct {
 	query    string
 	// currencies prices the providers of the models; EUR by default.
 	currencies map[model.ProviderID]string
+	// teams is the team store of the handler; none by default.
+	teams port.TeamStore
+	// perms are the permissions of the caller in each organization; the
+	// organization-wide use of every model by default.
+	perms func(model.OrgID) rbac.PermissionSet
+	// boundTeam binds the token to a team of tokenOrg.
+	boundTeam model.TeamID
 }
 
 func (sc cardScenario) call(t *testing.T) map[string]cardEntry {
+	t.Helper()
+
+	var resp struct {
+		Data []cardEntry `json:"data"`
+	}
+	if err := json.Unmarshal(sc.serve(t), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	out := map[string]cardEntry{}
+	for _, e := range resp.Data {
+		out[e.ID] = e
+	}
+	return out
+}
+
+// serve calls GET /api/v1/models and returns the body of its 200 answer.
+func (sc cardScenario) serve(t *testing.T) []byte {
 	t.Helper()
 
 	user := cardUser
@@ -165,16 +202,27 @@ func (sc cardScenario) call(t *testing.T) map[string]cardEntry {
 		&cardPVMStore{pvms: sc.pvms},
 		nil, nil, nil, nil,
 	)
+	if sc.teams != nil {
+		h.WithTeams(sc.teams)
+	}
+	perms := sc.perms
+	if perms == nil {
+		perms = func(model.OrgID) rbac.PermissionSet {
+			return rbac.NewPermissionSet([]string{
+				string(rbac.PermModelUseOrg), string(rbac.PermModelUseVirtual), string(rbac.PermPersonalVMCreate),
+			}, nil)
+		}
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/models"+sc.query, nil)
 	ctx := authn.SetContextUser(req.Context(), &authn.User{
-		Provider: "oidc", Subject: "u", OrgID: string(sc.tokenOrg), TokenID: "tok", TenantID: string(testTenantID),
+		Provider: "oidc", Subject: "u", OrgID: string(sc.tokenOrg), TeamID: string(sc.boundTeam), TokenID: "tok", TenantID: string(testTenantID),
 	})
 	ctx = httpCtx.SetUser(ctx, user)
-	ctx = httpCtx.SetPermissionResolver(ctx, func(context.Context, model.OrgID) (rbac.PermissionSet, error) {
-		return rbac.NewPermissionSet([]string{
-			string(rbac.PermModelUseOrg), string(rbac.PermModelUseVirtual), string(rbac.PermPersonalVMCreate),
-		}, nil), nil
+	// As the memberships middleware does, in the order of sc.orgs.
+	ctx = httpCtx.SetMemberships(ctx, memberships)
+	ctx = httpCtx.SetPermissionResolver(ctx, func(_ context.Context, orgID model.OrgID) (rbac.PermissionSet, error) {
+		return perms(orgID), nil
 	})
 
 	rec := httptest.NewRecorder()
@@ -182,18 +230,7 @@ func (sc cardScenario) call(t *testing.T) map[string]cardEntry {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-
-	var resp struct {
-		Data []cardEntry `json:"data"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	out := map[string]cardEntry{}
-	for _, e := range resp.Data {
-		out[e.ID] = e
-	}
-	return out
+	return rec.Body.Bytes()
 }
 
 // callModels calls the catalogue of a single organization as a token of it.

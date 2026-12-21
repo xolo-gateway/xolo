@@ -335,6 +335,11 @@ func (s *Store) GetUserMemberships(ctx context.Context, userID model.UserID) ([]
 			// (authz.Active, token login), and the admin pages still list
 			// the memberships of an inactive account.
 			Where("EXISTS (SELECT 1 FROM organizations o WHERE o.id = memberships.org_id AND o.active <> 0)").
+			// The oldest membership first, always: a request with no token
+			// organization is attributed to the first one (see
+			// service.RequestOrgID), by the proxy and by the model listing
+			// alike, in separate reads.
+			Order("memberships.created_at ASC").Order("memberships.id ASC").
 			Find(&members).Error)
 	})
 	if err != nil {

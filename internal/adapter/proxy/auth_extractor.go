@@ -7,6 +7,7 @@ import (
 
 	genaiProxy "github.com/bornholm/genai/proxy"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpx "github.com/xolo-gateway/xolo/internal/http/context"
 	authn "github.com/xolo-gateway/xolo/internal/http/middleware/authn"
 )
@@ -36,16 +37,17 @@ func XoloAuthExtractor() func(r *http.Request) (string, error) {
 		slog.Debug("XoloAuthExtractor: checking", "hasHttpUser", httpx.User(ctx) != nil, "hasAuthnUser", authn.ContextUser(ctx) != nil, "path", r.URL.Path)
 
 		if user := httpx.User(ctx); user != nil {
-			orgID := ""
+			// The token's organization, else the first membership's: the
+			// model listing describes the charge of a request from the same
+			// organization (service.RequestOrgID).
+			var tokenOrg model.OrgID
 			authTokenID := ""
 			if authnUser := authn.ContextUser(ctx); authnUser != nil && authnUser.OrgID != "" {
-				orgID = authnUser.OrgID
+				tokenOrg = model.OrgID(authnUser.OrgID)
 				authTokenID = authnUser.TokenID
-				slog.Debug("XoloAuthExtractor: org from authn token", "orgID", orgID, "tokenID", authTokenID)
-			} else if memberships := httpx.Memberships(ctx); len(memberships) > 0 {
-				orgID = string(memberships[0].OrgID())
-				slog.Debug("XoloAuthExtractor: org from membership", "orgID", orgID)
 			}
+			orgID := string(service.RequestOrgID(tokenOrg, httpx.Memberships(ctx)))
+			slog.Debug("XoloAuthExtractor: request organization", "orgID", orgID, "fromToken", tokenOrg != "", "tokenID", authTokenID)
 			// An application authenticates through a shadow user whose subject is
 			// the ApplicationID; surface it so usage is attributed to the
 			// application and not only to its shadow user.

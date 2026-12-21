@@ -43,9 +43,48 @@ type openRouterModel struct {
 type modelDeclarations struct {
 	CapabilitiesDeclared bool   `json:"capabilities_declared"`
 	Currency             string `json:"currency,omitempty"`
-	// Kind tells the routes the model answers: "completion", or "decision" for
-	// /decisions only.
+	// Kind tells the routes the model answers: "completion", "embeddings" for
+	// /embeddings, or "decision" for /decisions only.
 	Kind model.ModelKind `json:"kind"`
+	// Source tells where the name of the card comes from, built from the
+	// access that produced the name, so that a client never parses the id: a
+	// local name may contain slashes.
+	Source *modelSource `json:"source,omitempty"`
+}
+
+// The scopes of a model source, one per form of listed name.
+const (
+	// sourceScopeOrg is the organization-wide name "<org>/<model>".
+	sourceScopeOrg = "org"
+	// sourceScopeTeam is the name "<org>/<team>/<model>", reached through a
+	// team.
+	sourceScopeTeam = "team"
+	// sourceScopePersonal is a personal virtual model, "~/<model>".
+	sourceScopePersonal = "personal"
+)
+
+// modelSource is where a listed name comes from. Org and Model group the
+// cards of one model across its names.
+type modelSource struct {
+	Scope string `json:"scope"`
+	// Org is set for the org and team scopes. On a personal card, it is the
+	// organization of Team, given with it.
+	Org *sourceRef `json:"org,omitempty"`
+	// Team is the team of a team-scoped name. On a personal card, it is the
+	// team the model's requests are charged to in the organization of the
+	// request, as the proxy picks it (see personalCharge.team). It is left
+	// out, with Org, when no team is charged: the organization alone is, or
+	// the proxy refuses the model.
+	Team *sourceRef `json:"team,omitempty"`
+	// Model is the local name of the model.
+	Model string `json:"model"`
+}
+
+// sourceRef designates an organization or a team. Name is the display name,
+// empty when it could not be read.
+type sourceRef struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
 }
 
 type modelArchitecture struct {
@@ -229,6 +268,12 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 		userID = u.ID()
 	}
 	cards := h.modelCards.NewResolver(ctx, orgIDs, defaultOrg, userID)
+	labels := newTeamLabels(h.teamStore)
+	// charge is where personal cards are charged: the organization a request
+	// of the caller is attributed to, set once its permissions are resolved
+	// below; nil when it is none of the listing.
+	chargeOrg := scope.requestOrg(ctx)
+	var charge *personalCharge
 
 	data := make([]openRouterModel, 0)
 	canUsePersonalVM := false
@@ -239,8 +284,11 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 			modelsListingError(ctx, w, "could not resolve permissions", err, orgID)
 			return
 		}
-		if perms.IsOwner() || perms.Has(rbac.PermPersonalVMCreate) {
+		if service.CanUsePersonalVirtualModels(perms) {
 			canUsePersonalVM = true
+		}
+		if orgID == chargeOrg {
+			charge = &personalCharge{org: org, perms: perms, bound: bound}
 		}
 		models, err := h.providerStore.ListEnabledLLMModels(ctx, orgID)
 		if err != nil {
@@ -262,7 +310,7 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, name := range service.ListedModelNames(perms, bound, org.Slug(), m.ProxyName(), string(m.ID()), rbac.ModelKindLLM) {
 				model := h.llmModelToOpenRouterModel(org.Slug(), m, currencies[m.ProviderID()])
-				model.ID = name
+				named(ctx, &model, org, name, labels)
 				if filterModel(model, filterParams, filterModalities) {
 					data = append(data, model)
 				}
@@ -284,7 +332,7 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 			card := cards.OrgModelCard(vm)
 			for _, name := range names {
 				model := h.virtualModelToOpenRouterModel(org.Slug(), vm, card)
-				model.ID = name
+				named(ctx, &model, org, name, labels)
 				if filterModel(model, filterParams, filterModalities) {
 					data = append(data, model)
 				}
@@ -303,6 +351,7 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, pvm := range pvms {
 				m := h.personalVMToOpenRouterModel(pvm, cards.PersonalModelCard(pvm))
+				m.Xolo.Source = personalSource(ctx, pvm, charge, labels)
 				if filterModel(m, filterParams, filterModalities) {
 					data = append(data, m)
 				}

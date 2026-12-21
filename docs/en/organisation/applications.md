@@ -141,11 +141,28 @@ Each model of `GET /api/v1/models` follows the OpenRouter format:
 Xolo adds a `xolo` object:
 
 ```json
-"xolo": {"capabilities_declared": true, "currency": "EUR"}
+"xolo": {
+  "capabilities_declared": true,
+  "currency": "EUR",
+  "kind": "completion",
+  "source": {
+    "scope": "team",
+    "org": {"slug": "acme", "name": "Acme"},
+    "team": {"slug": "juridique", "name": "Juridique"},
+    "model": "gpt-4o"
+  }
+}
 ```
 
 - `capabilities_declared` is `false` for a virtual model whose capabilities cannot be derived from its pipeline and that declares none in its catalogue. Its card then reads as a free, text-only model: these zero values mean "unknown", not "absent".
 - `currency` is the currency of the model's provider. It is missing when the price is unknown, for instance for an underived virtual model, for candidates billed in different currencies, or when the list of providers could not be read.
+- `kind` tells the routes the model answers: `completion`, `embeddings` for `/embeddings`, or `decision` for `/decisions` only.
+- `source` tells where the name of the card comes from, so that a client never parses the `id`: a local name may contain `/`, and `acme/meta/llama` can be the model `meta/llama` of the organization `acme`.
+  - `scope` is `org` for a name `<organization>/<model>`, `team` for `<organization>/<team>/<model>`, `personal` for `~/<model>`.
+  - `org` and `team` give the `slug` and the display `name`. `org` is set for the `org` and `team` scopes, `team` for the `team` scope; a personal card may carry both, as described below. A `name` that could not be read is empty.
+  - `model` is the local name. Together with `org.slug`, it groups the cards of one model listed under several names.
+  - On a personal card, `team` is the team the model's requests are charged to in the organization of the request, with that organization in `org`. That organization is the token's, else, for a session or an identity provider's token, the organization the member joined first: the team of the token when it is bound to one, else the team configured on the model, else, when the model configures none and the member has no organization-wide access, the member's only team. Both are left out when no team is charged: the organization alone is, or the request would be refused (the member is no longer in that team, must pick one among several, or may not use personal virtual models in that organization).
+  - A card without `source` comes from an older Xolo.
 
 > **Note**: Before bug [#48](https://github.com/xolo-gateway/xolo/issues/48) was fixed,
 > an application token got an empty list from `GET /api/v1/models`

@@ -141,11 +141,28 @@ Cada modelo de `GET /api/v1/models` sigue el formato de OpenRouter:
 Xolo añade un objeto `xolo`:
 
 ```json
-"xolo": {"capabilities_declared": true, "currency": "EUR"}
+"xolo": {
+  "capabilities_declared": true,
+  "currency": "EUR",
+  "kind": "completion",
+  "source": {
+    "scope": "team",
+    "org": {"slug": "acme", "name": "Acme"},
+    "team": {"slug": "juridique", "name": "Juridique"},
+    "model": "gpt-4o"
+  }
+}
 ```
 
 - `capabilities_declared` vale `false` para un modelo virtual cuyas capacidades no se pueden deducir de su pipeline y que no declara ninguna en su catálogo. Su ficha se lee entonces como un modelo gratuito de solo texto: esos valores nulos significan "desconocido", no "ausente".
 - `currency` es la divisa del proveedor del modelo. Falta cuando el precio no se conoce, por ejemplo para un modelo virtual no deducido, para candidatos facturados en divisas diferentes, o cuando no se pudo leer la lista de proveedores.
+- `kind` indica las rutas a las que responde el modelo: `completion`, `embeddings` para `/embeddings`, o `decision` solo para `/decisions`.
+- `source` indica de dónde viene el nombre de la ficha, para que un cliente nunca tenga que analizar el `id`: un nombre local puede contener `/`, y `acme/meta/llama` puede ser el modelo `meta/llama` de la organización `acme`.
+  - `scope` vale `org` para un nombre `<organización>/<modelo>`, `team` para `<organización>/<equipo>/<modelo>`, `personal` para `~/<modelo>`.
+  - `org` y `team` dan el `slug` y el nombre visible `name`. `org` está presente para los alcances `org` y `team`, `team` para el alcance `team`; una ficha personal puede llevar ambos, como se describe más abajo. Un `name` que no se pudo leer está vacío.
+  - `model` es el nombre local. Junto con `org.slug`, agrupa las fichas de un mismo modelo listado con varios nombres.
+  - En una ficha personal, `team` es el equipo al que se imputan las solicitudes del modelo en la organización de la solicitud, con esa organización en `org`. Esa organización es la del token, si no, para una sesión o un token de un proveedor de identidad, la organización a la que el miembro se unió primero: el equipo del token cuando está vinculado a uno, si no el equipo configurado en el modelo, si no, cuando el modelo no configura ninguno y el miembro no tiene acceso a toda la organización, el único equipo del miembro. Ambos faltan cuando no se imputa ningún equipo: se imputa solo la organización, o la solicitud sería rechazada (el miembro ya no está en ese equipo, debe elegir uno entre varios, o no puede usar modelos virtuales personales en esa organización).
+  - Una ficha sin `source` proviene de una versión anterior de Xolo.
 
 > **Nota**: Antes de la corrección del error [#48](https://github.com/xolo-gateway/xolo/issues/48),
 > un token de aplicación obtenía una lista vacía en `GET /api/v1/models`
