@@ -771,8 +771,13 @@ func (g *keyDashboardGauges) measure(rows []orgcomponent.SubscriptionConstraintU
 }
 
 // gaugeFill is how much of its budget a gauge used, the larger of tokens and
-// value.
+// value. A constraint capped at zero is full before any use, as the enforcer
+// refuses every request it applies to. An unresolved per-model constraint whose
+// own budget is 0 is not, while some model has a budget of its own.
 func gaugeFill(cu orgcomponent.SubscriptionConstraintUsage) float64 {
+	if cu.Constraint.ZeroCapped() {
+		return 1
+	}
 	fill := 0.0
 	if b := cu.Constraint.TokenBudget; b != nil {
 		fill = max(fill, ratio(cu.TokensUsed, *b))
@@ -783,11 +788,12 @@ func gaugeFill(cu orgcomponent.SubscriptionConstraintUsage) float64 {
 	return fill
 }
 
-// ratio is how much of a budget is used. A zero budget is full before any
-// use, as the enforcer refuses every request it applies to.
 func ratio(used, budget int64) float64 {
 	if budget <= 0 {
-		return 1
+		if used > 0 {
+			return 1
+		}
+		return 0
 	}
 	return float64(used) / float64(budget)
 }

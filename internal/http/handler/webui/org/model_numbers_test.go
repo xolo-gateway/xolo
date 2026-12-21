@@ -47,15 +47,17 @@ func TestCreateModel_RefusesAnUnreadableNumber(t *testing.T) {
 func TestUpdateModel_RefusesAnUnreadableNumber(t *testing.T) {
 	existing := model.NewLLMModel("", "", "qwen", "qwen3.8-max", "", 0, 0)
 	for field, values := range invalidModelNumbers {
-		t.Run(field, func(t *testing.T) {
-			rr, s := postUpdateModel(t, existing, url.Values{"proxy_name": {"qwen"}, "real_model": {"qwen3.8-max"}, field: {values[0]}})
-			if rr.Code != http.StatusUnprocessableEntity {
-				t.Fatalf("status = %d, want 422", rr.Code)
-			}
-			if len(s.saved) != 0 {
-				t.Errorf("saved %d models, want none", len(s.saved))
-			}
-		})
+		for _, value := range values {
+			t.Run(field+"="+value, func(t *testing.T) {
+				rr, s := postUpdateModel(t, existing, url.Values{"proxy_name": {"qwen"}, "real_model": {"qwen3.8-max"}, field: {value}})
+				if rr.Code != http.StatusUnprocessableEntity {
+					t.Fatalf("status = %d, want 422", rr.Code)
+				}
+				if len(s.saved) != 0 {
+					t.Errorf("saved %d models, want none", len(s.saved))
+				}
+			})
+		}
 	}
 }
 

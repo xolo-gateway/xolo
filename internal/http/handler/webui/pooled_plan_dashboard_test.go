@@ -257,3 +257,21 @@ func TestPickDashboardKey_AZeroBudgetNeverFreesUp(t *testing.T) {
 		})
 	}
 }
+
+// An unused per-model constraint whose own budget is 0 still lets through the
+// models with a budget of their own: its key stays open.
+func TestPickDashboardKey_AZeroBaseBudgetWithModelBudgetsStaysOpen(t *testing.T) {
+	now := time.Now()
+	zero, five := int64(0), int64(5)
+	var g keyDashboardGauges
+	g.measure([]orgcomponent.SubscriptionConstraintUsage{{
+		Constraint: model.PlanConstraint{
+			Kind: model.ConstraintRollingWindow, Scope: model.PlanScopeModel, Duration: model.PlanDuration(5 * time.Hour),
+			TokenBudget: &zero, ModelBudgets: map[string]model.PlanBudget{"m": {TokenBudget: &five}},
+		},
+		ResetAt: now.Add(time.Hour),
+	}}, now)
+	if g.closed {
+		t.Error("closed = true, want an open key: model m still has a budget")
+	}
+}
