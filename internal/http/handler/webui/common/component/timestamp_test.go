@@ -195,3 +195,55 @@ func TestEveryTimeLayoutIsOneTheBrowserCanFill(t *testing.T) {
 		t.Errorf("found %d timestamp call sites, the pattern no longer matches them", calls)
 	}
 }
+
+// timePhraseCall matches a call to TimePhrase up to the end of its line: the
+// call sites hold on one.
+var timePhraseCall = regexp.MustCompile(`(?m)(?:^|[^.\w])(?:(?:common|commonComp)\.)?TimePhrase\(.*$`)
+
+// TimePhrase cannot render a slot it has no stamp for: the sentence would lose
+// its timestamp without a sign. Every call site must hand as many stamps as it
+// marks slots; the i18n tests then hold the translations to that count.
+func TestEveryTimePhraseFillsItsSlots(t *testing.T) {
+	slots := regexp.MustCompile(`\bTimeSlot\b`)
+	stamps := regexp.MustCompile(`(?:^|[^.\w])(?:(?:common|commonComp)\.)?At\(`)
+	calls := 0
+	err := filepath.WalkDir(filepath.Join("..", ".."), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".templ") || strings.HasPrefix(entry.Name(), "timestamp.") {
+			return nil
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, call := range timePhraseCall.FindAllString(string(content), -1) {
+			calls++
+			if s, a := len(slots.FindAllString(call, -1)), len(stamps.FindAllString(call, -1)); s == 0 || s != a {
+				t.Errorf("%s: %s marks %d slots for %d stamps", path, strings.TrimSpace(call), s, a)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls < 3 {
+		t.Errorf("found %d TimePhrase call sites, the pattern no longer matches them", calls)
+	}
+}
+
+func TestFormatTimeNamesTheZoneOfAnyTimeOfDay(t *testing.T) {
+	inZone(t, "Europe/Paris")
+	at := time.Date(2026, 12, 21, 9, 38, 20, 0, time.UTC)
+	for layout, want := range map[string]string{
+		"15:04": "10:38 UTC+01:00",
+		"04:05": "38:20 UTC+01:00",
+		"05":    "20 UTC+01:00",
+	} {
+		if got := FormatTime(at, layout); got != want {
+			t.Errorf("FormatTime(%q) = %q, want %q", layout, got, want)
+		}
+	}
+}

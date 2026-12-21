@@ -27,13 +27,13 @@ func At(t time.Time, layout string) Stamp {
 // FormatTime renders t for a reader who cannot be asked their time zone: in
 // the server's zone, whatever location t carries — a SQLite row keeps the
 // offset it was written with — and stating that zone when the layout shows a
-// time of day.
+// time of day: an hour, a minute or a second.
 //
 // It is the text Time falls back to, and what a timestamp that cannot be an
 // element (a CSV cell, a plain-text banner) should use.
 func FormatTime(t time.Time, layout string) string {
 	local := t.Local()
-	if !strings.Contains(layout, "15") {
+	if !strings.Contains(layout, "15") && !strings.Contains(layout, "04") && !strings.Contains(layout, "05") {
 		return local.Format(layout)
 	}
 	return local.Format(layout + " UTC-07:00")

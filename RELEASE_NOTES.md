@@ -1,3 +1,20 @@
+# Unreleased — times in the viewer's time zone
+
+The web UI rendered every timestamp in the server's time zone without naming
+it: a container without `TZ` showed UTC (#309). Times are now shown in the time
+zone of the browser, with the offset in a tooltip. Without JavaScript, the
+server's time stays, followed by its offset.
+
+**Before upgrading, check what reads the usage CSV exports.** The date column
+of the organization and personal exports changes from `2006-01-02 15:04:05` to
+RFC 3339 with its offset, in the server's time zone
+(`2026-12-21T10:38:20+01:00`).
+
+- Budget periods, the daily counters and the per-day charts still follow the
+  server's time zone.
+- The expiry of an invitation or of a personal token is a calendar day, shown
+  as picked whatever the time zone.
+
 # Unreleased — the request port carries the request
 
 A pipeline node now reads the request its `request` edge brings. The messages
