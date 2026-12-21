@@ -558,9 +558,9 @@ func InvitesPage(vmodel InvitesPageVModel) templ.Component {
 										ctx = templ.InitializeContext(ctx)
 										if inv.ExpiresAt() != nil {
 											var templ_7745c5c3_Var31 string
-											templ_7745c5c3_Var31, templ_7745c5c3_Err = templ.JoinStringErrs(inv.ExpiresAt().Format("2006-01-02"))
+											templ_7745c5c3_Var31, templ_7745c5c3_Err = templ.JoinStringErrs(common.FormatDay(*inv.ExpiresAt(), "2006-01-02"))
 											if templ_7745c5c3_Err != nil {
-												return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/invites_page.templ`, Line: 89, Col: 49}
+												return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/invites_page.templ`, Line: 89, Col: 61}
 											}
 											_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var31))
 											if templ_7745c5c3_Err != nil {

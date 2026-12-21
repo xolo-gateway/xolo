@@ -1486,7 +1486,7 @@ func OrgUsagePage(vmodel OrgUsagePageVModel) templ.Component {
 												}()
 											}
 											ctx = templ.InitializeContext(ctx)
-											templ_7745c5c3_Err = common.Mono(dr.Record.CreatedAt().Format("02/01 15:04:05")).Render(ctx, templ_7745c5c3_Buffer)
+											templ_7745c5c3_Err = common.MonoTime(dr.Record.CreatedAt(), "02/01 15:04:05").Render(ctx, templ_7745c5c3_Buffer)
 											if templ_7745c5c3_Err != nil {
 												return templ_7745c5c3_Err
 											}
@@ -2914,7 +2914,7 @@ func orgFailureRow(vmodel OrgUsagePageVModel, failure *model.RequestFailure) tem
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = common.Mono(failure.CreatedAt.Format("02/01 15:04:05")).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = common.MonoTime(failure.CreatedAt, "02/01 15:04:05").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

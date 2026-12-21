@@ -28,6 +28,8 @@ Choisissez la période d'affichage :
 
 Cliquez sur **Exporter CSV** pour télécharger les données au format CSV.
 
+Les dates de l'export sont au format RFC 3339, décalage horaire compris (`2026-12-21T10:38:20+01:00`). À l'écran, les heures sont affichées dans le fuseau horaire de votre navigateur ; survolez-en une pour lire son décalage par rapport à UTC.
+
 ## Cartes de résumé
 
 Le tableau de bord affiche des cartes récapitulatives :

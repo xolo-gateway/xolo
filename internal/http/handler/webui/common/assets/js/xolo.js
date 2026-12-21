@@ -741,4 +741,67 @@
   document.addEventListener("htmx:afterSwap", function (event) {
     initArrayFields(event.target);
   });
+
+  // ── Horodatages dans le fuseau du lecteur ────────────────────────────────
+  //
+  // Le serveur ne connaît pas le fuseau de qui lit la page : il écrit chaque
+  // instant dans le sien, en le nommant, et le pose en ISO dans `datetime`
+  // (common.Time). Ici le texte est réécrit dans le fuseau du navigateur, avec
+  // le même gabarit — celui de Go, réduit à ses éléments numériques — et le
+  // décalage en infobulle.
+  //
+  // Un nœud converti garde en `data-xolo-time-done` ce dont son texte a été
+  // tiré : le rejouer (autre échange, restauration de l'historique) ne réécrit
+  // rien tant que l'instant et le gabarit n'ont pas changé.
+  function two(value) {
+    return value < 10 ? "0" + value : String(value);
+  }
+
+  function offsetLabel(at) {
+    var minutes = -at.getTimezoneOffset();
+    var sign = minutes < 0 ? "-" : "+";
+    minutes = Math.abs(minutes);
+    return "UTC" + sign + two(Math.floor(minutes / 60)) + ":" + two(minutes % 60);
+  }
+
+  function formatLocal(at, layout) {
+    var parts = {
+      "2006": String(at.getFullYear()),
+      "01": two(at.getMonth() + 1),
+      "02": two(at.getDate()),
+      "15": two(at.getHours()),
+      "04": two(at.getMinutes()),
+      "05": two(at.getSeconds()),
+    };
+    return layout.replace(/2006|01|02|15|04|05/g, function (element) {
+      return parts[element];
+    });
+  }
+
+  function initTimes(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll("time[data-xolo-time]").forEach(function (node) {
+      var instant = node.getAttribute("datetime");
+      var layout = node.getAttribute("data-xolo-time");
+      var source = instant + "|" + layout;
+      if (node.getAttribute("data-xolo-time-done") === source) return;
+      var at = new Date(instant);
+      if (isNaN(at.getTime())) return;
+      node.textContent = formatLocal(at, layout);
+      node.title = formatLocal(at, "2006-01-02 15:04:05") + " " + offsetLabel(at);
+      node.setAttribute("data-xolo-time-done", source);
+    });
+  }
+
+  // Tout le document à chaque fois : un échange hors bande ou un contenu
+  // déplacé dans le portail des popovers n'est pas sous la cible de l'échange.
+  // Seuls les nœuds neufs sont réécrits.
+  function initAllTimes() {
+    initTimes(document);
+  }
+
+  document.addEventListener("DOMContentLoaded", initAllTimes);
+  document.addEventListener("htmx:afterSettle", initAllTimes);
+  document.addEventListener("htmx:oobAfterSwap", initAllTimes);
+  document.addEventListener("htmx:historyRestore", initAllTimes);
 })();

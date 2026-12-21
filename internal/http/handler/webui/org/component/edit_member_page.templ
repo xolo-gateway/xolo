@@ -68,7 +68,7 @@ templ EditMemberPage(vmodel EditMemberPageVModel) {
 						@form.Label() {
 							{ i18n.T(ctx, "org.members.edit_page.member_since") }
 						}
-						<div class="p-3 rounded-md border bg-muted/50">{ vmodel.Membership.CreatedAt().Format("02/01/2006") }</div>
+						<div class="p-3 rounded-md border bg-muted/50">@commonComp.Time(vmodel.Membership.CreatedAt(), "02/01/2006")</div>
 					</div>
 				}
 			}

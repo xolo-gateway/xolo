@@ -289,11 +289,13 @@ func tokenOrgName(token model.AuthToken, memberships []model.Membership) string 
 	return string(token.OrgID())
 }
 
+// tokenExpiry renders the day a personal token expires, a calendar day (see
+// common.FormatDay).
 func tokenExpiry(ctx context.Context, token model.AuthToken) string {
 	if token.ExpiresAt() == nil {
 		return "—"
 	}
-	return token.ExpiresAt().Format(i18n.T(ctx, "profile.date_layout"))
+	return common.FormatDay(*token.ExpiresAt(), i18n.T(ctx, "profile.date_layout"))
 }
 
 // apiCallExample shows how to spend a key, which is the first thing anyone

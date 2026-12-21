@@ -177,7 +177,7 @@ templ ProxyHealthPage(vmodel ProxyHealthPageVModel) {
 							{ i18n.T(ctx, "admin.health.incidents.summary", h.OpenIncidents, h.IncidentOrgs) }
 						</p>
 						<p class="mt-1 text-xs text-muted-foreground">
-							{ i18n.T(ctx, "admin.health.incidents.oldest", h.OldestIncident.Local().Format("02/01/2006 15:04")) }
+							@commonComp.TimePhrase(i18n.T(ctx, "admin.health.incidents.oldest", commonComp.TimeSlot), commonComp.At(h.OldestIncident, "02/01/2006 15:04"))
 						</p>
 					}
 				}

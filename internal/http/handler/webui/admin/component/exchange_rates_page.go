@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	commonComp "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
 
@@ -22,6 +23,6 @@ func lastSyncMessage(ctx context.Context, rates []model.ExchangeRate) string {
 	}
 
 	return i18n.T(ctx, "admin.exchange_rates.last_sync",
-		latest.Format("02/01/2006"), latest.Format("15:04"),
+		commonComp.FormatTime(latest, "02/01/2006"), commonComp.FormatTime(latest, "15:04"),
 	)
 }

@@ -819,7 +819,7 @@ func ApplicationsPage(vmodel ApplicationsPageVModel) templ.Component {
 											}()
 										}
 										ctx = templ.InitializeContext(ctx)
-										templ_7745c5c3_Err = common.Mono(app.CreatedAt().Format("02/01/2006")).Render(ctx, templ_7745c5c3_Buffer)
+										templ_7745c5c3_Err = common.MonoTime(app.CreatedAt(), "02/01/2006").Render(ctx, templ_7745c5c3_Buffer)
 										if templ_7745c5c3_Err != nil {
 											return templ_7745c5c3_Err
 										}
@@ -2747,7 +2747,7 @@ func applicationTokensSection(vmodel ApplicationFormVModel, readonly bool) templ
 									}
 									ctx = templ.InitializeContext(ctx)
 									if token.ExpiresAt() != nil {
-										templ_7745c5c3_Err = common.Mono(token.ExpiresAt().Format("02/01/2006")).Render(ctx, templ_7745c5c3_Buffer)
+										templ_7745c5c3_Err = common.MonoTime(*token.ExpiresAt(), "02/01/2006").Render(ctx, templ_7745c5c3_Buffer)
 										if templ_7745c5c3_Err != nil {
 											return templ_7745c5c3_Err
 										}

@@ -166,7 +166,7 @@ func scopeSegments(ctx context.Context, base, query, current, view string, readA
 templ eventRow(e model.Event, actors map[model.UserID]EventActor) {
 	@table.Row() {
 		@table.Cell(table.CellProps{Class: "whitespace-nowrap text-xs text-muted-foreground"}) {
-			{ formatEventTime(e.CreatedAt()) }
+			@common.Time(e.CreatedAt(), "2006-01-02 15:04:05")
 		}
 		@table.Cell() {
 			@common.Badge(severityTone(e.Severity()), string(e.Severity()))

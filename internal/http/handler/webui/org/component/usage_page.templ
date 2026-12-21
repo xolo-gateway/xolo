@@ -344,7 +344,7 @@ templ OrgUsagePage(vmodel OrgUsagePageVModel) {
 									} else {
 										@table.Row() {
 											@table.Cell() {
-												@common.Mono(dr.Record.CreatedAt().Format("02/01 15:04:05"))
+												@common.MonoTime(dr.Record.CreatedAt(), "02/01 15:04:05")
 											}
 											@table.Cell() {
 												{ displayOwner(vmodel.Users, vmodel.ApplicationsMap, dr.Record) }
@@ -621,7 +621,7 @@ func usageBudgetTitle(ctx context.Context, periodLabel string) string {
 templ orgFailureRow(vmodel OrgUsagePageVModel, failure *model.RequestFailure) {
 	@table.Row() {
 		@table.Cell() {
-			@common.Mono(failure.CreatedAt.Format("02/01 15:04:05"))
+			@common.MonoTime(failure.CreatedAt, "02/01 15:04:05")
 		}
 		@table.Cell() {
 			{ displayRequestOwner(vmodel.Users, vmodel.ApplicationsMap, failure.ApplicationID, failure.UserID) }

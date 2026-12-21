@@ -76,7 +76,7 @@ templ ExchangeRatesPage(vmodel ExchangeRatesPageVModel) {
 										{ fmt.Sprintf("%.8g", rate.Rate) }
 									}
 									@table.Cell() {
-										@commonComp.Mono(rate.FetchedAt.Format("02/01/2006 15:04:05"))
+										@commonComp.MonoTime(rate.FetchedAt, "02/01/2006 15:04:05")
 									}
 								}
 							}
