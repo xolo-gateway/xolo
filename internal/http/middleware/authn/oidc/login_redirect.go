@@ -31,7 +31,8 @@ const autoSignInCooldown = 30 * time.Second
 const signedOutCookie = "xolo_signed_out"
 
 // LoginRedirect sends an unauthenticated browser to sign in. A GET request
-// that is not an HTMX fragment remembers its path, so the callback returns to
+// that is not an HTMX fragment (a boosted navigation is a page) remembers its
+// path, so the callback returns to
 // the requested page. With a single provider, the provider choice is skipped
 // at most once per autoSignInCooldown, and never after a sign-out: a browser
 // that still has a session at the identity provider is then signed in without
@@ -47,7 +48,11 @@ func (h *Handler) LoginRedirect(w http.ResponseWriter, r *http.Request) {
 
 	previous, hadNext := sess.Values[nextURLAttr]
 	delete(sess.Values, nextURLAttr)
-	if r.Method == http.MethodGet && r.Header.Get("HX-Request") == "" {
+	// A boosted navigation is a page the browser goes to, its URL the page's
+	// own; any other HTMX request fetches a fragment, whose URL is no page to
+	// come back to.
+	isFragment := r.Header.Get("HX-Request") != "" && r.Header.Get("HX-Boosted") == ""
+	if r.Method == http.MethodGet && !isFragment {
 		if next, ok := localPath(r.URL.RequestURI()); ok && next != "/" {
 			sess.Values[nextURLAttr] = browserPath(r, next)
 		}

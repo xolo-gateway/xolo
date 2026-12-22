@@ -274,3 +274,20 @@ func TestLoginRedirectSendsHTMXToTheLoginPage(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, rec.Code)
 	require.Equal(t, "/auth/oidc/login", rec.Header().Get("Location"))
 }
+
+// A boosted navigation is a page: its path is remembered, unlike a fragment's.
+func TestLoginRedirectRemembersBoostedNavigation(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/orgs/home/usage")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+
+	rec := httptest.NewRecorder()
+	h.LoginRedirect(rec, r)
+	b.keep(rec)
+	require.Equal(t, "/auth/oidc/login", rec.Header().Get("Location"))
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/orgs/home/usage", next)
+}
