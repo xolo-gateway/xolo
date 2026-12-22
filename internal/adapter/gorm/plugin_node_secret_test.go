@@ -135,6 +135,27 @@ func TestPluginNodeSecrets(t *testing.T) {
 		require.NoError(t, err)
 		value, _ = stored("mw-guard", "token")
 		require.Equal(t, "provisioned", value)
+		// A virtual model starts its added node the same way, and so does
+		// a node whose plugin changes: it is another placement.
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "vm-guard", "token", ptrTo("planted")))
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "filter", "vm-guard", "token", ptrTo("planted")))
+		second := virtualModelSettings("second", 0.5)
+		second.Graph.Nodes[1].ID = "vm-guard"
+		second.Graph.Edges[0].Target, second.Graph.Edges[1].Source = "vm-guard", "vm-guard"
+		secondKey := uuid.NewString()
+		_, err = svc.PutVirtualModel(controlPlane(ctx), testTenantID, org, secondKey, noCondition, second)
+		require.NoError(t, err)
+		_, found = stored("vm-guard", "token")
+		require.False(t, found)
+		_, found, err = store.GetSecret(ctx, scopeID, "filter", "vm-guard", "token")
+		require.NoError(t, err)
+		require.True(t, found, "the secrets of another plugin on that node ID are another placement")
+		second.Graph.Nodes[1].Data = []byte(`{"pluginName":"filter","config":{"threshold":0.5}}`)
+		_, err = svc.PutVirtualModel(controlPlane(ctx), testTenantID, org, secondKey, noCondition, second)
+		require.NoError(t, err)
+		_, found, err = store.GetSecret(ctx, scopeID, "filter", "vm-guard", "token")
+		require.NoError(t, err)
+		require.False(t, found)
 		// The secrets of the other pipeline were never reached.
 		value, _ = stored("guard", "token")
 		require.Equal(t, "kept", value)
