@@ -11,6 +11,7 @@ import (
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/join/component"
+	"github.com/xolo-gateway/xolo/internal/http/middleware/authn/oidc"
 )
 
 type Handler struct {
@@ -85,12 +86,14 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 // tokenID once the person is signed in.
 func SignInURL(baseURL *url.URL, tokenID string) string {
 	login := baseURL.JoinPath("/auth/oidc/login")
-	// JoinPath leaves the path relative when the base URL has none.
+	// The path the browser sees, base URL path included: the callback
+	// redirects to it as it is.
 	next := baseURL.JoinPath("/join", tokenID).Path
+	// JoinPath leaves the path relative when the base URL has none.
 	if !strings.HasPrefix(next, "/") {
 		next = "/" + next
 	}
-	query := url.Values{"next": {next}}
+	query := url.Values{oidc.NextParam: {next}}
 	login.RawQuery = query.Encode()
 	return login.String()
 }

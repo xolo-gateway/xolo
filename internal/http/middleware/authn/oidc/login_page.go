@@ -11,14 +11,14 @@ import (
 	oidccomponent "github.com/xolo-gateway/xolo/internal/http/middleware/authn/oidc/component"
 )
 
-// nextParam names the query parameter of the login page that holds the local
+// NextParam names the query parameter of the login page that holds the local
 // path to return to after sign-in, for the pages that do not require
 // authentication and so never go through LoginRedirect, such as an
 // invitation.
-const nextParam = "next"
+const NextParam = "next"
 
 func (h *Handler) getLoginPage(w http.ResponseWriter, r *http.Request) {
-	if next, ok := localPath(r.URL.Query().Get(nextParam)); ok && next != "/" {
+	if next, ok := localPath(r.URL.Query().Get(NextParam)); ok && next != "/" {
 		if h.rememberNextURL(w, r, next) {
 			if provider, ok := h.autoSignIn(w, r); ok {
 				http.Redirect(w, r, provider, http.StatusSeeOther)

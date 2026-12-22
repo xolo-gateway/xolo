@@ -142,7 +142,7 @@ func TestInvitationHTTPJoinAndDecline(t *testing.T) {
 		}
 		response = invitationRequest(handler, f.tenant, nil, "POST", path, "")
 		require.Equal(t, 303, response.Code)
-		require.Equal(t, "/auth/oidc/login", response.Header().Get("Location"))
+		require.Equal(t, "http://gateway.example.test/auth/oidc/login?next="+url.QueryEscape(path), response.Header().Get("Location"))
 		response = invitationRequest(handler, f.tenant, f.user, "GET", path, "")
 		require.Equal(t, 200, response.Code)
 		require.Contains(t, response.Body.String(), f.role.Name())

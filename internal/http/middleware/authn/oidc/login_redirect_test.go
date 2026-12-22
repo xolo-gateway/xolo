@@ -173,6 +173,25 @@ func TestLoginPageWithNextSkipsProviderChoice(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 }
 
+// After a sign-out, the provider choice is shown, and the stored path waits
+// for the provider the person picks.
+func TestLoginPageWithNextAfterLogoutShowsChoice(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	b := newBrowser()
+
+	rec := httptest.NewRecorder()
+	h.handleLogout(rec, b.request(http.MethodGet, "/auth/oidc/logout"))
+	b.keep(rec)
+
+	rec = httptest.NewRecorder()
+	h.getLoginPage(rec, b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken"))
+	b.keep(rec)
+	require.Equal(t, http.StatusOK, rec.Code)
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/join/token", next)
+}
+
 func TestLoginPageIgnoresForeignNextPath(t *testing.T) {
 	for _, next := range []string{"https://evil.example/", "//evil.example", `/\evil.example`, "join", "/"} {
 		t.Run(next, func(t *testing.T) {
