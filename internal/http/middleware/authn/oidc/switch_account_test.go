@@ -178,6 +178,10 @@ func (uncheckableRegistry) CheckSession(context.Context, string, model.TenantID,
 	return errors.New("database unavailable")
 }
 
+func (uncheckableRegistry) CloseSession(context.Context, string) error {
+	return errors.New("database unavailable")
+}
+
 // A session that cannot be read is not taken for an absent one: the route
 // goes through the sign-out, which fails on it, instead of claiming the
 // person is signed out.
@@ -193,4 +197,8 @@ func TestProviderLogoutWithAnUnreadableSessionSignsOutFirst(t *testing.T) {
 	rec := serve(h, b, "/auth/oidc/providers/dex/logout")
 	require.Equal(t, http.StatusTemporaryRedirect, rec.Code)
 	require.Equal(t, "https://xolo.example.test/auth/oidc/logout", rec.Header().Get("Location"))
+
+	// The sign-out cannot close the session either, and says so.
+	rec = serve(h, b, "/auth/oidc/logout")
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }
