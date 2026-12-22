@@ -11,6 +11,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/join"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/profile/component"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/authz"
 )
@@ -73,7 +74,7 @@ func (h *Handler) declineInvitation(w http.ResponseWriter, r *http.Request) {
 
 	user := httpCtx.User(ctx)
 	if user == nil {
-		http.Redirect(w, r, "/auth/oidc/login", http.StatusSeeOther)
+		http.Redirect(w, r, join.SignInURL(baseURL, tokenID), http.StatusSeeOther)
 		return
 	}
 	open, err := h.invitationService.Decline(ctx, httpCtx.TenantID(ctx), model.InviteTokenID(tokenID), user.ID())

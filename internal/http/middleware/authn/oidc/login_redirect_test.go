@@ -3,6 +3,7 @@ package oidc
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/gorilla/sessions"
@@ -132,4 +133,58 @@ func TestLoginRedirectForgetsPreviousPath(t *testing.T) {
 	b.keep(rec)
 	_, ok := storedNextURL(t, h, b)
 	require.False(t, ok)
+}
+
+// A page that does not require authentication, such as an invitation, sends
+// the browser to the login page with the path to come back to: the callback
+// then returns there.
+func TestLoginPageRemembersNextPath(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+	b := newBrowser()
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken"))
+	b.keep(rec)
+	require.Equal(t, http.StatusOK, rec.Code)
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/join/token", next)
+}
+
+// With a single provider, the login page skips the provider choice as
+// LoginRedirect does, once the path is stored.
+func TestLoginPageWithNextSkipsProviderChoice(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	b := newBrowser()
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken"))
+	b.keep(rec)
+	require.Equal(t, http.StatusSeeOther, rec.Code)
+	require.Equal(t, "/auth/oidc/providers/dex", rec.Header().Get("Location"))
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/join/token", next)
+
+	// Without a path to come back to, the login page stays a page: after a
+	// sign-out, it is where the browser chooses again.
+	rec = httptest.NewRecorder()
+	h.getLoginPage(rec, newBrowser().request(http.MethodGet, "/auth/oidc/login"))
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestLoginPageIgnoresForeignNextPath(t *testing.T) {
+	for _, next := range []string{"https://evil.example/", "//evil.example", `/\evil.example`, "join", "/"} {
+		t.Run(next, func(t *testing.T) {
+			h := newLoginRedirectHandler(Provider{ID: "dex"})
+			b := newBrowser()
+
+			rec := httptest.NewRecorder()
+			h.getLoginPage(rec, b.request(http.MethodGet, "/auth/oidc/login?next="+url.QueryEscape(next)))
+			b.keep(rec)
+			require.Equal(t, http.StatusOK, rec.Code)
+			_, ok := storedNextURL(t, h, b)
+			require.False(t, ok)
+		})
+	}
 }

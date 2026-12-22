@@ -61,12 +61,22 @@ func (h *Handler) LoginRedirect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if len(h.providers) == 1 && !hasCookie(r, autoSignInCookie) && !hasCookie(r, signedOutCookie) {
-		h.setFlagCookie(w, r, autoSignInCookie, int(autoSignInCooldown.Seconds()))
-		target = fmt.Sprintf("/auth/oidc/providers/%s", h.providers[0].ID)
+	if provider, ok := h.autoSignIn(w, r); ok {
+		target = provider
 	}
 
 	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// autoSignIn returns the route of the only provider when the provider choice
+// can be skipped: a single provider, at most once per autoSignInCooldown, and
+// never after a sign-out. It then sets the cooldown cookie.
+func (h *Handler) autoSignIn(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if len(h.providers) != 1 || hasCookie(r, autoSignInCookie) || hasCookie(r, signedOutCookie) {
+		return "", false
+	}
+	h.setFlagCookie(w, r, autoSignInCookie, int(autoSignInCooldown.Seconds()))
+	return fmt.Sprintf("/auth/oidc/providers/%s", h.providers[0].ID), true
 }
 
 func hasCookie(r *http.Request, name string) bool {
