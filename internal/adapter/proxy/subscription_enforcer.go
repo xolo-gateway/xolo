@@ -140,17 +140,8 @@ func (e *XoloSubscriptionEnforcer) PreRequest(ctx context.Context, req *genaiPro
 
 	// Check cooldowns first (fast path, no DB). The keys of a pool are checked
 	// one by one when one is picked.
-	if !pooled {
-		for _, c := range plan.Constraints {
-			if c.PerModel() && scope.UpstreamModel == "" {
-				continue
-			}
-			if e.state.IsKeyExhausted(orgID, p.ID(), model.PrimaryProviderKey, c.Label, cooldownModel(c, scope.UpstreamModel)) {
-				return &genaiProxy.HookResult{Response: planExhaustedResponse(
-					"plan quota in cooldown [" + scope.constraintName(c) + "]: upstream provider reported exhaustion",
-				)}, nil
-			}
-		}
+	if refusal := e.cooldownRefusal(orgID, p, m, plan, scope, pooled); refusal != nil {
+		return refusal, nil
 	}
 
 	// Acquire each constraint in order; release all on denial.
@@ -497,6 +488,55 @@ func (e *XoloSubscriptionEnforcer) orgModels(ctx context.Context, orgID model.Or
 	}
 	e.models.put(orgID, models, now)
 	return models, true
+}
+
+// cooldownRefusal answers the refusal of a constraint whose upstream has
+// reported the plan exhausted: the state set by MarkKeyExhausted, which
+// survives the request that saw the 429. Read-only, no reservation. Pooled
+// providers are left out here: each of their keys is checked when one is
+// picked.
+func (e *XoloSubscriptionEnforcer) cooldownRefusal(orgID model.OrgID, p model.Provider, m model.LLMModel, plan *model.SubscriptionPlan, scope planScope, pooled bool) *genaiProxy.HookResult {
+	if pooled {
+		return nil
+	}
+	for _, c := range plan.Constraints {
+		if c.PerModel() && scope.UpstreamModel == "" {
+			continue
+		}
+		if e.state.IsKeyExhausted(orgID, p.ID(), model.PrimaryProviderKey, c.Label, cooldownModel(c, scope.UpstreamModel)) {
+			return &genaiProxy.HookResult{Response: planExhaustedResponse(
+				"plan quota in cooldown [" + scope.constraintName(c) + "]: upstream provider reported exhaustion",
+			)}
+		}
+	}
+	return nil
+}
+
+// Admit returns the refusal the read-only part of the subscription check
+// would answer for the request, or nil. It lets a model_fallback node skip a
+// candidate whose plan is in cooldown before the hooks run (#61). It checks
+// billing mode, the plan and the cooldown state only: the rolling windows and
+// concurrency limits are reserved by PreRequest on the elected model.
+func (e *XoloSubscriptionEnforcer) Admit(ctx context.Context, req *genaiProxy.ProxyRequest) (*genaiProxy.HookResult, error) {
+	populateMetaFromContext(ctx, req)
+	orgID := OrgIDFromMeta(req.Metadata)
+	if orgID == "" {
+		return nil, nil
+	}
+	m, p := e.resolveTarget(ctx, req)
+	if p == nil || p.BillingMode() != model.BillingModeSubscription {
+		return nil, nil
+	}
+	plan := p.SubscriptionPlan()
+	if plan == nil || len(plan.Constraints) == 0 {
+		return nil, nil
+	}
+	scope := planScope{OrgID: orgID, ProviderID: p.ID(), UpstreamModel: m.RealModel(), Now: time.Now()}
+	refusal := e.cooldownRefusal(orgID, p, m, plan, scope, len(model.ProviderKeyIDs(p)) > 1)
+	if refusal == nil {
+		return nil, nil
+	}
+	return refusal, nil
 }
 
 // resolveTarget returns the model a request targets and its provider, or nils

@@ -27,20 +27,22 @@ const metaPipelineExecution = "pipeline.execution"
 // It implements PreRequestHook (runs the pipeline forward pass, handles rejection)
 // and ModelListerHook (returns the pre-resolved client to the proxy chain).
 type PipelineHookAdapter struct {
-	engine            *pipeline.Engine
-	registry          *pipeline.Registry
-	modelExecutor     *pipeline.ModelExecutor
-	fallbackExecutor  *pipeline.ModelFallbackExecutor
-	virtualModelStore port.VirtualModelStore
-	personalVMStore   port.PersonalVirtualModelStore
-	orgStore          port.OrgStore
-	providerStore     port.ProviderStore
-	middlewareStore   port.MiddlewareStore
-	teamStore         TeamReader
-	quotaInfo         *QuotaInfoResolver
-	backwardTimeout   time.Duration
-	rejections        RejectionRecorder
-	pluginHeaders     PluginHeaderAllowlist
+	engine               *pipeline.Engine
+	registry             *pipeline.Registry
+	modelExecutor        *pipeline.ModelExecutor
+	fallbackExecutor     *pipeline.ModelFallbackExecutor
+	virtualModelStore    port.VirtualModelStore
+	personalVMStore      port.PersonalVirtualModelStore
+	orgStore             port.OrgStore
+	providerStore        port.ProviderStore
+	middlewareStore      port.MiddlewareStore
+	teamStore            TeamReader
+	quotaInfo            *QuotaInfoResolver
+	backwardTimeout      time.Duration
+	rejections           RejectionRecorder
+	pluginHeaders        PluginHeaderAllowlist
+	quotaEnforcer        *XoloQuotaEnforcer
+	subscriptionEnforcer *XoloSubscriptionEnforcer
 }
 
 // WithPluginHeaderAllowlist lets the plugins of the pipelines read the
@@ -257,6 +259,20 @@ func (a *PipelineHookAdapter) PreRequest(ctx context.Context, req *genaiProxy.Pr
 	return a.finishForwardExecution(ctx, req, ec, forwardExec, err), nil
 }
 
+// rejectionResponse is the 403 answer of a pipeline rejection, recorded for
+// the request logs.
+func rejectionResponse(ctx context.Context, a *PipelineHookAdapter, req *genaiProxy.ProxyRequest, message string) *genaiProxy.HookResult {
+	if a.rejections != nil {
+		a.rejections.RecordRejection(ctx, req)
+	}
+	return &genaiProxy.HookResult{
+		Response: &genaiProxy.ProxyResponse{
+			StatusCode: http.StatusForbidden,
+			Body:       map[string]any{"error": message},
+		},
+	}
+}
+
 // finishForwardExecution turns a pipeline forward-pass result (or error) into a
 // HookResult. On success it stashes the execution in req.Metadata for
 // ResolveModel and returns nil; on rejection/error it returns the corresponding
@@ -286,20 +302,24 @@ func (a *PipelineHookAdapter) finishForwardExecution(ctx context.Context, req *g
 				slog.String("reached", kindErr.name))
 			return kindRefusal("Pipeline for \""+req.Model+"\" reached "+kindErr.Error()+".", "model_kind_mismatch")
 		}
+		var refusalErr *pipeline.ModelRefusalError
+		if errors.As(runErr, &refusalErr) {
+			// Every candidate of a model_fallback node was refused by the
+			// gateway (budget, plan in cooldown): answer the refusal of the
+			// first one, the very 429 a plain model node would give (#61).
+			slog.InfoContext(ctx, "pipeline: every fallback candidate was refused by the gateway",
+				slog.String("model", req.Model), slog.String("node", refusalErr.NodeID))
+			if refusalErr.Response == nil {
+				return rejectionResponse(ctx, a, req, refusalErr.Error())
+			}
+			return &genaiProxy.HookResult{Response: refusalErr.Response}
+		}
 		var rejErr *pipeline.RejectionError
 		if errors.As(runErr, &rejErr) {
 			slog.InfoContext(ctx, "pipeline: request rejected by node",
 				slog.String("model", req.Model),
 				slog.String("reason", rejErr.Reason))
-			if a.rejections != nil {
-				a.rejections.RecordRejection(ctx, req)
-			}
-			return &genaiProxy.HookResult{
-				Response: &genaiProxy.ProxyResponse{
-					StatusCode: http.StatusForbidden,
-					Body:       map[string]any{"error": rejErr.Error()},
-				},
-			}
+			return rejectionResponse(ctx, a, req, rejErr.Error())
 		}
 		// All pipeline errors are surfaced as API responses — never as Go errors,
 		// because the genai proxy's RunOnError swallows errors and continues silently.
@@ -605,6 +625,7 @@ func (a *PipelineHookAdapter) buildMiddlewareEC(ctx context.Context, req *genaiP
 		ConversationTools: pipeline.NewConversationTools(),
 		SessionID:         req.SessionID,
 		HeadersJSON:       a.pluginHeaders.JSON(req.Headers),
+		Admission:         a.admissionFor(req),
 		// Every model node in a middleware chain is a passthrough: it wraps the
 		// requested model, never a fixed one.
 		ForcePassthrough: true,
@@ -806,6 +827,7 @@ func (a *personalVMAdapter) Graph() *model.PipelineGraph { return a.pvm.Graph() 
 func (a *personalVMAdapter) CatalogOverrides() *model.CatalogOverrides {
 	return a.pvm.CatalogOverrides()
 }
+
 // Published is always true: a personal virtual model is published to its
 // owner, the only one who can call it.
 func (a *personalVMAdapter) Published() bool      { return true }
@@ -870,6 +892,7 @@ func (a *PipelineHookAdapter) buildEC(ctx context.Context, req *genaiProxy.Proxy
 		ConversationTools: pipeline.NewConversationTools(),
 		SessionID:         req.SessionID,
 		HeadersJSON:       a.pluginHeaders.JSON(req.Headers),
+		Admission:         a.admissionFor(req),
 	}
 	if org == nil {
 		return ec, nil

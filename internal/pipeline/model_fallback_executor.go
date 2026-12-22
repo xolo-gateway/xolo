@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bornholm/genai/llm"
+	genaiProxy "github.com/bornholm/genai/proxy"
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 )
@@ -73,13 +74,41 @@ func (e *ModelFallbackExecutor) Forward(ctx context.Context, node model.Pipeline
 		}
 		return e.resolver.ResolveRealModel(ctx, orgID, ec.withoutTeam(name))
 	}
-	primary, realModel, modelID, err := resolve(ctx, candidates[0])
+
+	// Drop the candidates the gateway itself would refuse (budget exhausted,
+	// plan in cooldown): the hooks after the pipeline run on the elected model
+	// only, so a refused one would turn the whole request down before any call
+	// instead of letting the chain fall through to the next candidate (#61).
+	admitted := candidates
+	var firstRefusal *genaiProxy.ProxyResponse
+	if ec.Admission != nil {
+		admitted = make([]string, 0, len(candidates))
+		for _, name := range candidates {
+			refusal := ec.Admission.Admit(ctx, ec.withoutTeam(name))
+			if refusal == nil {
+				admitted = append(admitted, name)
+				continue
+			}
+			if firstRefusal == nil {
+				firstRefusal = refusal
+			}
+			slog.InfoContext(ctx, "model fallback: candidate refused by the gateway, skipping",
+				slog.String("node", node.ID), slog.String("model", name))
+		}
+		if len(admitted) == 0 {
+			// Answer the refusal of the first candidate, as if the node were a
+			// plain model node: the client sees the 429 it would have seen.
+			return nil, &ModelRefusalError{NodeID: node.ID, Response: firstRefusal}
+		}
+	}
+
+	primary, realModel, modelID, err := resolve(ctx, admitted[0])
 	if err != nil {
-		return nil, errors.Wrapf(err, "model_fallback node %s: could not resolve primary model %q", node.ID, candidates[0])
+		return nil, errors.Wrapf(err, "model_fallback node %s: could not resolve primary model %q", node.ID, admitted[0])
 	}
 
 	fc := &fallbackClient{
-		candidates:        candidates,
+		candidates:        admitted,
 		resolve:           resolve,
 		nodeID:            node.ID,
 		drainTimeout:      e.drainTimeout,

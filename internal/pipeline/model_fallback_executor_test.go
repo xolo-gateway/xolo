@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bornholm/genai/llm"
+	genaiProxy "github.com/bornholm/genai/proxy"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 )
 
@@ -182,6 +183,64 @@ func TestModelFallback_AllFail(t *testing.T) {
 	}
 	if _, _, ok := res.ModelOutcome.UsedModel(); ok {
 		t.Error("no model must be reported as used")
+	}
+}
+
+// admissionFunc adapts a function to ModelAdmission in tests.
+type admissionFunc func(name string) *genaiProxy.ProxyResponse
+
+func (f admissionFunc) Admit(_ context.Context, name string) *genaiProxy.ProxyResponse {
+	return f(name)
+}
+
+func TestModelFallback_SkipsCandidateRefusedByGateway(t *testing.T) {
+	r := &fakeResolver{clients: map[string]llm.Client{"a": newDummyClient("from a"), "b": newDummyClient("from b"), "c": newDummyClient("from c")}}
+	var asked []string
+	adm := admissionFunc(func(name string) *genaiProxy.ProxyResponse {
+		asked = append(asked, name)
+		if name == "a" {
+			return &genaiProxy.ProxyResponse{StatusCode: 429, Body: map[string]any{"error": "refused a"}}
+		}
+		return nil
+	})
+	res, err := NewModelFallbackExecutor(r).Forward(context.Background(), fallbackNode("a", "b", "c"), nil, ExecutionContext{Admission: adm})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ResolvedModel != "real-b" || res.ResolvedModelID != "id-b" {
+		t.Errorf("the first admitted candidate must be elected, got %s %s", res.ResolvedModel, res.ResolvedModelID)
+	}
+	if len(r.resolved) != 1 || r.resolved[0] != "b" {
+		t.Errorf("the refused candidate must not be resolved, resolved: %v", r.resolved)
+	}
+	if len(asked) != 3 || asked[0] != "a" || asked[1] != "b" || asked[2] != "c" {
+		t.Errorf("every candidate is checked once, asked: %v", asked)
+	}
+	resp, err := res.ResolvedClient.ChatCompletion(context.Background())
+	if err != nil || resp.Message().Content() != "from b" {
+		t.Fatalf("expected the admitted candidate to answer, got %v %v", resp, err)
+	}
+}
+
+func TestModelFallback_AllCandidatesRefusedAnswersFirstRefusal(t *testing.T) {
+	r := &fakeResolver{clients: map[string]llm.Client{"a": newDummyClient("a"), "b": newDummyClient("b")}}
+	first := &genaiProxy.ProxyResponse{StatusCode: 429, Body: map[string]any{"error": "refused a"}}
+	adm := admissionFunc(func(name string) *genaiProxy.ProxyResponse {
+		if name == "a" {
+			return first
+		}
+		return &genaiProxy.ProxyResponse{StatusCode: 429, Body: map[string]any{"error": "refused b"}}
+	})
+	_, err := NewModelFallbackExecutor(r).Forward(context.Background(), fallbackNode("a", "b"), nil, ExecutionContext{Admission: adm})
+	var refusal *ModelRefusalError
+	if !errors.As(err, &refusal) {
+		t.Fatalf("expected a ModelRefusalError, got %v", err)
+	}
+	if refusal.NodeID != "fb" || refusal.Response != first {
+		t.Errorf("expected the first refusal carried out, got node %q response %v", refusal.NodeID, refusal.Response)
+	}
+	if len(r.resolved) != 0 {
+		t.Errorf("no candidate must be resolved when all are refused, resolved: %v", r.resolved)
 	}
 }
 

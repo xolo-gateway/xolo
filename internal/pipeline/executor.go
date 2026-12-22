@@ -65,6 +65,13 @@ type ExecutionContext struct {
 	ProtoModels []*proto.ModelInfo
 	// ProtoVMs is the list of virtual models visible to the org.
 	ProtoVMs []*proto.VirtualModelInfo
+	// Admission tells whether the gateway would accept a request served by
+	// the named model: budget left, plan not in cooldown. A model_fallback
+	// node consults it to elect as primary the first candidate the gateway
+	// lets through, instead of the first of the list, which the quota and
+	// subscription hooks would turn down before any call. Nil admits every
+	// model.
+	Admission ModelAdmission
 	// QuotaInfo lazily resolves the remaining budget of the requesting
 	// user/org. It is handed to plugins (PreRequest and ResolveModel) and is
 	// only evaluated when a plugin node actually runs. May be nil.
