@@ -85,9 +85,9 @@ func listProviderModels(ctx context.Context, name provider.Name, opts any) ([]ll
 
 // importCandidates pairs each discovered model with the model of the
 // provider already serving it, if any, and with the capabilities the catalog
-// declares for it, when one is given. The capabilities are read from the
-// index of the catalog: a provider may list hundreds of models, and looking
-// each of them up would walk the catalog once per model.
+// declares for it, when one is given. The capabilities are read from an index
+// resolved for this provider once: a provider may list hundreds of models,
+// and looking each of them up would walk the catalog once per model.
 func importCandidates(discovered []llm.ModelInfo, existing []model.LLMModel, p model.Provider, caps catalog.CapabilitiesIndex) []component.ModelImportCandidate {
 	declared := map[string]string{}
 	for _, m := range existing {
@@ -170,7 +170,7 @@ func (h *Handler) loadProviderCatalog(ctx context.Context, org model.Organizatio
 			// provider list stays importable, as without a catalog.
 			slog.WarnContext(ctx, "could not read the catalog for the model import", slogx.Error(err))
 		} else {
-			caps = c.CapabilitiesIndex()
+			caps = c.CapabilitiesIndex(p.BaseURL(), p.Type())
 		}
 	}
 

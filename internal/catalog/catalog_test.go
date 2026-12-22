@@ -407,7 +407,7 @@ func TestCapabilitiesIndex_AnswersBothModelIDs(t *testing.T) {
 	c.Providers[0].Offerings = append(c.Providers[0].Offerings, Offering{Model: "glm-5", ModelID: "zai-glm-5"})
 	c.Models = append(c.Models, Model{ID: "empty", Capabilities: &Capabilities{}})
 
-	index := c.CapabilitiesIndex()
+	index := c.CapabilitiesIndex("https://acme.test/v1", "openai")
 	want := model.ModelCapabilities{Tools: true}
 	for _, id := range []string{"glm-5", "zai-glm-5"} {
 		if got := index.Capabilities(id); got != want {
@@ -419,29 +419,78 @@ func TestCapabilitiesIndex_AnswersBothModelIDs(t *testing.T) {
 			t.Errorf("capabilities of %q = %+v, want none", id, got)
 		}
 	}
-	if (*Catalog)(nil).CapabilitiesIndex() != nil {
-		t.Errorf("a nil catalog must have no index")
+	if (*Catalog)(nil).CapabilitiesIndex("", "") == nil {
+		t.Errorf("a nil catalog must still have an index")
 	}
 }
 
-// The index must say of every model of the catalog what Lookup says of the
-// capabilities, so that an import using the index and a model form using
-// Lookup never disagree.
+// The index must say of every model a provider calls what Lookup says of its
+// capabilities for that provider, so that an import using the index and a
+// model form using Lookup never disagree.
 func TestCapabilitiesIndex_AgreesWithLookup(t *testing.T) {
 	c := testdataCatalog(t)
-	index := c.CapabilitiesIndex()
 	for i := range c.Providers {
 		p := &c.Providers[i]
+		index := c.CapabilitiesIndex(p.Xolo.BaseURL, p.Xolo.Type)
 		for _, o := range p.Offerings {
 			found, ok := c.Lookup(o.ModelID, p.Xolo.BaseURL, p.Xolo.Type)
-			if !ok || found.Model == nil || found.Model.Capabilities == nil {
-				continue
+			var want model.ModelCapabilities
+			if ok && found.Model != nil {
+				want = capabilitiesOf(found.Model.Capabilities)
 			}
-			caps := found.Model.Capabilities
-			want := model.ModelCapabilities{Tools: caps.Tools, Vision: caps.Vision, Reasoning: caps.Reasoning, Audio: caps.Audio}
 			if got := index.Capabilities(o.ModelID); got != want {
 				t.Errorf("%s/%s: index says %+v, Lookup says %+v", p.ID, o.ModelID, got, want)
 			}
 		}
+	}
+}
+
+// An offering shadows the model of the same ID, even when that model declares
+// capabilities and the offering's target model declares none: the index must
+// not keep the capabilities of a model the provider does not serve.
+func TestCapabilitiesIndex_OfferingShadowsTheModelOfTheSameID(t *testing.T) {
+	c := testCatalog()
+	// "kimi" gets capabilities, but the provider offers it through a target
+	// model without any: Lookup answers none, and so must the index, rather
+	// than falling back on the capabilities of the model "kimi".
+	c.Models[1].Capabilities = &Capabilities{Vision: true}
+	for i := range c.Providers[0].Offerings {
+		if c.Providers[0].Offerings[i].ModelID == "kimi" {
+			c.Providers[0].Offerings[i].Model = "bare"
+		}
+	}
+	c.Models = append(c.Models, Model{ID: "bare"})
+
+	index := c.CapabilitiesIndex("https://acme.test/v1", "openai")
+	if got := index.Capabilities("kimi"); got != (model.ModelCapabilities{}) {
+		t.Errorf("kimi capabilities = %+v, want none: its offering serves a model without any", got)
+	}
+}
+
+// Two providers offering the same model_id for models with different
+// capabilities resolve by Lookup's precedence: the one this provider reaches,
+// then one of its type, then the first one.
+func TestCapabilitiesIndex_ResolvesACollisionLikeLookup(t *testing.T) {
+	c := testCatalog()
+	c.Models[0].Capabilities = &Capabilities{Tools: true}
+	c.Models = append(c.Models, Model{ID: "shared", Capabilities: &Capabilities{Vision: true}})
+	// acme reaches shared through vision, other through tools.
+	c.Providers[0].Offerings = append(c.Providers[0].Offerings, Offering{Model: "shared", ModelID: "shared"})
+	c.Providers[1].Offerings = append(c.Providers[1].Offerings, Offering{Model: "glm-5", ModelID: "shared"})
+	c.Providers[1].Offerings[len(c.Providers[1].Offerings)-1].BaseURL = ""
+	c.Providers[1].Xolo.Type = "openai"
+
+	atAcme := c.CapabilitiesIndex("https://acme.test/v1", "openai")
+	if got, want := atAcme.Capabilities("shared"), (model.ModelCapabilities{Vision: true}); got != want {
+		t.Errorf("at acme, shared = %+v, want %+v", got, want)
+	}
+	atOther := c.CapabilitiesIndex("https://other.test/v1", "openai")
+	if got, want := atOther.Capabilities("shared"), (model.ModelCapabilities{Tools: true}); got != want {
+		t.Errorf("at other, shared = %+v, want %+v", got, want)
+	}
+	// At an unknown provider, both score by type; the first provider wins.
+	atUnknown := c.CapabilitiesIndex("https://unknown.test/v1", "openai")
+	if got, want := atUnknown.Capabilities("shared"), (model.ModelCapabilities{Vision: true}); got != want {
+		t.Errorf("at an unknown provider, shared = %+v, want the first provider's %+v", got, want)
 	}
 }

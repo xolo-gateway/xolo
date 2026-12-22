@@ -46,42 +46,67 @@ func (c *Catalog) Lookup(realModel, baseURL, providerType string) (Prefill, bool
 	return Prefill{}, false
 }
 
-// CapabilitiesIndex is the capabilities the catalog declares for each model
-// it knows, by model ID and by the ID a provider calls its offering. It exists
-// for the callers that resolve many models of one provider at once: looking
-// each of them up with Lookup walks the providers and their offerings for
-// every call, while building the index reads the catalog once. A model the
-// catalog knows without capabilities is absent from the map, as one it does
-// not know, so that a single lookup answers both.
+// CapabilitiesIndex is the capabilities the catalog declares for the models
+// a provider calls, resolved for that provider with Lookup's precedence. It
+// exists for the callers that resolve many models of one provider at once:
+// looking each of them up with Lookup walks the providers and their offerings
+// for every call, while building the index reads the catalog once. A model
+// the catalog does not know, or declares without capabilities, is absent from
+// the map, so that a single lookup answers both.
 type CapabilitiesIndex map[string]model.ModelCapabilities
 
-// CapabilitiesIndex builds the capabilities of every model of the catalog. It
-// returns nil when the catalog is nil.
-func (c *Catalog) CapabilitiesIndex() CapabilitiesIndex {
+// CapabilitiesIndex builds the capabilities the catalog declares for the
+// models a provider at baseURL and of type providerType calls, preferring as
+// Lookup does the offering that provider reaches, then one of a provider of
+// its type, then any offering, and falling back on the model of that ID when
+// no offering matches. It returns an empty index when the catalog is nil.
+func (c *Catalog) CapabilitiesIndex(baseURL, providerType string) CapabilitiesIndex {
+	index := make(CapabilitiesIndex)
 	if c == nil {
-		return nil
+		return index
 	}
 	byModel := make(map[string]model.ModelCapabilities, len(c.Models))
 	for i := range c.Models {
-		caps := c.Models[i].Capabilities
-		if caps == nil || (!caps.Tools && !caps.Vision && !caps.Reasoning && !caps.Audio) {
-			continue
+		if caps := capabilitiesOf(c.Models[i].Capabilities); caps != (model.ModelCapabilities{}) {
+			byModel[c.Models[i].ID] = caps
 		}
-		byModel[c.Models[i].ID] = model.ModelCapabilities{Tools: caps.Tools, Vision: caps.Vision, Reasoning: caps.Reasoning, Audio: caps.Audio}
 	}
-	index := make(CapabilitiesIndex, len(byModel))
-	for id, caps := range byModel {
-		index[id] = caps
-	}
-	// A provider calls its offering by its own model ID, which may differ from
-	// the catalog's (zai-glm-5-3 for glm-5.3): the index answers to both, as
-	// Lookup does.
+
+	// An offering shadows the model of the same ID, as in Lookup: once a
+	// provider serves the ID, the model of that ID is not what is served.
+	scored := make(map[string]int)
 	for i := range c.Providers {
-		for j := range c.Providers[i].Offerings {
-			o := &c.Providers[i].Offerings[j]
+		p := &c.Providers[i]
+		seen := make(map[string]bool, len(p.Offerings))
+		for j := range p.Offerings {
+			o := &p.Offerings[j]
+			// As Lookup, a provider answers with its first offering of the ID.
+			if seen[o.ModelID] {
+				continue
+			}
+			seen[o.ModelID] = true
+			score := 0
+			if p.ServesAt(o, baseURL) {
+				score = 2
+			} else if providerType != "" && p.Xolo.Type == providerType {
+				score = 1
+			}
+			// A higher score replaces the previous offering; an equal one
+			// keeps it, as Lookup keeps the first provider that scored it.
+			if best, ok := scored[o.ModelID]; ok && score <= best {
+				continue
+			}
+			scored[o.ModelID] = score
 			if caps, ok := byModel[o.Model]; ok {
 				index[o.ModelID] = caps
+			} else {
+				delete(index, o.ModelID)
 			}
+		}
+	}
+	for id, caps := range byModel {
+		if _, ok := scored[id]; !ok {
+			index[id] = caps
 		}
 	}
 	return index
@@ -91,4 +116,13 @@ func (c *Catalog) CapabilitiesIndex() CapabilitiesIndex {
 // the zero value when the catalog does not know it or declares none.
 func (i CapabilitiesIndex) Capabilities(modelID string) model.ModelCapabilities {
 	return i[modelID]
+}
+
+// capabilitiesOf converts the capabilities of a catalog model, leaving the
+// zero value for a model that declares none.
+func capabilitiesOf(caps *Capabilities) model.ModelCapabilities {
+	if caps == nil {
+		return model.ModelCapabilities{}
+	}
+	return model.ModelCapabilities{Tools: caps.Tools, Vision: caps.Vision, Reasoning: caps.Reasoning, Audio: caps.Audio}
 }
