@@ -62,8 +62,12 @@ func (h *Handler) LoginRedirect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if provider, ok := h.autoSignIn(w, r); ok {
-		target = provider
+	// An HTMX request does not follow a redirect to another origin: it goes
+	// to the login page, whose provider buttons leave the application.
+	if r.Header.Get("HX-Request") == "" {
+		if provider, ok := h.autoSignIn(w, r); ok {
+			target = provider
+		}
 	}
 
 	http.Redirect(w, r, target, http.StatusSeeOther)

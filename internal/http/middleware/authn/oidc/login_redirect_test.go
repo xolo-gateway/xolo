@@ -261,3 +261,16 @@ func TestLoginPageWithNextForHTMXShowsThePage(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "/join/token", next)
 }
+
+// LoginRedirect sends an HTMX request to the login page, never straight to the
+// provider, whose origin it could not follow.
+func TestLoginRedirectSendsHTMXToTheLoginPage(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	r := newBrowser().request(http.MethodGet, "/orgs/home/")
+	r.Header.Set("HX-Request", "true")
+
+	rec := httptest.NewRecorder()
+	h.LoginRedirect(rec, r)
+	require.Equal(t, http.StatusSeeOther, rec.Code)
+	require.Equal(t, "/auth/oidc/login", rec.Header().Get("Location"))
+}
