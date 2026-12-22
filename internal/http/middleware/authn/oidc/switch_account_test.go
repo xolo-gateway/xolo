@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
+	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 )
 
 func newSwitchAccountHandler(withJWKS ...ProviderWithJWKS) *Handler {
@@ -120,6 +122,19 @@ func TestLogoutWithoutSessionGoesToTheLoginPage(t *testing.T) {
 	rec := serve(h, newBrowser(), "/auth/oidc/logout?next=%2Fjoin%2Ftok")
 	require.Equal(t, http.StatusTemporaryRedirect, rec.Code)
 	require.Equal(t, "https://xolo.example.test/auth/oidc/login?next=%2Fjoin%2Ftok", rec.Header().Get("Location"))
+}
+
+// Without a session nor a path to come back to, the sign-out lands on the
+// home page of the base URL, prefix included.
+func TestLogoutWithoutSessionNorPathGoesToTheBaseURL(t *testing.T) {
+	h := newSwitchAccountHandler()
+	r := newBrowser().request(http.MethodGet, "/logout")
+	r = r.WithContext(httpCtx.SetBaseURL(r.Context(), "https://xolo.example.test/xolo/"))
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	require.Equal(t, http.StatusTemporaryRedirect, rec.Code)
+	require.Equal(t, "https://xolo.example.test/xolo/", rec.Header().Get("Location"))
 }
 
 // Switching accounts from an invitation, end to end: the sign-out, the round

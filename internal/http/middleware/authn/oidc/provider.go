@@ -211,7 +211,7 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, loginURL(baseURL, next), http.StatusTemporaryRedirect)
 			return
 		}
-		http.Redirect(w, r, "/", http.StatusTemporaryRedirect)
+		http.Redirect(w, r, baseURL.String(), http.StatusTemporaryRedirect)
 		return
 	}
 
