@@ -106,11 +106,15 @@ func (h *Handler) setFlagCookie(w http.ResponseWriter, r *http.Request, name str
 
 // localPath accepts only an absolute path on the current origin: no scheme,
 // no host, and no leading "//" or "/\" a browser would read as another host.
+// It refuses every ASCII control character: a browser strips tabs and line
+// breaks from a URL before parsing it, so "/\t/host" would become "//host".
 func localPath(value string) (string, bool) {
-	if !strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") || strings.HasPrefix(value, `/\`) {
-		return "", false
+	for i := 0; i < len(value); i++ {
+		if value[i] < 0x20 || value[i] == 0x7f {
+			return "", false
+		}
 	}
-	if strings.ContainsAny(value, "\r\n") {
+	if !strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") || strings.HasPrefix(value, `/\`) {
 		return "", false
 	}
 	return value, true

@@ -105,9 +105,11 @@ func TestFailedSignInKeepsThePathToComeBackTo(t *testing.T) {
 	serve(h, b, "/auth/oidc/login?next=%2Fjoin%2Ftok")
 	rec := finishSignIn(t, h, b, "dex", beginSignIn(t, h, b, "dex"))
 	require.Equal(t, http.StatusTemporaryRedirect, rec.Code)
-	require.Equal(t, "/auth/oidc/logout?next=%2Fjoin%2Ftok", rec.Header().Get("Location"))
+	logout, err := url.Parse(rec.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "https://xolo.example.test/auth/oidc/logout?next=%2Fjoin%2Ftok", logout.String())
 
-	rec = serve(h, b, rec.Header().Get("Location"))
+	rec = serve(h, b, logout.RequestURI())
 	require.Equal(t, http.StatusTemporaryRedirect, rec.Code)
 	login, err := url.Parse(rec.Header().Get("Location"))
 	require.NoError(t, err)

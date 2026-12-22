@@ -124,15 +124,15 @@ func (h *Handler) handleProviderCallback(w http.ResponseWriter, r *http.Request)
 // instead of looping through the provider. The path the sign-in was to come
 // back to goes along: the retry still lands there.
 func (h *Handler) signInFailed(w http.ResponseWriter, r *http.Request) {
-	target := "/auth/oidc/logout"
+	target := httpCtx.BaseURL(r.Context()).JoinPath("/auth/oidc/logout")
 	if sess, err := h.getSession(r); err == nil && sess != nil {
 		if stored, ok := sess.Values[nextURLAttr].(string); ok {
 			if next, ok := localPath(stored); ok {
-				target += "?" + url.Values{NextParam: {next}}.Encode()
+				target.RawQuery = url.Values{NextParam: {next}}.Encode()
 			}
 		}
 	}
-	http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+	http.Redirect(w, r, target.String(), http.StatusTemporaryRedirect)
 }
 
 // loginURL is the login page of baseURL, with the path to come back to after

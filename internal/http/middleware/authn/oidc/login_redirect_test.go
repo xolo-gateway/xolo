@@ -96,6 +96,10 @@ func TestLocalPath(t *testing.T) {
 		`/\evil.example`:        false,
 		"https://evil.example/": false,
 		"/a\r\nSet-Cookie: x":   false,
+		"/\t/evil.example":      false,
+		"/\n/evil.example":      false,
+		"/\x7f/evil.example":    false,
+		"/\x00/evil.example":    false,
 	} {
 		_, ok := localPath(value)
 		require.Equal(t, want, ok, value)
@@ -194,7 +198,7 @@ func TestLoginPageWithNextAfterLogoutShowsChoice(t *testing.T) {
 }
 
 func TestLoginPageIgnoresForeignNextPath(t *testing.T) {
-	for _, next := range []string{"https://evil.example/", "//evil.example", `/\evil.example`, "join", "/"} {
+	for _, next := range []string{"https://evil.example/", "//evil.example", `/\evil.example`, "/\t/evil.example", "join", "/"} {
 		t.Run(next, func(t *testing.T) {
 			h := newLoginRedirectHandler(Provider{ID: "dex"})
 			b := newBrowser()
