@@ -99,13 +99,17 @@ jobs:
       - name: Pull PostgreSQL image
         run: docker pull postgres:17-alpine
 
-      # The restored Go cache holds go test results: without -count=1 a push
-      # that leaves the store code alone reports the cached result instead of
-      # running the suite against a fresh PostgreSQL. Pull requests keep the
-      # cached result, main runs the suite every time.
+      # The restored Go cache holds go test results: a push that leaves the
+      # store code alone would report the cached result instead of running the
+      # suite against a fresh PostgreSQL. On main, clear them first, so the
+      # suite runs and stores a fresh result. Not -count=1: go test would then
+      # store nothing, and pull requests, which restore main's cache, would
+      # lose the cached result too.
+      - name: Clear the cached test results
+        if: github.event_name == 'push'
+        run: go clean -testcache
+
       - name: Integration tests
-        env:
-          INTEGRATION_FLAGS: ${{ github.event_name == 'push' && '-count=1' || '' }}
         run: make test-integration
 
       - *save-go-cache

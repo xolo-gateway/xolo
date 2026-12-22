@@ -67,14 +67,10 @@ test:
 
 # Runs the store suite against both backends. PostgreSQL is provided by a
 # throwaway testcontainers instance, so a running Docker daemon is required.
-# Set XOLO_TEST_POSTGRES_DSN to target an existing server instead, and
-# INTEGRATION_FLAGS to pass extra flags to go test (-count=1 runs the suite
-# even when go test has a cached result for it).
-INTEGRATION_FLAGS ?=
-
+# Set XOLO_TEST_POSTGRES_DSN to target an existing server instead.
 .PHONY: test-integration
 test-integration:
-	go test -tags integration -timeout 15m $(INTEGRATION_FLAGS) ./internal/adapter/gorm/...
+	go test -tags integration -timeout 15m ./internal/adapter/gorm/...
 
 # End-to-end suite: builds the server and the pseudonymizer plugin from the
 # working tree, seeds a throwaway SQLite database, starts the server against a
