@@ -1,0 +1,26 @@
+package component
+
+import (
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
+	"github.com/xolo-gateway/xolo/internal/i18n"
+)
+
+// SignedInAs tells which account is signed in, with a way to sign out and
+// sign in with another one, for the pages without the user menu of the
+// application layout. switchURL signs out: the sign-out route, with the path
+// to come back to when there is one.
+templ SignedInAs(email string, switchURL string) {
+	<div class="flex flex-wrap items-center justify-center gap-x-2 text-sm text-muted-foreground">
+		<span>{ i18n.T(ctx, "layout.signed_in_as", email) }</span>
+		@button.Button(button.Props{
+			Href:    switchURL,
+			Variant: button.VariantLink,
+			Size:    button.SizeSm,
+			Class:   "h-auto px-0",
+			// Signing out leaves the application for the identity provider.
+			Attributes: templ.Attributes{"hx-boost": "false"},
+		}) {
+			{ i18n.T(ctx, "layout.switch_account") }
+		}
+	</div>
+}

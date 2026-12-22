@@ -414,6 +414,7 @@ func buildGiteaProvider(
 			UserInfoURL:      userInfoEndpoint,
 			ClientID:         key,
 			ClientSecret:     secret,
+			EndSessionURL:    tolerableEndSessionEndpoint(logger, "gitea", discovery.EndSessionEndpoint),
 		}
 	}
 
@@ -504,9 +505,25 @@ func buildOIDCProvider(
 		RequiredScope:    np.RequiredScope,
 		RequiredAudience: np.RequiredAudience,
 		AllowedAudiences: np.AllowedAudiences,
+		EndSessionURL:    tolerableEndSessionEndpoint(logger, np.ID, discovery.EndSessionEndpoint),
 	}
 
 	return factory, provider, withJWKS, nil
+}
+
+// tolerableEndSessionEndpoint returns the end_session_endpoint when it is an
+// absolute http(s) URL, and "" otherwise, with a startup warning: signing out
+// then ends the Xolo session only, as without the endpoint.
+func tolerableEndSessionEndpoint(logger *slog.Logger, providerID, endpoint string) string {
+	if endpoint == "" {
+		return ""
+	}
+	if err := requireAbsoluteHTTPURL(endpoint, "end_session_endpoint"); err != nil {
+		logger.Warn("ignoring the end_session_endpoint of an oidc provider, signing out will not end its session",
+			slog.String("provider", providerID), slog.Any("error", err))
+		return ""
+	}
+	return endpoint
 }
 
 func newOIDCDiscoveryHTTPClient() *http.Client {

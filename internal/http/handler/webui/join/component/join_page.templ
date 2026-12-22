@@ -15,6 +15,9 @@ type JoinPageVModel struct {
 	LoginURL   string
 	AcceptURL  string
 	DeclineURL string
+	// SwitchAccountURL signs out and comes back to the invitation, to accept
+	// it with another account.
+	SwitchAccountURL string
 }
 
 templ JoinPage(vmodel JoinPageVModel) {
@@ -52,6 +55,7 @@ templ JoinPage(vmodel JoinPageVModel) {
 								}
 							</form>
 						</div>
+						@common.SignedInAs(vmodel.User.Email(), vmodel.SwitchAccountURL)
 					}
 				</div>
 			}

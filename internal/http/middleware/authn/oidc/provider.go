@@ -28,8 +28,42 @@ func (h *Handler) handleProvider(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		gothic.BeginAuthHandler(w, r)
+		h.beginAuth(w, r)
 	}
+}
+
+// beginAuth redirects to the provider's authorization endpoint, as
+// gothic.BeginAuthHandler does. After a sign-out, a provider whose session the
+// sign-out could not end (no end_session_endpoint) is asked to let the person
+// choose an account, or it would sign the same account straight back in.
+func (h *Handler) beginAuth(w http.ResponseWriter, r *http.Request) {
+	authURL, err := gothic.GetAuthURL(w, r)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprintln(w, err)
+		return
+	}
+
+	if _, _, ends := h.endSession(r.PathValue("provider")); hasCookie(r, signedOutCookie) && !ends {
+		authURL = withQuery(authURL, url.Values{"prompt": {"select_account"}})
+	}
+
+	http.Redirect(w, r, authURL, http.StatusTemporaryRedirect)
+}
+
+// withQuery sets values on the query of rawURL. A URL that does not parse is
+// returned unchanged.
+func withQuery(rawURL string, values url.Values) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	query := u.Query()
+	for key, vals := range values {
+		query[key] = vals
+	}
+	u.RawQuery = query.Encode()
+	return u.String()
 }
 
 // startAuthentication records when the sign-in starts, before the redirection
@@ -163,20 +197,27 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 	h.setFlagCookie(w, r, signedOutCookie, 0)
 
+	// next, a local path, is where the person comes back to once signed in
+	// again, with another account: an invitation, for instance.
+	next, hasNext := localPath(r.URL.Query().Get(NextParam))
+
+	baseURL := httpCtx.BaseURL(ctx)
+
 	if user == nil {
-		// next, a local path, is where a sign-in that failed was to come back
-		// to (see signInFailed): the login page keeps it for the retry.
-		if next, ok := localPath(r.URL.Query().Get(NextParam)); ok && next != "/" {
-			http.Redirect(w, r, loginURL(httpCtx.BaseURL(ctx), next), http.StatusTemporaryRedirect)
+		// next is where a sign-in that failed was to come back to (see
+		// signInFailed): the login page keeps it for the retry.
+		if hasNext && next != "/" {
+			http.Redirect(w, r, loginURL(baseURL, next), http.StatusTemporaryRedirect)
 			return
 		}
 		http.Redirect(w, r, "/", http.StatusTemporaryRedirect)
 		return
 	}
 
-	baseURL := httpCtx.BaseURL(ctx)
-
 	redirectURL := baseURL.JoinPath(fmt.Sprintf("/auth/oidc/providers/%s/logout", user.Provider))
+	if hasNext {
+		redirectURL.RawQuery = url.Values{NextParam: {next}}.Encode()
+	}
 
 	http.Redirect(w, r, redirectURL.String(), http.StatusTemporaryRedirect)
 }
@@ -194,7 +235,31 @@ func (h *Handler) handleProviderLogout(w http.ResponseWriter, r *http.Request) {
 
 	baseURL := httpCtx.BaseURL(ctx)
 
-	http.Redirect(w, r, baseURL.String(), http.StatusTemporaryRedirect)
+	// The Xolo session cookie was removed by the previous step: the path to
+	// come back to goes into a new one, which outlives the round trip to the
+	// provider.
+	if next, ok := localPath(r.URL.Query().Get(NextParam)); ok && next != "/" {
+		h.rememberNextURL(w, r, next)
+	}
+
+	// The login page, and not the home page: the home page would send the
+	// browser to the login page anyway, but through LoginRedirect, which
+	// forgets the stored path.
+	afterLogout := loginURL(baseURL, "")
+
+	endpoint, clientID, ok := h.endSession(r.PathValue("provider"))
+	if !ok {
+		http.Redirect(w, r, afterLogout, http.StatusTemporaryRedirect)
+		return
+	}
+
+	// RP-initiated logout: client_id stands for id_token_hint, which would
+	// mean keeping the ID token in the session cookie. The provider must list
+	// afterLogout among the client's post-logout redirect URIs.
+	http.Redirect(w, r, withQuery(endpoint, url.Values{
+		"client_id":                {clientID},
+		"post_logout_redirect_uri": {afterLogout},
+	}), http.StatusTemporaryRedirect)
 }
 
 func getUserDisplayName(user goth.User) string {

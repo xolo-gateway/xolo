@@ -44,6 +44,10 @@ type ProviderWithJWKS struct {
 	// AllowedAudiences, when not empty, restricts the ID tokens accepted by
 	// the oidctoken authenticator to these `aud` values.
 	AllowedAudiences []string
+	// EndSessionURL is the provider's end_session_endpoint, empty when its
+	// discovery document publishes none. Signing out sends the browser there,
+	// so the session at the provider ends too (RP-initiated logout).
+	EndSessionURL string
 }
 
 type Handler struct {
@@ -198,4 +202,15 @@ func (h *Handler) withContextProvider(next http.Handler) http.Handler {
 	}
 
 	return http.HandlerFunc(fn)
+}
+
+// endSession returns the end_session_endpoint and the client ID of
+// providerID, or false when the provider publishes no such endpoint.
+func (h *Handler) endSession(providerID string) (endpoint string, clientID string, ok bool) {
+	for _, p := range h.providersWithJWKS {
+		if p.ID == providerID && p.EndSessionURL != "" {
+			return p.EndSessionURL, p.ClientID, true
+		}
+	}
+	return "", "", false
 }

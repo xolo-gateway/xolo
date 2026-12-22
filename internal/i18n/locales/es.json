@@ -14,6 +14,8 @@
   "layout.proxy.title": "Salud de los proveedores en los últimos minutos",
   "layout.proxy.unknown": "Sin tráfico reciente",
   "layout.logout": "Cerrar sesión",
+  "layout.signed_in_as": "Sesión iniciada como %s.",
+  "layout.switch_account": "Usar otra cuenta",
   "layout.login": "Iniciar sesión",
   "layout.user_menu": "Menú de usuario",
   "layout.description": "Xolo, pasarela LLM autoalojada: proveedores, modelos, presupuestos y uso.",

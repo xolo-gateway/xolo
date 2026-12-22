@@ -112,6 +112,7 @@ templ NoOrgPage(vmodel NoOrgPageVModel) {
 						}
 					}
 				}
+				@common.SignedInAs(vmodel.User.Email(), common.BaseURLString(ctx, common.WithPath("/auth/oidc/logout")))
 			</div>
 		}
 	}
