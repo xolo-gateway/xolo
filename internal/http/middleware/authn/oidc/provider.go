@@ -17,7 +17,9 @@ import (
 
 func (h *Handler) handleProvider(w http.ResponseWriter, r *http.Request) {
 	if _, err := gothic.CompleteUserAuth(w, r); err == nil {
-		http.Redirect(w, r, httpCtx.BaseURL(r.Context()).JoinPath("/auth/oidc/logout").String(), http.StatusTemporaryRedirect)
+		// A goth session already complete: the sign-out clears it, keeping
+		// the path to come back to, as after a failed sign-in.
+		h.signInFailed(w, r)
 	} else {
 		if h.sessions != nil {
 			if err := h.startAuthentication(w, r); err != nil {
