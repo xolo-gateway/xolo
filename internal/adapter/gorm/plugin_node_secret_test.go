@@ -1,6 +1,7 @@
 package gorm_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -159,5 +160,58 @@ func TestPluginNodeSecrets(t *testing.T) {
 		// The secrets of the other pipeline were never reached.
 		value, _ = stored("guard", "token")
 		require.Equal(t, "kept", value)
+	})
+}
+
+// TestPluginNodeSecretAgainstAddedNode runs a secret written from the UI of
+// a plugin, for a node no pipeline places yet, against the PUT of the control
+// plane that adds that node, in both orders: the pipeline never starts with
+// the secret. Whichever commits second is replayed, and then finds the node
+// placed by a family the control plane owns, or the secret to drop.
+func TestPluginNodeSecretAgainstAddedNode(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		store := newSeededStore(t, db)
+		fixture := newOwnershipFixture(t, store)
+		org := fixture.org
+		svc := service.NewProvisioningService(store, store, store, store,
+			service.WithProvisioningTransaction(store), service.WithProvisioningReader(store),
+			service.WithMultiTenant(true), service.WithSecretKey(businessSecretKey),
+			service.WithOwnershipPolicy(model.OwnershipPolicy{model.FamilyMiddleware: model.OwnerControlPlane}))
+		prepare := func(node string) (write, put func(context.Context) error) {
+			middleware := middlewareSettings("")
+			middleware.Name = "Guard " + node
+			middleware.Targets, middleware.AppliesToAll = nil, true
+			middleware.Graph.Nodes[1].ID = node
+			middleware.Graph.Edges[0].Target, middleware.Graph.Edges[1].Source = node, node
+			write = func(ctx context.Context) error {
+				return svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", node, "token", ptrTo("planted"))
+			}
+			put = func(ctx context.Context) error {
+				_, err := svc.PutMiddleware(controlPlane(ctx), testTenantID, org, uuid.NewString(), noCondition, middleware)
+				return err
+			}
+			return write, put
+		}
+		check := func(t *testing.T, node string, writeErr, putErr error) {
+			t.Helper()
+			require.NoError(t, putErr)
+			if writeErr != nil {
+				require.ErrorIs(t, writeErr, port.ErrOwnershipDenied)
+			}
+			_, found, err := store.GetSecret(t.Context(), string(org), "guard", node, "token")
+			require.NoError(t, err)
+			require.False(t, found, "the added node starts without the secret")
+		}
+
+		t.Run("write first", func(t *testing.T) {
+			write, put := prepare("first-guard")
+			writeErr, putErr := race(t, db, "create", "plugin_node_secrets", write, put)
+			check(t, "first-guard", writeErr, putErr)
+		})
+		t.Run("put first", func(t *testing.T) {
+			write, put := prepare("second-guard")
+			putErr, writeErr := race(t, db, "delete", "plugin_node_secrets", put, write)
+			check(t, "second-guard", writeErr, putErr)
+		})
 	})
 }

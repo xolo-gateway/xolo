@@ -24,6 +24,9 @@ import (
 // may be placed by no pipeline yet. Its secret is then accepted as long as
 // the local authority may write one of the pipeline families, the only ones
 // that could come to place it; the audit records it when the graph is saved.
+// A PUT of the Provisionning API adding the node at the same time cannot
+// keep that secret: the two transactions conflict, and the one replayed
+// finds the node placed, or the secret to drop.
 //
 // The secrets a plugin writes while it serves a pipeline call do not come
 // here: they are runtime state, outside the ownership policy and the audit.

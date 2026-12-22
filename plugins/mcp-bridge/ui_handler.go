@@ -148,14 +148,11 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := host.SaveConfig(ctx, orgID, pluginName, string(cfgJSON)); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
 	// The auth value is a secret: stored via SetSecret (per node instance),
-	// never persisted alongside the visible config JSON above. Empty input
-	// leaves the previously stored value untouched.
+	// never persisted alongside the visible config JSON. Empty input leaves
+	// the previously stored value untouched. It is written first: the host
+	// may refuse it (PermissionDenied, when the control plane owns the
+	// pipeline), and the config must not be saved without its credential.
 	if authValue := r.FormValue("auth_value"); authValue != "" {
 		if nodeID == "" {
 			http.Error(w, "missing node context", http.StatusBadRequest)
@@ -165,6 +162,11 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+	}
+
+	if err := host.SaveConfig(ctx, orgID, pluginName, string(cfgJSON)); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 
 	http.Redirect(w, r, "/?saved=1", http.StatusFound)
