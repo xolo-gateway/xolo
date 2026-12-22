@@ -44,9 +44,16 @@ func (a *requestAdmission) Admit(ctx context.Context, name string) *genaiProxy.P
 	// have it: resolve the candidate's model so a bare name of an org pipeline
 	// ("gpt") is read like the elected model, instead of being unresolvable.
 	if a.models != nil {
-		if modelID, ok := a.candidateModelID(ctx, name); ok {
-			candidate.Metadata[MetaModelID] = string(modelID)
+		modelID, ok := a.candidateModelID(ctx, name)
+		if !ok {
+			// The name designates no model the request can reach (unknown
+			// model, foreign org, personal model): resolve() will fail on it
+			// and report it. Consulting the enforcers without the ID would
+			// let them fall back to a same-named model of the requesting org
+			// and judge the candidate on that other model's billing mode.
+			return nil
 		}
+		candidate.Metadata[MetaModelID] = string(modelID)
 	}
 	if a.quota != nil {
 		result, err := a.quota.Admit(ctx, candidate)

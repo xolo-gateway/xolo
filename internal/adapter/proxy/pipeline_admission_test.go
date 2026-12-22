@@ -98,11 +98,14 @@ func (u *exhaustedBudgetUsage) SumQuotaCostSince(_ context.Context, _ model.Quot
 }
 
 // candidateModelStore resolves a candidate name as the router does: a
-// qualified name is looked up in the organization it names, a bare name in
-// the requesting organization.
+// qualified name whose organization the user belongs to is looked up in that
+// organization, a bare name or an unknown segment in the requesting one; a
+// qualified name of a foreign organization the user does not belong to
+// resolves to no model, as OrgModelRouter.resolveModelName does.
 type candidateModelStore struct {
-	store *candidateProviderStore
-	orgs  map[string]model.OrgID // org slug → org ID
+	store   *candidateProviderStore
+	orgs    map[string]model.OrgID // org slug → org ID
+	members map[model.OrgID]bool   // orgs the requesting user belongs to; nil means all
 }
 
 func (r candidateModelStore) ResolveNamedModel(_ context.Context, orgID model.OrgID, proxyName string) (model.LLMModel, error) {
@@ -112,6 +115,9 @@ func (r candidateModelStore) ResolveNamedModel(_ context.Context, orgID model.Or
 	}
 	if name.Qualified() {
 		if id, found := r.orgs[name.Org]; found {
+			if r.members != nil && id != orgID && !r.members[id] {
+				return nil, errors.New("model '" + proxyName + "' not available in your organizations")
+			}
 			orgID = id
 			proxyName = name.Local
 		}
@@ -280,12 +286,18 @@ func TestAdmission_QualifiedCandidateResolvesInItsOwnOrg(t *testing.T) {
 			Metadata: map[string]any{MetaOrgID: "org-1"},
 		},
 		quota:  quota,
-		models: candidateModelStore{store: store, orgs: map[string]model.OrgID{"acme": orgID, "other": otherOrgID}},
+		models: candidateModelStore{store: store, orgs: map[string]model.OrgID{"acme": orgID, "other": otherOrgID}, members: map[model.OrgID]bool{orgID: true, otherOrgID: true}},
 	}
 
 	// The requester's own PAYG model is refused on the exhausted budget.
 	require.NotNil(t, adm.Admit(context.Background(), "acme/qwen"))
 	// The other org's plan-billed model is read as such: admitted.
+	require.Nil(t, adm.Admit(context.Background(), "other/qwen"))
+
+	// A qualified candidate of an org the user does not belong to resolves to
+	// no model; the admission lets it through untouched instead of judging it
+	// on the requester's same-named PAYG model.
+	adm.models = candidateModelStore{store: store, orgs: map[string]model.OrgID{"acme": orgID, "other": otherOrgID}, members: map[model.OrgID]bool{orgID: true}}
 	require.Nil(t, adm.Admit(context.Background(), "other/qwen"))
 }
 
