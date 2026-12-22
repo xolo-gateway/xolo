@@ -8,8 +8,11 @@ import (
 	"strings"
 
 	"github.com/a-h/templ"
+	"github.com/xolo-gateway/xolo/internal/i18n"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	"github.com/xolo-gateway/xolo/plugins/internal/uilocale"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func newUIHandler(oauth *oauthClient) http.Handler {
@@ -159,6 +162,10 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := host.SetSecret(ctx, scopeID, pluginName, nodeID, secretKeyAuthValue, authValue); err != nil {
+			if status.Code(err) == codes.PermissionDenied {
+				http.Error(w, i18n.T(ctx, "plugin.mcp_bridge.secret_managed"), http.StatusForbidden)
+				return
+			}
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

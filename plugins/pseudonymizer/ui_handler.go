@@ -15,6 +15,8 @@ import (
 	"github.com/xolo-gateway/xolo/internal/i18n"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	"github.com/xolo-gateway/xolo/plugins/internal/uilocale"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type pluginUI struct {
@@ -247,10 +249,20 @@ func (ui *pluginUI) handleSaveHashKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := host.SetSecret(ctx, scopeID, pluginName, nodeID, secretKeyHashHMAC, value); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		hashKeyError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/?saved=1", http.StatusFound)
+}
+
+// hashKeyError answers a write of the HMAC key the host did not make: it
+// refuses one when the control plane owns the pipeline that places the node.
+func hashKeyError(w http.ResponseWriter, r *http.Request, err error) {
+	if status.Code(err) == codes.PermissionDenied {
+		http.Error(w, i18n.T(r.Context(), "plugin.pseudonymizer.hash_key.managed"), http.StatusForbidden)
+		return
+	}
+	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
 func (ui *pluginUI) handleDeleteHashKey(w http.ResponseWriter, r *http.Request) {
@@ -265,7 +277,7 @@ func (ui *pluginUI) handleDeleteHashKey(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := host.DeleteSecret(ctx, scopeID, pluginName, nodeID, secretKeyHashHMAC); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		hashKeyError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/?saved=1", http.StatusFound)

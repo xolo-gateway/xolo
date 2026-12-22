@@ -28,6 +28,9 @@ import (
 // keep that secret: the two transactions conflict, and the one replayed
 // finds the node placed, or the secret to drop.
 //
+// orgID is trusted: the caller resolved the organization, as the host service
+// does from the capability it issued for the UI request.
+//
 // The secrets a plugin writes while it serves a pipeline call do not come
 // here: they are runtime state, outside the ownership policy and the audit.
 func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, pluginName, nodeID, key string, value *string) error {

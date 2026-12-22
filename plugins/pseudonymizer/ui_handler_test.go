@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	goanon "github.com/bornholm/go-anon"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // fakeUIHost implémente pluginsdk.HostClient avec un store en mémoire.
@@ -468,6 +471,38 @@ func TestConfigFromForm_AbsentBiasKeepsTheNodes(t *testing.T) {
 		}
 		if got := configFromForm(r, base).Bias; got != tt.want {
 			t.Errorf("%s: bias %v, want %v", tt.form, got, tt.want)
+		}
+	}
+}
+
+// refusingUIHost refuses every secret write the way the host does when the
+// control plane owns the pipeline that places the node.
+type refusingUIHost struct{ *fakeUIHost }
+
+var errSecretRefused = fmt.Errorf("SetSecret gRPC: %w", status.Error(codes.PermissionDenied, "the secrets of this pipeline are managed by the control plane"))
+
+func (h refusingUIHost) SetSecret(context.Context, string, string, string, string, string) error {
+	return errSecretRefused
+}
+func (h refusingUIHost) DeleteSecret(context.Context, string, string, string, string) error {
+	return errSecretRefused
+}
+
+// A key the host refuses is answered as a refusal the member can read, not
+// as an internal error.
+func TestHandleHashKey_RefusedByTheHost(t *testing.T) {
+	handler := newUIHandler(&Plugin{})
+	for _, c := range []struct{ target, body string }{
+		{"/api/secrets/hash_key", "hash_key=" + uiHexKey},
+		{"/api/secrets/hash_key/delete", ""},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, uiRequest(http.MethodPost, c.target, c.body, "org-1", "node-1", refusingUIHost{newFakeUIHost()}))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: expected 403, got %d (%s)", c.target, rec.Code, rec.Body.String())
+		}
+		if body := rec.Body.String(); strings.Contains(body, "gRPC") || strings.Contains(body, "plugin.pseudonymizer") {
+			t.Errorf("%s: expected a translated message, got %q", c.target, body)
 		}
 	}
 }
