@@ -1,12 +1,16 @@
 package oidc
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"testing"
 
 	"github.com/gorilla/sessions"
 	"github.com/stretchr/testify/require"
+	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/port"
 )
 
 func newSwitchAccountHandler(withJWKS ...ProviderWithJWKS) *Handler {
@@ -142,7 +146,36 @@ func TestSwitchAccountComesBackToTheInvitation(t *testing.T) {
 	// person choose an account.
 	authURL := beginSignIn(t, h, b, "dex")
 	require.Equal(t, "select_account", authURL.Query().Get("prompt"))
-	rec := serve(h, b, "/auth/oidc/providers/dex/callback?code=c&state="+url.QueryEscape(authURL.Query().Get("state")))
+	rec := finishSignIn(t, h, b, "dex", authURL)
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	require.Equal(t, "/join/tok", rec.Header().Get("Location"))
+}
+
+// uncheckableRegistry opens sessions but cannot check them, as a registry whose
+// database is down.
+type uncheckableRegistry struct{ port.SessionRegistry }
+
+func (uncheckableRegistry) OpenSession(context.Context, model.OIDCSession) (string, error) {
+	return "session", nil
+}
+
+func (uncheckableRegistry) CheckSession(context.Context, string, model.TenantID, string, string) error {
+	return errors.New("database unavailable")
+}
+
+// A session that cannot be read is not taken for an absent one: the route
+// goes through the sign-out, which fails on it, instead of claiming the
+// person is signed out.
+func TestProviderLogoutWithAnUnreadableSessionSignsOutFirst(t *testing.T) {
+	h := NewHandler(
+		sessions.NewCookieStore([]byte("a-32-byte-key-for-session-tests!")),
+		WithProviders(Provider{ID: "dex"}),
+		WithSessionRegistry(uncheckableRegistry{}),
+	)
+	b := newBrowser()
+	require.NoError(t, signIn(t, h, b))
+
+	rec := serve(h, b, "/auth/oidc/providers/dex/logout")
+	require.Equal(t, http.StatusTemporaryRedirect, rec.Code)
+	require.Equal(t, "https://xolo.example.test/auth/oidc/logout", rec.Header().Get("Location"))
 }

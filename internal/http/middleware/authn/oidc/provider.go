@@ -230,7 +230,10 @@ func (h *Handler) handleProviderLogout(w http.ResponseWriter, r *http.Request) {
 
 	// Reached with a Xolo session still open (a bookmark, a link), the route
 	// goes through the sign-out first, which ends that session and comes back.
-	if user, err := h.retrieveSessionUser(r); err == nil && user != nil {
+	// A session that cannot be read goes there too: the sign-out tells an
+	// absent session from a failure, and fails on the latter.
+	user, err := h.retrieveSessionUser(r)
+	if (err == nil && user != nil) || (err != nil && !errors.Is(err, errSessionNotFound)) {
 		logout := httpCtx.BaseURL(ctx).JoinPath("/auth/oidc/logout")
 		if hasNext {
 			logout.RawQuery = url.Values{NextParam: {next}}.Encode()
