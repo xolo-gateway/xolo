@@ -24,10 +24,14 @@ const autoSignInCookie = "xolo_auto_sign_in"
 
 const autoSignInCooldown = 30 * time.Second
 
-// signedOutCookie marks a browser that signed out. Signing out of Xolo does
-// not end the session at the identity provider: skipping the provider choice
-// would sign the browser straight back in. It lasts as long as the browser
-// session and is cleared by the next successful sign-in.
+// signedOutCookie marks a browser that signed out. The session at the
+// identity provider may still be open (a provider without an
+// end_session_endpoint, or a sign-out stopped on the way): skipping the
+// provider choice would sign the browser straight back in. Its value names
+// the provider whose session the sign-out ends, which is the only one not
+// asked to choose an account at the next sign-in (see beginAuth); "1" names
+// none. It lasts as long as the browser session and is cleared by the next
+// successful sign-in.
 const signedOutCookie = "xolo_signed_out"
 
 // LoginRedirect sends an unauthenticated browser to sign in. A GET request

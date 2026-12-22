@@ -104,6 +104,21 @@ func TestSignInAfterLogoutAsksToChooseAnAccount(t *testing.T) {
 	require.Empty(t, prompt(b, "google"))
 }
 
+// A sign-out stopped before its provider logout route leaves the marker
+// naming the provider of the ended session, as that route would, rather
+// than one asking every provider to choose an account.
+func TestLogoutStoppedBeforeTheProviderNamesItsProvider(t *testing.T) {
+	useFauxProviders(t)
+	h := newSwitchAccountHandler(ProviderWithJWKS{ID: testProvider, ClientID: "xolo", EndSessionURL: "https://idp.example.test/logout"})
+	b := newBrowser()
+	require.NoError(t, signIn(t, h, b))
+
+	rec := serve(h, b, "/auth/oidc/logout")
+	require.Equal(t, http.StatusTemporaryRedirect, rec.Code)
+	require.Empty(t, beginSignIn(t, h, b, testProvider).Query().Get("prompt"))
+	require.Equal(t, "select_account", beginSignIn(t, h, b, "dex").Query().Get("prompt"))
+}
+
 // The provider logout route, reached with a Xolo session still open, goes
 // through the sign-out first.
 func TestProviderLogoutWithAnOpenSessionSignsOutFirst(t *testing.T) {

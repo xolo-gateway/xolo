@@ -196,7 +196,15 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.setFlagCookie(w, r, signedOutCookie, 0)
+	// The marker names the provider of the session ended here, until its
+	// logout route settles it: a sign-out stopped on the way then leaves the
+	// marker a provider sign-out would, not one that asks every provider to
+	// choose an account.
+	if user != nil {
+		h.setCookie(w, r, signedOutCookie, user.Provider, 0)
+	} else {
+		h.setFlagCookie(w, r, signedOutCookie, 0)
+	}
 
 	// next, a local path, is where the person comes back to once signed in
 	// again, with another account: an invitation, for instance.
