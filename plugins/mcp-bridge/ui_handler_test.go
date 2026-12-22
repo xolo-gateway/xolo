@@ -31,11 +31,13 @@ func TestPluginPageHasNoPasswordToggle(t *testing.T) {
 	}
 }
 
-// refusingHostClient refuses the secret the way the host does when the
-// control plane owns the pipeline that places the node, and records whether
-// the configuration was saved.
+// refusingHostClient refuses the secret with code, the way the host does
+// when the control plane owns the pipeline that places the node
+// (PermissionDenied) or when the value is out of bounds (InvalidArgument),
+// and records whether the configuration was saved.
 type refusingHostClient struct {
 	*fakeHostClient
+	code  codes.Code
 	saved *bool
 }
 
@@ -45,32 +47,39 @@ func (c refusingHostClient) SaveConfig(context.Context, string, string, string) 
 }
 
 func (c refusingHostClient) SetSecret(context.Context, string, string, string, string, string) error {
-	return fmt.Errorf("SetSecret gRPC: %w", status.Error(codes.PermissionDenied, "the secrets of this pipeline are managed by the control plane"))
+	return fmt.Errorf("SetSecret gRPC: %w", status.Error(c.code, "refused by the host"))
 }
 
 // A credential the host refuses is answered as a refusal the member can
 // read, and leaves the configuration as it was.
 func TestSaveConfigRefusedSecret(t *testing.T) {
-	_, ui, hc := newOAuthPlugin(t)
-	saved := false
-	form := url.Values{"endpoint": {"https://mcp.example.net/mcp"}, "auth_value": {"s3cr3t"}}
-	req := httptest.NewRequest(http.MethodPost, "/api/config", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-Xolo-Org-Id", "org-1")
-	req.Header.Set("X-Xolo-Secret-Scope-Id", "org-1")
-	req.Header.Set("X-Xolo-Node-Id", "node-1")
-	ctx := pluginsdk.ContextWithHostClientForTest(req.Context(), refusingHostClient{hc, &saved})
-	ctx = pluginsdk.ContextWithPluginNameForTest(ctx, "mcp-bridge")
-	rec := httptest.NewRecorder()
-	ui.ServeHTTP(rec, req.WithContext(ctx))
+	for code, want := range map[codes.Code]int{
+		codes.PermissionDenied: http.StatusForbidden,
+		codes.InvalidArgument:  http.StatusBadRequest,
+	} {
+		t.Run(code.String(), func(t *testing.T) {
+			_, ui, hc := newOAuthPlugin(t)
+			saved := false
+			form := url.Values{"endpoint": {"https://mcp.example.net/mcp"}, "auth_value": {"s3cr3t"}}
+			req := httptest.NewRequest(http.MethodPost, "/api/config", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("X-Xolo-Org-Id", "org-1")
+			req.Header.Set("X-Xolo-Secret-Scope-Id", "org-1")
+			req.Header.Set("X-Xolo-Node-Id", "node-1")
+			ctx := pluginsdk.ContextWithHostClientForTest(req.Context(), refusingHostClient{hc, code, &saved})
+			ctx = pluginsdk.ContextWithPluginNameForTest(ctx, "mcp-bridge")
+			rec := httptest.NewRecorder()
+			ui.ServeHTTP(rec, req.WithContext(ctx))
 
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403, got %d (%s)", rec.Code, rec.Body)
-	}
-	if body := rec.Body.String(); strings.Contains(body, "gRPC") || strings.Contains(body, "plugin.mcp_bridge") {
-		t.Errorf("expected a translated message, got %q", body)
-	}
-	if saved {
-		t.Error("the configuration was saved without its credential")
+			if rec.Code != want {
+				t.Fatalf("expected %d, got %d (%s)", want, rec.Code, rec.Body)
+			}
+			if body := rec.Body.String(); strings.Contains(body, "gRPC") || strings.Contains(body, "plugin.mcp_bridge") {
+				t.Errorf("expected a translated message, got %q", body)
+			}
+			if saved {
+				t.Error("the configuration was saved without its credential")
+			}
+		})
 	}
 }

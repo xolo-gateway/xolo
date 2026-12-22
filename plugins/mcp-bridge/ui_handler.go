@@ -156,17 +156,23 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	// the previously stored value untouched. It is written first: the host
 	// may refuse it (PermissionDenied, when the control plane owns the
 	// pipeline), and the config must not be saved without its credential.
+	// The two writes are not atomic in either order: should SaveConfig fail
+	// after it, the new credential stays with the previous configuration,
+	// as the previous credential would stay with a new one the other way.
 	if authValue := r.FormValue("auth_value"); authValue != "" {
 		if nodeID == "" {
 			http.Error(w, "missing node context", http.StatusBadRequest)
 			return
 		}
 		if err := host.SetSecret(ctx, scopeID, pluginName, nodeID, secretKeyAuthValue, authValue); err != nil {
-			if status.Code(err) == codes.PermissionDenied {
+			switch status.Code(err) {
+			case codes.PermissionDenied:
 				http.Error(w, i18n.T(ctx, "plugin.mcp_bridge.secret_managed"), http.StatusForbidden)
-				return
+			case codes.InvalidArgument:
+				http.Error(w, i18n.T(ctx, "plugin.mcp_bridge.secret_invalid"), http.StatusBadRequest)
+			default:
+				http.Error(w, err.Error(), http.StatusInternalServerError)
 			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 	}

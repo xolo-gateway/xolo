@@ -256,13 +256,17 @@ func (ui *pluginUI) handleSaveHashKey(w http.ResponseWriter, r *http.Request) {
 }
 
 // hashKeyError answers a write of the HMAC key the host did not make: it
-// refuses one when the control plane owns the pipeline that places the node.
+// refuses one when the control plane owns the pipeline that places the node,
+// or when the value is out of the bounds of a node secret.
 func hashKeyError(w http.ResponseWriter, r *http.Request, err error) {
-	if status.Code(err) == codes.PermissionDenied {
+	switch status.Code(err) {
+	case codes.PermissionDenied:
 		http.Error(w, i18n.T(r.Context(), "plugin.pseudonymizer.hash_key.managed"), http.StatusForbidden)
-		return
+	case codes.InvalidArgument:
+		http.Error(w, i18n.T(r.Context(), "plugin.pseudonymizer.hash_key.not_accepted"), http.StatusBadRequest)
+	default:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
-	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
 func (ui *pluginUI) handleDeleteHashKey(w http.ResponseWriter, r *http.Request) {
