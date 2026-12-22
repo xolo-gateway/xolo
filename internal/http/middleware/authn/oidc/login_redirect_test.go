@@ -291,3 +291,36 @@ func TestLoginRedirectRemembersBoostedNavigation(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "/orgs/home/usage", next)
 }
+
+// A fragment request or a form submission leaves the path stored before, such
+// as the invitation the login page stored; a page navigation replaces it.
+func TestLoginRedirectKeepsTheStoredPathOnFragments(t *testing.T) {
+	for _, c := range []struct {
+		name, method, target string
+		htmx                 bool
+		want                 string
+	}{
+		{"htmx fragment", http.MethodGet, "/orgs/home/widgets", true, "/join/token"},
+		{"form submission", http.MethodPost, "/orgs/home/", false, "/join/token"},
+		{"page navigation", http.MethodGet, "/orgs/home/usage", false, "/orgs/home/usage"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+			b := newBrowser()
+			rec := httptest.NewRecorder()
+			h.getLoginPage(rec, b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken"))
+			b.keep(rec)
+
+			r := b.request(c.method, c.target)
+			if c.htmx {
+				r.Header.Set("HX-Request", "true")
+			}
+			rec = httptest.NewRecorder()
+			h.LoginRedirect(rec, r)
+			b.keep(rec)
+			next, ok := storedNextURL(t, h, b)
+			require.True(t, ok)
+			require.Equal(t, c.want, next)
+		})
+	}
+}

@@ -47,12 +47,14 @@ func (h *Handler) LoginRedirect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	previous, hadNext := sess.Values[nextURLAttr]
-	delete(sess.Values, nextURLAttr)
 	// A boosted navigation is a page the browser goes to, its URL the page's
 	// own; any other HTMX request fetches a fragment, whose URL is no page to
-	// come back to.
+	// come back to. Only a page navigation replaces the path stored before: a
+	// fragment or a form submission leaves it, such as the invitation the
+	// login page stored.
 	isFragment := r.Header.Get("HX-Request") != "" && r.Header.Get("HX-Boosted") == ""
 	if r.Method == http.MethodGet && !isFragment {
+		delete(sess.Values, nextURLAttr)
 		if next, ok := localPath(r.URL.RequestURI()); ok && next != "/" {
 			sess.Values[nextURLAttr] = browserPath(r, next)
 		}
