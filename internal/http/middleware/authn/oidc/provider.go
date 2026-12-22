@@ -17,7 +17,7 @@ import (
 
 func (h *Handler) handleProvider(w http.ResponseWriter, r *http.Request) {
 	if _, err := gothic.CompleteUserAuth(w, r); err == nil {
-		http.Redirect(w, r, "/auth/oidc/logout", http.StatusTemporaryRedirect)
+		http.Redirect(w, r, httpCtx.BaseURL(r.Context()).JoinPath("/auth/oidc/logout").String(), http.StatusTemporaryRedirect)
 	} else {
 		if h.sessions != nil {
 			if err := h.startAuthentication(w, r); err != nil {

@@ -1,7 +1,6 @@
 package component
 
 import (
-	"fmt"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	templuibutton "github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
 	templuicard "github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/card"
@@ -40,7 +39,7 @@ templ LoginPage(vmodel LoginPageVModel) {
 					@templuibutton.Button(templuibutton.Props{
 						Variant: templuibutton.VariantOutline,
 						Class:   "w-full justify-center gap-2",
-						Href:    fmt.Sprintf("/auth/oidc/providers/%s", p.ID),
+						Href:    component.BaseURLString(ctx, component.WithPath("/auth/oidc/providers", p.ID)),
 						// The provider hand-off leaves the application: a boosted swap
 						// would have nothing to put back into #content.
 						Attributes: templ.Attributes{

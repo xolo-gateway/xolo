@@ -21,7 +21,8 @@ const NextParam = "next"
 // stored instead of forgetting it as LoginRedirect does. The bare login page
 // is where an RP-initiated logout comes back to: its post_logout_redirect_uri
 // is a fixed URI the provider has registered, so it cannot carry the path,
-// which the sign-out keeps in the session instead (#377). The callback
+// which the sign-out keeps in the session instead (issue #377, pull
+// request #379). The callback
 // deletes the path once it has used it.
 func (h *Handler) getLoginPage(w http.ResponseWriter, r *http.Request) {
 	if next, ok := localPath(r.URL.Query().Get(NextParam)); ok && next != "/" {
