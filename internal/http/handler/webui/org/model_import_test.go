@@ -11,7 +11,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/xolo-gateway/xolo/internal/catalog"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/crypto"
@@ -162,6 +164,9 @@ func TestImportModels_CreatesTheSelectionWithThePrefix(t *testing.T) {
 		}
 		if m.ContextWindow() != 0 || m.OutputWindow() != 0 {
 			t.Errorf("%s: windows the provider does not report must stay empty, got ctx %d, out %d", m.RealModel(), m.ContextWindow(), m.OutputWindow())
+		}
+		if m.Capabilities() != (model.ModelCapabilities{}) {
+			t.Errorf("%s: without a catalog the import must write no capability, got %+v", m.RealModel(), m.Capabilities())
 		}
 	}
 }
@@ -546,5 +551,100 @@ func TestUpdateModel_RefusesTheNameOfAVirtualModel(t *testing.T) {
 	}
 	if len(s.saved) != 0 {
 		t.Errorf("saved %d models, want none", len(s.saved))
+	}
+}
+
+// A model the catalog knows is imported with its capabilities: a reasoning
+// model must keep receiving the client's reasoning instructions.
+func TestImportModels_TakesTheCapabilitiesFromTheCatalog(t *testing.T) {
+	upstream := openAIModelList(t, goModels)
+	h, s, tenant := importFixture(t, upstream.URL+"/v1", "sk-go")
+	h.SetCatalog(catalog.NewStaticSource(testCatalogRelease(t)))
+
+	rr := httptest.NewRecorder()
+	h.importModels(rr, importRequest(t, s, tenant, http.MethodPost, url.Values{"models": {"glm-5.3", "qwen3.8-max"}}))
+
+	if rr.Code != http.StatusSeeOther || len(s.created) != 2 {
+		t.Fatalf("status = %d, created %d: %s", rr.Code, len(s.created), rr.Body.String())
+	}
+	glm, qwen := s.created[0].Capabilities(), s.created[1].Capabilities()
+	if glm != (model.ModelCapabilities{Tools: true, Reasoning: true}) {
+		t.Errorf("glm-5.3 capabilities = %+v, want tools and reasoning", glm)
+	}
+	// qwen3.8-max is published with vision in the fixture catalog.
+	if qwen != (model.ModelCapabilities{Tools: true, Vision: true, Reasoning: true}) {
+		t.Errorf("qwen3.8-max capabilities = %+v, want tools, vision and reasoning", qwen)
+	}
+	for _, m := range s.created {
+		if m.PromptCostPer1KTokens() != 0 || m.CompletionCostPer1KTokens() != 0 || m.Enabled() {
+			t.Errorf("%s must stay unpriced and disabled", m.RealModel())
+		}
+	}
+}
+
+// The import page shows the capabilities the import will apply.
+func TestImportModelsPage_ShowsTheCatalogCapabilities(t *testing.T) {
+	upstream := openAIModelList(t, goModels)
+	h, s, tenant := importFixture(t, upstream.URL+"/v1", "sk-go")
+	h.SetCatalog(catalog.NewStaticSource(testCatalogRelease(t)))
+
+	rr := httptest.NewRecorder()
+	h.getImportModelsPage(rr, importRequest(t, s, tenant, http.MethodGet, nil))
+
+	body := rr.Body.String()
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rr.Code, body)
+	}
+	// Both fixture models are reasoning; the page must say it before the import.
+	if !strings.Contains(body, "raisonnement") || !strings.Contains(body, "vision") {
+		t.Errorf("the page must show the capabilities the catalog declares: %s", body)
+	}
+}
+
+// Without a catalog, or when the catalog cannot be read, the import keeps
+// working and writes no capability.
+func TestImportModels_WorksWithoutAReadableCatalog(t *testing.T) {
+	upstream := openAIModelList(t, goModels)
+	h, s, tenant := importFixture(t, upstream.URL+"/v1", "sk-go")
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(down.Close)
+	source := catalog.NewSource(down.URL, time.Hour)
+	source.Refresh(context.Background())
+	h.SetCatalog(source)
+
+	rr := httptest.NewRecorder()
+	h.importModels(rr, importRequest(t, s, tenant, http.MethodPost, url.Values{"models": {"glm-5.3"}}))
+
+	if rr.Code != http.StatusSeeOther || len(s.created) != 1 {
+		t.Fatalf("status = %d, created %d: %s", rr.Code, len(s.created), rr.Body.String())
+	}
+	if got := s.created[0].Capabilities(); got != (model.ModelCapabilities{}) {
+		t.Errorf("capabilities = %+v, want none without a readable catalog", got)
+	}
+}
+
+// A model the catalog does not know keeps no capability, even when the
+// catalog is enabled and other models of the same provider get theirs.
+func TestImportModels_LeavesAnUnknownModelWithoutCapabilities(t *testing.T) {
+	upstream := openAIModelList(t, `{"object":"list","data":[
+	{"id":"glm-5.3","object":"model"},
+	{"id":"not-in-the-catalog","object":"model"}
+]}`)
+	h, s, tenant := importFixture(t, upstream.URL+"/v1", "sk-go")
+	h.SetCatalog(catalog.NewStaticSource(testCatalogRelease(t)))
+
+	rr := httptest.NewRecorder()
+	h.importModels(rr, importRequest(t, s, tenant, http.MethodPost, url.Values{"models": {"glm-5.3", "not-in-the-catalog"}}))
+
+	if rr.Code != http.StatusSeeOther || len(s.created) != 2 {
+		t.Fatalf("status = %d, created %d: %s", rr.Code, len(s.created), rr.Body.String())
+	}
+	if got := s.created[0].Capabilities(); got != (model.ModelCapabilities{Tools: true, Reasoning: true}) {
+		t.Errorf("glm-5.3 capabilities = %+v, want tools and reasoning", got)
+	}
+	if got := s.created[1].Capabilities(); got != (model.ModelCapabilities{}) {
+		t.Errorf("an unknown model must keep no capability, got %+v", got)
 	}
 }

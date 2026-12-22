@@ -17,6 +17,7 @@ import (
 	"github.com/bornholm/go-x/slogx"
 	"github.com/pkg/errors"
 	xologenai "github.com/xolo-gateway/xolo/internal/adapter/genai"
+	"github.com/xolo-gateway/xolo/internal/catalog"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/crypto"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
@@ -83,8 +84,11 @@ func listProviderModels(ctx context.Context, name provider.Name, opts any) ([]ll
 }
 
 // importCandidates pairs each discovered model with the model of the
-// provider already serving it, if any.
-func importCandidates(discovered []llm.ModelInfo, existing []model.LLMModel, p model.Provider) []component.ModelImportCandidate {
+// provider already serving it, if any, and with the capabilities the catalog
+// declares for it, when one is given. The capabilities are read from an index
+// resolved for this provider once: a provider may list hundreds of models,
+// and looking each of them up would walk the catalog once per model.
+func importCandidates(discovered []llm.ModelInfo, existing []model.LLMModel, p model.Provider, caps catalog.CapabilitiesIndex) []component.ModelImportCandidate {
 	declared := map[string]string{}
 	for _, m := range existing {
 		if m.ProviderID() == p.ID() {
@@ -107,6 +111,7 @@ func importCandidates(discovered []llm.ModelInfo, existing []model.LLMModel, p m
 			ContextWindow: info.ContextWindow(),
 			OutputWindow:  info.MaxOutputTokens(),
 			DeclaredAs:    declared[info.ID()],
+			Capabilities:  caps.Capabilities(info.ID()),
 		})
 	}
 	return candidates
@@ -157,11 +162,23 @@ func (h *Handler) loadProviderCatalog(ctx context.Context, org model.Organizatio
 		return nil, "", errors.WithStack(err)
 	}
 
-	catalog := &providerCatalog{
-		candidates: importCandidates(discovered, existing, p),
+	var caps catalog.CapabilitiesIndex
+	if h.catalog != nil {
+		c, err := h.catalog.Catalog(ctx)
+		if err != nil {
+			// A catalog that cannot be read only costs the capabilities: the
+			// provider list stays importable, as without a catalog.
+			slog.WarnContext(ctx, "could not read the catalog for the model import", slogx.Error(err))
+		} else {
+			caps = c.CapabilitiesIndex(p.BaseURL(), p.Type())
+		}
+	}
+
+	result := &providerCatalog{
+		candidates: importCandidates(discovered, existing, p, caps),
 		names:      names,
 	}
-	return catalog, "", nil
+	return result, "", nil
 }
 
 // upstreamErrorMessage words an error of the provider for the page and the
@@ -528,6 +545,7 @@ func (h *Handler) importModel(ctx context.Context, org model.Organization, p mod
 	m.SetEnabled(false)
 	m.SetContextWindow(c.ContextWindow)
 	m.SetOutputWindow(c.OutputWindow)
+	m.SetCapabilities(c.Capabilities)
 	if err := h.providerStore.CreateLLMModel(ctx, m); err != nil {
 		slog.ErrorContext(ctx, "could not create imported model", slog.String("model", id), slogx.Error(err))
 		// Another admin may have taken the name since the catalog was read:

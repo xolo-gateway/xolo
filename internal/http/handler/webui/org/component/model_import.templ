@@ -3,6 +3,7 @@ package component
 import (
 	"strconv"
 
+	"github.com/xolo-gateway/xolo/internal/core/model"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/alert"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
@@ -120,6 +121,9 @@ templ ModelImportPage(vmodel ModelImportVModel) {
 										{ i18n.T(ctx, "org.import.col_output") }
 									}
 									@table.Head() {
+										{ i18n.T(ctx, "org.models.col.capabilities") }
+									}
+									@table.Head() {
 										{ i18n.T(ctx, "org.import.col_status") }
 									}
 								}
@@ -152,6 +156,11 @@ templ ModelImportPage(vmodel ModelImportVModel) {
 											}
 											@table.Cell(table.CellProps{Class: "text-right tnum text-muted-foreground"}) {
 												{ formatTokenWindow(c.OutputWindow) }
+											}
+											@table.Cell() {
+												if c.DeclaredAs == "" {
+													@modelCapabilities(model.ModelKindCompletion, c.Capabilities)
+												}
 											}
 											@table.Cell() {
 												if c.DeclaredAs != "" {

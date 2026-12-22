@@ -118,6 +118,10 @@ type ModelImportCandidate struct {
 	Conflict  string
 	// Checked keeps the admin's selection when the page is shown again.
 	Checked bool
+	// Capabilities are the capabilities the catalog declares for the model,
+	// empty when the catalog is disabled or does not know it. They are what
+	// the import writes on the created model.
+	Capabilities model.ModelCapabilities
 }
 
 type ModelFormVModel struct {
