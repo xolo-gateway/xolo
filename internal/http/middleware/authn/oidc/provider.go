@@ -196,11 +196,11 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The marker names the provider of the session ended here, until its
-	// logout route settles it: a sign-out stopped on the way then leaves the
-	// marker a provider sign-out would, not one that asks every provider to
-	// choose an account.
-	if user != nil {
+	// The marker is the one the provider logout route will set: the provider
+	// of the session ended here when that provider can end its own session,
+	// else a flag naming none. A sign-out stopped on the way then leaves the
+	// marker that route would have left.
+	if _, _, canEnd := h.endSession(providerOf(user)); canEnd {
 		h.setCookie(w, r, signedOutCookie, user.Provider, 0)
 	} else {
 		h.setFlagCookie(w, r, signedOutCookie, 0)
@@ -340,4 +340,12 @@ func (h *Handler) proveIdentity(user *authn.User, raw map[string]any) error {
 		user.EmailVerified = authn.IsTrue(verified)
 	}
 	return nil
+}
+
+// providerOf is the provider user signed in with, or "" without a user.
+func providerOf(user *authn.User) string {
+	if user == nil {
+		return ""
+	}
+	return user.Provider
 }

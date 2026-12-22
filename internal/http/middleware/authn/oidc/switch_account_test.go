@@ -119,6 +119,18 @@ func TestLogoutStoppedBeforeTheProviderNamesItsProvider(t *testing.T) {
 	require.Equal(t, "select_account", beginSignIn(t, h, b, "dex").Query().Get("prompt"))
 }
 
+// A provider that cannot end its own session is not named: its session is
+// still open, and the next sign-in through it asks to choose an account.
+func TestLogoutStoppedBeforeAProviderWithoutEndSessionNamesNone(t *testing.T) {
+	useFauxProviders(t)
+	h := newSwitchAccountHandler(ProviderWithJWKS{ID: testProvider, ClientID: "xolo"})
+	b := newBrowser()
+	require.NoError(t, signIn(t, h, b))
+
+	serve(h, b, "/auth/oidc/logout")
+	require.Equal(t, "select_account", beginSignIn(t, h, b, testProvider).Query().Get("prompt"))
+}
+
 // The provider logout route, reached with a Xolo session still open, goes
 // through the sign-out first.
 func TestProviderLogoutWithAnOpenSessionSignsOutFirst(t *testing.T) {
