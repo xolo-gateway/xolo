@@ -17,7 +17,8 @@ import (
 // that pipeline in the web UI: the write authority of its family is checked
 // (XOLO_OWNERSHIP), and the audit records the change of the fingerprint of
 // its secrets, with the member as actor. The key and the value are bounded
-// like those of a node of the Provisionning API. A value equal to the stored
+// like those of a node of the Provisionning API, and a node holds at most
+// maxNodeSecrets secrets. A value equal to the stored
 // one writes nothing, and so is accepted whatever the write authority.
 //
 // The UI of a plugin opens on a node before its graph is saved, so the node
@@ -46,6 +47,17 @@ func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID mod
 		writes, err := tx.nodeSecretWrites(ctx, string(orgID), []model.PluginPlacement{placement}, map[string]*string{key: value})
 		if err != nil || len(writes) == 0 {
 			return err
+		}
+		if value != nil {
+			// A node PUT bounds the secrets of one request; the UI sends
+			// one at a time, so the bound is on what the node comes to hold.
+			keys, err := tx.tx.ListSecretKeys(ctx, string(orgID), pluginName, nodeID)
+			if err != nil {
+				return errors.WithStack(err)
+			}
+			if len(keys) >= maxNodeSecrets && !slices.Contains(keys, key) {
+				return errors.Wrapf(port.ErrInvalid, "a node holds at most %d secrets", maxNodeSecrets)
+			}
 		}
 		holders, err := tx.pluginNodeHolders(ctx, orgID, placement)
 		if err != nil {

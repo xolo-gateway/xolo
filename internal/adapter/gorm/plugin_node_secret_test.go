@@ -2,6 +2,7 @@ package gorm_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -86,6 +87,17 @@ func TestPluginNodeSecrets(t *testing.T) {
 		_, found = stored("guard", "token")
 		require.False(t, found)
 		require.Equal(t, audits+1, auditCount(t, db))
+
+		// A node holds a bounded number of secrets: past it, a stored key
+		// is still rotated and deleted, a new one is refused.
+		for i := range 50 {
+			require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "key-"+strconv.Itoa(i), ptrTo("x")))
+		}
+		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "one-too-many", ptrTo("x")), port.ErrInvalid)
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "key-0", ptrTo("rotated")))
+		for i := range 50 {
+			require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "key-"+strconv.Itoa(i), nil))
+		}
 
 		// A family owned by the control plane: an administrator neither
 		// sets, rotates nor deletes the secrets of its pipelines.
