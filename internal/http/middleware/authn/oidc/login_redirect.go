@@ -100,13 +100,19 @@ func hasCookie(r *http.Request, name string) bool {
 // attribute of the session cookie. A zero maxAge lasts as long as the browser
 // session, a negative one deletes the cookie.
 func (h *Handler) setFlagCookie(w http.ResponseWriter, r *http.Request, name string, maxAge int) {
+	h.setCookie(w, r, name, "1", maxAge)
+}
+
+// setCookie sets a cookie with the Secure attribute of the session cookie,
+// as setFlagCookie does, with the given value.
+func (h *Handler) setCookie(w http.ResponseWriter, r *http.Request, name, value string, maxAge int) {
 	secure := false
 	if sess, err := h.getSession(r); err == nil && sess != nil && sess.Options != nil {
 		secure = sess.Options.Secure
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     name,
-		Value:    "1",
+		Value:    value,
 		Path:     "/",
 		MaxAge:   maxAge,
 		HttpOnly: true,

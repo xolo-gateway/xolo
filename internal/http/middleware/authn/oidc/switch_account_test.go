@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/gorilla/sessions"
-	"github.com/markbates/goth"
-	"github.com/markbates/goth/gothic"
 	"github.com/stretchr/testify/require"
 )
 
@@ -73,29 +71,78 @@ func TestLogoutIgnoresForeignPathToComeBackTo(t *testing.T) {
 	require.False(t, ok)
 }
 
-// After a sign-out, a provider whose session could not be ended is asked to
-// let the person choose an account; one whose session was ended is not.
+// After a sign-out, every provider is asked to let the person choose an
+// account, except the one whose session the sign-out ended.
 func TestSignInAfterLogoutAsksToChooseAnAccount(t *testing.T) {
-	goth.UseProviders(&namedFaux{name: "dex"}, &namedFaux{name: "google"})
-	t.Cleanup(goth.ClearProviders)
-	previousStore := gothic.Store
-	gothic.Store = sessions.NewCookieStore([]byte("a-32-byte-key-for-gothic-tests!!"))
-	t.Cleanup(func() { gothic.Store = previousStore })
-
-	h := newSwitchAccountHandler(ProviderWithJWKS{ID: "google", ClientID: "xolo", EndSessionURL: "https://idp.example.test/logout"})
-
+	useFauxProviders(t)
+	h := newSwitchAccountHandler(
+		ProviderWithJWKS{ID: "dex", ClientID: "xolo", EndSessionURL: "https://dex.example.test/logout"},
+		ProviderWithJWKS{ID: "google", ClientID: "xolo", EndSessionURL: "https://google.example.test/logout"},
+	)
 	prompt := func(b *browser, provider string) string {
-		rec := serve(h, b, "/auth/oidc/providers/"+provider)
-		require.Equal(t, http.StatusTemporaryRedirect, rec.Code, rec.Body.String())
-		location, err := url.Parse(rec.Header().Get("Location"))
-		require.NoError(t, err)
-		return location.Query().Get("prompt")
+		return beginSignIn(t, h, b, provider).Query().Get("prompt")
 	}
 
 	require.Empty(t, prompt(newBrowser(), "dex"), "a first sign-in is left alone")
 
+	// A sign-out that ended no session at a provider.
 	b := newBrowser()
 	serve(h, b, "/auth/oidc/logout")
 	require.Equal(t, "select_account", prompt(b, "dex"))
+	require.Equal(t, "select_account", prompt(b, "google"))
+
+	// The session at google was ended: only dex, still open, is asked.
+	b = newBrowser()
+	serve(h, b, "/auth/oidc/providers/google/logout")
+	require.Equal(t, "select_account", prompt(b, "dex"))
 	require.Empty(t, prompt(b, "google"))
+}
+
+// The provider logout route, reached with a Xolo session still open, goes
+// through the sign-out first.
+func TestProviderLogoutWithAnOpenSessionSignsOutFirst(t *testing.T) {
+	h := newSwitchAccountHandler(ProviderWithJWKS{ID: "dex", ClientID: "xolo", EndSessionURL: "https://idp.example.test/logout"})
+	b := newBrowser()
+	require.NoError(t, signIn(t, h, b))
+
+	rec := serve(h, b, "/auth/oidc/providers/dex/logout?next=%2Fjoin%2Ftok")
+	require.Equal(t, http.StatusTemporaryRedirect, rec.Code)
+	require.Equal(t, "https://xolo.example.test/auth/oidc/logout?next=%2Fjoin%2Ftok", rec.Header().Get("Location"))
+}
+
+func TestLogoutWithoutSessionGoesToTheLoginPage(t *testing.T) {
+	h := newSwitchAccountHandler()
+
+	rec := serve(h, newBrowser(), "/auth/oidc/logout?next=%2Fjoin%2Ftok")
+	require.Equal(t, http.StatusTemporaryRedirect, rec.Code)
+	require.Equal(t, "https://xolo.example.test/auth/oidc/login?next=%2Fjoin%2Ftok", rec.Header().Get("Location"))
+}
+
+// Switching accounts from an invitation, end to end: the sign-out, the round
+// trip to the provider, the new sign-in and its callback, which lands on the
+// invitation.
+func TestSwitchAccountComesBackToTheInvitation(t *testing.T) {
+	useFauxProviders(t)
+	// signIn opens a session through testProvider.
+	h := newSwitchAccountHandler(ProviderWithJWKS{ID: testProvider, ClientID: "xolo", EndSessionURL: "https://idp.example.test/logout"})
+	b := newBrowser()
+	require.NoError(t, signIn(t, h, b))
+
+	location := serve(h, b, "/auth/oidc/logout?next=%2Fjoin%2Ftok").Header().Get("Location")
+	providerLogout, err := url.Parse(location)
+	require.NoError(t, err)
+	endSession, err := url.Parse(serve(h, b, providerLogout.RequestURI()).Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "idp.example.test", endSession.Host)
+
+	// The provider sends the browser back to the login page.
+	require.Equal(t, http.StatusOK, serve(h, b, "/auth/oidc/login").Code)
+
+	// Another provider than the one signed out of: it is asked to let the
+	// person choose an account.
+	authURL := beginSignIn(t, h, b, "dex")
+	require.Equal(t, "select_account", authURL.Query().Get("prompt"))
+	rec := serve(h, b, "/auth/oidc/providers/dex/callback?code=c&state="+url.QueryEscape(authURL.Query().Get("state")))
+	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+	require.Equal(t, "/join/tok", rec.Header().Get("Location"))
 }

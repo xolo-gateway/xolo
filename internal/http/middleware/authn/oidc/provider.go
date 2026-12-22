@@ -34,8 +34,9 @@ func (h *Handler) handleProvider(w http.ResponseWriter, r *http.Request) {
 
 // beginAuth redirects to the provider's authorization endpoint, as
 // gothic.BeginAuthHandler does. After a sign-out, a provider whose session the
-// sign-out could not end (no end_session_endpoint) is asked to let the person
-// choose an account, or it would sign the same account straight back in.
+// sign-out did not end is asked to let the person choose an account, or it
+// would sign the same account straight back in: every provider but the one
+// the signed-out marker names, which is set only after an RP-initiated logout.
 func (h *Handler) beginAuth(w http.ResponseWriter, r *http.Request) {
 	authURL, err := gothic.GetAuthURL(w, r)
 	if err != nil {
@@ -44,7 +45,7 @@ func (h *Handler) beginAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, _, ends := h.endSession(r.PathValue("provider")); hasCookie(r, signedOutCookie) && !ends {
+	if signedOut, err := r.Cookie(signedOutCookie); err == nil && signedOut.Value != r.PathValue("provider") {
 		authURL = withQuery(authURL, url.Values{"prompt": {"select_account"}})
 	}
 
@@ -225,20 +226,31 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleProviderLogout(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
+	next, hasNext := localPath(r.URL.Query().Get(NextParam))
+
+	// Reached with a Xolo session still open (a bookmark, a link), the route
+	// goes through the sign-out first, which ends that session and comes back.
+	if user, err := h.retrieveSessionUser(r); err == nil && user != nil {
+		logout := httpCtx.BaseURL(ctx).JoinPath("/auth/oidc/logout")
+		if hasNext {
+			logout.RawQuery = url.Values{NextParam: {next}}.Encode()
+		}
+		http.Redirect(w, r, logout.String(), http.StatusTemporaryRedirect)
+		return
+	}
+
 	if err := gothic.Logout(w, r); err != nil {
 		slog.WarnContext(ctx, "could not logout user", slogx.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
 
-	h.setFlagCookie(w, r, signedOutCookie, 0)
-
 	baseURL := httpCtx.BaseURL(ctx)
 
-	// The Xolo session cookie was removed by the previous step: the path to
-	// come back to goes into a new one, which outlives the round trip to the
-	// provider.
-	if next, ok := localPath(r.URL.Query().Get(NextParam)); ok && next != "/" {
+	// The Xolo session cookie was removed by the sign-out: the path to come
+	// back to goes into a new one, which outlives the round trip to the
+	// provider. rememberNextURL logs a failure to save it.
+	if hasNext && next != "/" {
 		h.rememberNextURL(w, r, next)
 	}
 
@@ -247,11 +259,18 @@ func (h *Handler) handleProviderLogout(w http.ResponseWriter, r *http.Request) {
 	// forgets the stored path.
 	afterLogout := loginURL(baseURL, "")
 
-	endpoint, clientID, ok := h.endSession(r.PathValue("provider"))
+	provider := r.PathValue("provider")
+	endpoint, clientID, ok := h.endSession(provider)
 	if !ok {
+		h.setFlagCookie(w, r, signedOutCookie, 0)
 		http.Redirect(w, r, afterLogout, http.StatusTemporaryRedirect)
 		return
 	}
+
+	// The signed-out marker names the provider whose session ends here: the
+	// next sign-in through any other provider still asks to choose an
+	// account (see beginAuth).
+	h.setCookie(w, r, signedOutCookie, provider, 0)
 
 	// RP-initiated logout: client_id stands for id_token_hint, which would
 	// mean keeping the ID token in the session cookie. The provider must list
