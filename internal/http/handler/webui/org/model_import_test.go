@@ -165,6 +165,9 @@ func TestImportModels_CreatesTheSelectionWithThePrefix(t *testing.T) {
 		if m.ContextWindow() != 0 || m.OutputWindow() != 0 {
 			t.Errorf("%s: windows the provider does not report must stay empty, got ctx %d, out %d", m.RealModel(), m.ContextWindow(), m.OutputWindow())
 		}
+		if m.Capabilities() != (model.ModelCapabilities{}) {
+			t.Errorf("%s: without a catalog the import must write no capability, got %+v", m.RealModel(), m.Capabilities())
+		}
 	}
 }
 
@@ -619,5 +622,29 @@ func TestImportModels_WorksWithoutAReadableCatalog(t *testing.T) {
 	}
 	if got := s.created[0].Capabilities(); got != (model.ModelCapabilities{}) {
 		t.Errorf("capabilities = %+v, want none without a readable catalog", got)
+	}
+}
+
+// A model the catalog does not know keeps no capability, even when the
+// catalog is enabled and other models of the same provider get theirs.
+func TestImportModels_LeavesAnUnknownModelWithoutCapabilities(t *testing.T) {
+	upstream := openAIModelList(t, `{"object":"list","data":[
+	{"id":"glm-5.3","object":"model"},
+	{"id":"not-in-the-catalog","object":"model"}
+]}`)
+	h, s, tenant := importFixture(t, upstream.URL+"/v1", "sk-go")
+	h.SetCatalog(catalog.NewStaticSource(testCatalogRelease(t)))
+
+	rr := httptest.NewRecorder()
+	h.importModels(rr, importRequest(t, s, tenant, http.MethodPost, url.Values{"models": {"glm-5.3", "not-in-the-catalog"}}))
+
+	if rr.Code != http.StatusSeeOther || len(s.created) != 2 {
+		t.Fatalf("status = %d, created %d: %s", rr.Code, len(s.created), rr.Body.String())
+	}
+	if got := s.created[0].Capabilities(); got != (model.ModelCapabilities{Tools: true, Reasoning: true}) {
+		t.Errorf("glm-5.3 capabilities = %+v, want tools and reasoning", got)
+	}
+	if got := s.created[1].Capabilities(); got != (model.ModelCapabilities{}) {
+		t.Errorf("an unknown model must keep no capability, got %+v", got)
 	}
 }

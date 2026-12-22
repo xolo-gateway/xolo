@@ -398,3 +398,50 @@ func TestBundleFor_FlagsTheEstimatesOfTheModelsItKeeps(t *testing.T) {
 		t.Fatalf("estimated = %v, want the chat model's only", tb.Estimated)
 	}
 }
+
+// The index answers to the model ID and to the ID a provider calls its
+// offering, as Lookup does, and gives nothing for a model the catalog does
+// not know or declares without capabilities.
+func TestCapabilitiesIndex_AnswersBothModelIDs(t *testing.T) {
+	c := testCatalog()
+	c.Providers[0].Offerings = append(c.Providers[0].Offerings, Offering{Model: "glm-5", ModelID: "zai-glm-5"})
+	c.Models = append(c.Models, Model{ID: "empty", Capabilities: &Capabilities{}})
+
+	index := c.CapabilitiesIndex()
+	want := model.ModelCapabilities{Tools: true}
+	for _, id := range []string{"glm-5", "zai-glm-5"} {
+		if got := index.Capabilities(id); got != want {
+			t.Errorf("capabilities of %q = %+v, want %+v", id, got, want)
+		}
+	}
+	for _, id := range []string{"kimi", "empty", "unknown"} {
+		if got := index.Capabilities(id); got != (model.ModelCapabilities{}) {
+			t.Errorf("capabilities of %q = %+v, want none", id, got)
+		}
+	}
+	if (*Catalog)(nil).CapabilitiesIndex() != nil {
+		t.Errorf("a nil catalog must have no index")
+	}
+}
+
+// The index must say of every model of the catalog what Lookup says of the
+// capabilities, so that an import using the index and a model form using
+// Lookup never disagree.
+func TestCapabilitiesIndex_AgreesWithLookup(t *testing.T) {
+	c := testdataCatalog(t)
+	index := c.CapabilitiesIndex()
+	for i := range c.Providers {
+		p := &c.Providers[i]
+		for _, o := range p.Offerings {
+			found, ok := c.Lookup(o.ModelID, p.Xolo.BaseURL, p.Xolo.Type)
+			if !ok || found.Model == nil || found.Model.Capabilities == nil {
+				continue
+			}
+			caps := found.Model.Capabilities
+			want := model.ModelCapabilities{Tools: caps.Tools, Vision: caps.Vision, Reasoning: caps.Reasoning, Audio: caps.Audio}
+			if got := index.Capabilities(o.ModelID); got != want {
+				t.Errorf("%s/%s: index says %+v, Lookup says %+v", p.ID, o.ModelID, got, want)
+			}
+		}
+	}
+}

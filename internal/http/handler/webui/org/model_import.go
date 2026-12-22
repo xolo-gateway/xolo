@@ -83,25 +83,12 @@ func listProviderModels(ctx context.Context, name provider.Name, opts any) ([]ll
 	return models, nil
 }
 
-// importCapabilities are the capabilities the catalog declares for the model
-// the provider calls id, when the catalog is enabled and knows it. A catalog
-// entry without capabilities leaves them all unset, as an unknown model does.
-func importCapabilities(c *catalog.Catalog, id, baseURL, providerType string) model.ModelCapabilities {
-	if c == nil {
-		return model.ModelCapabilities{}
-	}
-	found, ok := c.Lookup(id, baseURL, providerType)
-	if !ok || found.Model == nil || found.Model.Capabilities == nil {
-		return model.ModelCapabilities{}
-	}
-	caps := found.Model.Capabilities
-	return model.ModelCapabilities{Tools: caps.Tools, Vision: caps.Vision, Reasoning: caps.Reasoning, Audio: caps.Audio}
-}
-
 // importCandidates pairs each discovered model with the model of the
 // provider already serving it, if any, and with the capabilities the catalog
-// declares for it, when one is given.
-func importCandidates(discovered []llm.ModelInfo, existing []model.LLMModel, p model.Provider, c *catalog.Catalog) []component.ModelImportCandidate {
+// declares for it, when one is given. The capabilities are read from the
+// index of the catalog: a provider may list hundreds of models, and looking
+// each of them up would walk the catalog once per model.
+func importCandidates(discovered []llm.ModelInfo, existing []model.LLMModel, p model.Provider, caps catalog.CapabilitiesIndex) []component.ModelImportCandidate {
 	declared := map[string]string{}
 	for _, m := range existing {
 		if m.ProviderID() == p.ID() {
@@ -124,7 +111,7 @@ func importCandidates(discovered []llm.ModelInfo, existing []model.LLMModel, p m
 			ContextWindow: info.ContextWindow(),
 			OutputWindow:  info.MaxOutputTokens(),
 			DeclaredAs:    declared[info.ID()],
-			Capabilities:  importCapabilities(c, info.ID(), p.BaseURL(), p.Type()),
+			Capabilities:  caps.Capabilities(info.ID()),
 		})
 	}
 	return candidates
@@ -175,7 +162,7 @@ func (h *Handler) loadProviderCatalog(ctx context.Context, org model.Organizatio
 		return nil, "", errors.WithStack(err)
 	}
 
-	var cat *catalog.Catalog
+	var caps catalog.CapabilitiesIndex
 	if h.catalog != nil {
 		c, err := h.catalog.Catalog(ctx)
 		if err != nil {
@@ -183,12 +170,12 @@ func (h *Handler) loadProviderCatalog(ctx context.Context, org model.Organizatio
 			// provider list stays importable, as without a catalog.
 			slog.WarnContext(ctx, "could not read the catalog for the model import", slogx.Error(err))
 		} else {
-			cat = c
+			caps = c.CapabilitiesIndex()
 		}
 	}
 
 	result := &providerCatalog{
-		candidates: importCandidates(discovered, existing, p, cat),
+		candidates: importCandidates(discovered, existing, p, caps),
 		names:      names,
 	}
 	return result, "", nil
