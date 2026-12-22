@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -83,4 +84,35 @@ func TestCallbackLandsOnThePathTheLoginPageStored(t *testing.T) {
 	require.Equal(t, "/join/tok", rec.Header().Get("Location"))
 	_, ok := storedNextURL(t, h, b)
 	require.False(t, ok, "the callback leaves the path stored")
+}
+
+// failingFaux is goth's fake provider under the name dex, whose sign-in
+// always fails at the callback.
+type failingFaux struct{ namedFaux }
+
+func (p *failingFaux) FetchUser(goth.Session) (goth.User, error) {
+	return goth.User{}, errors.New("provider refused")
+}
+
+// A sign-in that fails goes through the sign-out, which shows the login page
+// again: the path to come back to is still stored there, for the retry.
+func TestFailedSignInKeepsThePathToComeBackTo(t *testing.T) {
+	useFauxProviders(t)
+	goth.UseProviders(&failingFaux{namedFaux{name: "dex"}})
+	h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+	b := newBrowser()
+
+	serve(h, b, "/auth/oidc/login?next=%2Fjoin%2Ftok")
+	rec := finishSignIn(t, h, b, "dex", beginSignIn(t, h, b, "dex"))
+	require.Equal(t, http.StatusTemporaryRedirect, rec.Code)
+	require.Equal(t, "/auth/oidc/logout?next=%2Fjoin%2Ftok", rec.Header().Get("Location"))
+
+	rec = serve(h, b, rec.Header().Get("Location"))
+	require.Equal(t, http.StatusTemporaryRedirect, rec.Code)
+	login, err := url.Parse(rec.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, serve(h, b, login.RequestURI()).Code)
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/join/tok", next)
 }

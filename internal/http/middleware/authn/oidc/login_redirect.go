@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bornholm/go-x/slogx"
+	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 )
 
 // nextURLAttr holds the local path the callback redirects to after sign-in.
@@ -48,7 +49,7 @@ func (h *Handler) LoginRedirect(w http.ResponseWriter, r *http.Request) {
 	delete(sess.Values, nextURLAttr)
 	if r.Method == http.MethodGet && r.Header.Get("HX-Request") == "" {
 		if next, ok := localPath(r.URL.RequestURI()); ok && next != "/" {
-			sess.Values[nextURLAttr] = next
+			sess.Values[nextURLAttr] = browserPath(r, next)
 		}
 	}
 
@@ -113,4 +114,11 @@ func localPath(value string) (string, bool) {
 		return "", false
 	}
 	return value, true
+}
+
+// browserPath is the path the browser sees for a path the server handles:
+// the path of the base URL comes first, as in every link and redirection,
+// since the callback redirects to the stored path as it is.
+func browserPath(r *http.Request, path string) string {
+	return strings.TrimSuffix(httpCtx.BaseURL(r.Context()).Path, "/") + path
 }

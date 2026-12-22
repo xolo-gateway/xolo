@@ -8,6 +8,7 @@ import (
 
 	"github.com/gorilla/sessions"
 	"github.com/stretchr/testify/require"
+	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 )
 
 func newLoginRedirectHandler(providers ...Provider) *Handler {
@@ -206,4 +207,20 @@ func TestLoginPageIgnoresForeignNextPath(t *testing.T) {
 			require.False(t, ok)
 		})
 	}
+}
+
+// With a base URL that has a path, the stored path is the one the browser
+// sees, as the callback redirects to it as it is.
+func TestLoginRedirectStoresTheBrowserPath(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/orgs/home/?tab=models")
+	r = r.WithContext(httpCtx.SetBaseURL(r.Context(), "https://xolo.example.test/xolo/"))
+
+	rec := httptest.NewRecorder()
+	h.LoginRedirect(rec, r)
+	b.keep(rec)
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/xolo/orgs/home/?tab=models", next)
 }

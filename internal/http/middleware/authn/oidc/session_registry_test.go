@@ -73,6 +73,11 @@ func (b *browser) request(method, target string) *http.Request {
 
 func (b *browser) keep(rec *httptest.ResponseRecorder) {
 	for _, c := range rec.Result().Cookies() {
+		// As a browser does, a cookie set with a negative Max-Age is removed.
+		if c.MaxAge < 0 {
+			delete(b.cookies, c.Name)
+			continue
+		}
 		b.cookies[c.Name] = c
 	}
 }
