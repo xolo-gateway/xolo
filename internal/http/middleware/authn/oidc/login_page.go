@@ -26,7 +26,9 @@ const NextParam = "next"
 // deletes the path once it has used it.
 func (h *Handler) getLoginPage(w http.ResponseWriter, r *http.Request) {
 	if next, ok := localPath(r.URL.Query().Get(NextParam)); ok && next != "/" {
-		if h.rememberNextURL(w, r, next) {
+		// An HTMX request does not follow a redirect to another origin: it is
+		// shown the login page, whose provider buttons leave the application.
+		if h.rememberNextURL(w, r, next) && r.Header.Get("HX-Request") == "" {
 			if provider, ok := h.autoSignIn(w, r); ok {
 				http.Redirect(w, r, provider, http.StatusSeeOther)
 				return

@@ -244,3 +244,20 @@ func TestLoginRedirectTargetsCarryTheBasePath(t *testing.T) {
 	newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"}).LoginRedirect(rec, withBase(newBrowser().request(http.MethodGet, "/orgs/home/")))
 	require.Equal(t, "/xolo/auth/oidc/login", rec.Header().Get("Location"))
 }
+
+// An HTMX request, such as a boosted form, is shown the login page instead of
+// a redirect to the provider it could not follow; the path is still stored.
+func TestLoginPageWithNextForHTMXShowsThePage(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken")
+	r.Header.Set("HX-Request", "true")
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	b.keep(rec)
+	require.Equal(t, http.StatusOK, rec.Code)
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/join/token", next)
+}
