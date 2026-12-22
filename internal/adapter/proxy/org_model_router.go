@@ -420,16 +420,9 @@ func (r *OrgModelRouter) ListModels(ctx context.Context) ([]genaiProxy.ModelInfo
 // ("meta/llama-3"), then dropped. Access to the model is the pipeline's to
 // check.
 func (r *OrgModelRouter) ResolveRealModel(ctx context.Context, orgID model.OrgID, proxyName string) (llm.Client, string, model.LLMModelID, error) {
-	resolvedOrgID, llmModel, localName, err := r.resolveModelName(ctx, orgID, proxyName)
+	_, llmModel, localName, err := r.resolveModelName(ctx, orgID, proxyName)
 	if err != nil {
 		return nil, "", "", err
-	}
-	// When the referenced org differs from the token's org, verify that the
-	// requesting user is actually a member of that org.
-	if resolvedOrgID != orgID {
-		if err := r.assertOrgMembership(ctx, resolvedOrgID); err != nil {
-			return nil, "", "", errors.Errorf("model '%s' not available in your organizations", proxyName)
-		}
 	}
 	// Pipelines and plugins hold conversations: a model of another kind has
 	// no chat client to give them.
@@ -450,7 +443,9 @@ func (r *OrgModelRouter) ResolveRealModel(ctx context.Context, orgID model.OrgID
 // an organization of the tenant resolves in that organization, any other name
 // is a local name of orgID (it may itself hold a slash). It builds no client
 // and checks no access: it serves the model_fallback admission, which reads
-// the billing mode and cost of a candidate before the node resolves it.
+// the billing mode and cost of a candidate before the node resolves it. A
+// name of another organization the user does not belong to resolves to no
+// model, as in ResolveRealModel.
 func (r *OrgModelRouter) ResolveNamedModel(ctx context.Context, orgID model.OrgID, proxyName string) (model.LLMModel, error) {
 	_, llmModel, _, err := r.resolveModelName(ctx, orgID, proxyName)
 	if err != nil {
@@ -462,8 +457,9 @@ func (r *OrgModelRouter) ResolveNamedModel(ctx context.Context, orgID model.OrgI
 // resolveModelName resolves a model name to the model it designates, the
 // organization it was found in, and the local name the lookup used. A
 // qualified name whose first segment names an organization of the tenant is
-// resolved in that organization; otherwise it is read as a local name of
-// orgID, holding a slash when the segment named no organization.
+// resolved in that organization, after checking the requesting user is a
+// member of it; otherwise it is read as a local name of orgID, holding a
+// slash when the segment named no organization.
 func (r *OrgModelRouter) resolveModelName(ctx context.Context, orgID model.OrgID, proxyName string) (model.OrgID, model.LLMModel, string, error) {
 	name, ok := model.ParseModelName(proxyName, nil)
 	if !ok || name.Personal() {
@@ -479,6 +475,14 @@ func (r *OrgModelRouter) resolveModelName(ctx context.Context, orgID model.OrgID
 			// name as one of the organization it names.
 			return "", nil, "", errors.WithStack(err)
 		default:
+			// The referenced org differs from the token's org: verify the
+			// requesting user belongs to it before looking the model up, so the
+			// answer does not say whether the other org holds that model name.
+			if org.ID() != orgID {
+				if err := r.assertOrgMembership(ctx, org.ID()); err != nil {
+					return "", nil, "", errors.Errorf("model '%s' not available in your organizations", proxyName)
+				}
+			}
 			orgID = org.ID()
 			proxyName = name.Local
 		}
