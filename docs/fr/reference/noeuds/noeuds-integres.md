@@ -38,6 +38,8 @@ Le repli n'a lieu que si l'appel échoue avant que la réponse ne commence. Une 
 
 La consommation est attribuée au modèle qui a répondu, pas au premier de la liste. Les modèles virtuels ne sont pas acceptés comme candidats. Ils portent leur propre pipeline, dont les nœuds de post-traitement ne pourraient pas s'exécuter depuis une chaîne de repli.
 
+Avant d'appeler le premier candidat, Xolo écarte ceux que la passerelle refuserait de toute façon : budget journalier épuisé, modèle à facturation par abonnement dont le plan est en cooldown après un 429 du fournisseur. La chaîne élit donc le premier candidat que les contrôles laissent passer au lieu du premier de la liste. Quand tous les candidats sont refusés, le nœud renvoie le refus du premier, le même 429 qu'aurait donné un nœud `model` simple.
+
 Si vous n'ajoutez qu'un seul nœud à un pipeline existant, c'est probablement celui-ci. Une passerelle sans repli renvoie l'erreur du fournisseur à l'utilisateur au premier incident.
 
 ![Liste ordonnée des modèles du nœud model_fallback](./screenshots/inspector-fb.png)

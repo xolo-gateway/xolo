@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -96,6 +97,35 @@ func (u *exhaustedBudgetUsage) SumQuotaCostSince(_ context.Context, _ model.Quot
 	return u.spent[since], nil
 }
 
+// candidateModelStore resolves a candidate name as the router does: a
+// qualified name is looked up in the organization it names, a bare name in
+// the requesting organization.
+type candidateModelStore struct {
+	store *candidateProviderStore
+	orgs  map[string]model.OrgID // org slug → org ID
+}
+
+func (r candidateModelStore) ResolveNamedModel(_ context.Context, orgID model.OrgID, proxyName string) (model.LLMModel, error) {
+	name, ok := model.ParseModelName(proxyName, nil)
+	if !ok || name.Personal() {
+		return nil, port.ErrNotFound
+	}
+	if name.Qualified() {
+		if id, found := r.orgs[name.Org]; found {
+			orgID = id
+			proxyName = name.Local
+		}
+	}
+	m, err := r.store.GetLLMModelByProxyName(context.Background(), orgID, proxyName)
+	if errors.Is(err, port.ErrNotFound) && name.Qualified() && proxyName != name.Local {
+		m, err = r.store.GetLLMModelByProxyName(context.Background(), orgID, name.Local)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
 // A model_fallback chain that mixes a PAYG primary (budget spent) and a
 // subscription-billed backup: the PAYG candidate is refused, the backup is
 // admitted, and the first admitted candidate is the one the chain elects (#61).
@@ -135,6 +165,7 @@ func TestAdmission_RecourseToSubscriptionModelWhenBudgetIsSpent(t *testing.T) {
 		},
 		quota:        quota,
 		subscription: sub,
+		models:       candidateModelStore{store: store, orgs: map[string]model.OrgID{"acme": orgID}},
 	}
 
 	// The PAYG primary has spent the daily budget: the quota enforcer refuses it.
@@ -144,6 +175,11 @@ func TestAdmission_RecourseToSubscriptionModelWhenBudgetIsSpent(t *testing.T) {
 
 	// The subscription-billed backup skips the budget check: admitted.
 	require.Nil(t, adm.Admit(context.Background(), "acme/qwen"))
+
+	// An organization pipeline stores bare proxy names ("gpt", "qwen"): they
+	// resolve the same way, so the plan-billed backup is still admitted.
+	require.NotNil(t, adm.Admit(context.Background(), "gpt"))
+	require.Nil(t, adm.Admit(context.Background(), "qwen"))
 }
 
 // A subscription plan in cooldown after an upstream 429 refuses its models
@@ -189,6 +225,7 @@ func TestAdmission_SubscriptionCooldownRefusesWithoutReservation(t *testing.T) {
 		},
 		quota:        nil,
 		subscription: sub,
+		models:       candidateModelStore{store: store, orgs: map[string]model.OrgID{"acme": orgID}},
 	}
 
 	// The exhausted model is refused by the read-only admission.
@@ -199,9 +236,57 @@ func TestAdmission_SubscriptionCooldownRefusesWithoutReservation(t *testing.T) {
 	// The other model of the same provider is still admitted.
 	require.Nil(t, adm.Admit(context.Background(), "acme/glm"))
 
+	// An organization pipeline stores bare proxy names: the admission resolves
+	// them the same way, so the cooldown holds for them too.
+	require.NotNil(t, adm.Admit(context.Background(), "kimi"))
+	require.Nil(t, adm.Admit(context.Background(), "glm"))
+
 	// The admission reserves nothing: no plan reservation is left behind.
 	require.Nil(t, req.Metadata[metaPlanReservations])
 	require.Nil(t, adm.req.Metadata[metaPlanReservations])
+}
+
+func TestAdmission_QualifiedCandidateResolvesInItsOwnOrg(t *testing.T) {
+	orgID := model.OrgID("org-1")
+	otherOrgID := model.OrgID("org-2")
+	primaryProvider := model.NewProvider(orgID, "payg", "openai", "https://payg", "key", "EUR")
+	otherProvider := model.NewProvider(otherOrgID, "plan", "openai", "https://plan", "key", "EUR")
+	otherProvider.SetBillingMode(model.BillingModeSubscription)
+	otherProvider.SetSubscriptionPlan(&model.SubscriptionPlan{
+		Label:       "Go",
+		Constraints: []model.PlanConstraint{tokenConstraint(1_000_000)},
+	})
+	primary := model.NewLLMModel(primaryProvider.ID(), orgID, "gpt", "gpt", "", 1000, 1000)
+	// The requesting org has a same-named PAYG model: a qualified candidate
+	// naming the other org must not be read as that one.
+	localSame := model.NewLLMModel(primaryProvider.ID(), orgID, "qwen", "qwen", "", 1000, 1000)
+	otherPlan := model.NewLLMModel(otherProvider.ID(), otherOrgID, "qwen", "qwen", "", 1000, 2000)
+
+	store := &candidateProviderStore{
+		providers: []model.Provider{primaryProvider, otherProvider},
+		models:    []model.LLMModel{primary, localSame, otherPlan},
+	}
+	usage := &exhaustedBudgetUsage{spent: map[time.Time]int64{
+		model.StartOfDay(time.Now()): 1_000_000,
+	}}
+	quota := NewXoloQuotaEnforcer(fakeQuotaResolver{quota: &model.EffectiveQuota{
+		DailyBudget: i64(1_000),
+		Currency:    "EUR",
+	}}, usage, store)
+	adm := &requestAdmission{
+		req: &genaiProxy.ProxyRequest{
+			UserID:   "user-1",
+			Model:    "acme/support-agent",
+			Metadata: map[string]any{MetaOrgID: "org-1"},
+		},
+		quota:  quota,
+		models: candidateModelStore{store: store, orgs: map[string]model.OrgID{"acme": orgID, "other": otherOrgID}},
+	}
+
+	// The requester's own PAYG model is refused on the exhausted budget.
+	require.NotNil(t, adm.Admit(context.Background(), "acme/qwen"))
+	// The other org's plan-billed model is read as such: admitted.
+	require.Nil(t, adm.Admit(context.Background(), "other/qwen"))
 }
 
 // finishForwardExecution hands the ModelRefusalError back as the refusal of

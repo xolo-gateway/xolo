@@ -43,6 +43,7 @@ type PipelineHookAdapter struct {
 	pluginHeaders        PluginHeaderAllowlist
 	quotaEnforcer        *XoloQuotaEnforcer
 	subscriptionEnforcer *XoloSubscriptionEnforcer
+	orgModelRouter       *OrgModelRouter
 }
 
 // WithPluginHeaderAllowlist lets the plugins of the pipelines read the
@@ -180,6 +181,7 @@ func NewPipelineHookAdapter(
 		orgStore:          orgStore,
 		providerStore:     providerStore,
 		middlewareStore:   middlewareStore,
+		orgModelRouter:    orgModelRouter,
 		backwardTimeout:   DefaultBackwardTimeout,
 	}
 }

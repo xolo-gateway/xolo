@@ -420,9 +420,54 @@ func (r *OrgModelRouter) ListModels(ctx context.Context) ([]genaiProxy.ModelInfo
 // ("meta/llama-3"), then dropped. Access to the model is the pipeline's to
 // check.
 func (r *OrgModelRouter) ResolveRealModel(ctx context.Context, orgID model.OrgID, proxyName string) (llm.Client, string, model.LLMModelID, error) {
+	resolvedOrgID, llmModel, localName, err := r.resolveModelName(ctx, orgID, proxyName)
+	if err != nil {
+		return nil, "", "", err
+	}
+	// When the referenced org differs from the token's org, verify that the
+	// requesting user is actually a member of that org.
+	if resolvedOrgID != orgID {
+		if err := r.assertOrgMembership(ctx, resolvedOrgID); err != nil {
+			return nil, "", "", errors.Errorf("model '%s' not available in your organizations", proxyName)
+		}
+	}
+	// Pipelines and plugins hold conversations: a model of another kind has
+	// no chat client to give them.
+	if llmModel.Kind() != model.ModelKindCompletion {
+		return nil, "", "", errors.WithStack(&conversationKindError{name: localName, kind: llmModel.Kind()})
+	}
+
+	client, err := r.clientForModel(ctx, llmModel)
+	if err != nil {
+		return nil, "", "", errors.WithStack(err)
+	}
+
+	return client, llmModel.RealModel(), llmModel.ID(), nil
+}
+
+// ResolveNamedModel returns the LLM model a proxy name designates in orgID,
+// read as ResolveRealModel reads it: a qualified name whose first segment is
+// an organization of the tenant resolves in that organization, any other name
+// is a local name of orgID (it may itself hold a slash). It builds no client
+// and checks no access: it serves the model_fallback admission, which reads
+// the billing mode and cost of a candidate before the node resolves it.
+func (r *OrgModelRouter) ResolveNamedModel(ctx context.Context, orgID model.OrgID, proxyName string) (model.LLMModel, error) {
+	_, llmModel, _, err := r.resolveModelName(ctx, orgID, proxyName)
+	if err != nil {
+		return nil, err
+	}
+	return llmModel, nil
+}
+
+// resolveModelName resolves a model name to the model it designates, the
+// organization it was found in, and the local name the lookup used. A
+// qualified name whose first segment names an organization of the tenant is
+// resolved in that organization; otherwise it is read as a local name of
+// orgID, holding a slash when the segment named no organization.
+func (r *OrgModelRouter) resolveModelName(ctx context.Context, orgID model.OrgID, proxyName string) (model.OrgID, model.LLMModel, string, error) {
 	name, ok := model.ParseModelName(proxyName, nil)
 	if !ok || name.Personal() {
-		return nil, "", "", errors.Errorf("model '%s' not available in organization", proxyName)
+		return "", nil, "", errors.Errorf("model '%s' not available in organization", proxyName)
 	}
 	if name.Qualified() {
 		org, err := r.orgStore.GetOrgBySlug(ctx, httpCtx.TenantID(ctx), name.Org)
@@ -432,15 +477,8 @@ func (r *OrgModelRouter) ResolveRealModel(ctx context.Context, orgID model.OrgID
 		case err != nil:
 			// Never fall back to a model of orgID: the access check read the
 			// name as one of the organization it names.
-			return nil, "", "", errors.WithStack(err)
+			return "", nil, "", errors.WithStack(err)
 		default:
-			// When the referenced org differs from the token's org, verify that the
-			// requesting user is actually a member of that org.
-			if org.ID() != orgID {
-				if err := r.assertOrgMembership(ctx, org.ID()); err != nil {
-					return nil, "", "", errors.Errorf("model '%s' not available in your organizations", proxyName)
-				}
-			}
 			orgID = org.ID()
 			proxyName = name.Local
 		}
@@ -456,22 +494,11 @@ func (r *OrgModelRouter) ResolveRealModel(ctx context.Context, orgID model.OrgID
 	}
 	if err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			return nil, "", "", errors.Errorf("model '%s' not available in organization", proxyName)
+			return "", nil, "", errors.Errorf("model '%s' not available in organization", proxyName)
 		}
-		return nil, "", "", errors.WithStack(err)
+		return "", nil, "", errors.WithStack(err)
 	}
-	// Pipelines and plugins hold conversations: a model of another kind has
-	// no chat client to give them.
-	if llmModel.Kind() != model.ModelKindCompletion {
-		return nil, "", "", errors.WithStack(&conversationKindError{name: proxyName, kind: llmModel.Kind()})
-	}
-
-	client, err := r.clientForModel(ctx, llmModel)
-	if err != nil {
-		return nil, "", "", errors.WithStack(err)
-	}
-
-	return client, llmModel.RealModel(), llmModel.ID(), nil
+	return orgID, llmModel, proxyName, nil
 }
 
 // assertOrgMembership returns nil if the requesting user (from HTTP context) is

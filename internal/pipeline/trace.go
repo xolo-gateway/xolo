@@ -191,6 +191,7 @@ func ClassifyError(err error) (status int, class string) {
 		httpErr      *llm.HTTPError
 		rejectionErr *RejectionError
 		accessErr    *ModelAccessError
+		refusalErr   *ModelRefusalError
 		timeout      interface{ Timeout() bool }
 	)
 	switch {
@@ -206,9 +207,20 @@ func ClassifyError(err error) (status int, class string) {
 		return 0, "rejected"
 	case errors.As(err, &accessErr):
 		return 0, "access"
+	case errors.As(err, &refusalErr):
+		return refusalStatus(refusalErr), "refused"
 	case errors.As(err, &timeout) && timeout.Timeout():
 		return 0, "timeout"
 	default:
 		return 0, "error"
 	}
+}
+
+// refusalStatus is the HTTP status a model_fallback refusal carries, or 0 when
+// it carries no response.
+func refusalStatus(err *ModelRefusalError) int {
+	if err.Response == nil {
+		return 0
+	}
+	return err.Response.StatusCode
 }

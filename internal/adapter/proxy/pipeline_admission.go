@@ -4,8 +4,15 @@ import (
 	"context"
 
 	genaiProxy "github.com/bornholm/genai/proxy"
+	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/pipeline"
 )
+
+// candidateModelResolver resolves a model name of a candidate to the model it
+// designates, as the model resolver of the pipeline reads it.
+type candidateModelResolver interface {
+	ResolveNamedModel(ctx context.Context, orgID model.OrgID, proxyName string) (model.LLMModel, error)
+}
 
 // requestAdmission answers, for a model name a pipeline's model_fallback node
 // considers, whether the gateway would accept a request served by it: the
@@ -22,6 +29,7 @@ type requestAdmission struct {
 	req          *genaiProxy.ProxyRequest
 	quota        *XoloQuotaEnforcer
 	subscription *XoloSubscriptionEnforcer
+	models       candidateModelResolver
 }
 
 var _ pipeline.ModelAdmission = &requestAdmission{}
@@ -32,6 +40,14 @@ var _ pipeline.ModelAdmission = &requestAdmission{}
 // that follow the pipeline decide, and report the error.
 func (a *requestAdmission) Admit(ctx context.Context, name string) *genaiProxy.ProxyResponse {
 	candidate := candidateRequest(a.req, name)
+	// The enforcers read the billing mode and cost of a model by ID when they
+	// have it: resolve the candidate's model so a bare name of an org pipeline
+	// ("gpt") is read like the elected model, instead of being unresolvable.
+	if a.models != nil {
+		if modelID, ok := a.candidateModelID(ctx, name); ok {
+			candidate.Metadata[MetaModelID] = string(modelID)
+		}
+	}
 	if a.quota != nil {
 		result, err := a.quota.Admit(ctx, candidate)
 		if err == nil && result != nil && result.Response != nil {
@@ -45,6 +61,21 @@ func (a *requestAdmission) Admit(ctx context.Context, name string) *genaiProxy.P
 		}
 	}
 	return nil
+}
+
+// candidateModelID resolves the candidate name to the model it designates in
+// the requesting organization. ok is false when the name resolves to no
+// model, leaving the answer to the hooks that follow the pipeline.
+func (a *requestAdmission) candidateModelID(ctx context.Context, name string) (model.LLMModelID, bool) {
+	orgID := OrgIDFromMeta(a.req.Metadata)
+	if orgID == "" {
+		return "", false
+	}
+	llmModel, err := a.models.ResolveNamedModel(ctx, orgID, name)
+	if err != nil || llmModel == nil {
+		return "", false
+	}
+	return llmModel.ID(), true
 }
 
 // WithModelAdmission lets model_fallback nodes drop the candidates the
@@ -63,7 +94,11 @@ func (a *PipelineHookAdapter) admissionFor(req *genaiProxy.ProxyRequest) pipelin
 	if a.quotaEnforcer == nil && a.subscriptionEnforcer == nil {
 		return nil
 	}
-	return &requestAdmission{req: req, quota: a.quotaEnforcer, subscription: a.subscriptionEnforcer}
+	var models candidateModelResolver
+	if a.orgModelRouter != nil {
+		models = a.orgModelRouter
+	}
+	return &requestAdmission{req: req, quota: a.quotaEnforcer, subscription: a.subscriptionEnforcer, models: models}
 }
 
 // candidateRequest is the request as it would be if the client had asked for

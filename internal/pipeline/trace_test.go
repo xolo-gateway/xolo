@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bornholm/genai/llm"
+	genaiProxy "github.com/bornholm/genai/proxy"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/pipeline"
 	"github.com/xolo-gateway/xolo/internal/pipeline/pipelinetest"
@@ -89,6 +90,8 @@ func TestClassifyError(t *testing.T) {
 		"canceled":                        {context.Canceled, 0, "canceled"},
 		"rejected":                        {&pipeline.RejectionError{Reason: "no"}, 0, "rejected"},
 		"access":                          {&pipeline.ModelAccessError{Name: "org/secret"}, 0, "access"},
+		"refused":                         {&pipeline.ModelRefusalError{NodeID: "fb", Response: &genaiProxy.ProxyResponse{StatusCode: http.StatusTooManyRequests}}, http.StatusTooManyRequests, "refused"},
+		"refused without response":        {&pipeline.ModelRefusalError{NodeID: "fb"}, 0, "refused"},
 		"other":                           {errors.New("connection refused to 10.0.0.1"), 0, "error"},
 	} {
 		t.Run(name, func(t *testing.T) {
