@@ -802,13 +802,15 @@ capability of the call, which it issues itself:
 - **From the UI**, the secret is a local write to the virtual model or the
   middleware that places the node, like an edit in the web UI: refused when
   the control plane owns the family, the plugin receiving `PermissionDenied`.
-  A value equal to the stored one writes nothing. It moves no `ETag` and
-  publishes no event; the audit records the fingerprint, as for a node `PUT`.
+  A value equal to the stored one writes nothing, and still obeys the write
+  authority. It moves no `ETag` and publishes no event; the audit records
+  the fingerprint, as for a node `PUT`.
 - **A node no pipeline places yet.** The editor opens the UI of a plugin on a
   node before its graph is saved. Its secrets are accepted while the local
   authority may write virtual models or middlewares, refused when the control
-  plane owns both; the audit records them when the graph is saved. A node the
-  Provisionning API adds later drops them.
+  plane owns both. That write is not audited: the audit records them when a
+  save places the node, with whoever saves as actor, and never if the graph
+  is not saved. A node the Provisionning API adds later drops them.
 - **At runtime**, a plugin keeps state of its own there: the index key
   pseudonymizer draws on the first call of a node, the OAuth tokens of a
   member in mcp-bridge. Like the other runtime writes (alert evaluation

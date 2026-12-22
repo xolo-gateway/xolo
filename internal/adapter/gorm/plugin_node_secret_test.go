@@ -113,7 +113,10 @@ func TestPluginNodeSecrets(t *testing.T) {
 		_, found = stored("guard", "other")
 		require.False(t, found)
 		require.Equal(t, audits, auditCount(t, db))
-		require.NoError(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", ptrTo("kept")), "a replay writes nothing")
+		// The stored value is refused like any other: the answer does not
+		// tell a guess of the secret from a miss.
+		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", ptrTo("kept")), port.ErrOwnershipDenied)
+		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "missing", nil), port.ErrOwnershipDenied)
 
 		// What the plugin writes while it serves a pipeline call is runtime
 		// state: the store takes it whatever the policy, and audits nothing.

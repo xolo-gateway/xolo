@@ -18,13 +18,15 @@ import (
 // (XOLO_OWNERSHIP), and the audit records the change of the fingerprint of
 // its secrets, with the member as actor. The key and the value are bounded
 // like those of a node of the Provisionning API, and a node holds at most
-// maxNodeSecrets secrets. A value equal to the stored
-// one writes nothing, and so is accepted whatever the write authority.
+// maxNodeSecrets secrets. A value equal to the stored one writes nothing
+// and audits nothing, but still obeys the write authority.
 //
 // The UI of a plugin opens on a node before its graph is saved, so the node
 // may be placed by no pipeline yet. Its secret is then accepted as long as
 // the local authority may write one of the pipeline families, the only ones
-// that could come to place it; the audit records it when the graph is saved.
+// that could come to place it. Nothing audits that write: the audit records
+// the secret when a save places the node, with whoever saves as actor, and
+// never if the graph is not saved.
 // A PUT of the Provisionning API adding the node at the same time cannot
 // keep that secret: the two transactions conflict, and the one replayed
 // finds the node placed, or the secret to drop.
@@ -44,6 +46,22 @@ func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID mod
 	ctx = model.WithActor(ctx, model.Actor{UserID: userID, RequestID: model.NewRequestID()})
 	placement := model.PluginPlacement{Plugin: pluginName, Node: nodeID}
 	return s.transaction(ctx, func(tx *ProvisioningService) error {
+		// The authority is checked first, as for a node PUT: a value equal
+		// to the stored one would otherwise be told apart from another by
+		// its answer, on a pipeline the member may not write.
+		holders, err := tx.pluginNodeHolders(ctx, orgID, placement)
+		if err != nil {
+			return err
+		}
+		policy, authority := tx.OwnershipPolicy(), model.WriteAuthority(ctx)
+		if len(holders) == 0 && !policy.Allows(model.FamilyVirtualModel, authority) && !policy.Allows(model.FamilyMiddleware, authority) {
+			return errors.Wrapf(port.ErrOwnershipDenied, "%s, %s", model.FamilyVirtualModel, model.FamilyMiddleware)
+		}
+		for _, holder := range holders {
+			if !policy.Allows(holder.family, authority) {
+				return errors.Wrapf(port.ErrOwnershipDenied, "%s", holder.family)
+			}
+		}
 		writes, err := tx.nodeSecretWrites(ctx, string(orgID), []model.PluginPlacement{placement}, map[string]*string{key: value})
 		if err != nil || len(writes) == 0 {
 			return err
@@ -57,19 +75,6 @@ func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID mod
 			}
 			if len(keys) >= maxNodeSecrets && !slices.Contains(keys, key) {
 				return errors.Wrapf(port.ErrInvalid, "a node holds at most %d secrets", maxNodeSecrets)
-			}
-		}
-		holders, err := tx.pluginNodeHolders(ctx, orgID, placement)
-		if err != nil {
-			return err
-		}
-		policy, authority := tx.OwnershipPolicy(), model.WriteAuthority(ctx)
-		if len(holders) == 0 && !policy.Allows(model.FamilyVirtualModel, authority) && !policy.Allows(model.FamilyMiddleware, authority) {
-			return errors.Wrapf(port.ErrOwnershipDenied, "%s, %s", model.FamilyVirtualModel, model.FamilyMiddleware)
-		}
-		for _, holder := range holders {
-			if !policy.Allows(holder.family, authority) {
-				return errors.Wrapf(port.ErrOwnershipDenied, "%s", holder.family)
 			}
 		}
 		// Saved though nothing of it changes: the write designates the
