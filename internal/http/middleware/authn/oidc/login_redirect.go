@@ -37,7 +37,7 @@ const signedOutCookie = "xolo_signed_out"
 // that still has a session at the identity provider is then signed in without
 // any interaction.
 func (h *Handler) LoginRedirect(w http.ResponseWriter, r *http.Request) {
-	target := "/auth/oidc/login"
+	target := browserPath(r, "/auth/oidc/login")
 
 	sess, err := h.getSession(r)
 	if err != nil || sess == nil {
@@ -77,7 +77,7 @@ func (h *Handler) autoSignIn(w http.ResponseWriter, r *http.Request) (string, bo
 		return "", false
 	}
 	h.setFlagCookie(w, r, autoSignInCookie, int(autoSignInCooldown.Seconds()))
-	return fmt.Sprintf("/auth/oidc/providers/%s", h.providers[0].ID), true
+	return browserPath(r, fmt.Sprintf("/auth/oidc/providers/%s", h.providers[0].ID)), true
 }
 
 func hasCookie(r *http.Request, name string) bool {

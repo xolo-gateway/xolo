@@ -228,3 +228,19 @@ func TestLoginRedirectStoresTheBrowserPath(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "/xolo/orgs/home/?tab=models", next)
 }
+
+// With a base URL that has a path, the login page and the provider route the
+// browser is sent to carry it.
+func TestLoginRedirectTargetsCarryTheBasePath(t *testing.T) {
+	withBase := func(r *http.Request) *http.Request {
+		return r.WithContext(httpCtx.SetBaseURL(r.Context(), "https://xolo.example.test/xolo/"))
+	}
+
+	rec := httptest.NewRecorder()
+	newLoginRedirectHandler(Provider{ID: "dex"}).LoginRedirect(rec, withBase(newBrowser().request(http.MethodGet, "/orgs/home/")))
+	require.Equal(t, "/xolo/auth/oidc/providers/dex", rec.Header().Get("Location"))
+
+	rec = httptest.NewRecorder()
+	newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"}).LoginRedirect(rec, withBase(newBrowser().request(http.MethodGet, "/orgs/home/")))
+	require.Equal(t, "/xolo/auth/oidc/login", rec.Header().Get("Location"))
+}
