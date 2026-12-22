@@ -1,6 +1,7 @@
 package gorm_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -75,6 +76,14 @@ func TestPluginNodeSecrets(t *testing.T) {
 		require.False(t, found)
 		require.Equal(t, audits+1, auditCount(t, db))
 		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", nil))
+		require.Equal(t, audits+1, auditCount(t, db))
+
+		// The bounds of a node of the Provisionning API hold here too.
+		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", strings.Repeat("k", 201), ptrTo("x")), port.ErrInvalid)
+		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", " token", ptrTo("x")), port.ErrInvalid)
+		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", ptrTo(strings.Repeat("v", service.MaxProviderKeyLength+1))), port.ErrInvalid)
+		_, found = stored("guard", "token")
+		require.False(t, found)
 		require.Equal(t, audits+1, auditCount(t, db))
 
 		// A family owned by the control plane: an administrator neither

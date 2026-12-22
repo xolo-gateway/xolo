@@ -216,6 +216,8 @@ func TestSecretWritesOfAnAdministrator(t *testing.T) {
 	admin.err = pkgerrors.Wrap(port.ErrOwnershipDenied, "virtual_model")
 	require.Equal(t, codes.PermissionDenied, status.Code(set(ui, "org-a")))
 	require.Equal(t, codes.PermissionDenied, status.Code(del(ui, "org-a")))
+	admin.err = pkgerrors.Wrap(port.ErrInvalid, "secret is too long")
+	require.Equal(t, codes.InvalidArgument, status.Code(set(ui, "org-a")))
 	admin.err = port.ErrResourceDeleted
 	require.Equal(t, codes.FailedPrecondition, status.Code(set(ui, "org-a")))
 	admin.err = errors.New("driver: connection refused")

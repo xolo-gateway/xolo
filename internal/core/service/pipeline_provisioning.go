@@ -260,6 +260,19 @@ func (tx *ProvisioningService) savePipelineEntity(ctx context.Context, family st
 	return tx.tx.SaveVirtualModel(ctx, e.(model.VirtualModel))
 }
 
+// checkNodeSecret bounds the key and the value of one secret of a plugin
+// node, on every write an administrator makes: a node of the Provisionning
+// API and the UI of the plugin.
+func checkNodeSecret(name string, value *string) error {
+	if name == "" || strings.TrimSpace(name) != name || len(name) > maxNodeSecretKeyLength {
+		return errors.Wrapf(port.ErrInvalid, "invalid secret key %q", name)
+	}
+	if value != nil && len(*value) > MaxProviderKeyLength {
+		return errors.Wrapf(port.ErrInvalid, "secret %q is too long", name)
+	}
+	return nil
+}
+
 func isPipelineFamily(family string) bool {
 	return family == model.FamilyVirtualModel || family == model.FamilyMiddleware
 }
@@ -353,11 +366,8 @@ func (s *ProvisioningService) PutPipelineNode(ctx context.Context, scope model.C
 		return model.PipelineNodeItem{}, "", errors.Wrapf(port.ErrInvalid, "a node holds at most %d secrets", maxNodeSecrets)
 	}
 	for name, value := range update.Secrets {
-		if name == "" || strings.TrimSpace(name) != name || len(name) > maxNodeSecretKeyLength {
-			return model.PipelineNodeItem{}, "", errors.Wrapf(port.ErrInvalid, "invalid secret key %q", name)
-		}
-		if value != nil && len(*value) > MaxProviderKeyLength {
-			return model.PipelineNodeItem{}, "", errors.Wrapf(port.ErrInvalid, "secret %q is too long", name)
+		if err := checkNodeSecret(name, value); err != nil {
+			return model.PipelineNodeItem{}, "", err
 		}
 	}
 	tenantID := model.TenantID(scope.TenantID)

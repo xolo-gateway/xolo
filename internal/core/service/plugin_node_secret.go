@@ -16,8 +16,9 @@ import (
 // It is a local write to the pipeline that places the node, like an edit of
 // that pipeline in the web UI: the write authority of its family is checked
 // (XOLO_OWNERSHIP), and the audit records the change of the fingerprint of
-// its secrets, with the member as actor. A value equal to the stored one
-// writes nothing.
+// its secrets, with the member as actor. The key and the value are bounded
+// like those of a node of the Provisionning API. A value equal to the stored
+// one writes nothing, and so is accepted whatever the write authority.
 //
 // The UI of a plugin opens on a node before its graph is saved, so the node
 // may be placed by no pipeline yet. Its secret is then accepted as long as
@@ -29,6 +30,9 @@ import (
 func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, pluginName, nodeID, key string, value *string) error {
 	if err := port.ValidateSecretKey(string(orgID), pluginName, nodeID, key); err != nil {
 		return errors.WithStack(err)
+	}
+	if err := checkNodeSecret(key, value); err != nil {
+		return err
 	}
 	ctx = model.WithActor(ctx, model.Actor{UserID: userID, RequestID: model.NewRequestID()})
 	placement := model.PluginPlacement{Plugin: pluginName, Node: nodeID}
@@ -52,7 +56,10 @@ func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID mod
 		}
 		// Saved though nothing of it changes: the write designates the
 		// pipeline to the audit, which then records the fingerprint of its
-		// secrets, as a node edit of the Provisionning API does.
+		// secrets, as a node edit of the Provisionning API does. The save
+		// cannot revert an edit committed since the read: the transaction is
+		// serializable on PostgreSQL, where such an edit fails it and has it
+		// replayed, and SQLite has a single connection.
 		for _, holder := range holders {
 			entity, err := tx.pipelineEntity(ctx, holder.family, holder.key)
 			if err != nil {

@@ -88,6 +88,8 @@ func (s *XoloHostService) writeSecretAsAdministrator(ctx context.Context, operat
 		return nil
 	case errors.Is(err, port.ErrOwnershipDenied):
 		return status.Error(codes.PermissionDenied, "the secrets of this pipeline are managed by the control plane")
+	case errors.Is(err, port.ErrInvalid):
+		return status.Error(codes.InvalidArgument, "the key or the value of the secret is not accepted")
 	case errors.Is(err, port.ErrResourceDeleted):
 		return status.Error(codes.FailedPrecondition, "the organization is being deleted")
 	default:
