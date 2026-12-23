@@ -16,6 +16,10 @@ import (
 	gormpkg "gorm.io/gorm"
 )
 
+// bothFamilies are the pipeline families of a member who may write virtual
+// models and middlewares.
+var bothFamilies = []string{model.FamilyVirtualModel, model.FamilyMiddleware}
+
 // TestPluginNodeSecrets follows the secrets an administrator sets from the UI
 // of a plugin (#315): they are writes to the pipeline that places the node,
 // audited and bound to the write authority of its family, while the secrets
@@ -52,7 +56,7 @@ func TestPluginNodeSecrets(t *testing.T) {
 		// the pipeline with the member as actor. It moves no ETag and
 		// publishes nothing.
 		audits, published := auditCount(t, db), eventCount(t, db)
-		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", ptrTo("s3cr3t-value")))
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "token", ptrTo("s3cr3t-value")))
 		value, found := stored("guard", "token")
 		require.True(t, found)
 		require.Equal(t, "s3cr3t-value", value)
@@ -71,43 +75,65 @@ func TestPluginNodeSecrets(t *testing.T) {
 
 		// The same value writes nothing; a deletion is audited, once.
 		audits = auditCount(t, db)
-		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", ptrTo("s3cr3t-value")))
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "token", ptrTo("s3cr3t-value")))
 		require.Equal(t, audits, auditCount(t, db))
-		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", nil))
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "token", nil))
 		_, found = stored("guard", "token")
 		require.False(t, found)
 		require.Equal(t, audits+1, auditCount(t, db))
-		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", nil))
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "token", nil))
 		require.Equal(t, audits+1, auditCount(t, db))
 
+		// The member is held to the family of the pipeline that places the
+		// node: one who writes middlewares only does not write the secret
+		// of a node of a virtual model, whatever its value, but writes one
+		// of a node no pipeline places yet. One who writes neither is
+		// refused there too.
+		onlyMiddlewares := []string{model.FamilyMiddleware}
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "token", ptrTo("held")))
+		audits = auditCount(t, db)
+		for _, attempt := range []*string{ptrTo("other"), ptrTo("held"), nil} {
+			err := svc.SetPluginNodeSecret(ctx, org, fixture.user, onlyMiddlewares, "guard", "guard", "token", attempt)
+			require.ErrorIs(t, err, port.ErrNotAllowed)
+			require.NotErrorIs(t, err, port.ErrOwnershipDenied)
+		}
+		value, _ = stored("guard", "token")
+		require.Equal(t, "held", value)
+		require.Equal(t, audits, auditCount(t, db))
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, onlyMiddlewares, "guard", "unplaced", "token", ptrTo("x")))
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, onlyMiddlewares, "guard", "unplaced", "token", nil))
+		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, nil, "guard", "unplaced", "token", ptrTo("x")), port.ErrNotAllowed)
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "token", nil))
+		audits = auditCount(t, db)
+
 		// The bounds of a node of the Provisionning API hold here too.
-		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", strings.Repeat("k", 201), ptrTo("x")), port.ErrInvalid)
-		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", " token", ptrTo("x")), port.ErrInvalid)
-		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", ptrTo(strings.Repeat("v", service.MaxProviderKeyLength+1))), port.ErrInvalid)
+		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", strings.Repeat("k", 201), ptrTo("x")), port.ErrInvalid)
+		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", " token", ptrTo("x")), port.ErrInvalid)
+		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "token", ptrTo(strings.Repeat("v", service.MaxProviderKeyLength+1))), port.ErrInvalid)
 		_, found = stored("guard", "token")
 		require.False(t, found)
-		require.Equal(t, audits+1, auditCount(t, db))
+		require.Equal(t, audits, auditCount(t, db))
 
 		// A node holds a bounded number of secrets: past it, a stored key
 		// is still rotated and deleted, a new one is refused.
 		for i := range 50 {
-			require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "key-"+strconv.Itoa(i), ptrTo("x")))
+			require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "key-"+strconv.Itoa(i), ptrTo("x")))
 		}
-		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "one-too-many", ptrTo("x")), port.ErrInvalid)
-		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "key-0", ptrTo("rotated")))
+		require.ErrorIs(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "one-too-many", ptrTo("x")), port.ErrInvalid)
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "key-0", ptrTo("rotated")))
 		for i := range 50 {
-			require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "key-"+strconv.Itoa(i), nil))
+			require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "key-"+strconv.Itoa(i), nil))
 		}
 
 		// A family owned by the control plane: an administrator neither
 		// sets, rotates nor deletes the secrets of its pipelines.
-		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", ptrTo("kept")))
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "token", ptrTo("kept")))
 		policy := model.OwnershipPolicy{model.FamilyVirtualModel: model.OwnerControlPlane}
 		owned := ownedBy(policy)
 		audits = auditCount(t, db)
-		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", ptrTo("rotated")), port.ErrOwnershipDenied)
-		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "other", ptrTo("added")), port.ErrOwnershipDenied)
-		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", nil), port.ErrOwnershipDenied)
+		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "token", ptrTo("rotated")), port.ErrOwnershipDenied)
+		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "other", ptrTo("added")), port.ErrOwnershipDenied)
+		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "token", nil), port.ErrOwnershipDenied)
 		value, _ = stored("guard", "token")
 		require.Equal(t, "kept", value)
 		_, found = stored("guard", "other")
@@ -115,8 +141,8 @@ func TestPluginNodeSecrets(t *testing.T) {
 		require.Equal(t, audits, auditCount(t, db))
 		// The stored value is refused like any other: the answer does not
 		// tell a guess of the secret from a miss.
-		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "token", ptrTo("kept")), port.ErrOwnershipDenied)
-		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "guard", "missing", nil), port.ErrOwnershipDenied)
+		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "token", ptrTo("kept")), port.ErrOwnershipDenied)
+		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "guard", "missing", nil), port.ErrOwnershipDenied)
 
 		// What the plugin writes while it serves a pipeline call is runtime
 		// state: the store takes it whatever the policy, and audits nothing.
@@ -130,7 +156,7 @@ func TestPluginNodeSecrets(t *testing.T) {
 		// No pipeline carries that write to the audit: it has a row of its
 		// own, with the member as actor and a fingerprint, never the value.
 		audits = auditCount(t, db)
-		require.NoError(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "mw-guard", "token", ptrTo("planted")))
+		require.NoError(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "mw-guard", "token", ptrTo("planted")))
 		require.Equal(t, audits+1, auditCount(t, db))
 		var unplaced xologorm.MutationAudit
 		require.NoError(t, db.Where("resource = ?", "plugin_node_secret").Order("created_at DESC").First(&unplaced).Error)
@@ -142,10 +168,10 @@ func TestPluginNodeSecrets(t *testing.T) {
 		require.Contains(t, unplaced.After, "secret_fingerprint")
 		require.NotContains(t, unplaced.After, "planted")
 		// The same value audits nothing more.
-		require.NoError(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "mw-guard", "token", ptrTo("planted")))
+		require.NoError(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "mw-guard", "token", ptrTo("planted")))
 		require.Equal(t, audits+1, auditCount(t, db))
 		policy[model.FamilyMiddleware] = model.OwnerControlPlane
-		require.ErrorIs(t, ownedBy(policy).SetPluginNodeSecret(ctx, org, fixture.user, "guard", "draft", "token", ptrTo("x")), port.ErrOwnershipDenied)
+		require.ErrorIs(t, ownedBy(policy).SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "draft", "token", ptrTo("x")), port.ErrOwnershipDenied)
 		_, found = stored("draft", "token")
 		require.False(t, found)
 
@@ -169,8 +195,8 @@ func TestPluginNodeSecrets(t *testing.T) {
 		require.Equal(t, "provisioned", value)
 		// A virtual model starts its added node the same way, and so does
 		// a node whose plugin changes: it is another placement.
-		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "vm-guard", "token", ptrTo("planted")))
-		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, "filter", "vm-guard", "token", ptrTo("planted")))
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", "vm-guard", "token", ptrTo("planted")))
+		require.NoError(t, svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "filter", "vm-guard", "token", ptrTo("planted")))
 		second := virtualModelSettings("second", 0.5)
 		second.Graph.Nodes[1].ID = "vm-guard"
 		second.Graph.Edges[0].Target, second.Graph.Edges[1].Source = "vm-guard", "vm-guard"
@@ -215,7 +241,7 @@ func TestPluginNodeSecretAgainstAddedNode(t *testing.T) {
 			middleware.Graph.Nodes[1].ID = node
 			middleware.Graph.Edges[0].Target, middleware.Graph.Edges[1].Source = node, node
 			write = func(ctx context.Context) error {
-				return svc.SetPluginNodeSecret(ctx, org, fixture.user, "guard", node, "token", ptrTo("planted"))
+				return svc.SetPluginNodeSecret(ctx, org, fixture.user, bothFamilies, "guard", node, "token", ptrTo("planted"))
 			}
 			put = func(ctx context.Context) error {
 				_, err := svc.PutMiddleware(controlPlane(ctx), testTenantID, org, uuid.NewString(), noCondition, middleware)

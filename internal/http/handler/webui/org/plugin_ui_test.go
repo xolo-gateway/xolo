@@ -98,6 +98,8 @@ func TestPluginUITrustedContext(t *testing.T) {
 				UserID:       string(user.ID()),
 				SecretScopes: []string{string(organization.ID()), "~:" + string(user.ID())},
 				ConfigScopes: []string{string(organization.ID())},
+				// A platform administrator writes both pipeline families.
+				PipelineFamilies: []string{model.FamilyVirtualModel, model.FamilyMiddleware},
 			}, grants[len(grants)-1])
 		})
 	}
@@ -129,14 +131,17 @@ func TestPluginUIRouteAcceptsEitherPipelineEditor(t *testing.T) {
 	h := NewHandler(pluginUIOrgStore{org: organization}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, "",
 		pluginUIPorts{port: uint32(portNum), grants: &grants}, nil, nil, nil, nil, nil, 0, 0)
 
+	// The grant names the pipeline family the member writes, which the node
+	// secrets set from the UI are held to.
 	for _, tc := range []struct {
-		perm   rbac.Permission
-		status int
+		perm     rbac.Permission
+		status   int
+		families []string
 	}{
-		{rbac.PermVirtualModelsWrite, http.StatusOK},
-		{rbac.PermMiddlewaresWrite, http.StatusOK},
-		{rbac.PermVirtualModelsRead, http.StatusForbidden},
-		{rbac.PermMiddlewaresRead, http.StatusForbidden},
+		{rbac.PermVirtualModelsWrite, http.StatusOK, []string{model.FamilyVirtualModel}},
+		{rbac.PermMiddlewaresWrite, http.StatusOK, []string{model.FamilyMiddleware}},
+		{rbac.PermVirtualModelsRead, http.StatusForbidden, nil},
+		{rbac.PermMiddlewaresRead, http.StatusForbidden, nil},
 	} {
 		t.Run(string(tc.perm), func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/org/plugins/pseudonymizer/ui/config", nil)
@@ -147,6 +152,9 @@ func TestPluginUIRouteAcceptsEitherPipelineEditor(t *testing.T) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req.WithContext(ctx))
 			require.Equal(t, tc.status, rec.Code, rec.Body.String())
+			if tc.status == http.StatusOK {
+				require.Equal(t, tc.families, grants[len(grants)-1].PipelineFamilies)
+			}
 		})
 	}
 

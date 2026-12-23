@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/pkg/errors"
+	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/locale"
 	"github.com/xolo-gateway/xolo/internal/i18n"
@@ -66,11 +68,32 @@ func (h *Handler) servePluginUI(w http.ResponseWriter, r *http.Request) {
 	// The plugin UI reaches the host for this organization and this user
 	// only: the config handed over by the editor, the node secrets of the
 	// organization and the user's personal secrets (MCP OAuth tokens).
+	// The route opens with the write permission of either pipeline editor:
+	// the grant tells which, so that a node secret the UI writes is held to
+	// the family of the pipeline that places the node.
+	var families []string
+	for _, writes := range []struct {
+		family string
+		perm   rbac.Permission
+	}{
+		{model.FamilyVirtualModel, rbac.PermVirtualModelsWrite},
+		{model.FamilyMiddleware, rbac.PermMiddlewaresWrite},
+	} {
+		allowed, err := h.hasPermission(orgSlug, writes.perm)(ctx, user)
+		if err != nil {
+			writeResourceLookupError(ctx, w, err)
+			return
+		}
+		if allowed {
+			families = append(families, writes.family)
+		}
+	}
 	uiPort, capability, release := h.pluginManager.GrantUI(pluginName, plugin.ScopeGrant{
-		OrgID:        string(org.ID()),
-		UserID:       string(user.ID()),
-		SecretScopes: []string{string(org.ID()), plugin.PersonalScope(string(user.ID()))},
-		ConfigScopes: []string{string(org.ID())},
+		OrgID:            string(org.ID()),
+		UserID:           string(user.ID()),
+		SecretScopes:     []string{string(org.ID()), plugin.PersonalScope(string(user.ID()))},
+		ConfigScopes:     []string{string(org.ID())},
+		PipelineFamilies: families,
 	})
 	defer release()
 	if uiPort == 0 {

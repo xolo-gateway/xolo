@@ -171,12 +171,14 @@ func TestSecretRPCFailuresAreLogged(t *testing.T) {
 
 // administratorSecretsRecorder stands in for the provisioning service.
 type administratorSecretsRecorder struct {
-	writes []string
-	err    error
+	writes   []string
+	families []string
+	err      error
 }
 
-func (r *administratorSecretsRecorder) SetPluginNodeSecret(_ context.Context, orgID model.OrgID, userID model.UserID, pluginName, nodeID, key string, value *string) error {
+func (r *administratorSecretsRecorder) SetPluginNodeSecret(_ context.Context, orgID model.OrgID, userID model.UserID, families []string, pluginName, nodeID, key string, value *string) error {
 	write := strings.Join([]string{string(orgID), string(userID), pluginName, nodeID, key}, "/")
+	r.families = families
 	if value == nil {
 		write += " deleted"
 	} else {
@@ -193,7 +195,7 @@ func TestSecretWritesOfAnAdministrator(t *testing.T) {
 	f := newBoundFixture(t)
 	admin := &administratorSecretsRecorder{}
 	f.host.UseAdministratorSecrets(admin)
-	grant := ScopeGrant{OrgID: "org-a", UserID: "user-1", SecretScopes: []string{"org-a", "~:user-1"}, UI: true}
+	grant := ScopeGrant{OrgID: "org-a", UserID: "user-1", SecretScopes: []string{"org-a", "~:user-1"}, UI: true, PipelineFamilies: []string{model.FamilyMiddleware}}
 	token, release := f.caps.issue(grant)
 	defer release()
 	ui := withCapability(t.Context(), token)
@@ -210,12 +212,16 @@ func TestSecretWritesOfAnAdministrator(t *testing.T) {
 	require.NoError(t, set(ui, "org-a"))
 	require.NoError(t, del(ui, "org-a"))
 	require.Equal(t, []string{"org-a/user-1/mcp-bridge/n/k=v", "org-a/user-1/mcp-bridge/n/k deleted"}, admin.writes)
+	require.Equal(t, []string{model.FamilyMiddleware}, admin.families, "the writer is given the families the member writes")
 	require.Empty(t, f.store.values, "the secret store is not written past the writer")
 
 	// Refused by the write authority: the plugin is told, nothing is written.
 	admin.err = pkgerrors.Wrap(port.ErrOwnershipDenied, "virtual_model")
 	require.Equal(t, codes.PermissionDenied, status.Code(set(ui, "org-a")))
 	require.Equal(t, codes.PermissionDenied, status.Code(del(ui, "org-a")))
+	// Refused for the member, who does not write the family of the pipeline.
+	admin.err = pkgerrors.Wrap(port.ErrNotAllowed, "virtual_model")
+	require.Equal(t, codes.PermissionDenied, status.Code(set(ui, "org-a")))
 	admin.err = pkgerrors.Wrap(port.ErrInvalid, "secret is too long")
 	require.Equal(t, codes.InvalidArgument, status.Code(set(ui, "org-a")))
 	admin.err = port.ErrResourceDeleted

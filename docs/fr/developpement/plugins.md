@@ -616,7 +616,8 @@ désigne les périmètres que le plugin peut atteindre :
 Un secret écrit depuis l'interface d'organisation, dans le périmètre de
 l'organisation, est l'écriture d'un administrateur sur le pipeline qui place le
 nœud. Lorsque la famille de ce pipeline appartient au plan de contrôle
-(`XOLO_OWNERSHIP`), `SetSecret` et `DeleteSecret` répondent `PermissionDenied` :
+(`XOLO_OWNERSHIP`), ou que le membre n'a pas le droit d'écriture sur cette
+famille, `SetSecret` et `DeleteSecret` répondent `PermissionDenied` :
 l'interface doit afficher ce refus plutôt qu'une erreur interne. Ils répondent
 `InvalidArgument` pour une clé de plus de 200 caractères ou entourée d'espaces,
 une valeur de plus de 16384 octets, ou une nouvelle clé sur un nœud qui en

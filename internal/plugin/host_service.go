@@ -55,10 +55,11 @@ func (s *XoloHostService) UseConfigStore(store port.PluginUIConfigStore) {
 // AdministratorSecrets writes the secret of a plugin node of an organization
 // for the member who set it in the UI of the plugin, nil to delete it. The
 // write obeys the write authority of the pipeline that places the node
-// (port.ErrOwnershipDenied otherwise) and is audited; value is in clear.
+// (port.ErrOwnershipDenied otherwise), is held to the families the member
+// may write (port.ErrNotAllowed otherwise) and is audited; value is in clear.
 // It is implemented by service.ProvisioningService.
 type AdministratorSecrets interface {
-	SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, pluginName, nodeID, key string, value *string) error
+	SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, families []string, pluginName, nodeID, key string, value *string) error
 }
 
 // UseAdministratorSecrets sets the writer of the node secrets a plugin UI
@@ -84,7 +85,7 @@ func (s *XoloHostService) writeSecretAsAdministrator(ctx context.Context, operat
 	if writer == nil {
 		return status.Error(codes.Unavailable, "secret store not configured")
 	}
-	err := writer.SetPluginNodeSecret(ctx, model.OrgID(grant.OrgID), model.UserID(grant.UserID), pluginName, nodeID, key, value)
+	err := writer.SetPluginNodeSecret(ctx, model.OrgID(grant.OrgID), model.UserID(grant.UserID), grant.PipelineFamilies, pluginName, nodeID, key, value)
 	switch {
 	case err == nil:
 		return nil
@@ -94,6 +95,9 @@ func (s *XoloHostService) writeSecretAsAdministrator(ctx context.Context, operat
 		return status.Error(codes.InvalidArgument, "the key or the value of the secret is not accepted")
 	case errors.Is(err, port.ErrResourceDeleted):
 		return status.Error(codes.FailedPrecondition, "the organization is being deleted")
+	// Last: the other refusals are kinds of port.ErrNotAllowed too.
+	case errors.Is(err, port.ErrNotAllowed):
+		return status.Error(codes.PermissionDenied, "the member may not write the pipeline that places this node")
 	default:
 		logSecretFailure(ctx, operation, err, grant.OrgID, pluginName, nodeID, key)
 		return status.Error(codes.Internal, "secret operation failed")

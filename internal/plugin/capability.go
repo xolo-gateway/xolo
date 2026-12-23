@@ -47,6 +47,11 @@ type ScopeGrant struct {
 	// the plugin, and never on the grant of a pipeline call: what the plugin
 	// writes with it is written by the member using that UI.
 	UI bool
+	// PipelineFamilies are the pipeline families (model.FamilyVirtualModel,
+	// model.FamilyMiddleware) the member of a plugin UI request holds the
+	// write permission of. The UI opens with either: a secret it writes is
+	// held to the family of the pipeline that places the node.
+	PipelineFamilies []string
 }
 
 // administers reports whether a secret written to scope with the grant is

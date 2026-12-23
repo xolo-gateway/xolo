@@ -807,6 +807,9 @@ capability of the call, which it issues itself:
 - **From the UI**, the secret is a local write to the virtual model or the
   middleware that places the node, like an edit in the web UI: refused when
   the control plane owns the family, the plugin receiving `PermissionDenied`.
+  The member is held to that family too: the UI of a plugin opens with the
+  write permission of virtual models or of middlewares, and the secret of a
+  node is refused to a member who does not write the family placing it.
   A value equal to the stored one writes nothing, and still obeys the write
   authority. It moves no `ETag` and publishes no event; the audit records
   the fingerprint, as for a node `PUT`.

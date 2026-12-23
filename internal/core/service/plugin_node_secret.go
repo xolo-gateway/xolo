@@ -31,12 +31,18 @@ import (
 // keep that secret: the two transactions conflict, and the one replayed
 // finds the node placed, or the secret to drop.
 //
-// orgID is trusted: the caller resolved the organization, as the host service
-// does from the capability it issued for the UI request.
+// families are the pipeline families the member holds the write permission
+// of: the UI of a plugin opens with either, without knowing the pipeline it
+// serves, so the family of the one that places the node is checked here
+// (port.ErrNotAllowed otherwise).
+//
+// orgID and families are trusted: the caller resolved the organization and
+// the permissions of the member, as the host service does from the
+// capability issued for the UI request.
 //
 // The secrets a plugin writes while it serves a pipeline call do not come
 // here: they are runtime state, outside the ownership policy and the audit.
-func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, pluginName, nodeID, key string, value *string) error {
+func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, families []string, pluginName, nodeID, key string, value *string) error {
 	if err := port.ValidateSecretKey(string(orgID), pluginName, nodeID, key); err != nil {
 		return errors.WithStack(err)
 	}
@@ -46,18 +52,29 @@ func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID mod
 	ctx = model.WithActor(ctx, model.Actor{UserID: userID, RequestID: model.NewRequestID()})
 	placement := model.PluginPlacement{Plugin: pluginName, Node: nodeID}
 	return s.transaction(ctx, func(tx *ProvisioningService) error {
-		// The authority is checked first, as for a node PUT: a value equal
-		// to the stored one would otherwise be told apart from another by
-		// its answer, on a pipeline the member may not write.
+		// The permission and the authority are checked first, as for a node
+		// PUT: a value equal to the stored one would otherwise be told apart
+		// from another by its answer, on a pipeline the member may not write.
 		holders, err := tx.pluginNodeHolders(ctx, orgID, placement)
 		if err != nil {
 			return err
 		}
 		policy, authority := tx.OwnershipPolicy(), model.WriteAuthority(ctx)
-		if len(holders) == 0 && !policy.Allows(model.FamilyVirtualModel, authority) && !policy.Allows(model.FamilyMiddleware, authority) {
-			return errors.Wrapf(port.ErrOwnershipDenied, "%s, %s", model.FamilyVirtualModel, model.FamilyMiddleware)
+		if len(holders) == 0 {
+			// The node may come to be placed by a pipeline of either
+			// family: one the member may write, and one the local
+			// authority may write, are enough.
+			if !slices.ContainsFunc(families, isPipelineFamily) {
+				return errors.Wrap(port.ErrNotAllowed, "the member writes no pipeline family")
+			}
+			if !policy.Allows(model.FamilyVirtualModel, authority) && !policy.Allows(model.FamilyMiddleware, authority) {
+				return errors.Wrapf(port.ErrOwnershipDenied, "%s, %s", model.FamilyVirtualModel, model.FamilyMiddleware)
+			}
 		}
 		for _, holder := range holders {
+			if !slices.Contains(families, holder.family) {
+				return errors.Wrapf(port.ErrNotAllowed, "the member does not write the family %s", holder.family)
+			}
 			if !policy.Allows(holder.family, authority) {
 				return errors.Wrapf(port.ErrOwnershipDenied, "%s", holder.family)
 			}
