@@ -834,6 +834,10 @@ capability of the call, which it issues itself:
   `GetSecret` is authorized on the scope alone: the plugin, from its UI as at
   runtime, reads in clear the secrets of any node of that plugin in the
   organization, without a check of the write authority and without audit.
+- **Limit: cost.** To find the pipeline placing the node, a write from the
+  UI lists the virtual models and middlewares of the organization and
+  decodes their graphs, as every pipeline `PUT` does to refuse a placement
+  conflict. A store-level lookup of placements is tracked in #390.
 
 ### LLM models
 
@@ -1329,6 +1333,8 @@ models, virtual models, middlewares and personal virtual models), including role
 and cascading deletion. Repeated changes to a resource coalesce within the
 transaction; a no-op produces no audit. States exclude secrets and technical
 timestamps. Audits retain the tenant/organization scope after resource deletion.
+A recovery that remaps identifiers leaves the audit rows as written, with the
+identifiers of before it (#391).
 UUID audit identifiers do not imply commit order. This audit covers provisioning
 mutations, the sign-ins that create, link or update an account, and the
 language a member chooses, with that account as actor; reads and ordinary web UI operations do not write it. A user
