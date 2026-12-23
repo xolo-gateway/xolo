@@ -94,6 +94,8 @@ func (s *XoloHostService) writeSecretAsAdministrator(ctx context.Context, operat
 		return status.Error(codes.InvalidArgument, "the key or the value of the secret is not accepted")
 	case errors.Is(err, port.ErrResourceDeleted):
 		return status.Error(codes.FailedPrecondition, "the organization is being deleted")
+	case errors.Is(err, port.ErrNotFound):
+		return status.Error(codes.FailedPrecondition, "the organization was not found")
 	default:
 		logSecretFailure(ctx, operation, err, grant.OrgID, pluginName, nodeID, key)
 		return status.Error(codes.Internal, "secret operation failed")

@@ -220,6 +220,8 @@ func TestSecretWritesOfAnAdministrator(t *testing.T) {
 	require.Equal(t, codes.InvalidArgument, status.Code(set(ui, "org-a")))
 	admin.err = port.ErrResourceDeleted
 	require.Equal(t, codes.FailedPrecondition, status.Code(set(ui, "org-a")))
+	admin.err = pkgerrors.Wrap(port.ErrNotFound, "organization org-a")
+	require.Equal(t, codes.FailedPrecondition, status.Code(set(ui, "org-a")))
 	admin.err = errors.New("driver: connection refused")
 	err := set(ui, "org-a")
 	require.Equal(t, codes.Internal, status.Code(err))
