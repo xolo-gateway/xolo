@@ -1022,3 +1022,19 @@ func TestCatalogFollower_DisablesOnTheNextFollowAModelWhoseDisableFailed(t *test
 		t.Fatalf("gone %+v: the release is counted once", g)
 	}
 }
+
+func TestCatalogFollower_TakesBackTheDisableRecordWhenTheDisableFails(t *testing.T) {
+	store, origins, _, id := importedFromCatalog(t, followRelease("v1", 2, 6, 128_000), "USD", nil)
+	follower := NewCatalogFollower(store, origins, nil, WithCatalogRemoval(5, &fixedReferences{}))
+	store.refuse = map[string]bool{store.models[id].ProxyName(): true}
+	follow(t, follower, releaseWithout("v2"))
+	if g := origins.origins[id].Gone; g == nil || g.Disabled || g.Releases != 1 {
+		t.Fatalf("gone %+v: want the release counted, without the record of a disable that failed", g)
+	}
+	// The operator disables the model; the offering comes back.
+	store.refuse = nil
+	store.models[id].(*model.BaseLLMModel).SetEnabled(false)
+	if report := follow(t, follower, followRelease("v3", 2, 6, 128_000)); report.Enabled != 0 || store.models[id].Enabled() {
+		t.Fatalf("report %+v: the operator disabled the model, it stays disabled", report)
+	}
+}

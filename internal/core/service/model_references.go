@@ -64,9 +64,10 @@ func NewModelReferences(stores ModelReferenceStores) *ModelReferences {
 // LLMModelReferences implements LLMModelReferenceFinder. A pipeline of the
 // model's organization names it by its proxy name, or qualified with the
 // organization slug, and possibly one of its teams; a pipeline of another
-// organization of the tenant, or a personal one, only qualified. Only a
-// member of the model's organization can call it from a personal pipeline,
-// and only its organization's middlewares and teams target it by ID.
+// organization of the tenant only qualified. A personal pipeline names it
+// either way, a bare name resolving in the organization of the calling token,
+// and only a member of the model's organization can call it from there. Only
+// its organization's middlewares and teams target it by ID.
 func (r *ModelReferences) LLMModelReferences(ctx context.Context, m model.LLMModel) ([]ModelReference, error) {
 	org, err := r.stores.GetOrgByID(ctx, m.OrgID())
 	if err != nil {
@@ -158,7 +159,9 @@ func (r *ModelReferences) LLMModelReferences(ctx context.Context, m model.LLMMod
 			return nil, errors.WithStack(err)
 		}
 		for _, vm := range personal {
-			if names(vm.Graph(), false) {
+			// A bare name resolves in the organization of the calling
+			// token: maybe this one.
+			if names(vm.Graph(), true) {
 				refs = append(refs, ModelReference{ModelReferencePersonalVirtualModel, vm.Name()})
 			}
 		}

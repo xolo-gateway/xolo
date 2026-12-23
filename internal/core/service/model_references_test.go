@@ -100,9 +100,12 @@ func TestModelReferences_FindsWhatReferencesTheModel(t *testing.T) {
 	member := model.NewMembership("ada", org.ID())
 	personal := model.NewPersonalVirtualModel("ada", "mine", "")
 	personal.SetGraph(graphNaming(t, "acme/large", ""))
-	// A personal pipeline names models qualified: a bare name is not ours.
+	// A bare name in a personal pipeline resolves in the organization of
+	// the calling token: maybe ours.
 	bare := model.NewPersonalVirtualModel("ada", "bare", "")
 	bare.SetGraph(graphNaming(t, "large", ""))
+	otherOrg := model.NewPersonalVirtualModel("ada", "elsewhere", "")
+	otherOrg.SetGraph(graphNaming(t, "globex/large", ""))
 
 	stores := &memoryReferenceStores{
 		org: org, members: []model.Membership{member},
@@ -110,7 +113,7 @@ func TestModelReferences_FindsWhatReferencesTheModel(t *testing.T) {
 		teams:       []model.Team{granting, sameIDVirtual},
 		vms:         map[model.OrgID][]model.VirtualModel{org.ID(): {byName, qualified, unrelated, viaTeam}, other.ID(): {crossOrg, itsOwn}},
 		middlewares: map[model.OrgID][]model.Middleware{org.ID(): {mw, wrapping, notWrapping}},
-		personal:    map[model.UserID][]model.PersonalVirtualModel{"ada": {personal, bare}},
+		personal:    map[model.UserID][]model.PersonalVirtualModel{"ada": {personal, bare, otherOrg}},
 	}
 	refs, err := NewModelReferences(stores).LLMModelReferences(context.Background(), m)
 	if err != nil {
@@ -122,7 +125,7 @@ func TestModelReferences_FindsWhatReferencesTheModel(t *testing.T) {
 	}
 	want := []string{
 		"virtual_model:assistant", "virtual_model:qualified", "virtual_model:via-team", "middleware:guard", "middleware:wrap",
-		"virtual_model:globex/borrowed", "team:Red", "personal_virtual_model:mine",
+		"virtual_model:globex/borrowed", "team:Red", "personal_virtual_model:mine", "personal_virtual_model:bare",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("references %v, want %v", got, want)

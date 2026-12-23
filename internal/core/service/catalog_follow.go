@@ -673,16 +673,31 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 			writes = append(writes, catalogFieldWrite{model: m, values: applied, fields: take, enabled: enable})
 		}
 	}
-	goneWrites, errs := f.offeringsGone(ctx, c, gone, byID, next, report)
+	goneWrites, undo, errs := f.offeringsGone(ctx, c, gone, byID, next, report)
 	writes = append(writes, goneWrites...)
+	// undoDisable takes back the record that following the catalog disabled
+	// the model id, saved before a disable that did not land.
+	undoDisable := func(id model.LLMModelID) {
+		origin, ok := undo[id]
+		if !ok {
+			return
+		}
+		if err := f.origins.UpdateCatalogOrigin(ctx, id, origin); err != nil && !errors.Is(err, port.ErrNotFound) {
+			errs = append(errs, errors.Wrapf(err, "model %s", id))
+		}
+	}
 
 	if len(writes) > 0 {
 		result, err := applyCatalogFields(ctx, f.providers, p, writes)
 		if err != nil {
+			for id := range undo {
+				undoDisable(id)
+			}
 			return stderrors.Join(append(errs, err)...)
 		}
 		for _, failure := range result.Failed {
 			// The model still holds its values: compared again next time.
+			undoDisable(failure.ModelID)
 			delete(next, failure.ModelID)
 			report.Failed++
 			slog.WarnContext(ctx, "could not follow the model catalog for a model", slog.String("model", failure.ProxyName), slogx.Error(failure.Err))
@@ -742,11 +757,11 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 // offering, and at every later follow that finds them enabled again, by the
 // operator or because the write failed. Their origin is saved first, so that
 // the model is never disabled without the record that following the catalog
-// did it, which enables it again when the offering comes back. A release
-// already counted counts nothing more.
-func (f *CatalogFollower) offeringsGone(ctx context.Context, c *catalog.Catalog, gone []model.CatalogTrackedModel, byID map[model.LLMModelID]model.LLMModel, next map[model.LLMModelID]model.CatalogOrigin, report *CatalogFollowReport) ([]catalogFieldWrite, []error) {
-	var writes []catalogFieldWrite
-	var errs []error
+// did it, which enables it again when the offering comes back; undo holds,
+// per model, the origin that takes the record back should the write fail. A
+// release already counted counts nothing more.
+func (f *CatalogFollower) offeringsGone(ctx context.Context, c *catalog.Catalog, gone []model.CatalogTrackedModel, byID map[model.LLMModelID]model.LLMModel, next map[model.LLMModelID]model.CatalogOrigin, report *CatalogFollowReport) (writes []catalogFieldWrite, undo map[model.LLMModelID]model.CatalogOrigin, errs []error) {
+	undo = map[model.LLMModelID]model.CatalogOrigin{}
 	for _, t := range gone {
 		m := byID[t.ModelID]
 		g := model.CatalogOfferingGone{Since: c.Version}
@@ -766,6 +781,8 @@ func (f *CatalogFollower) offeringsGone(ctx context.Context, c *catalog.Catalog,
 		origin := t.Origin
 		origin.Gone = &g
 		if m.Enabled() {
+			before := g
+			before.Referenced = slices.Clone(g.Referenced)
 			g.Disabled = true
 			if err := f.origins.UpdateCatalogOrigin(ctx, t.ModelID, origin); err != nil {
 				// Detached since it was read, or not recorded: the model is
@@ -775,12 +792,15 @@ func (f *CatalogFollower) offeringsGone(ctx context.Context, c *catalog.Catalog,
 				}
 				continue
 			}
+			taken := t.Origin
+			taken.Gone = &before
+			undo[t.ModelID] = taken
 			disabled := false
 			writes = append(writes, catalogFieldWrite{model: m, enabled: &disabled})
 		}
 		next[m.ID()] = origin
 	}
-	return writes, errs
+	return writes, undo, errs
 }
 
 // removeGone removes the models of gone whose offering enough consecutive
