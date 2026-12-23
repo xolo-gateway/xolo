@@ -211,16 +211,16 @@ templ modelsAPIAccess(models []CatalogModel) {
 							<div class="space-y-2">
 								<p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">{ i18n.T(ctx, "profile.models.api.examples") }</p>
 								@accordion.Accordion(accordion.Props{Class: "rounded-md border divide-y"}) {
-									@apiExample("bash", "curl", curlExample(ctx, common.BaseURLString(ctx, common.WithPath("/api/v1")))) {
+									@apiExample("bash", "curl", curlExample(ctx, common.BaseURLString(ctx, common.WithPath("/api/v1"))), "") {
 										@icon.Terminal(icon.Props{Class: "h-4 w-4 shrink-0"})
 									}
-									@apiExample("python", "Python · openai", pythonExample(ctx, common.BaseURLString(ctx, common.WithPath("/api/v1")))) {
+									@apiExample("python", "Python · openai", pythonExample(ctx, common.BaseURLString(ctx, common.WithPath("/api/v1"))), "") {
 										@icon.Code(icon.Props{Class: "h-4 w-4 shrink-0"})
 									}
-									@apiExample("json", "OpenCode · ~/.config/opencode/config.json", openCodeConfigExample(common.BaseURLString(ctx, common.WithPath("/api/v1")), models)) {
+									@apiExample("json", i18n.T(ctx, "profile.models.api.opencode_title"), openCodeConfigExample(common.BaseURLString(ctx, common.WithPath("/api/v1")), models), i18n.T(ctx, "profile.models.api.opencode_key_hint", model.OpenCodeAPIKeyEnv)) {
 										@icon.Code(icon.Props{Class: "h-4 w-4 shrink-0"})
 									}
-									@apiExample("bash", i18n.T(ctx, "profile.models.api.claude_code_title"), claudeCodeExample(ctx, common.BaseURLString(ctx, common.WithPath("/api")))) {
+									@apiExample("bash", i18n.T(ctx, "profile.models.api.claude_code_title"), claudeCodeExample(ctx, common.BaseURLString(ctx, common.WithPath("/api"))), "") {
 										@icon.Terminal(icon.Props{Class: "h-4 w-4 shrink-0"})
 									}
 								}
@@ -246,8 +246,8 @@ templ modelsAPIAccess(models []CatalogModel) {
 }
 
 // apiExample renders one collapsible call example. The children are the icon
-// shown ahead of the title.
-templ apiExample(language, title, snippet string) {
+// shown ahead of the title; the note, when set, is shown under the snippet.
+templ apiExample(language, title, snippet, note string) {
 	@accordion.Item() {
 		@accordion.Trigger(accordion.TriggerProps{Class: "items-center gap-2 px-3 py-2"}) {
 			{ children... }
@@ -258,6 +258,9 @@ templ apiExample(language, title, snippet string) {
 		}
 		@accordion.Content(accordion.ContentProps{Class: "pb-0 border-t"}) {
 			@common.Snippet(language, snippet)
+			if note != "" {
+				<p class="px-3 py-2 text-xs text-muted-foreground">{ note }</p>
+			}
 		}
 	}
 }
@@ -631,21 +634,6 @@ claude`
 }
 
 func openCodeConfigExample(baseURL string, catalog []CatalogModel) string {
-	type providerOptions struct {
-		BaseURL string `json:"baseURL"`
-		APIKey  string `json:"apiKey"`
-	}
-	type providerEntry struct {
-		NPM     string                              `json:"npm"`
-		Name    string                              `json:"name"`
-		Options providerOptions                     `json:"options"`
-		Models  map[string]model.OpenCodeModelEntry `json:"models"`
-	}
-	type configRoot struct {
-		Schema   string                   `json:"$schema"`
-		Provider map[string]providerEntry `json:"provider"`
-	}
-
 	models := make(map[string]model.OpenCodeModelEntry)
 	for _, m := range catalog {
 		// A coding agent only holds conversations.
@@ -664,22 +652,7 @@ func openCodeConfigExample(baseURL string, catalog []CatalogModel) string {
 		}
 	}
 
-	cfg := configRoot{
-		Schema: "https://opencode.ai/config.json",
-		Provider: map[string]providerEntry{
-			"xolo": {
-				NPM:  "@ai-sdk/openai-compatible",
-				Name: "Xolo",
-				Options: providerOptions{
-					BaseURL: baseURL,
-					APIKey:  "{env:XOLO_API_KEY}",
-				},
-				Models: models,
-			},
-		},
-	}
-
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	data, err := json.MarshalIndent(model.NewOpenCodeConfig(baseURL, models), "", "  ")
 	if err != nil {
 		return ""
 	}
