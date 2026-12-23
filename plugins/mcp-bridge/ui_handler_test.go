@@ -83,3 +83,37 @@ func TestSaveConfigRefusedSecret(t *testing.T) {
 		})
 	}
 }
+
+// failingConfigHostClient stores the secret, then fails to save the
+// configuration.
+type failingConfigHostClient struct{ *fakeHostClient }
+
+func (c failingConfigHostClient) SaveConfig(context.Context, string, string, string) error {
+	return fmt.Errorf("SaveConfig gRPC: %w", status.Error(codes.Unavailable, "config store down"))
+}
+
+// The other half of the non-atomicity: the credential is stored, the
+// configuration is not, and the member is told the credential changed.
+func TestSaveConfigFailsAfterSecret(t *testing.T) {
+	_, ui, hc := newOAuthPlugin(t)
+	form := url.Values{"endpoint": {"https://mcp.example.net/mcp"}, "auth_value": {"s3cr3t"}}
+	req := httptest.NewRequest(http.MethodPost, "/api/config", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Xolo-Org-Id", "org-1")
+	req.Header.Set("X-Xolo-Secret-Scope-Id", "org-1")
+	req.Header.Set("X-Xolo-Node-Id", "node-1")
+	ctx := pluginsdk.ContextWithHostClientForTest(req.Context(), failingConfigHostClient{hc})
+	ctx = pluginsdk.ContextWithPluginNameForTest(ctx, "mcp-bridge")
+	rec := httptest.NewRecorder()
+	ui.ServeHTTP(rec, req.WithContext(ctx))
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d (%s)", rec.Code, rec.Body)
+	}
+	if body := rec.Body.String(); strings.Contains(body, "gRPC") || strings.Contains(body, "plugin.mcp_bridge") {
+		t.Errorf("expected a translated message, got %q", body)
+	}
+	if value, ok, err := hc.GetSecret(context.Background(), "org-1", "mcp-bridge", "node-1", secretKeyAuthValue); err != nil || !ok || value != "s3cr3t" {
+		t.Errorf("expected the credential stored, got %q %v %v", value, ok, err)
+	}
+}

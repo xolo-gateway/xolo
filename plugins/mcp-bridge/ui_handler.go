@@ -159,8 +159,10 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	// For the same reason a credential sent without a node saves nothing.
 	// The two writes are not atomic in either order: should SaveConfig fail
 	// after it, the new credential stays with the previous configuration,
-	// as the previous credential would stay with a new one the other way.
-	if authValue := r.FormValue("auth_value"); authValue != "" {
+	// as the previous credential would stay with a new one the other way,
+	// and the member is told the credential changed.
+	authValue := r.FormValue("auth_value")
+	if authValue != "" {
 		if nodeID == "" {
 			http.Error(w, "missing node context", http.StatusBadRequest)
 			return
@@ -179,6 +181,10 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := host.SaveConfig(ctx, orgID, pluginName, string(cfgJSON)); err != nil {
+		if authValue != "" {
+			http.Error(w, i18n.T(ctx, "plugin.mcp_bridge.config_not_saved_after_secret"), http.StatusInternalServerError)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
