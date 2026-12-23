@@ -35,8 +35,11 @@ type OpenCodeReasoning struct {
 	Supported bool `json:"supported"`
 }
 
-// OpenCodeCapabilities leaves out a capability Xolo does not know of, rather
-// than declaring it unsupported: a false capability may mean undetermined.
+// OpenCodeCapabilities leaves out a boolean capability (tools, reasoning)
+// that ModelCapabilities holds as false, rather than declaring it
+// unsupported: false there may mean undetermined. Input and output always
+// declare text, plus image or audio when the capability is set, even for a
+// model whose capabilities are undetermined.
 type OpenCodeCapabilities struct {
 	Tools     bool               `json:"tools,omitempty"`
 	Input     []string           `json:"input"`
