@@ -47,6 +47,8 @@ type cachedSubscriptionUsage struct {
 	cache *expirable.LRU[subscriptionUsageKey, []service.PersonalProviderUsage]
 }
 
+// Usage returns the same slice to every reader until it expires: the readers
+// only encode it, and must not change it.
 func (c *cachedSubscriptionUsage) Usage(ctx context.Context, orgID model.OrgID, userID model.UserID) []service.PersonalProviderUsage {
 	key := subscriptionUsageKey{orgID, userID}
 	if usage, ok := c.cache.Get(key); ok {

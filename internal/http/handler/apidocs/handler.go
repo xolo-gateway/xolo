@@ -70,6 +70,8 @@ func (h *Handler) serveSpec(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
+	// A shallow copy: only a top-level key changes per request, the nested
+	// values stay shared with every other request and must not be changed.
 	spec := maps.Clone(h.spec)
 	delete(spec, "servers")
 	// At the root of a host, the server is the document's own origin, the
