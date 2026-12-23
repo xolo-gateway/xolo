@@ -244,6 +244,66 @@ func TestModelFallback_AllCandidatesRefusedAnswersFirstRefusal(t *testing.T) {
 	}
 }
 
+// An admitted candidate the gateway could not judge (unknown model, foreign
+// org, personal model, team forbidden) must not be elected when a usable one
+// follows: the first that resolves is elected instead, as the runtime chain
+// already skips an unresolvable candidate.
+func TestModelFallback_SkipsAdmittedCandidateThatDoesNotResolve(t *testing.T) {
+	r := &fakeResolver{clients: map[string]llm.Client{"a": newDummyClient("from a"), "c": newDummyClient("from c")}}
+	adm := admissionFunc(func(name string) *genaiProxy.ProxyResponse {
+		if name == "a" {
+			return &genaiProxy.ProxyResponse{StatusCode: 429, Body: map[string]any{"error": "refused a"}}
+		}
+		return nil
+	})
+	res, err := NewModelFallbackExecutor(r).Forward(context.Background(), fallbackNode("a", "missing", "c"), nil, ExecutionContext{Admission: adm})
+	if err != nil {
+		t.Fatalf("expected the resolvable candidate to be elected, got error %v", err)
+	}
+	if res.ResolvedModel != "real-c" || res.ResolvedModelID != "id-c" {
+		t.Errorf("the first resolvable admitted candidate must be elected, got %s %s", res.ResolvedModel, res.ResolvedModelID)
+	}
+	resp, err := res.ResolvedClient.ChatCompletion(context.Background())
+	if err != nil || resp.Message().Content() != "from c" {
+		t.Fatalf("expected the resolvable candidate to answer, got %v %v", resp, err)
+	}
+}
+
+// When no admitted candidate resolves after a refusal, the node answers the
+// refusal of the first candidate the gateway turned down, not a resolution
+// error.
+func TestModelFallback_NoResolvableCandidateAfterRefusalAnswersRefusal(t *testing.T) {
+	r := &fakeResolver{clients: map[string]llm.Client{"a": newDummyClient("a")}}
+	first := &genaiProxy.ProxyResponse{StatusCode: 429, Body: map[string]any{"error": "refused a"}}
+	adm := admissionFunc(func(name string) *genaiProxy.ProxyResponse {
+		if name == "a" {
+			return first
+		}
+		return nil
+	})
+	_, err := NewModelFallbackExecutor(r).Forward(context.Background(), fallbackNode("a", "missing", "gone"), nil, ExecutionContext{Admission: adm})
+	var refusal *ModelRefusalError
+	if !errors.As(err, &refusal) {
+		t.Fatalf("expected a ModelRefusalError, got %v", err)
+	}
+	if refusal.Response != first {
+		t.Errorf("expected the first refusal carried out, got %v", refusal.Response)
+	}
+}
+
+// Without any refusal, an unresolvable primary still fails eagerly like a
+// plain model node.
+func TestModelFallback_FirstCandidateDoesNotResolveWithoutRefusalStillFails(t *testing.T) {
+	r := &fakeResolver{clients: map[string]llm.Client{"b": newDummyClient("from b")}}
+	_, err := NewModelFallbackExecutor(r).Forward(context.Background(), fallbackNode("missing", "b"), nil, ExecutionContext{})
+	if err == nil {
+		t.Fatal("expected a resolution error")
+	}
+	if _, ok := err.(*ModelRefusalError); ok {
+		t.Errorf("a resolution error must not be turned into a model refusal")
+	}
+}
+
 func TestModelFallback_PortFirstAndValidation(t *testing.T) {
 	r := &fakeResolver{clients: map[string]llm.Client{"port": newDummyClient("p"), "cfg": newDummyClient("c")}}
 	res, err := NewModelFallbackExecutor(r).Forward(context.Background(), fallbackNode("cfg"), map[string]interface{}{"model_name": "port"}, ExecutionContext{})
