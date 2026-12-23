@@ -78,6 +78,44 @@ func TestEnrollmentRulesNeedAnApproval(t *testing.T) {
 	})
 }
 
+// The provisioning API may name a builtin role by its value where the form
+// posts its ID: the same role keeps the approval, another one does not.
+func TestEnrollmentApprovalComparesResolvedRoles(t *testing.T) {
+	eachBackend(t, func(t *testing.T, store *xologorm.Store) {
+		ctx := t.Context()
+		for _, c := range []struct{ value, kind, otherKind string }{
+			{model.RoleMember, model.BuiltinKindMember, model.BuiltinKindAdmin},
+			{model.RoleOrgAdmin, model.BuiltinKindAdmin, model.BuiltinKindMember},
+		} {
+			t.Run(c.value, func(t *testing.T) {
+				f := newEnrollmentFixture(t, store)
+				roles, err := store.ListOrgRoles(ctx, f.org.ID())
+				require.NoError(t, err)
+				ids := map[string]string{}
+				for _, role := range roles {
+					ids[role.BuiltinKind()] = string(role.ID())
+				}
+				save := func(rule model.EnrollmentRule) model.EnrollmentRule {
+					t.Helper()
+					require.NoError(t, f.service.SaveRule(ctx, f.tenant.ID(), rule, false, false))
+					saved, err := f.service.GetRule(ctx, f.org.ID(), rule.ID())
+					require.NoError(t, err)
+					return saved
+				}
+
+				rule := f.rule(t, model.EnrollmentKindClaim, "iss", enrollmentIssuer, c.value)
+				require.Equal(t, c.value, rule.Role())
+				renamed := save(model.UpdateEnrollmentRule(rule,
+					model.WithEnrollmentRuleName("renamed"), model.WithEnrollmentRuleRole(ids[c.kind])))
+				require.True(t, renamed.Approved(), "the same role keeps the approval")
+
+				changed := save(model.UpdateEnrollmentRule(renamed, model.WithEnrollmentRuleRole(ids[c.otherKind])))
+				require.False(t, changed.Approved(), "another role needs a new approval")
+			})
+		}
+	})
+}
+
 // An approved rule withdrawn before it applies does not enroll: the
 // transaction replays the approval.
 func TestEnrollmentReplaysTheApproval(t *testing.T) {

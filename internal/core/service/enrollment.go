@@ -106,6 +106,25 @@ func checkEnrollmentRole(ctx context.Context, tx orgRoleReader, rule model.Enrol
 	return role, nil
 }
 
+// enrollmentApprovalLapses tells whether next, which grants role, designates
+// other identities than current or grants them another role: the approval
+// covers both. The roles are compared resolved: a rule may name a builtin role
+// by its value, as the provisioning API does, or by its ID, as the form does.
+func enrollmentApprovalLapses(ctx context.Context, tx orgRoleReader, current, next model.EnrollmentRule, role model.Role) (bool, error) {
+	if model.EnrollmentConditionChanged(current, next) {
+		return true, nil
+	}
+	approved, err := resolveOrgRole(ctx, tx, current.OrgID(), current.Role())
+	if errors.Is(err, port.ErrInvalid) {
+		// The approved role no longer exists: next grants another one.
+		return true, nil
+	}
+	if err != nil {
+		return false, errors.WithStack(err)
+	}
+	return approved.ID() != role.ID(), nil
+}
+
 // normalizedEnrollmentRule stores a domain in its normalized form, and a claim
 // rule without the spaces around its claim and value, which no claim of a
 // provider would match.
@@ -146,8 +165,8 @@ func (s *EnrollmentService) GetRule(ctx context.Context, orgID model.OrgID, id m
 
 // SaveRule creates the rule, or updates the one it replaces. A rule an
 // approver saves is approved. Otherwise a new rule waits for an approval, and
-// so does a rule whose condition changes: only a platform administrator
-// decides which identities an organization enrolls.
+// so does a rule whose condition or role changes: only a platform
+// administrator decides which identities an organization enrolls, and as what.
 func (s *EnrollmentService) SaveRule(ctx context.Context, tenantID model.TenantID, rule model.EnrollmentRule, create, approver bool) error {
 	normalized := normalizedEnrollmentRule(rule)
 	if err := ValidateEnrollmentRule(normalized); err != nil {
@@ -161,7 +180,8 @@ func (s *EnrollmentService) SaveRule(ctx context.Context, tenantID model.TenantI
 		if org.TenantID() != tenantID {
 			return errors.WithStack(port.ErrNotFound)
 		}
-		if _, err := checkEnrollmentRole(ctx, tx, rule); err != nil {
+		role, err := checkEnrollmentRole(ctx, tx, rule)
+		if err != nil {
 			return err
 		}
 		if create {
@@ -174,7 +194,14 @@ func (s *EnrollmentService) SaveRule(ctx context.Context, tenantID model.TenantI
 		if existing.OrgID() != rule.OrgID() {
 			return errors.WithStack(port.ErrNotFound)
 		}
-		approved := approver || (existing.Approved() && !model.EnrollmentApprovalLapses(existing, normalized))
+		approved := approver
+		if !approver && existing.Approved() {
+			lapses, err := enrollmentApprovalLapses(ctx, tx, existing, normalized, role)
+			if err != nil {
+				return err
+			}
+			approved = !lapses
+		}
 		return errors.WithStack(tx.UpdateEnrollmentRule(ctx, model.UpdateEnrollmentRule(normalized, model.WithEnrollmentRuleApproved(approved))))
 	})
 	if err != nil {
@@ -335,30 +362,30 @@ func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID,
 	if len(pending) == 0 {
 		return nil, stale, nil
 	}
-	applied, err := s.store.ListAppliedEnrollmentRules(ctx, user.ID())
-	if err != nil {
-		return nil, stale, errors.WithStack(err)
-	}
 
 	var failures []error
 	// Only an account still inactive is activated. That its sign-in created
 	// it is stored, not kept in memory: the retry of a rule that fails may
-	// reach another replica. The first rule that activates the account
+	// reach another replica. It is stored before anything else can fail, as
+	// no later request knows it. The first rule that activates the account
 	// clears the mark, so a later deactivation prevails.
-	activate := false
-	switch {
-	case user.Active():
-	case identity.NewAccount:
-		activate = true
+	activate := identity.NewAccount && !user.Active()
+	if activate {
 		if err := s.store.MarkEnrollmentActivationPending(ctx, user.ID()); err != nil {
 			failures = append(failures, errors.Wrap(err, "remember the account to activate"))
 		}
-	default:
+	}
+	applied, err := s.store.ListAppliedEnrollmentRules(ctx, user.ID())
+	if err != nil {
+		return nil, stale, stderrors.Join(append(failures, errors.WithStack(err))...)
+	}
+	if !activate && !user.Active() {
 		activate, err = s.store.IsEnrollmentActivationPending(ctx, user.ID(), time.Now().Add(-enrollmentActivationWindow))
 		if err != nil {
 			return nil, stale, errors.WithStack(err)
 		}
 	}
+	withdrawn := false
 	for _, rule := range pending {
 		// A concurrent request that did not know the account was new may have
 		// applied the rule: the one that created it still activates it.
@@ -376,6 +403,7 @@ func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID,
 			// The cached rules are stale: the next request reads them again,
 			// and acts on the rule if it is enabled again by then.
 			s.rules.Remove(tenantID)
+			withdrawn = true
 			continue
 		}
 		s.settle(user, rule, enrollmentSettledTTL)
@@ -383,8 +411,10 @@ func (s *EnrollmentService) Enroll(ctx context.Context, tenantID model.TenantID,
 			enrollments = append(enrollments, *result.enrollment)
 		}
 	}
-	// No rule is left to retry: nothing will activate the account anymore.
-	if activate && len(failures) == 0 {
+	// Every pending rule acted: none is left to activate the account. A rule
+	// withdrawn meanwhile may be enabled or approved again: the mark stays for
+	// it, until its window ends.
+	if activate && len(failures) == 0 && !withdrawn {
 		if err := s.store.ClearEnrollmentActivationPending(ctx, user.ID()); err != nil {
 			failures = append(failures, errors.WithStack(err))
 		}

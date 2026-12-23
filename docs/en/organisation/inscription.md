@@ -44,7 +44,7 @@ The value must equal the claim, or one of its values for a list such as `groups`
 
 Claims are only read for a provider proving its issuer: on GitHub, the account holder writes their profile themselves. Rules only take them into account for OIDC providers, Gitea with a discovery document, and Google. At an interactive sign-in, only the values rules compare are kept in the session cookie: nothing else the provider asserts is stored. Those that do not fit (1 KiB in total, 32 values per claim) are ignored, and a warning in the server logs names them. **A claim rule therefore only applies to an open web session at its next sign-in**: a rule created, or a value it compares changed, after the person signed in finds nothing in their session until then. Domain rules are not concerned, nor are ID tokens presented to the API, whose claims are read at every request. The cookie is only encrypted when `XOLO_HTTP_SESSION_KEYS` holds an encryption key: see the [configuration](../exploitation/configuration.md). An ID token presented to the API is not stored and keeps larger claims (16 KiB, 256 values per claim); beyond that, a claim rules compare is reduced to the values they compare, and a warning names the one that still does not fit.
 
-To enroll every account of an identity provider, use the `iss` claim with the URL of its issuer.
+To enroll every account of an identity provider, use the `iss` claim with the URL of its issuer. Xolo compares the issuer the provider proved, even when the profile it returns omits the claim, as Google's does: such a rule also applies to an open web session.
 
 ## What a rule does
 

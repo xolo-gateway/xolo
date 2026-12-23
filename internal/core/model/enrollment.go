@@ -178,11 +178,10 @@ func WithEnrollmentRuleApproved(approved bool) EnrollmentRuleOption {
 	return func(r *BaseEnrollmentRule) { r.approved = approved }
 }
 
-// EnrollmentApprovalLapses tells whether next designates other identities than
-// current or grants them another role: the approval covers both.
-func EnrollmentApprovalLapses(current, next EnrollmentRule) bool {
-	return current.Kind() != next.Kind() || current.Claim() != next.Claim() || current.Value() != next.Value() ||
-		current.Role() != next.Role()
+// EnrollmentConditionChanged tells whether next designates other identities
+// than current.
+func EnrollmentConditionChanged(current, next EnrollmentRule) bool {
+	return current.Kind() != next.Kind() || current.Claim() != next.Claim() || current.Value() != next.Value()
 }
 
 // UpdateEnrollmentRule returns a copy of the given rule with the options

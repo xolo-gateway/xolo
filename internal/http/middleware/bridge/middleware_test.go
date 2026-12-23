@@ -710,6 +710,59 @@ func TestEnrollment(t *testing.T) {
 	}
 }
 
+// Google's v2 userinfo, which an interactive sign-in reads, carries no iss: a
+// rule compares the issuer the provider proved.
+func TestEnrollmentMatchesTheProvenIssuer(t *testing.T) {
+	const google = "https://accounts.google.com"
+	store, opts, org := enrollmentSetup(t)
+	rule := model.NewEnrollmentRule(org.ID(), "Google", model.EnrollmentKindClaim, "iss", google, model.RoleMember, true)
+	if err := opts.Enrollment.SaveRule(t.Context(), testTenant.ID(), rule, true, true); err != nil {
+		t.Fatal(err)
+	}
+	compared, err := opts.Enrollment.ComparedClaims(t.Context(), testTenant.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	userinfo := func(subject string) authn.Claims {
+		claims, _ := authn.NewSessionClaims(map[string]any{
+			"id": subject, "email": subject + "@example.org", "verified_email": true, "name": subject,
+		}, compared)
+		return claims
+	}
+
+	for _, c := range []struct {
+		subject, provider, issuer string
+		claims                    authn.Claims
+		enrolled                  bool
+	}{
+		{"alice", "google", google, userinfo("alice"), true},
+		{"bob", "google", google, nil, true},
+		{"carol", "oidc", "https://id.example.test/", userinfo("carol"), false},
+		{"dave", "github", "", authn.Claims{"iss": {google}}, false},
+	} {
+		t.Run(c.subject, func(t *testing.T) {
+			before := len(c.claims)
+			result := call(t, store, opts, &authn.User{
+				Provider: c.provider, Subject: c.subject, Issuer: c.issuer, Email: c.subject + "@example.org",
+				EmailVerified: true, Claims: c.claims,
+			})
+			if !result.served || result.user == nil {
+				t.Fatalf("status=%d", result.status)
+			}
+			_, err := store.GetUserOrgMembership(t.Context(), result.user.ID(), org.ID())
+			if err != nil && !errors.Is(err, port.ErrNotFound) {
+				t.Fatal(err)
+			}
+			if enrolled := err == nil; enrolled != c.enrolled {
+				t.Fatalf("enrolled: got %v, want %v", enrolled, c.enrolled)
+			}
+			if len(c.claims) != before {
+				t.Fatalf("the claims of the session were modified: %v", c.claims)
+			}
+		})
+	}
+}
+
 func TestEnrollmentLeavesOut(t *testing.T) {
 	for name, identity := range map[string]*authn.User{
 		"a provider proving no issuer": {

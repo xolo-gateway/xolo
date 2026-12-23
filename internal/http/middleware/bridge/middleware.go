@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -186,6 +187,17 @@ func enroll(ctx context.Context, enrollment *service.EnrollmentService, userStor
 		}
 		if len(compared) > 0 {
 			claims, dropped := authnUser.ClaimSet(compared)
+			// The proven issuer stands for the iss claim: a profile endpoint
+			// may omit it, as Google's does. The claims belong to the session
+			// or the token: they are copied, not completed.
+			if len(compared["iss"]) > 0 {
+				claims = maps.Clone(claims)
+				if claims == nil {
+					claims = authn.Claims{}
+				}
+				claims["iss"] = []string{authnUser.Issuer}
+				dropped = slices.DeleteFunc(dropped, func(name string) bool { return name == "iss" })
+			}
 			identity.Claims = claims
 			// A claim no rule compares matches none, whether kept or not.
 			dropped = slices.DeleteFunc(dropped, func(name string) bool { return len(compared[name]) == 0 })

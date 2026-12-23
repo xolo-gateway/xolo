@@ -2,6 +2,7 @@ package gorm_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -566,6 +567,94 @@ func TestEnrollmentReenabledRuleActs(t *testing.T) {
 		enrollments, _, err = f.service.Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
 		require.NoError(t, err)
 		require.Len(t, enrollments, 1)
+	})
+}
+
+// failingEnrollmentStore fails to read the applied rules once.
+type failingEnrollmentStore struct {
+	port.EnrollmentStore
+	failed atomic.Bool
+}
+
+func (s *failingEnrollmentStore) ListAppliedEnrollmentRules(ctx context.Context, userID model.UserID) ([]model.EnrollmentRuleID, error) {
+	if s.failed.CompareAndSwap(false, true) {
+		return nil, errAppliedUnread
+	}
+	return s.EnrollmentStore.ListAppliedEnrollmentRules(ctx, userID)
+}
+
+var errAppliedUnread = errors.New("applied rules unread")
+
+// Whatever fails or changes on the sign-in that creates the account, the rule
+// that ends up enrolling it activates it too.
+func TestEnrollmentKeepsTheActivationPending(t *testing.T) {
+	eachBackend(t, func(t *testing.T, store *xologorm.Store) {
+		ctx := t.Context()
+		creating := fromIssuer(enrollmentIssuer)
+		creating.NewAccount = true
+		// withdrawn signs a new account in while the rule it matches, still
+		// cached, is disabled, and returns how to enable it again.
+		withdrawn := func(t *testing.T) (f *enrollmentFixture, user model.User, enable func()) {
+			t.Helper()
+			f = newEnrollmentFixture(t, store)
+			rule := f.rule(t, model.EnrollmentKindClaim, "iss", enrollmentIssuer, model.RoleMember)
+			_, err := f.service.ComparedClaims(ctx, f.tenant.ID())
+			require.NoError(t, err)
+			replica := service.NewEnrollmentService(store, store)
+			set := func(enabled bool) {
+				t.Helper()
+				require.NoError(t, replica.SaveRule(ctx, f.tenant.ID(), model.UpdateEnrollmentRule(rule, model.WithEnrollmentRuleEnabled(enabled)), false, true))
+			}
+			set(false)
+			user = f.user(t, false)
+			enrollments, _, err := f.service.Enroll(ctx, f.tenant.ID(), user, creating)
+			require.NoError(t, err)
+			require.Empty(t, enrollments)
+			return f, user, func() { set(true) }
+		}
+
+		t.Run("the applied rules could not be read", func(t *testing.T) {
+			f := newEnrollmentFixture(t, store)
+			f.rule(t, model.EnrollmentKindClaim, "iss", enrollmentIssuer, model.RoleMember)
+			user := f.user(t, false)
+			failing := service.NewEnrollmentService(&failingEnrollmentStore{EnrollmentStore: store}, store)
+			_, _, err := failing.Enroll(ctx, f.tenant.ID(), user, creating)
+			require.ErrorIs(t, err, errAppliedUnread)
+
+			enrollments, _, err := failing.Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
+			require.NoError(t, err)
+			require.Len(t, enrollments, 1)
+			require.True(t, enrollments[0].Activated)
+		})
+
+		t.Run("the rule was withdrawn meanwhile", func(t *testing.T) {
+			f, user, enable := withdrawn(t)
+			enable()
+			enrollments, _, err := f.service.Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
+			require.NoError(t, err)
+			require.Len(t, enrollments, 1)
+			require.True(t, enrollments[0].Activated)
+		})
+
+		// The mark outlives the sign-in: what an administrator decides in
+		// between still prevails.
+		t.Run("an administrator deactivated the account since", func(t *testing.T) {
+			f, user, enable := withdrawn(t)
+			for _, active := range []bool{true, false} {
+				next := model.CopyUser(user)
+				next.SetActive(active)
+				require.NoError(t, store.SaveUser(ctx, next))
+				user = next
+			}
+			enable()
+			enrollments, _, err := f.service.Enroll(ctx, f.tenant.ID(), user, fromIssuer(enrollmentIssuer))
+			require.NoError(t, err)
+			require.Len(t, enrollments, 1)
+			require.False(t, enrollments[0].Activated)
+			account, err := store.GetUserByID(ctx, user.ID())
+			require.NoError(t, err)
+			require.False(t, account.Active())
+		})
 	})
 }
 
