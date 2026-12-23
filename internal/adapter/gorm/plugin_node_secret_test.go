@@ -127,7 +127,23 @@ func TestPluginNodeSecrets(t *testing.T) {
 
 		// A node no pipeline places yet, as in the editor before the graph
 		// is saved: accepted while a pipeline family is written locally.
+		// No pipeline carries that write to the audit: it has a row of its
+		// own, with the member as actor and a fingerprint, never the value.
+		audits = auditCount(t, db)
 		require.NoError(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "mw-guard", "token", ptrTo("planted")))
+		require.Equal(t, audits+1, auditCount(t, db))
+		var unplaced xologorm.MutationAudit
+		require.NoError(t, db.Where("resource = ?", "plugin_node_secret").Order("created_at DESC").First(&unplaced).Error)
+		require.Equal(t, "guard/mw-guard/token", unplaced.ResourceID)
+		require.Equal(t, scopeID, unplaced.OrgID)
+		require.Equal(t, string(testTenantID), unplaced.TenantID)
+		require.Contains(t, unplaced.Actor, string(fixture.user))
+		require.Equal(t, "null", unplaced.Before)
+		require.Contains(t, unplaced.After, "secret_fingerprint")
+		require.NotContains(t, unplaced.After, "planted")
+		// The same value audits nothing more.
+		require.NoError(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "mw-guard", "token", ptrTo("planted")))
+		require.Equal(t, audits+1, auditCount(t, db))
 		policy[model.FamilyMiddleware] = model.OwnerControlPlane
 		require.ErrorIs(t, ownedBy(policy).SetPluginNodeSecret(ctx, org, fixture.user, "guard", "draft", "token", ptrTo("x")), port.ErrOwnershipDenied)
 		_, found = stored("draft", "token")

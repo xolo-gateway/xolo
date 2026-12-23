@@ -73,6 +73,8 @@ func (s *XoloHostService) UseAdministratorSecrets(writer AdministratorSecrets) {
 // writeSecretAsAdministrator writes a node secret of the organization of
 // grant for its user, nil to delete it.
 func (s *XoloHostService) writeSecretAsAdministrator(ctx context.Context, operation string, grant ScopeGrant, pluginName, nodeID, key string, value *string) error {
+	// Checked here too, though the writer does it again: the plugin gets a
+	// fixed message, whatever the reason, before any writer is needed.
 	if err := port.ValidateSecretKey(grant.OrgID, pluginName, nodeID, key); err != nil {
 		return status.Error(codes.InvalidArgument, "scope, plugin, node and key are required")
 	}

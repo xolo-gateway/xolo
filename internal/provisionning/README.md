@@ -750,13 +750,18 @@ their `PUT` or node by node:
   publishes no event; the audit records a fingerprint of the ciphertexts. A
   value equal to the stored one writes nothing. It still obeys the write
   authority of the family (`XOLO_OWNERSHIP`, `403`).
-- **An added plugin node starts without secrets.** A `PUT` of the pipeline
-  that adds a plugin node, or changes the plugin of one, removes what the
+- **A plugin node added through this API starts without secrets.** A `PUT`
+  of the pipeline that adds a plugin node, or changes the plugin of one, removes what the
   secret store already held for it: secrets left behind by a removal, or
   written from the UI of the plugin before any pipeline placed the node (see
   [Plugin node secrets written by a plugin](#plugin-node-secrets-written-by-a-plugin)).
   A replay adds no node and removes nothing. Set the secrets of a node after
-  the `PUT` that adds it.
+  the `PUT` that adds it. The rule holds whatever the owner of the family
+  (`XOLO_OWNERSHIP`), `shared` included. It is a rule of this API only: a
+  save in the web UI that places a node keeps the secrets already written
+  for it. That is safe, since the web UI cannot save a pipeline of a family
+  the control plane owns, and on a family written locally the member could
+  have written the same secret through the checked path.
 - **Events.** Nodes are not a resource type of the feed: a node edit
   publishes `virtual_model.updated.v1` or `middleware.updated.v1` with the new
   `ETag` of the pipeline, one event per commit however many nodes changed. A
@@ -808,18 +813,27 @@ capability of the call, which it issues itself:
 - **A node no pipeline places yet.** The editor opens the UI of a plugin on a
   node before its graph is saved. Its secrets are accepted while the local
   authority may write virtual models or middlewares, refused when the control
-  plane owns both. That write is not audited: the audit records them when a
-  save places the node, with whoever saves as actor, and never if the graph
-  is not saved. A node the Provisionning API adds later drops them.
+  plane owns both. No pipeline carries that write to the audit, so it gets a
+  row of its own: resource `plugin_node_secret`, key `<plugin>/<node>/<key>`,
+  the member as actor, a fingerprint and never the value. A node the
+  Provisionning API adds later drops them.
 - **At runtime**, a plugin keeps state of its own there: the index key
   pseudonymizer draws on the first call of a node, the OAuth tokens of a
   member in mcp-bridge. Like the other runtime writes (alert evaluation
   state, quota usage, tokens), they stay outside `XOLO_OWNERSHIP` and the
   audit on purpose: refusing them would break the plugin on an instance whose
   pipelines the control plane owns.
-- **Limit.** The distinction holds against a member, not against the plugin:
-  a plugin is code the operator installed, and one written for it could
-  write, from its UI, with the capability of a pipeline call it is serving.
+- **Limit: plugin code is trusted.** The guarantee holds against a member,
+  and stops at the plugin, which is code the operator installed. A plugin
+  serving any pipeline call of the organization can set or delete the secrets
+  of any node of that plugin in that organization, those of a pipeline the
+  control plane owns included: a runtime write is authorized on its scope
+  alone, the node is not part of the decision, and it is neither checked nor
+  audited.
+- **Limit: reads.** The table covers `SetSecret` and `DeleteSecret`.
+  `GetSecret` is authorized on the scope alone: the plugin, from its UI as at
+  runtime, reads in clear the secrets of any node of that plugin in the
+  organization, without a check of the write authority and without audit.
 
 ### LLM models
 

@@ -24,9 +24,9 @@ import (
 // The UI of a plugin opens on a node before its graph is saved, so the node
 // may be placed by no pipeline yet. Its secret is then accepted as long as
 // the local authority may write one of the pipeline families, the only ones
-// that could come to place it. Nothing audits that write: the audit records
-// the secret when a save places the node, with whoever saves as actor, and
-// never if the graph is not saved.
+// that could come to place it, and audited by a row of its own (resource
+// plugin_node_secret, a fingerprint, the member as actor), since no pipeline
+// carries it to the audit.
 // A PUT of the Provisionning API adding the node at the same time cannot
 // keep that secret: the two transactions conflict, and the one replayed
 // finds the node placed, or the secret to drop.
@@ -93,12 +93,20 @@ func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID mod
 				return errors.WithStack(err)
 			}
 		}
-		for _, write := range writes {
-			if err := write(ctx); err != nil {
-				return errors.WithStack(err)
+		write := func(ctx context.Context) error {
+			for _, write := range writes {
+				if err := write(ctx); err != nil {
+					return errors.WithStack(err)
+				}
 			}
+			return nil
 		}
-		return nil
+		if len(holders) == 0 {
+			// No pipeline carries the write to the audit: it gets a row
+			// of its own.
+			return errors.WithStack(tx.tx.AuditUnplacedNodeSecret(ctx, string(orgID), pluginName, nodeID, key, write))
+		}
+		return write(ctx)
 	})
 }
 
