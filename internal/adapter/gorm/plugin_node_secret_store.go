@@ -142,10 +142,12 @@ func (tx *provisioningTx) AuditUnplacedNodeSecret(ctx context.Context, scopeID, 
 	if err := tx.db.Model(&Organization{}).Where("id = ?", scopeID).Limit(1).Pluck("tenant_id", &tenants).Error; err != nil {
 		return errors.WithStack(err)
 	}
-	tenantID := ""
-	if len(tenants) == 1 {
-		tenantID = tenants[0]
+	// The row is filed under the tenant of the organization: without one it
+	// would be lost to the audit of every tenant, so the write is undone.
+	if len(tenants) != 1 || tenants[0] == "" {
+		return errors.Wrapf(port.ErrNotFound, "organization %s", scopeID)
 	}
+	tenantID := tenants[0]
 	actor := model.ActorFromContext(ctx)
 	actorJSON, err := json.Marshal(actor)
 	if err != nil {

@@ -144,6 +144,23 @@ func TestPluginNodeSecrets(t *testing.T) {
 		// The same value audits nothing more.
 		require.NoError(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "mw-guard", "token", ptrTo("planted")))
 		require.Equal(t, audits+1, auditCount(t, db))
+		// A deletion is audited the other way round.
+		require.NoError(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "mw-guard", "token", nil))
+		require.Equal(t, audits+2, auditCount(t, db))
+		var deleted xologorm.MutationAudit
+		require.NoError(t, db.Where("resource = ? AND after = ?", "plugin_node_secret", "null").First(&deleted).Error)
+		require.Equal(t, "guard/mw-guard/token", deleted.ResourceID)
+		require.Equal(t, unplaced.After, deleted.Before)
+		require.NoError(t, owned.SetPluginNodeSecret(ctx, org, fixture.user, "guard", "mw-guard", "token", ptrTo("planted")))
+		require.Equal(t, audits+3, auditCount(t, db))
+		// An organization without a tenant has no audit to file the row
+		// under: the write is undone.
+		stray := model.OrgID(uuid.NewString())
+		require.ErrorIs(t, owned.SetPluginNodeSecret(ctx, stray, fixture.user, "guard", "mw-guard", "token", ptrTo("lost")), port.ErrNotFound)
+		var strays int64
+		require.NoError(t, db.Model(&xologorm.PluginNodeSecret{}).Where("org_id = ?", string(stray)).Count(&strays).Error)
+		require.Zero(t, strays)
+		require.Equal(t, audits+3, auditCount(t, db))
 		policy[model.FamilyMiddleware] = model.OwnerControlPlane
 		require.ErrorIs(t, ownedBy(policy).SetPluginNodeSecret(ctx, org, fixture.user, "guard", "draft", "token", ptrTo("x")), port.ErrOwnershipDenied)
 		_, found = stored("draft", "token")
