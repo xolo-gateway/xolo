@@ -136,7 +136,12 @@ type Handler struct {
 	userQuotas userQuotaResolver
 	quotaSpend quotaSpendReader
 	now        func() time.Time
-	mux        *http.ServeMux
+	// subscriptionUsage reports the caller's subscription shares, see
+	// WithSubscriptionUsage.
+	subscriptionUsage subscriptionUsageReader
+	mux               *http.ServeMux
+	// routes are the patterns registered on mux, see Routes.
+	routes []string
 }
 
 // Permission checks resolve through the request context (see authz.go), so the
@@ -154,42 +159,42 @@ func NewHandler(providerStore port.ProviderStore, orgStore port.OrgStore, virtua
 		mux:                 http.NewServeMux(),
 	}
 	h.modelCards = service.NewModelCardService(orgStore, providerStore, virtualModelStore, personalVMStore, plugin.ModelResolvers(pluginManager))
-	h.mux.HandleFunc("GET /api/v1/models", h.handleModels)
-	h.mux.HandleFunc("GET /api/catalog/lookup", h.handleCatalogLookup)
-	h.mux.HandleFunc("GET /api/exchange-rate", h.handleExchangeRate)
+	h.handle("GET /api/v1/models", h.handleModels)
+	h.handle("GET /api/catalog/lookup", h.handleCatalogLookup)
+	h.handle("GET /api/exchange-rate", h.handleExchangeRate)
 	// Plugin UI config sync (seed before iframe open, read back after close)
-	h.mux.HandleFunc("PUT /api/orgs/{orgSlug}/plugin-ui-config", h.handleSeedPluginUIConfig)
-	h.mux.HandleFunc("GET /api/orgs/{orgSlug}/plugin-ui-config", h.handleReadPluginUIConfig)
+	h.handle("PUT /api/orgs/{orgSlug}/plugin-ui-config", h.handleSeedPluginUIConfig)
+	h.handle("GET /api/orgs/{orgSlug}/plugin-ui-config", h.handleReadPluginUIConfig)
 	// Personal context plugin UI config (no org required)
-	h.mux.HandleFunc("PUT /api/personal-plugin-ui-config", h.handleSeedPersonalPluginUIConfig)
-	h.mux.HandleFunc("GET /api/personal-plugin-ui-config", h.handleReadPersonalPluginUIConfig)
+	h.handle("PUT /api/personal-plugin-ui-config", h.handleSeedPersonalPluginUIConfig)
+	h.handle("GET /api/personal-plugin-ui-config", h.handleReadPersonalPluginUIConfig)
 	// Org virtual model pipeline CRUD
-	h.mux.HandleFunc("GET /api/orgs/{orgSlug}/virtual-models", h.handleListVirtualModels)
-	h.mux.HandleFunc("POST /api/orgs/{orgSlug}/virtual-models", h.handleCreateVirtualModel)
-	h.mux.HandleFunc("POST /api/orgs/{orgSlug}/virtual-models/import", h.handleImportVirtualModel)
-	h.mux.HandleFunc("GET /api/orgs/{orgSlug}/virtual-models/{vmID}", h.handleGetVirtualModel)
-	h.mux.HandleFunc("GET /api/orgs/{orgSlug}/virtual-models/{vmID}/export", h.handleExportVirtualModel)
-	h.mux.HandleFunc("PUT /api/orgs/{orgSlug}/virtual-models/{vmID}", h.handleUpdateVirtualModel)
-	h.mux.HandleFunc("DELETE /api/orgs/{orgSlug}/virtual-models/{vmID}", h.handleDeleteVirtualModel)
-	h.mux.HandleFunc("GET /api/orgs/{orgSlug}/pipeline-node-types", h.handlePipelineNodeTypes)
-	h.mux.HandleFunc("GET /api/orgs/{orgSlug}/pipeline-models", h.handlePipelineModels)
+	h.handle("GET /api/orgs/{orgSlug}/virtual-models", h.handleListVirtualModels)
+	h.handle("POST /api/orgs/{orgSlug}/virtual-models", h.handleCreateVirtualModel)
+	h.handle("POST /api/orgs/{orgSlug}/virtual-models/import", h.handleImportVirtualModel)
+	h.handle("GET /api/orgs/{orgSlug}/virtual-models/{vmID}", h.handleGetVirtualModel)
+	h.handle("GET /api/orgs/{orgSlug}/virtual-models/{vmID}/export", h.handleExportVirtualModel)
+	h.handle("PUT /api/orgs/{orgSlug}/virtual-models/{vmID}", h.handleUpdateVirtualModel)
+	h.handle("DELETE /api/orgs/{orgSlug}/virtual-models/{vmID}", h.handleDeleteVirtualModel)
+	h.handle("GET /api/orgs/{orgSlug}/pipeline-node-types", h.handlePipelineNodeTypes)
+	h.handle("GET /api/orgs/{orgSlug}/pipeline-models", h.handlePipelineModels)
 	// Org middleware pipeline CRUD (shares the generic graph handlers)
-	h.mux.HandleFunc("GET /api/orgs/{orgSlug}/middlewares", h.handleListMiddlewares)
-	h.mux.HandleFunc("POST /api/orgs/{orgSlug}/middlewares", h.handleCreateMiddleware)
-	h.mux.HandleFunc("GET /api/orgs/{orgSlug}/middlewares/{mwID}", h.handleGetMiddleware)
-	h.mux.HandleFunc("PUT /api/orgs/{orgSlug}/middlewares/{mwID}", h.handleUpdateMiddleware)
-	h.mux.HandleFunc("PUT /api/orgs/{orgSlug}/middlewares/{mwID}/settings", h.handleUpdateMiddlewareSettings)
-	h.mux.HandleFunc("DELETE /api/orgs/{orgSlug}/middlewares/{mwID}", h.handleDeleteMiddleware)
+	h.handle("GET /api/orgs/{orgSlug}/middlewares", h.handleListMiddlewares)
+	h.handle("POST /api/orgs/{orgSlug}/middlewares", h.handleCreateMiddleware)
+	h.handle("GET /api/orgs/{orgSlug}/middlewares/{mwID}", h.handleGetMiddleware)
+	h.handle("PUT /api/orgs/{orgSlug}/middlewares/{mwID}", h.handleUpdateMiddleware)
+	h.handle("PUT /api/orgs/{orgSlug}/middlewares/{mwID}/settings", h.handleUpdateMiddlewareSettings)
+	h.handle("DELETE /api/orgs/{orgSlug}/middlewares/{mwID}", h.handleDeleteMiddleware)
 	// Personal virtual model pipeline CRUD
-	h.mux.HandleFunc("GET /api/personal-models", h.handleListPersonalVMs)
-	h.mux.HandleFunc("POST /api/personal-models", h.handleCreatePersonalVM)
-	h.mux.HandleFunc("POST /api/personal-models/import", h.handleImportPersonalVM)
-	h.mux.HandleFunc("GET /api/personal-models/{vmID}", h.handleGetPersonalVM)
-	h.mux.HandleFunc("GET /api/personal-models/{vmID}/export", h.handleExportPersonalVM)
-	h.mux.HandleFunc("PUT /api/personal-models/{vmID}", h.handleUpdatePersonalVM)
-	h.mux.HandleFunc("DELETE /api/personal-models/{vmID}", h.handleDeletePersonalVM)
-	h.mux.HandleFunc("GET /api/personal-models/pipeline-node-types", h.handlePersonalPipelineNodeTypes)
-	h.mux.HandleFunc("GET /api/personal-models/pipeline-models", h.handlePersonalPipelineModels)
+	h.handle("GET /api/personal-models", h.handleListPersonalVMs)
+	h.handle("POST /api/personal-models", h.handleCreatePersonalVM)
+	h.handle("POST /api/personal-models/import", h.handleImportPersonalVM)
+	h.handle("GET /api/personal-models/{vmID}", h.handleGetPersonalVM)
+	h.handle("GET /api/personal-models/{vmID}/export", h.handleExportPersonalVM)
+	h.handle("PUT /api/personal-models/{vmID}", h.handleUpdatePersonalVM)
+	h.handle("DELETE /api/personal-models/{vmID}", h.handleDeletePersonalVM)
+	h.handle("GET /api/personal-models/pipeline-node-types", h.handlePersonalPipelineNodeTypes)
+	h.handle("GET /api/personal-models/pipeline-models", h.handlePersonalPipelineModels)
 	return h
 }
 
@@ -222,6 +227,19 @@ func (h *Handler) handleExchangeRate(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mux.ServeHTTP(w, r)
+}
+
+// handle registers the handler of a route of the API, as Routes lists it.
+func (h *Handler) handle(pattern string, handler http.HandlerFunc) {
+	h.routes = append(h.routes, pattern)
+	h.mux.HandleFunc(pattern, handler)
+}
+
+// Routes lists the patterns of the routes the handler serves, in the order
+// they were registered: the server exposes each of them, and the OpenAPI
+// description of the API documents each of them.
+func (h *Handler) Routes() []string {
+	return slices.Clone(h.routes)
 }
 
 type modelsResponse struct {

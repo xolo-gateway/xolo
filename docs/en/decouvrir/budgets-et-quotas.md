@@ -93,7 +93,20 @@ The response covers the user level, that is the budget checked against the user'
 
 The `out_of_team` field describes their out-of-team budget the same way, checked against their out-of-team spending only: their out-of-team budget when they have one (`"personal"`), otherwise their share of the remainder when the organization reserves its team envelopes and shares its budget (`"shared"`), otherwise none (`"none"`).
 
-Organization, team and team-member budgets have their own counters and are not returned. They may therefore block a request before the user's budget does.
+The `teams` field lists the teams the user is an active member of in the organization. For a token bound to a team, only that team appears. Each entry gives two budgets, each checked against its own counter:
+
+- `team`: the team's budget, checked against the whole team's spending;
+- `member`: the user's budget in the team, checked against their own spending in the team. It is their member budget when they have one (`"member_source": "personal"`), otherwise their share of the team budget when the team shares it equally (`"shared"`), otherwise none (`"none"`).
+
+The `subscriptions` field gives, for each provider billed by subscription, the user's share of each constraint of the plan. These are the values the gateway enforces, the same as the gauges of the [dashboard](../utilisation/tableau-de-bord.md):
+
+- for a rolling or fixed window (`"kind": "rolling_window"`): its length (`window_seconds`), the user's consumption and share in tokens (`tokens`) and in value (`value`, in millionths of the provider's currency), what is left, the rule that produced the share (`mode`), the number of active users and members it is computed over (`allocation`), and when it frees up: `resets_at` for a fixed window, `frees_up_from` for a rolling one;
+- for a concurrency limit (`"kind": "concurrency"`): the user's requests in flight and their share of simultaneous requests;
+- `exhausted` when the provider has refused the plan for the time being.
+
+When active users could not be counted, `allocation.degraded` is `true`: the gateway then shares among all members, which gives the narrowest share, and that is the one returned. These figures are reused for at most 15 seconds, since computing them reads the consumption of every constraint.
+
+The organization budget has its own counter and is not returned: it may therefore block a request before the user's budgets do.
 
 When the organization budget is lower than the user's, requests stop at the organization's figure: `remaining` is then only an upper bound, and the refusal can be reported at the user level (`User daily budget exceeded`, for instance), since the user's counter is checked against the lower of the two.
 
@@ -128,7 +141,9 @@ The organization is chosen in this order:
 
 A user who is a member of no organization gets `400`. If their organizations could not be read, the gateway charges none, and a call without the parameter also gets `400`: pass `organization` then. An organization they are not an active member of, or one other than the token's, gives `404`. An application token gets `403`, since its budget is the application's. No permission is required: everyone reads only their own budget.
 
-Like `GET /api/v1/models`, this route is not subject to the per-IP rate limit. Applications often call it from a single address for all their users.
+`GET /api/v1/me/usage` returns the same response for each of the user's active organizations, in an `organizations` array. A token bound to an organization only sees that one, and nothing if the user is no longer a member of it. An application token receives `403`.
+
+Like `GET /api/v1/models`, these two routes are not subject to the per-IP rate limit. Applications often call them from a single address for all their users. Their full description is in the [OpenAPI description of the API](../reference/api.md).
 
 ## Related permissions
 

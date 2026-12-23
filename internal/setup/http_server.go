@@ -9,12 +9,15 @@ import (
 	"github.com/bornholm/genai/proxy"
 	"github.com/pkg/errors"
 	proxyAdapter "github.com/xolo-gateway/xolo/internal/adapter/proxy"
+	"github.com/xolo-gateway/xolo/internal/catalog"
 	"github.com/xolo-gateway/xolo/internal/config"
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	"github.com/xolo-gateway/xolo/internal/http"
 	"github.com/xolo-gateway/xolo/internal/http/handler/api"
+	"github.com/xolo-gateway/xolo/internal/http/handler/apidocs"
 	"github.com/xolo-gateway/xolo/internal/http/handler/metrics"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/admin"
@@ -30,6 +33,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/http/middleware/responsecount"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/tenant"
 	"github.com/xolo-gateway/xolo/internal/i18n"
+	"github.com/xolo-gateway/xolo/internal/plugin"
 	"github.com/xolo-gateway/xolo/internal/telemetry"
 )
 
@@ -380,7 +384,12 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		}).
 		WithTenantSettings(tenantSettingsStore)
 
-	apiHandler := api.NewHandler(providerStore, orgStore, virtualModelStore, personalVMStore, middlewareStore, secretStore, exchangeRateService, pluginManager).WithTeams(teamStore).WithUserQuota(quotaService, usageStore, time.Now).WithCatalog(catalogSource)
+	apiHandler := newAPIHandler(apiHandlerDeps{
+		providers: providerStore, orgs: orgStore, virtualModels: virtualModelStore, personalModels: personalVMStore,
+		middlewares: middlewareStore, secrets: secretStore, rates: exchangeRateService, plugins: pluginManager,
+		teams: teamStore, quotas: quotaService, usage: usageStore, catalog: catalogSource,
+		subscriptions: subscriptionState, fairShare: fairShareService,
+	})
 
 	proxyServer := proxy.NewServer(
 		proxy.WithDrainTimeout(conf.Proxy.DrainTimeout),
@@ -475,49 +484,78 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		// authentication: the console's proxy health page shows the refusals
 		// before the proxy too (#274).
 		http.WithMount("/api/v1/", countResponses(telemetry.Middleware(apiAuthChain(proxyServer)))),
-		http.WithRoute("GET /api/v1/models", countResponses(apiAuthChain(apiHandler))),
-		// Read by the applications on behalf of their users, often from a
-		// single server address: like the catalogue, it is left out of the
-		// per-IP limiter.
-		http.WithRoute("GET /api/v1/quota", countResponses(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/catalog/lookup", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/exchange-rate", rateLimiter(apiAuthChain(apiHandler))),
-		// Plugin UI config sync
-		http.WithRoute("PUT /api/orgs/{orgSlug}/plugin-ui-config", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/orgs/{orgSlug}/plugin-ui-config", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("PUT /api/personal-plugin-ui-config", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/personal-plugin-ui-config", rateLimiter(apiAuthChain(apiHandler))),
-		// Virtual model pipeline API
-		http.WithRoute("GET /api/orgs/{orgSlug}/virtual-models", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("POST /api/orgs/{orgSlug}/virtual-models", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("POST /api/orgs/{orgSlug}/virtual-models/import", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/orgs/{orgSlug}/virtual-models/{vmID}", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/orgs/{orgSlug}/virtual-models/{vmID}/export", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("PUT /api/orgs/{orgSlug}/virtual-models/{vmID}", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("DELETE /api/orgs/{orgSlug}/virtual-models/{vmID}", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/orgs/{orgSlug}/pipeline-node-types", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/orgs/{orgSlug}/pipeline-models", rateLimiter(apiAuthChain(apiHandler))),
-
-		http.WithRoute("GET /api/orgs/{orgSlug}/middlewares", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("POST /api/orgs/{orgSlug}/middlewares", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/orgs/{orgSlug}/middlewares/{mwID}", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("PUT /api/orgs/{orgSlug}/middlewares/{mwID}", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("PUT /api/orgs/{orgSlug}/middlewares/{mwID}/settings", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("DELETE /api/orgs/{orgSlug}/middlewares/{mwID}", rateLimiter(apiAuthChain(apiHandler))),
-		// Personal virtual model pipeline API
-		http.WithRoute("GET /api/personal-models", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("POST /api/personal-models", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("POST /api/personal-models/import", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/personal-models/{vmID}", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/personal-models/{vmID}/export", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("PUT /api/personal-models/{vmID}", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("DELETE /api/personal-models/{vmID}", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/personal-models/pipeline-node-types", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithRoute("GET /api/personal-models/pipeline-models", rateLimiter(apiAuthChain(apiHandler))),
-		http.WithMount("/", authChain(withMemberships(webuiHandler))),
 	}
+
+	// Every route of the API handler is exposed, behind its authentication,
+	// and documented in its OpenAPI description (see apidocs).
+	for _, pattern := range apiHandler.Routes() {
+		if apiCountedRoutes[pattern] {
+			options = append(options, http.WithRoute(pattern, countResponses(apiAuthChain(apiHandler))))
+			continue
+		}
+		options = append(options, http.WithRoute(pattern, rateLimiter(apiAuthChain(apiHandler))))
+	}
+	if conf.HTTP.APIDocs {
+		docs := apidocs.NewHandler()
+		for _, pattern := range []string{apidocs.SpecRoute, apidocs.PageRoute, "GET " + apidocs.AssetsMount} {
+			options = append(options, http.WithRoute(pattern, rateLimiter(docs)))
+		}
+	}
+	// The web UI serves every other path.
+	options = append(options, http.WithMount("/", authChain(withMemberships(webuiHandler))))
 
 	server := http.NewServer(options...)
 
 	return server, nil
+}
+
+// apiCountedRoutes are the routes of the API handler whose statuses are
+// counted with the proxy's (#274), and which are left out of the per-IP
+// limiter: the models list, read by the clients of the proxy, and the
+// quota endpoints, read by the applications on behalf of their users, often
+// from a single server address. The other routes are behind the per-IP
+// limiter.
+var apiCountedRoutes = map[string]bool{
+	"GET /api/v1/models":   true,
+	"GET /api/v1/quota":    true,
+	"GET /api/v1/me/usage": true,
+}
+
+// apiHandlerDeps are what the API handler reads.
+type apiHandlerDeps struct {
+	providers      port.ProviderStore
+	orgs           port.OrgStore
+	virtualModels  port.VirtualModelStore
+	personalModels port.PersonalVirtualModelStore
+	middlewares    port.MiddlewareStore
+	secrets        port.SecretStore
+	rates          *service.ExchangeRateService
+	plugins        *plugin.Manager
+	teams          port.TeamStore
+	quotas         *service.QuotaService
+	usage          port.UsageStore
+	catalog        *catalog.Source
+	subscriptions  port.SubscriptionMonitor
+	fairShare      *service.FairShareService
+}
+
+// newAPIHandler builds the handler of Xolo's own API, every route of it
+// registered: the server exposes them all (see apiHandler.Routes).
+func newAPIHandler(d apiHandlerDeps) *api.Handler {
+	return api.NewHandler(d.providers, d.orgs, d.virtualModels, d.personalModels, d.middlewares, d.secrets, d.rates, d.plugins).
+		WithTeams(d.teams).
+		WithUserQuota(d.quotas, d.usage, time.Now).
+		WithCatalog(d.catalog).
+		WithSubscriptionUsage(service.NewPersonalSubscriptionUsage(d.providers, d.orgs, d.usage, d.subscriptions, d.fairShare))
+}
+
+// proxyRoutes are the routes the OpenAI-compatible proxy serves under
+// /api/v1/, but GET /api/v1/models, which the API handler serves: the
+// OpenAPI description documents them.
+var proxyRoutes = []string{
+	"POST /api/v1/chat/completions",
+	"POST /api/v1/embeddings",
+	"POST /api/v1/messages",
+	"POST /api/v1/messages/count_tokens",
+	"POST /api/v1/decisions",
 }

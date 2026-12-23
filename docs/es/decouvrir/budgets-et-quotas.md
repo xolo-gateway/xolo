@@ -93,7 +93,20 @@ La respuesta cubre el nivel del usuario, es decir, el presupuesto que se compara
 
 El campo `out_of_team` describe del mismo modo su presupuesto fuera de equipo, comparado solo con su gasto fuera de equipo: su presupuesto fuera de equipo si lo tiene (`"personal"`), si no su parte del remanente si la organización reserva las asignaciones de sus equipos y reparte su presupuesto (`"shared"`), si no ninguno (`"none"`).
 
-Los presupuestos de la organización, de los equipos y de los miembros de equipo tienen sus propios contadores y no se devuelven. Por lo tanto, pueden bloquear una solicitud antes que el presupuesto del usuario.
+El campo `teams` enumera los equipos de los que es miembro activo en la organización. Para un token vinculado a un equipo, solo aparece ese equipo. Cada entrada da dos presupuestos, comparados cada uno con su propio contador:
+
+- `team`: el presupuesto del equipo, comparado con el gasto de todo el equipo;
+- `member`: su presupuesto en el equipo, comparado solo con su gasto en el equipo. Es su presupuesto de miembro si lo tiene (`"member_source": "personal"`), si no su parte del presupuesto del equipo si este lo reparte equitativamente (`"shared"`), si no ninguno (`"none"`).
+
+El campo `subscriptions` da, para cada proveedor facturado por suscripción, su parte de cada restricción del plan. Son los valores que aplica la pasarela, los mismos que los indicadores del [panel](../utilisation/tableau-de-bord.md):
+
+- para una ventana deslizante o fija (`"kind": "rolling_window"`): su duración (`window_seconds`), su consumo y su parte en tokens (`tokens`) y en valor (`value`, en millonésimas de la moneda del proveedor), lo que le queda, la regla que produjo su parte (`mode`), el número de usuarios activos y de miembros sobre el que se calcula (`allocation`), y cuándo se libera: `resets_at` para una ventana fija, `frees_up_from` para una deslizante;
+- para un límite de concurrencia (`"kind": "concurrency"`): sus solicitudes en curso y su parte de las solicitudes simultáneas;
+- `exhausted` cuando el proveedor ha rechazado el plan por el momento.
+
+Cuando no se pudo contar a los usuarios activos, `allocation.degraded` vale `true`: la pasarela reparte entonces entre todos los miembros, lo que da la parte más estrecha, y es esa la que se devuelve. Estas cifras se reutilizan durante 15 segundos como máximo, ya que calcularlas lee el consumo de cada restricción.
+
+El presupuesto de la organización tiene su propio contador y no se devuelve: puede por tanto bloquear una solicitud antes que los del usuario.
 
 Cuando el presupuesto de la organización es inferior al del usuario, las solicitudes se detienen en la cifra de la organización: `remaining` es entonces solo un límite superior, y el rechazo puede indicarse en el nivel del usuario (`User daily budget exceeded`, por ejemplo), ya que su contador se compara con el menor de los dos.
 
@@ -128,7 +141,9 @@ La organización se elige en este orden:
 
 Un usuario que no es miembro de ninguna organización recibe `400`. Si sus organizaciones no pudieron leerse, la pasarela no factura ninguna, y una llamada sin parámetro también recibe `400`: hay que pasar entonces `organization`. Una organización de la que no es miembro activo, o distinta de la del token, da `404`. Un token de aplicación recibe `403`, ya que su presupuesto es el de la aplicación. No se requiere ningún permiso: cada uno solo consulta su propio presupuesto.
 
-Al igual que `GET /api/v1/models`, esta ruta no está sujeta al límite de solicitudes por dirección IP. Las aplicaciones suelen llamarla desde una única dirección para todos sus usuarios.
+`GET /api/v1/me/usage` devuelve la misma respuesta para cada una de sus organizaciones activas, en una matriz `organizations`. Un token vinculado a una organización solo ve esa, y nada si el usuario ya no es miembro. Un token de aplicación recibe `403`.
+
+Al igual que `GET /api/v1/models`, estas dos rutas no están sujetas al límite de solicitudes por dirección IP. Las aplicaciones suelen llamarlas desde una única dirección para todos sus usuarios. Su descripción completa está en la [descripción OpenAPI de la API](../reference/api.md).
 
 ## Permisos asociados
 

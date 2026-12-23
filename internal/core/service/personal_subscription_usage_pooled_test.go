@@ -1,4 +1,4 @@
-package webui
+package service
 
 import (
 	"context"
@@ -7,8 +7,6 @@ import (
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
-	"github.com/xolo-gateway/xolo/internal/core/service"
-	orgcomponent "github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 )
 
 // pooledPlanUsageStore answers the plan sums from value totals per user and
@@ -79,7 +77,7 @@ func (s *pooledPlanUsageStore) EarliestPlanUsageSince(context.Context, model.Pla
 // newPooledDashboardFixture serves a provider holding its own key and "k2",
 // with a 10$ monthly window: the plan's window opened a day ago, k2's ten
 // days ago.
-func newPooledDashboardFixture(t *testing.T, now time.Time) (*Handler, *pooledPlanUsageStore, *model.BaseProvider) {
+func newPooledDashboardFixture(t *testing.T, now time.Time) (*PersonalSubscriptionUsage, *pooledPlanUsageStore, *model.BaseProvider) {
 	t.Helper()
 	planAnchor, keyAnchor := now.Add(-24*time.Hour), now.Add(-240*time.Hour)
 	p := model.NewProvider("org-1", "OpenCode", "openai", "https://opencode.ai/zen/go/v1", "key", "USD")
@@ -95,15 +93,15 @@ func newPooledDashboardFixture(t *testing.T, now time.Time) (*Handler, *pooledPl
 		Overrides: map[string]model.PlanConstraintOverride{"Mois": {WindowAnchor: &keyAnchor}}}})
 
 	store := &pooledPlanUsageStore{value: map[model.UserID]map[model.ProviderKeyID]int64{}, last: map[model.UserID]model.ProviderKeyID{}}
-	h := &Handler{usageStore: store, fairShare: service.NewFairShareService(store)}
+	h := &PersonalSubscriptionUsage{usage: store, fairShare: NewFairShareService(store)}
 	return h, store, p
 }
 
 func int64Ptr(v int64) *int64 { return &v }
 
-func pooledGauges(t *testing.T, h *Handler, p *model.BaseProvider, now time.Time) (int64, time.Time) {
+func pooledGauges(t *testing.T, h *PersonalSubscriptionUsage, p *model.BaseProvider, now time.Time) (int64, time.Time) {
 	t.Helper()
-	rows := h.pooledDashboardUsage(context.Background(), p, model.PooledPlan(p), model.ProviderKeyIDs(p), nil, "alice", 2, now)
+	rows := h.pooledUsage(context.Background(), p, model.PooledPlan(p), model.ProviderKeyIDs(p), nil, "alice", 2, now)
 	if len(rows) != 1 {
 		t.Fatalf("%d gauges, want one for the plan's one window", len(rows))
 	}
@@ -203,7 +201,7 @@ func TestPooledDashboardUsage_ShowsAKeyThatComesOutOfCooldownFirst(t *testing.T)
 	// days. She gets room back on the provider's own key first.
 	now := time.Now()
 	h, store, p := newPooledDashboardFixture(t, now)
-	h.subscriptionMonitor = &cooldownMonitor{until: map[model.ProviderKeyID]time.Time{model.PrimaryProviderKey: now.Add(5 * time.Minute)}}
+	h.monitor = &cooldownMonitor{until: map[model.ProviderKeyID]time.Time{model.PrimaryProviderKey: now.Add(5 * time.Minute)}}
 	store.value["alice"] = map[model.ProviderKeyID]int64{"k2": 6_000_000}
 	store.value["bob"] = map[model.ProviderKeyID]int64{"k2": 1_000_000}
 
@@ -217,8 +215,8 @@ func TestKeyDashboardGauges_PerModelGaugesCloseTheKeyOnceEveryModelIsUsedUp(t *t
 	// room on one model stays open, and once every model is used up it frees
 	// up with the first of them.
 	now := time.Now()
-	gauge := func(used int64, reset time.Time) orgcomponent.SubscriptionConstraintUsage {
-		return orgcomponent.SubscriptionConstraintUsage{
+	gauge := func(used int64, reset time.Time) model.SubscriptionConstraintUsage {
+		return model.SubscriptionConstraintUsage{
 			Constraint: model.PlanConstraint{ValueBudget: int64Ptr(10)},
 			ValueUsed:  used,
 			Anchored:   true,
@@ -227,14 +225,14 @@ func TestKeyDashboardGauges_PerModelGaugesCloseTheKeyOnceEveryModelIsUsedUp(t *t
 	}
 	soon, late := now.Add(time.Hour), now.Add(48*time.Hour)
 
-	var open keyDashboardGauges
-	open.measure([]orgcomponent.SubscriptionConstraintUsage{gauge(10, late), gauge(5, late)}, now)
+	var open keyGauges
+	open.measure([]model.SubscriptionConstraintUsage{gauge(10, late), gauge(5, late)}, now)
 	if open.closed {
 		t.Error("key closed, want open: one model has room left")
 	}
 
-	var closed keyDashboardGauges
-	closed.measure([]orgcomponent.SubscriptionConstraintUsage{gauge(10, late), gauge(10, soon)}, now)
+	var closed keyGauges
+	closed.measure([]model.SubscriptionConstraintUsage{gauge(10, late), gauge(10, soon)}, now)
 	if !closed.closed || !closed.freeAt.Equal(soon) {
 		t.Errorf("closed = %v until %s, want closed until the first model frees up, %s", closed.closed, closed.freeAt, soon)
 	}
@@ -246,17 +244,17 @@ func TestKeyDashboardGauges_AKnownFreeingBoundsAnUnknownOne(t *testing.T) {
 	// is unknown.
 	now := time.Now()
 	soon := now.Add(time.Hour)
-	known := orgcomponent.SubscriptionConstraintUsage{Constraint: model.PlanConstraint{ValueBudget: int64Ptr(10)}, ValueUsed: 10, Anchored: true, ResetAt: soon}
-	unknown := orgcomponent.SubscriptionConstraintUsage{Constraint: model.PlanConstraint{ValueBudget: int64Ptr(10)}, ValueUsed: 10}
+	known := model.SubscriptionConstraintUsage{Constraint: model.PlanConstraint{ValueBudget: int64Ptr(10)}, ValueUsed: 10, Anchored: true, ResetAt: soon}
+	unknown := model.SubscriptionConstraintUsage{Constraint: model.PlanConstraint{ValueBudget: int64Ptr(10)}, ValueUsed: 10}
 
-	var bounded keyDashboardGauges
-	bounded.measure([]orgcomponent.SubscriptionConstraintUsage{unknown, known}, now)
+	var bounded keyGauges
+	bounded.measure([]model.SubscriptionConstraintUsage{unknown, known}, now)
 	if bounded.freeUnknown || !bounded.freeAt.Equal(soon) {
 		t.Errorf("freeAt = %s (unknown %v), want %s", bounded.freeAt, bounded.freeUnknown, soon)
 	}
 
-	var blind keyDashboardGauges
-	blind.measure([]orgcomponent.SubscriptionConstraintUsage{unknown}, now)
+	var blind keyGauges
+	blind.measure([]model.SubscriptionConstraintUsage{unknown}, now)
 	if !blind.closed || !blind.freeUnknown {
 		t.Errorf("closed = %v, unknown = %v, want a closed key with an unknown freeing", blind.closed, blind.freeUnknown)
 	}
@@ -267,9 +265,9 @@ func TestKeyDashboardGauges_AKnownFreeingBoundsAnUnknownOne(t *testing.T) {
 func TestPickDashboardKey_AZeroBudgetNeverFreesUp(t *testing.T) {
 	now := time.Now()
 	zero, budget := int64(0), int64(10)
-	key := func(c model.PlanConstraint, used int64, reset time.Duration) keyDashboardGauges {
-		var g keyDashboardGauges
-		g.measure([]orgcomponent.SubscriptionConstraintUsage{{
+	key := func(c model.PlanConstraint, used int64, reset time.Duration) keyGauges {
+		var g keyGauges
+		g.measure([]model.SubscriptionConstraintUsage{{
 			Constraint: c, TokensUsed: used, ValueUsed: used, Anchored: true, ResetAt: now.Add(reset),
 		}}, now)
 		return g
@@ -286,7 +284,7 @@ func TestPickDashboardKey_AZeroBudgetNeverFreesUp(t *testing.T) {
 			if !capped.closed || !capped.freeUnknown {
 				t.Errorf("closed = %v, freeUnknown = %v, want a closed key that never frees up", capped.closed, capped.freeUnknown)
 			}
-			if got := pickDashboardKey([]keyDashboardGauges{capped, usedUp}, []model.ProviderKeyID{model.PrimaryProviderKey, "k2"}, "alice", "", false); got != 1 {
+			if got := pickShownKey([]keyGauges{capped, usedUp}, []model.ProviderKeyID{model.PrimaryProviderKey, "k2"}, "alice", "", false); got != 1 {
 				t.Errorf("shown key = %d, want the one that frees up", got)
 			}
 		})
@@ -298,8 +296,8 @@ func TestPickDashboardKey_AZeroBudgetNeverFreesUp(t *testing.T) {
 func TestPickDashboardKey_AZeroBaseBudgetWithModelBudgetsStaysOpen(t *testing.T) {
 	now := time.Now()
 	zero, five := int64(0), int64(5)
-	var g keyDashboardGauges
-	g.measure([]orgcomponent.SubscriptionConstraintUsage{{
+	var g keyGauges
+	g.measure([]model.SubscriptionConstraintUsage{{
 		Constraint: model.PlanConstraint{
 			Kind: model.ConstraintRollingWindow, Scope: model.PlanScopeModel, Duration: model.PlanDuration(5 * time.Hour),
 			TokenBudget: &zero, ModelBudgets: map[string]model.PlanBudget{"m": {TokenBudget: &five}},
@@ -330,7 +328,7 @@ func TestKeyPlanFill_MeasuresAPerModelWindowForTheViewersLastModel(t *testing.T)
 	store := &pooledPlanUsageStore{value: map[model.UserID]map[model.ProviderKeyID]int64{
 		"bob": {model.PrimaryProviderKey: 4_000_000},
 	}}
-	h := &Handler{usageStore: store}
+	h := &PersonalSubscriptionUsage{usage: store}
 
 	if fill := h.keyPlanFill(context.Background(), p, p.SubscriptionPlan(), model.PrimaryProviderKey, []model.LLMModel{glm}, glm, now); fill != 0.4 {
 		t.Errorf("fill = %v, want 0.4 of the glm budget", fill)

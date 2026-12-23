@@ -1,0 +1,3715 @@
+openapi: 3.1.0
+info:
+  title: Xolo API
+  version: "1"
+  summary: HTTP API of Xolo, an enterprise LLM gateway.
+  description: |
+    Xolo is a self-hosted LLM gateway. It stands between the people and
+    applications of an organization and the LLM providers the organization
+    configured, and adds authentication, model access rules, budgets,
+    subscription plan sharing and pipelines (virtual models and middlewares) on
+    the way.
+
+    The API has two families of endpoints:
+
+    - **Xolo's own endpoints** (`/api/v1/models`, `/api/v1/quota`,
+      `/api/v1/me/usage`, `/api/catalog/...`, `/api/orgs/{orgSlug}/...`,
+      `/api/personal-models/...`): the models the caller can use, their
+      budgets and usage, and the management of the pipelines of virtual
+      models, middlewares and personal virtual models. Their errors are
+      either `{"error": {"message", "type"}}` JSON bodies (`XoloError`) or,
+      for some older handlers, plain text bodies: each operation says which.
+    - **The OpenAI-compatible proxy** (`/api/v1/chat/completions`,
+      `/api/v1/embeddings`, `/api/v1/messages`,
+      `/api/v1/messages/count_tokens`, `/api/v1/decisions`): an
+      OpenAI-compatible (and Anthropic Messages compatible) surface that
+      forwards requests to the providers. Model names are qualified with the
+      organization: `<org>/<model>`, `<org>/<team>/<model>`, or `~/<model>` for
+      a personal virtual model. Its errors follow the OpenAI envelope
+      (`ProxyError`), and the Anthropic envelope on the Messages routes.
+
+    **Authentication.** Every endpoint but this document requires a caller,
+    authenticated by one of:
+
+    - a Xolo API token, sent as `Authorization: Bearer <token>`. A user's
+      token may be bound to one organization, and further to one of its
+      teams: the proxy then serves that organization (and charges that team)
+      only, and the quota endpoints report that organization (and team)
+      only. An application token authenticates an application of an
+      organization: it has no user quota, and the quota endpoints answer it
+      `403`;
+    - an OpenID Connect ID token (a JWT) of a configured identity provider,
+      sent as a bearer token or in a cookie (`oauth_id_token` by default);
+    - an OAuth2 access token of a configured provider, sent as a bearer token
+      and validated by token introspection (RFC 7662);
+    - the session cookie of the web console (`xolo_auth_oidc` after an OIDC
+      sign-in, `xolo_auth_token` after a sign-in with an API token).
+
+    A request with no usable credential is answered `401`, a deactivated
+    account `403`, and a request whose credential could not be checked because
+    the identity provider is unreachable `503` with a `Retry-After` header. In
+    multi-tenant mode, the tenant is resolved from the request host first: a
+    host that is no active domain of an active tenant is answered `404`.
+
+    **Amounts.** Budgets and spends are integers in microcents, i.e.
+    millionths of the currency unit (1 000 000 = 1.00): microcents of the
+    organization currency for budgets, microcents of the provider currency for
+    the value budgets of subscription plans. `null` budgets mean unlimited.
+  license:
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
+servers:
+  - url: /
+security:
+  - apiToken: []
+  - oidcIdToken: []
+  - oidcIdTokenCookie: []
+  - oauth2AccessToken: []
+  - sessionCookie: []
+  - tokenSessionCookie: []
+tags:
+  - name: Models
+    description: The models the caller can use, as model cards.
+  - name: Quota
+    description: The caller's budgets, spend and subscription plan shares.
+  - name: Catalog
+    description: Lookups in the open model catalog and exchange rates, used by the model forms of the console.
+  - name: Plugins
+    description: Configuration handoff between the pipeline editor and the user interface of a pipeline plugin.
+  - name: Virtual models
+    description: The virtual models of an organization, each a named pipeline graph exposed as a model.
+  - name: Middlewares
+    description: The middlewares of an organization, pipelines applied transparently to the models they target.
+  - name: Personal models
+    description: The caller's personal virtual models, named `~/<name>` on the proxy.
+  - name: Proxy
+    description: The OpenAI-compatible and Anthropic-compatible LLM proxy.
+  - name: Documentation
+    description: This document.
+
+paths:
+  /api/openapi.json:
+    get:
+      tags: [Documentation]
+      operationId: getOpenAPIDocument
+      summary: Get this OpenAPI document
+      description: |
+        Returns this OpenAPI 3.1 description of the API, as JSON, with the
+        server URL of the instance. Public: it describes the same routes to
+        every caller and holds no data. Served unless
+        `XOLO_HTTP_API_DOCS_ENABLED` is `false`.
+      security: []
+      responses:
+        "200":
+          description: The OpenAPI document.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /api/v1/models:
+    get:
+      tags: [Models]
+      operationId: listModels
+      summary: List the models the caller can use
+      description: |
+        Lists, in the OpenRouter model card format, every model the caller can
+        call on the proxy, under each name it can call it by:
+
+        - the enabled and published LLM models and the published virtual
+          models of each organization the caller reaches, named
+          `<org>/<model>` when the caller has the organization-wide access, and
+          `<org>/<team>/<model>` for each of the caller's teams granting it;
+        - the caller's personal virtual models, named `~/<model>`, when the
+          caller may use personal virtual models in one of the organizations.
+
+        The organizations reached are the one the API token is bound to, or
+        else every active organization the caller is an active member of. A
+        token bound to a team only lists the names qualified with that team.
+        Suspended organizations are left out, as the proxy refuses them.
+
+        Beyond the OpenRouter fields, each card carries an `xolo` object
+        (`XoloModelDeclarations`): the model kind (which route it answers),
+        whether its capabilities are declared, the currency of its pricing and
+        the source of its name, so that a client never needs to parse the `id`
+        (a local model name may itself contain slashes).
+
+        Not rate limited per IP address.
+      parameters:
+        - name: supported_parameters
+          in: query
+          required: false
+          description: |
+            Comma-separated parameter names: only the models whose
+            `supported_parameters` hold at least one of them are listed.
+          schema:
+            type: string
+          example: tools,response_format
+        - name: output_modalities
+          in: query
+          required: false
+          description: |
+            Comma-separated output modalities (`text`, `audio`, `embeddings`,
+            `decision`): only the models with at least one of them are listed.
+            `all`, or no value, lists every model.
+          schema:
+            type: string
+          example: text
+      responses:
+        "200":
+          description: The model cards.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "500":
+          $ref: "#/components/responses/XoloInternalError"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/v1/quota:
+    get:
+      tags: [Quota]
+      operationId: getQuota
+      summary: Get the caller's budgets in one organization
+      description: |
+        Returns the caller's budgets in one organization, with what was spent
+        and what remains of each over the current day, month and year:
+
+        - the user level (`periods`), checked against the user's own counter;
+        - the out-of-team level (`out_of_team`), checked against the counter
+          of the spend the user makes outside any team;
+        - for each team the user is an active member of, the team budget and
+          the user's budget inside the team (`teams`);
+        - the user's shares of the subscription plans of the organization's
+          providers (`subscriptions`). These figures are measured at most every
+          15 seconds per user and organization: a response may reuse figures
+          up to 15 seconds old.
+
+        The organization-wide budget is not reported: it is the
+        organization's, not the user's.
+
+        **Organization resolution.** The organization is, in order:
+
+        1. the organization the API token is bound to. An `organization`
+           parameter naming another one is answered `404`;
+        2. the `organization` parameter;
+        3. the organization the proxy charges the caller's requests to: their
+           oldest active membership. A caller with no active membership is
+           answered `400`.
+
+        The caller must be an active member of that organization, which must
+        be active: anything else is answered the same `404`, whether the
+        organization exists or not.
+
+        **Token scope.** A token bound to a team reports that team only in
+        `teams`. An application token has no user quota: it is answered `403`.
+
+        Not rate limited per IP address: applications poll it on behalf of
+        their users.
+      parameters:
+        - name: organization
+          in: query
+          required: false
+          description: The ID (not the slug) of the organization to report.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The caller's budgets in the organization.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuotaResponse"
+        "400":
+          description: |
+            No organization could be resolved: `no active organization
+            membership`, or `missing organization parameter` when the caller's
+            memberships could not be loaded with the request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: |
+            The caller is an application (`an application has no user
+            quota`, JSON body), or the account is deactivated (plain text
+            body).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+            text/plain:
+              schema:
+                type: string
+        "404":
+          description: |
+            `organization not found`: the organization does not exist, is not
+            active, the caller is not an active member of it, or the API token
+            is bound to another organization.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+        "500":
+          $ref: "#/components/responses/XoloInternalError"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/v1/me/usage:
+    get:
+      tags: [Quota]
+      operationId: getMyUsage
+      summary: Get the caller's budgets in each of their organizations
+      description: |
+        Returns, for each active organization the caller is an active member
+        of, the same report as `GET /api/v1/quota`. A token bound to an
+        organization reports that organization only (an empty list when its
+        owner is no longer an active member of it), and a token bound to a
+        team reports that team only. Subscription figures may be up to 15
+        seconds old. An application token has no user quota: it is answered
+        `403`.
+
+        Not rate limited per IP address.
+      responses:
+        "200":
+          description: The caller's budgets, one entry per organization.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: |
+            The caller is an application (`an application has no user
+            quota`, JSON body), or the account is deactivated (plain text
+            body).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+            text/plain:
+              schema:
+                type: string
+        "500":
+          $ref: "#/components/responses/XoloInternalError"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/catalog/lookup:
+    get:
+      tags: [Catalog]
+      operationId: lookupCatalogModel
+      summary: Look a model up in the open model catalog
+      description: |
+        Returns what the open model catalog knows about a model served by a
+        provider of the given API type and base URL: what the model form of
+        the console pre-fills. Any authenticated caller may call it. Rate
+        limited per IP address.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          description: The model ID, as the provider names it.
+          schema:
+            type: string
+        - name: provider
+          in: query
+          required: false
+          description: The API type of the provider being configured (for example `openai`, `anthropic`).
+          schema:
+            type: string
+        - name: base_url
+          in: query
+          required: false
+          description: The base URL of the provider being configured.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The pre-fill.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogPrefill"
+        "400":
+          description: "`missing id parameter`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "404":
+          description: "`the model catalog is disabled`, or `model not found in the catalog`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: |
+            `the model catalog is unavailable` (JSON body), or the identity
+            provider could not be reached to check the credential (plain text
+            body with `Retry-After`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+            text/plain:
+              schema:
+                type: string
+
+  /api/exchange-rate:
+    get:
+      tags: [Catalog]
+      operationId: getExchangeRate
+      summary: Get an exchange rate
+      description: |
+        Returns how many units of `to` one unit of `from` is worth, from the
+        exchange rates Xolo keeps. Currency codes are read case-insensitively.
+        Any authenticated caller may call it. Rate limited per IP address.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: ISO 4217 code of the source currency.
+          schema:
+            type: string
+          example: USD
+        - name: to
+          in: query
+          required: true
+          description: ISO 4217 code of the target currency.
+          schema:
+            type: string
+          example: EUR
+      responses:
+        "200":
+          description: The rate. `1` when both currencies are the same.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExchangeRate"
+        "400":
+          description: "`missing from or to parameter`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: |
+            `exchange rate unavailable` (JSON body), or the identity provider
+            could not be reached to check the credential (plain text body with
+            `Retry-After`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+            text/plain:
+              schema:
+                type: string
+
+  /api/orgs/{orgSlug}/plugin-ui-config:
+    parameters:
+      - $ref: "#/components/parameters/orgSlug"
+      - $ref: "#/components/parameters/pluginName"
+    get:
+      tags: [Plugins]
+      operationId: getOrgPluginUIConfig
+      summary: Read the configuration a plugin UI saved
+      description: |
+        Returns the node configuration the user interface of a pipeline
+        plugin last saved for the organization, read back by the pipeline
+        editor once the plugin UI is closed. Requires the
+        `virtual-models:write` or `middlewares:write` permission in the
+        organization (platform administrators and organization owners pass).
+        Without a plugin host, answers an empty configuration (`{}`). Rate
+        limited per IP address.
+      responses:
+        "200":
+          description: The configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PluginUIConfig"
+        "400":
+          $ref: "#/components/responses/MissingPluginParam"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: "`forbidden`: the caller lacks the permission, or the account is deactivated."
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/OrgNotFoundText"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+    put:
+      tags: [Plugins]
+      operationId: seedOrgPluginUIConfig
+      summary: Hand a node configuration to a plugin UI
+      description: |
+        Hands the current configuration of a plugin node to the plugin's user
+        interface, before the pipeline editor opens it. A missing or
+        malformed body, or an empty `configJson`, hands `{}`. Requires the
+        `virtual-models:write` or `middlewares:write` permission in the
+        organization. Rate limited per IP address.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PluginUIConfig"
+      responses:
+        "204":
+          description: The configuration was handed over.
+        "400":
+          $ref: "#/components/responses/MissingPluginParam"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: "`forbidden`: the caller lacks the permission, or the account is deactivated."
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/OrgNotFoundText"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "501":
+          $ref: "#/components/responses/NoPluginHost"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/personal-plugin-ui-config:
+    parameters:
+      - $ref: "#/components/parameters/pluginName"
+    get:
+      tags: [Plugins]
+      operationId: getPersonalPluginUIConfig
+      summary: Read the configuration a plugin UI saved for a personal pipeline
+      description: |
+        The personal variant of `GET /api/orgs/{orgSlug}/plugin-ui-config`,
+        scoped to the caller instead of an organization. Any authenticated
+        user may call it. Rate limited per IP address.
+      responses:
+        "200":
+          description: The configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PluginUIConfig"
+        "400":
+          $ref: "#/components/responses/MissingPluginParam"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+    put:
+      tags: [Plugins]
+      operationId: seedPersonalPluginUIConfig
+      summary: Hand a node configuration to a plugin UI for a personal pipeline
+      description: |
+        The personal variant of `PUT /api/orgs/{orgSlug}/plugin-ui-config`,
+        scoped to the caller. A missing or malformed body hands `{}`. Any
+        authenticated user may call it. Rate limited per IP address.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PluginUIConfig"
+      responses:
+        "204":
+          description: The configuration was handed over.
+        "400":
+          $ref: "#/components/responses/MissingPluginParam"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "501":
+          $ref: "#/components/responses/NoPluginHost"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/orgs/{orgSlug}/virtual-models:
+    parameters:
+      - $ref: "#/components/parameters/orgSlug"
+    get:
+      tags: [Virtual models]
+      operationId: listVirtualModels
+      summary: List the organization's virtual models
+      description: |
+        Lists the virtual models of the organization, with their graphs.
+        Requires the `virtual-models:read` permission. An organization slug
+        unknown in the current tenant is answered `404`; a caller without
+        the permission in an existing organization `403`. Rate limited per IP
+        address.
+      responses:
+        "200":
+          description: The virtual models.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PipelineEntity"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenText"
+        "404":
+          $ref: "#/components/responses/OrgNotFoundText"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+    post:
+      tags: [Virtual models]
+      operationId: createVirtualModel
+      summary: Create a virtual model
+      description: |
+        Creates a virtual model in the organization, with an optional
+        pipeline graph. Requires the `virtual-models:write` permission. The
+        name must not start with the slug of one of the organization's teams
+        followed by `/` (`409`). The graph is validated (`422`), may not name
+        a team-qualified model (`422`), and may not hold a plugin node whose
+        plugin and ID another pipeline of the organization already places
+        (`409`, `PluginNodeConflictError`). Rate limited per IP address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VirtualModelCreate"
+      responses:
+        "201":
+          description: The virtual model created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineEntity"
+        "400":
+          $ref: "#/components/responses/BadRequestBodyText"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrLockedText"
+        "404":
+          $ref: "#/components/responses/OrgNotFoundText"
+        "409":
+          $ref: "#/components/responses/NameOrPluginNodeConflict"
+        "422":
+          $ref: "#/components/responses/InvalidGraph"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/orgs/{orgSlug}/virtual-models/import:
+    parameters:
+      - $ref: "#/components/parameters/orgSlug"
+    post:
+      tags: [Virtual models]
+      operationId: importVirtualModel
+      summary: Import a virtual model from a pipeline bundle
+      description: |
+        Creates a virtual model from a bundle exported by
+        `GET .../virtual-models/{vmID}/export`. When the name is taken, ` (1)`,
+        ` (2)`... up to ` (10)` is appended; past that, `409`. Plugin nodes
+        whose plugin and ID another pipeline of the organization already
+        places get new IDs instead of being refused. `published` is kept, and
+        defaults to published when absent. Requires the
+        `virtual-models:write` permission. Rate limited per IP address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineBundle"
+      responses:
+        "201":
+          description: The virtual model created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineEntity"
+        "400":
+          description: "`invalid bundle JSON`, or `bundle must contain a non-empty name`."
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrLockedText"
+        "404":
+          $ref: "#/components/responses/OrgNotFoundText"
+        "409":
+          description: |
+            The name starts with a team slug (JSON `XoloError`), or every
+            numbered variant of the name is taken (plain text).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+            text/plain:
+              schema:
+                type: string
+        "422":
+          $ref: "#/components/responses/InvalidGraph"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/orgs/{orgSlug}/virtual-models/{vmID}:
+    parameters:
+      - $ref: "#/components/parameters/orgSlug"
+      - $ref: "#/components/parameters/vmID"
+    get:
+      tags: [Virtual models]
+      operationId: getVirtualModel
+      summary: Get a virtual model
+      description: |
+        Returns a virtual model and its graph. Requires the
+        `virtual-models:read` permission in the organization of the URL. A
+        virtual model of another organization (or tenant), and a caller
+        without the permission, are answered the same `404` as a missing
+        one. Rate limited per IP address.
+      responses:
+        "200":
+          description: The virtual model.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineEntity"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "404":
+          $ref: "#/components/responses/VirtualModelNotFoundText"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+    put:
+      tags: [Virtual models]
+      operationId: updateVirtualModel
+      summary: Update a virtual model's description and graph
+      description: |
+        Updates the description and the graph of a virtual model. An empty
+        description, or a graph left out, keeps the current one; the name is
+        not changed. Secrets of the plugin nodes removed from the graph are
+        deleted. Requires the `virtual-models:write` permission in the
+        organization of the URL; a foreign or missing virtual model, or a
+        caller without the permission, is answered `404`. Rate limited per IP
+        address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GraphUpdate"
+      responses:
+        "200":
+          description: The virtual model updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineEntity"
+        "400":
+          $ref: "#/components/responses/BadRequestBodyText"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/LockedText"
+        "404":
+          $ref: "#/components/responses/VirtualModelNotFoundText"
+        "409":
+          $ref: "#/components/responses/PluginNodeConflict"
+        "422":
+          $ref: "#/components/responses/InvalidGraphOrMissingReference"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+    delete:
+      tags: [Virtual models]
+      operationId: deleteVirtualModel
+      summary: Delete a virtual model
+      description: |
+        Deletes a virtual model and the secrets of its plugin nodes. Requires
+        the `virtual-models:write` permission in the organization of the
+        URL; a foreign or missing virtual model, or a caller without the
+        permission, is answered `404`. Rate limited per IP address.
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/LockedText"
+        "404":
+          $ref: "#/components/responses/VirtualModelNotFoundText"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/orgs/{orgSlug}/virtual-models/{vmID}/export:
+    parameters:
+      - $ref: "#/components/parameters/orgSlug"
+      - $ref: "#/components/parameters/vmID"
+    get:
+      tags: [Virtual models]
+      operationId: exportVirtualModel
+      summary: Export a virtual model as a pipeline bundle
+      description: |
+        Returns the virtual model as a pipeline bundle, served as the
+        attachment `pipeline-<name>.json`, which
+        `POST .../virtual-models/import` takes back. Requires the
+        `virtual-models:read` permission in the organization of the URL; a
+        foreign or missing virtual model, or a caller without the permission,
+        is answered `404`. Rate limited per IP address.
+      responses:
+        "200":
+          description: The bundle.
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="pipeline-<name>.json"`.'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineBundle"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "404":
+          $ref: "#/components/responses/VirtualModelNotFoundText"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/orgs/{orgSlug}/pipeline-node-types:
+    parameters:
+      - $ref: "#/components/parameters/orgSlug"
+    get:
+      tags: [Virtual models]
+      operationId: listPipelineNodeTypes
+      summary: List the node types of the pipeline editor
+      description: |
+        Lists the node types a pipeline graph can hold: the built-in ones and
+        one per loaded plugin. The list is the same for every organization:
+        the organization slug is not read, and any authenticated caller gets
+        it. Labels and descriptions of the built-in types are in French. Rate
+        limited per IP address.
+      responses:
+        "200":
+          description: The node types.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/NodeTypeDescriptor"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/orgs/{orgSlug}/pipeline-models:
+    parameters:
+      - $ref: "#/components/parameters/orgSlug"
+    get:
+      tags: [Virtual models]
+      operationId: listPipelineModels
+      summary: List the models an organization's pipelines can name
+      description: |
+        Lists what a `model_name` port of the organization's pipelines can
+        name: its enabled completion models (unpublished ones included, which
+        only its pipelines reach) and its virtual models, by unqualified
+        name, sorted by group then name. Requires the `virtual-models:read`
+        or `middlewares:read` permission. Rate limited per IP address.
+      responses:
+        "200":
+          description: The models.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PipelineModelOption"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: "`forbidden` (JSON), or a deactivated account (plain text)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+            text/plain:
+              schema:
+                type: string
+        "404":
+          description: "`org not found`: no organization of that slug in the current tenant."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/XoloInternalError"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/orgs/{orgSlug}/middlewares:
+    parameters:
+      - $ref: "#/components/parameters/orgSlug"
+    get:
+      tags: [Middlewares]
+      operationId: listMiddlewares
+      summary: List the organization's middlewares
+      description: |
+        Lists the middlewares of the organization with their graphs and
+        settings. Requires the `middlewares:read` permission. An unknown
+        organization slug is answered `404`; a caller without the permission
+        in an existing organization `403`. Rate limited per IP address.
+      responses:
+        "200":
+          description: The middlewares.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Middleware"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenText"
+        "404":
+          $ref: "#/components/responses/OrgNotFoundText"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+    post:
+      tags: [Middlewares]
+      operationId: createMiddleware
+      summary: Create a middleware
+      description: |
+        Creates an empty middleware (no graph, default settings) in the
+        organization; its graph is set with `PUT .../middlewares/{mwID}` and
+        its settings with `PUT .../middlewares/{mwID}/settings`. Requires the
+        `middlewares:write` permission. Rate limited per IP address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MiddlewareCreate"
+      responses:
+        "201":
+          description: The middleware created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Middleware"
+        "400":
+          $ref: "#/components/responses/BadRequestBodyText"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrLockedText"
+        "404":
+          $ref: "#/components/responses/OrgNotFoundText"
+        "409":
+          description: "`a middleware with this name already exists`."
+          content:
+            text/plain:
+              schema:
+                type: string
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/orgs/{orgSlug}/middlewares/{mwID}:
+    parameters:
+      - $ref: "#/components/parameters/orgSlug"
+      - $ref: "#/components/parameters/mwID"
+    get:
+      tags: [Middlewares]
+      operationId: getMiddleware
+      summary: Get a middleware's graph
+      description: |
+        Returns a middleware and its graph, without its settings (use the
+        list for those). Requires the `middlewares:read` permission in the
+        organization of the URL; a middleware of another organization, and a
+        caller without the permission, are answered the same `404` as a
+        missing one. Rate limited per IP address.
+      responses:
+        "200":
+          description: The middleware.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineEntity"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "404":
+          $ref: "#/components/responses/MiddlewareNotFoundText"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+    put:
+      tags: [Middlewares]
+      operationId: updateMiddleware
+      summary: Update a middleware's description and graph
+      description: |
+        Updates the description and the graph of a middleware, as
+        `PUT .../virtual-models/{vmID}` does for a virtual model: an empty
+        description, or a graph left out, keeps the current one. Requires the
+        `middlewares:write` permission in the organization of the URL; a
+        foreign or missing middleware is answered `404`. Rate limited per IP
+        address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GraphUpdate"
+      responses:
+        "200":
+          description: The middleware updated (graph view, without settings).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineEntity"
+        "400":
+          $ref: "#/components/responses/BadRequestBodyText"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/LockedText"
+        "404":
+          $ref: "#/components/responses/MiddlewareNotFoundText"
+        "409":
+          $ref: "#/components/responses/PluginNodeConflict"
+        "422":
+          $ref: "#/components/responses/InvalidGraphOrMissingReference"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+    delete:
+      tags: [Middlewares]
+      operationId: deleteMiddleware
+      summary: Delete a middleware
+      description: |
+        Deletes a middleware and the secrets of its plugin nodes. Requires the
+        `middlewares:write` permission in the organization of the URL; a
+        foreign or missing middleware is answered `404`. Rate limited per IP
+        address.
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/LockedText"
+        "404":
+          $ref: "#/components/responses/MiddlewareNotFoundText"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/orgs/{orgSlug}/middlewares/{mwID}/settings:
+    parameters:
+      - $ref: "#/components/parameters/orgSlug"
+      - $ref: "#/components/parameters/mwID"
+    put:
+      tags: [Middlewares]
+      operationId: updateMiddlewareSettings
+      summary: Update a middleware's settings
+      description: |
+        Updates the settings of a middleware: name, description, whether it
+        is enabled, its priority, and the models it applies to. Only the
+        fields present are changed. Requires the `middlewares:write`
+        permission in the organization of the URL; a foreign or missing
+        middleware is answered `404`. Rate limited per IP address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MiddlewareSettings"
+      responses:
+        "200":
+          description: The middleware updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Middleware"
+        "400":
+          $ref: "#/components/responses/BadRequestBodyText"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/LockedText"
+        "404":
+          $ref: "#/components/responses/MiddlewareNotFoundText"
+        "422":
+          description: "`a target virtual model was not found`."
+          content:
+            text/plain:
+              schema:
+                type: string
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalErrorText"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/personal-models:
+    get:
+      tags: [Personal models]
+      operationId: listPersonalModels
+      summary: List the caller's personal virtual models
+      description: |
+        Lists the caller's own personal virtual models, with their graphs.
+        Any authenticated user of the tenant may call it. Rate limited per IP
+        address.
+      responses:
+        "200":
+          description: The personal virtual models.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PersonalVirtualModel"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "404":
+          $ref: "#/components/responses/ForeignTenant"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/XoloInternalError"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+    post:
+      tags: [Personal models]
+      operationId: createPersonalModel
+      summary: Create a personal virtual model
+      description: |
+        Creates a personal virtual model owned by the caller, called
+        `~/<name>` on the proxy. The graph is validated (`422`) and may not
+        hold a plugin node whose plugin and ID another of the caller's
+        pipelines already places (`409`). Rate limited per IP address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VirtualModelCreate"
+      responses:
+        "201":
+          description: The personal virtual model created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonalVirtualModel"
+        "400":
+          description: "`invalid request body`, or `name is required`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "404":
+          $ref: "#/components/responses/ForeignTenant"
+        "409":
+          description: |
+            `a personal virtual model with this name already exists`
+            (`XoloError`), or a plugin node conflict
+            (`PluginNodeConflictError`).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/XoloError"
+                  - $ref: "#/components/schemas/PluginNodeConflictError"
+        "422":
+          $ref: "#/components/responses/InvalidGraph"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/XoloInternalError"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/personal-models/import:
+    post:
+      tags: [Personal models]
+      operationId: importPersonalModel
+      summary: Import a personal virtual model from a pipeline bundle
+      description: |
+        Creates a personal virtual model from a pipeline bundle. When the
+        name is taken, ` (1)`, ` (2)`... up to ` (10)` is appended; past that,
+        `409`. Plugin nodes another of the caller's pipelines already places
+        get new IDs. `published` is ignored. Rate limited per IP address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineBundle"
+      responses:
+        "201":
+          description: The personal virtual model created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonalVirtualModel"
+        "400":
+          description: "`invalid bundle JSON`, or `bundle must contain a non-empty name`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "404":
+          $ref: "#/components/responses/ForeignTenant"
+        "409":
+          description: Every numbered variant of the name is taken.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+        "422":
+          $ref: "#/components/responses/InvalidGraph"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/XoloInternalError"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/personal-models/{vmID}:
+    parameters:
+      - $ref: "#/components/parameters/vmID"
+    get:
+      tags: [Personal models]
+      operationId: getPersonalModel
+      summary: Get a personal virtual model
+      description: |
+        Returns one of the caller's personal virtual models. Another user's
+        is answered the same `404` as a missing one. Rate limited per IP
+        address.
+      responses:
+        "200":
+          description: The personal virtual model.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonalVirtualModel"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "404":
+          $ref: "#/components/responses/PersonalModelNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/XoloInternalError"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+    put:
+      tags: [Personal models]
+      operationId: updatePersonalModel
+      summary: Update a personal virtual model's description and graph
+      description: |
+        Updates the description and the graph of one of the caller's personal
+        virtual models. `name` is ignored; an empty description, or a graph
+        left out, keeps the current one. Secrets of the plugin nodes removed
+        from the graph are deleted. Another user's model is answered `404`.
+        Rate limited per IP address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VirtualModelCreate"
+      responses:
+        "200":
+          description: The personal virtual model updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonalVirtualModel"
+        "400":
+          description: "`invalid request body`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/XoloError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "404":
+          $ref: "#/components/responses/PersonalModelNotFound"
+        "409":
+          $ref: "#/components/responses/PluginNodeConflict"
+        "422":
+          $ref: "#/components/responses/InvalidGraph"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/XoloInternalError"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+    delete:
+      tags: [Personal models]
+      operationId: deletePersonalModel
+      summary: Delete a personal virtual model
+      description: |
+        Deletes one of the caller's personal virtual models and the secrets
+        of its plugin nodes. Another user's model is answered `404`. Rate
+        limited per IP address.
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "404":
+          $ref: "#/components/responses/PersonalModelNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/XoloInternalError"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/personal-models/{vmID}/export:
+    parameters:
+      - $ref: "#/components/parameters/vmID"
+    get:
+      tags: [Personal models]
+      operationId: exportPersonalModel
+      summary: Export a personal virtual model as a pipeline bundle
+      description: |
+        Returns one of the caller's personal virtual models as a pipeline
+        bundle (without `published`), served as the attachment
+        `pipeline-<name>.json`. Another user's model is answered `404`. Rate
+        limited per IP address.
+      responses:
+        "200":
+          description: The bundle.
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="pipeline-<name>.json"`.'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineBundle"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "404":
+          $ref: "#/components/responses/PersonalModelNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/XoloInternalError"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/personal-models/pipeline-node-types:
+    get:
+      tags: [Personal models]
+      operationId: listPersonalPipelineNodeTypes
+      summary: List the node types of the personal pipeline editor
+      description: |
+        The same list as `GET /api/orgs/{orgSlug}/pipeline-node-types`. Any
+        authenticated caller may call it. Rate limited per IP address.
+      responses:
+        "200":
+          description: The node types.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/NodeTypeDescriptor"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/personal-models/pipeline-models:
+    get:
+      tags: [Personal models]
+      operationId: listPersonalPipelineModels
+      summary: List the models a personal pipeline can name
+      description: |
+        Lists what a personal pipeline can name: the caller's own personal
+        virtual models (`~/<name>`), then, qualified with the organization
+        slug (`<org>/<name>`), the published completion models and virtual
+        models of each organization the caller reaches that the caller can
+        use. The organizations are resolved as in `GET /api/v1/models`: the
+        token's organization, else every active membership.
+
+        With `vm` naming one of the caller's personal virtual models that
+        charges a team, only the models of that team (plus the
+        organization-wide access) are offered, as the proxy would refuse the
+        others. A token bound to a team offers the models of that team,
+        whatever the virtual model charges. Rate limited per IP address.
+      parameters:
+        - name: vm
+          in: query
+          required: false
+          description: The ID of the caller's personal virtual model being edited.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The models.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PipelineModelOption"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/XoloInternalError"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/v1/chat/completions:
+    post:
+      tags: [Proxy]
+      operationId: createChatCompletion
+      summary: Create a chat completion (OpenAI compatible)
+      description: |
+        OpenAI-compatible chat completion. The request is attributed to an
+        organization (the token's, else the caller's oldest active
+        membership) and to at most one team, goes through the organization's
+        middlewares and, for a virtual model, its pipeline, is checked
+        against the budgets and the subscription plans, then forwarded to the
+        provider.
+
+        **Model names** (`model`):
+
+        - `<org>/<model>`: a model or virtual model of the organization,
+          charged to the organization alone when the caller has the
+          organization-wide access, or to the one team of the caller granting
+          it. When several of the caller's teams grant it, the request is
+          refused `400` (`model_ambiguous`) with the qualified names in
+          `error.candidates`;
+        - `<org>/<team>/<model>`: the same model, charged to that team;
+        - `~/<model>`: one of the caller's personal virtual models, charged
+          to the team picked in its settings or to the team the token is
+          bound to.
+
+        The organization of the name must be the organization of the
+        request. A model of another organization, an unknown, unpublished or
+        not granted model, and a team the caller cannot charge are all
+        answered the same `404` (`model_not_found`). A token bound to a team
+        is always charged to that team. A bare model name with no
+        organization is refused `400`. A model of another kind (embeddings,
+        decision) is refused `400`.
+
+        **Fields.** The listed fields are read by the gateway; any other
+        top-level field (`top_p`, `stop`, `frequency_penalty`, `user`,
+        `parallel_tool_calls`...) is forwarded to the provider as is, except
+        `n`, `stream_options`, `system`, `contents` and `systemInstruction`,
+        which are dropped. Reasoning instructions (`reasoning_effort`,
+        `reasoning`, `thinking`, `enable_thinking`) are removed when the
+        model that finally serves the request does not declare the reasoning
+        capability.
+
+        **Session.** The session ID passed upstream (for sticky routing or
+        prompt caching) is read from the first of `X-Session-Id`,
+        `X-Claude-Code-Session-Id`, `Session_id` and `X-Opencode-Session`;
+        without one, the gateway derives an opaque one from the caller and
+        the first user message.
+
+        **Streaming.** With `stream: true`, the response is a
+        `text/event-stream` of `data: <ChatCompletionChunk>` events ending
+        with `data: [DONE]`; a provider failure after the first chunk is sent
+        as an error event.
+      parameters:
+        - $ref: "#/components/parameters/sessionIdHeader"
+        - $ref: "#/components/parameters/claudeCodeSessionIdHeader"
+        - $ref: "#/components/parameters/codexSessionIdHeader"
+        - $ref: "#/components/parameters/opencodeSessionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatCompletionRequest"
+      responses:
+        "200":
+          description: The completion, or its stream when `stream` is true.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatCompletionResponse"
+            text/event-stream:
+              schema:
+                type: string
+                description: "Server-sent events, each `data:` line holding a `ChatCompletionChunk`, ending with `data: [DONE]`."
+        "400":
+          $ref: "#/components/responses/ProxyBadRequest"
+        "401":
+          $ref: "#/components/responses/ProxyUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProxyForbidden"
+        "404":
+          $ref: "#/components/responses/ProxyModelNotFound"
+        "422":
+          $ref: "#/components/responses/ProxyPipelineMisconfigured"
+        "429":
+          $ref: "#/components/responses/ProxyTooManyRequests"
+        "500":
+          $ref: "#/components/responses/ProxyInternalError"
+        "502":
+          $ref: "#/components/responses/ProxyUpstreamError"
+        "503":
+          $ref: "#/components/responses/ProxyUnavailable"
+        "504":
+          $ref: "#/components/responses/ProxyGatewayTimeout"
+
+  /api/v1/embeddings:
+    post:
+      tags: [Proxy]
+      operationId: createEmbeddings
+      summary: Create embeddings (OpenAI compatible)
+      description: |
+        OpenAI-compatible embeddings, for a model of the `embeddings` kind
+        (`xolo.kind` in `GET /api/v1/models`). Model names, attribution,
+        budgets and errors are those of `POST /api/v1/chat/completions`. A
+        virtual model only serves completions: it is refused `400`
+        (`virtual_model_kind_mismatch`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmbeddingsRequest"
+      responses:
+        "200":
+          description: The embeddings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbeddingsResponse"
+        "400":
+          $ref: "#/components/responses/ProxyBadRequest"
+        "401":
+          $ref: "#/components/responses/ProxyUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProxyForbidden"
+        "404":
+          $ref: "#/components/responses/ProxyModelNotFound"
+        "429":
+          $ref: "#/components/responses/ProxyTooManyRequests"
+        "500":
+          $ref: "#/components/responses/ProxyInternalError"
+        "502":
+          $ref: "#/components/responses/ProxyUpstreamError"
+        "503":
+          $ref: "#/components/responses/ProxyUnavailable"
+        "504":
+          $ref: "#/components/responses/ProxyGatewayTimeout"
+
+  /api/v1/messages:
+    post:
+      tags: [Proxy]
+      operationId: createMessage
+      summary: Create a message (Anthropic Messages API compatible)
+      description: |
+        Anthropic Messages API compatible endpoint, for clients such as
+        Claude Code. Model names, attribution, budgets, session headers and
+        pipelines are those of `POST /api/v1/chat/completions`; the top-level
+        `system` prompt is handed to the pipelines as a leading system
+        message.
+
+        Authenticate with `Authorization: Bearer <token>`: the `x-api-key`
+        header is not read (with Claude Code, set `ANTHROPIC_AUTH_TOKEN`, not
+        `ANTHROPIC_API_KEY`).
+
+        With `stream: true`, the response is a `text/event-stream` of
+        Anthropic events (`message_start`, `content_block_delta`...,
+        `message_stop`). When the model's provider speaks the Messages API,
+        a streamed request is relayed as is, and an upstream refusal is
+        returned with its own status, body and retry headers
+        (`Retry-After`, `X-Should-Retry`, `Request-Id`).
+
+        Errors use the Anthropic envelope (`AnthropicError`): the gateway's
+        own refusals are rewritten into it, with the OpenAI error type
+        mapped to the Anthropic one (`api_error` for the others).
+      parameters:
+        - $ref: "#/components/parameters/sessionIdHeader"
+        - $ref: "#/components/parameters/claudeCodeSessionIdHeader"
+        - $ref: "#/components/parameters/codexSessionIdHeader"
+        - $ref: "#/components/parameters/opencodeSessionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessagesRequest"
+      responses:
+        "200":
+          description: The message, or its stream when `stream` is true.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessagesResponse"
+            text/event-stream:
+              schema:
+                type: string
+                description: Anthropic server-sent events (`event:` and `data:` lines).
+        "400":
+          $ref: "#/components/responses/AnthropicBadRequest"
+        "401":
+          $ref: "#/components/responses/AnthropicUnauthorized"
+        "403":
+          $ref: "#/components/responses/AnthropicForbidden"
+        "404":
+          $ref: "#/components/responses/AnthropicModelNotFound"
+        "422":
+          $ref: "#/components/responses/AnthropicPipelineMisconfigured"
+        "429":
+          $ref: "#/components/responses/AnthropicTooManyRequests"
+        "500":
+          $ref: "#/components/responses/AnthropicInternalError"
+        "502":
+          $ref: "#/components/responses/AnthropicUpstreamError"
+        "503":
+          $ref: "#/components/responses/AnthropicUnavailable"
+        "504":
+          $ref: "#/components/responses/AnthropicGatewayTimeout"
+
+  /api/v1/messages/count_tokens:
+    post:
+      tags: [Proxy]
+      operationId: countMessageTokens
+      summary: Estimate the input tokens of a message (Anthropic compatible)
+      description: |
+        Anthropic-compatible token counting. The count is a heuristic
+        estimate made by the gateway from the request body: no provider is
+        called, no model is resolved, no budget is checked or charged. Any
+        authenticated caller may call it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessagesRequest"
+      responses:
+        "200":
+          description: The estimate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CountTokensResponse"
+        "400":
+          $ref: "#/components/responses/AnthropicBadRequest"
+        "401":
+          $ref: "#/components/responses/AnthropicUnauthorized"
+        "403":
+          $ref: "#/components/responses/InactiveAccount"
+        "503":
+          $ref: "#/components/responses/IdentityProviderUnavailable"
+
+  /api/v1/decisions:
+    post:
+      tags: [Proxy]
+      operationId: createDecision
+      summary: Evaluate a state against typed questions
+      description: |
+        Evaluates a JSON state against typed questions with a model of the
+        `decision` kind (`xolo.kind` in `GET /api/v1/models`), in the
+        TypeSafe "system one" wire format OpenRouter's decisions endpoint
+        shares. Each question is one of:
+
+        - `noul`: a probability that the statement is true, with optional
+          `criteria` `{"true": ..., "false": ...}`;
+        - `choice`: one of the options of `criteria`, an object mapping each
+          option to its description;
+        - `score`: a level among `criteria`, an array of levels, lowest first.
+
+        Model names, attribution, budgets and errors are those of
+        `POST /api/v1/chat/completions`. A model of another kind, or whose
+        API has no decision client, is refused `400`; a malformed request
+        (no `state`, an invalid question) is refused `400` before anything
+        else.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecisionRequest"
+      responses:
+        "200":
+          description: The answers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionResponse"
+        "400":
+          $ref: "#/components/responses/ProxyBadRequest"
+        "401":
+          $ref: "#/components/responses/ProxyUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProxyForbidden"
+        "404":
+          $ref: "#/components/responses/ProxyModelNotFound"
+        "429":
+          $ref: "#/components/responses/ProxyTooManyRequests"
+        "500":
+          $ref: "#/components/responses/ProxyInternalError"
+        "502":
+          $ref: "#/components/responses/ProxyUpstreamError"
+        "503":
+          $ref: "#/components/responses/ProxyUnavailable"
+        "504":
+          $ref: "#/components/responses/ProxyGatewayTimeout"
+
+components:
+  securitySchemes:
+    apiToken:
+      type: http
+      scheme: bearer
+      description: |
+        A Xolo API token, created in the console, sent as
+        `Authorization: Bearer <token>`. A user's token may be bound to an
+        organization, and to one of its teams: the proxy and the quota
+        endpoints are then limited to that organization and team. An
+        application token authenticates an application of an organization:
+        it has no user quota (`403` on the quota endpoints).
+    oidcIdToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An OpenID Connect ID token issued by one of the configured identity
+        providers, verified locally against the provider's keys. Enabled with
+        the OIDC providers.
+    oidcIdTokenCookie:
+      type: apiKey
+      in: cookie
+      name: oauth_id_token
+      description: |
+        The same OIDC ID token, read from a cookie set by a reverse proxy in
+        front of Xolo. The cookie names are configured with
+        `XOLO_HTTP_AUTHN_COOKIES_TO_CHECK` (`oauth_id_token` by default).
+    oauth2AccessToken:
+      type: http
+      scheme: bearer
+      description: |
+        An opaque OAuth2 access token of a configured provider, validated by
+        token introspection (RFC 7662) and cached. Enabled with
+        `XOLO_HTTP_AUTHN_OAUTH2TOKEN_*`.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: xolo_auth_oidc
+      description: The session cookie of the web console after an OIDC sign-in.
+    tokenSessionCookie:
+      type: apiKey
+      in: cookie
+      name: xolo_auth_token
+      description: The session cookie of the web console after a sign-in with an API token.
+
+  parameters:
+    orgSlug:
+      name: orgSlug
+      in: path
+      required: true
+      description: The slug of the organization, in the current tenant.
+      schema:
+        type: string
+    vmID:
+      name: vmID
+      in: path
+      required: true
+      description: The ID of the virtual model.
+      schema:
+        type: string
+    mwID:
+      name: mwID
+      in: path
+      required: true
+      description: The ID of the middleware.
+      schema:
+        type: string
+    pluginName:
+      name: plugin
+      in: query
+      required: true
+      description: The name of the plugin.
+      schema:
+        type: string
+    sessionIdHeader:
+      name: X-Session-Id
+      in: header
+      required: false
+      description: The conversation the request belongs to, passed upstream as its session ID. Read first.
+      schema:
+        type: string
+    claudeCodeSessionIdHeader:
+      name: X-Claude-Code-Session-Id
+      in: header
+      required: false
+      description: The session header of Claude Code, read when `X-Session-Id` is absent.
+      schema:
+        type: string
+    codexSessionIdHeader:
+      name: Session_id
+      in: header
+      required: false
+      description: The session header of Codex, read when the previous ones are absent.
+      schema:
+        type: string
+    opencodeSessionHeader:
+      name: X-Opencode-Session
+      in: header
+      required: false
+      description: The session header of OpenCode, read when the previous ones are absent.
+      schema:
+        type: string
+
+  headers:
+    Retry-After:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+    X-RateLimit-Limit:
+      description: The burst of the per-IP rate limiter.
+      schema:
+        type: integer
+    X-RateLimit-Remaining:
+      description: The requests left in the burst.
+      schema:
+        type: integer
+    X-RateLimit-Reset:
+      description: Unix time at which the burst is full again.
+      schema:
+        type: integer
+
+  responses:
+    Unauthorized:
+      description: |
+        No usable credential. The authentication middleware answers
+        `Unauthorized` in plain text; a handler that finds no caller answers
+        a JSON `XoloError`.
+      content:
+        text/plain:
+          schema:
+            type: string
+        application/json:
+          schema:
+            $ref: "#/components/schemas/XoloError"
+    InactiveAccount:
+      description: The account is deactivated (`Forbidden`, plain text).
+      content:
+        text/plain:
+          schema:
+            type: string
+    IdentityProviderUnavailable:
+      description: |
+        The credential could not be checked because the identity provider is
+        unreachable, and no other authenticator accepted the request.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        text/plain:
+          schema:
+            type: string
+    RateLimited:
+      description: The per-IP rate limiter refused the request (`Too Many Requests`, plain text).
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        text/plain:
+          schema:
+            type: string
+    XoloInternalError:
+      description: A technical error (JSON).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/XoloError"
+    InternalErrorText:
+      description: A technical error (`internal error`, plain text).
+      content:
+        text/plain:
+          schema:
+            type: string
+    MissingPluginParam:
+      description: "`missing plugin query param` (plain text)."
+      content:
+        text/plain:
+          schema:
+            type: string
+    NoPluginHost:
+      description: "`plugin manager does not expose host service` (plain text): the instance runs no plugin host."
+      content:
+        text/plain:
+          schema:
+            type: string
+    OrgNotFoundText:
+      description: "`org not found` (plain text): no organization of that slug in the current tenant."
+      content:
+        text/plain:
+          schema:
+            type: string
+    ForbiddenText:
+      description: "`forbidden` (plain text): the caller lacks the permission, or the account is deactivated."
+      content:
+        text/plain:
+          schema:
+            type: string
+    ForbiddenOrLockedText:
+      description: |
+        Plain text: `forbidden` when the caller lacks the permission, or the
+        write is refused because the resource is locked (reserved to the
+        control plane by the ownership policy, or frozen by a pending
+        deletion), or the account is deactivated.
+      content:
+        text/plain:
+          schema:
+            type: string
+    LockedText:
+      description: |
+        Plain text: the write is refused because the resource is locked
+        (reserved to the control plane by the ownership policy, or frozen by
+        a pending deletion), or the account is deactivated.
+      content:
+        text/plain:
+          schema:
+            type: string
+    BadRequestBodyText:
+      description: "`invalid request body`, or `name is required` (plain text)."
+      content:
+        text/plain:
+          schema:
+            type: string
+    VirtualModelNotFoundText:
+      description: |
+        `virtual model not found` (plain text): missing, of another
+        organization than the URL's, or the caller lacks the permission.
+      content:
+        text/plain:
+          schema:
+            type: string
+    MiddlewareNotFoundText:
+      description: |
+        `middleware not found` (plain text): missing, of another organization
+        than the URL's, or the caller lacks the permission.
+      content:
+        text/plain:
+          schema:
+            type: string
+    PersonalModelNotFound:
+      description: |
+        `personal virtual model not found` (JSON): missing, or another user's.
+        A caller of another tenant is answered a plain text `404`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/XoloError"
+        text/plain:
+          schema:
+            type: string
+    ForeignTenant:
+      description: The caller's account belongs to another tenant than the request's (plain text).
+      content:
+        text/plain:
+          schema:
+            type: string
+    PluginNodeConflict:
+      description: |
+        The graph adds a plugin node whose plugin and ID another pipeline of
+        the same scope (the organization, or the caller's personal pipelines)
+        already places: they would share its secrets.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PluginNodeConflictError"
+    NameOrPluginNodeConflict:
+      description: |
+        The name starts with the slug of one of the organization's teams
+        followed by `/` (`XoloError`), or a plugin node conflict
+        (`PluginNodeConflictError`).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/XoloError"
+              - $ref: "#/components/schemas/PluginNodeConflictError"
+    InvalidGraph:
+      description: The graph is malformed, or names a team-qualified model (JSON).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/XoloError"
+    InvalidGraphOrMissingReference:
+      description: |
+        The graph is malformed or names a team-qualified model (JSON
+        `XoloError`), or a pipeline it references was not found (plain text
+        `a referenced pipeline was not found`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/XoloError"
+        text/plain:
+          schema:
+            type: string
+
+    ProxyBadRequest:
+      description: |
+        The request is malformed (unreadable body, invalid JSON, invalid
+        decision questions), the model name is not qualified with an
+        organization, the model is of another kind than the route
+        (`model_kind_mismatch`, `virtual_model_kind_mismatch`), the short
+        name is reachable through several teams (`model_ambiguous`, with
+        `error.candidates`), a personal virtual model has no team to charge
+        (`model_team_required`), or the provider rejected the request as
+        invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProxyError"
+    ProxyUnauthorized:
+      description: |
+        No usable credential (`Unauthorized`, plain text, from the
+        authentication middleware), or the provider refused the gateway's
+        credentials (`authentication_error`).
+      content:
+        text/plain:
+          schema:
+            type: string
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProxyError"
+    ProxyForbidden:
+      description: |
+        - `organization_required`: the caller's request is attributed to no
+          organization (a key bound to none, and no membership);
+        - `model_forbidden`: the token is bound to a team it can no longer
+          use, or a virtual model or a pipeline reached a model the caller
+          cannot use;
+        - a pipeline rejected the request (a `block` node, a plugin): the
+          body is then `{"error": "<message>"}` (`ProxyPipelineRejection`);
+        - the account is deactivated (`Forbidden`, plain text).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/ProxyError"
+              - $ref: "#/components/schemas/ProxyPipelineRejection"
+        text/plain:
+          schema:
+            type: string
+    ProxyModelNotFound:
+      description: |
+        `model_not_found`: the model is unknown, of another organization than
+        the request's, of an inactive organization, unpublished, not granted
+        to the caller, or named with a team the caller cannot charge. The
+        answer is the same in every case.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProxyError"
+    ProxyPipelineMisconfigured:
+      description: |
+        The virtual model has no pipeline (`pipeline_not_configured`), or its
+        pipeline reaches no terminal node (`pipeline_no_terminal`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProxyError"
+    ProxyTooManyRequests:
+      description: |
+        - `quota_exceeded` (`rate_limit_error`): a budget of the request's
+          path is spent for the day, month or year (the user, the
+          application, the organization, the team, the member in the team or
+          outside any team); the message names the level and the amounts;
+        - `plan_exhausted` (`rate_limit_error`): the caller's share of a
+          subscription plan is used up, its concurrency is reached, or the
+          plan is in cooldown after the provider reported exhaustion;
+        - the provider's own `429` (rate limit), passed through with its
+          status. Xolo sets no `Retry-After` on its own refusals.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProxyError"
+    ProxyInternalError:
+      description: |
+        A technical error: a failed hook, a pipeline execution failure
+        (`pipeline_error`), or a provider that could not be reached (`the
+        provider could not answer the request`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProxyError"
+    ProxyUpstreamError:
+      description: The provider answered with this status, which is passed through (`server_error`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProxyError"
+    ProxyUnavailable:
+      description: |
+        The provider answered `503`, passed through (JSON), or the identity
+        provider could not be reached to check the credential (plain text,
+        with `Retry-After`).
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProxyError"
+        text/plain:
+          schema:
+            type: string
+    ProxyGatewayTimeout:
+      description: |
+        The provider did not answer within the upstream timeout of the
+        gateway, or answered `504` itself.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProxyError"
+
+    AnthropicBadRequest:
+      description: As for `POST /api/v1/chat/completions`, in the Anthropic envelope (`invalid_request_error`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AnthropicError"
+    AnthropicUnauthorized:
+      description: No usable credential (plain text), or `authentication_error` (Anthropic envelope).
+      content:
+        text/plain:
+          schema:
+            type: string
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AnthropicError"
+    AnthropicForbidden:
+      description: |
+        As for `POST /api/v1/chat/completions` (`permission_error`), in the
+        Anthropic envelope. A pipeline rejection keeps its
+        `{"error": "<message>"}` body; a deactivated account is answered in
+        plain text.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/AnthropicError"
+              - $ref: "#/components/schemas/ProxyPipelineRejection"
+        text/plain:
+          schema:
+            type: string
+    AnthropicModelNotFound:
+      description: The model is unknown or not available to the caller (`invalid_request_error`, Anthropic envelope).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AnthropicError"
+    AnthropicPipelineMisconfigured:
+      description: The virtual model's pipeline is not configured or reaches no terminal node (Anthropic envelope).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AnthropicError"
+    AnthropicTooManyRequests:
+      description: |
+        A budget is spent, a subscription plan share is used up
+        (`rate_limit_error`), or the provider's own `429`. A relayed upstream
+        refusal keeps the provider's body and its `Retry-After`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AnthropicError"
+    AnthropicInternalError:
+      description: A technical error (`api_error`, Anthropic envelope).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AnthropicError"
+    AnthropicUpstreamError:
+      description: The provider answered with this status, passed through (`api_error`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AnthropicError"
+    AnthropicUnavailable:
+      description: |
+        The provider answered `503`, passed through (JSON), or the identity
+        provider could not be reached (plain text, with `Retry-After`).
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AnthropicError"
+        text/plain:
+          schema:
+            type: string
+    AnthropicGatewayTimeout:
+      description: The provider did not answer within the upstream timeout of the gateway (Anthropic envelope).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AnthropicError"
+
+  schemas:
+    XoloError:
+      type: object
+      description: The error body of Xolo's own JSON endpoints.
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [message, type]
+          properties:
+            message:
+              type: string
+              description: What went wrong, in English.
+            type:
+              type: string
+              description: Always `invalid_request_error`, whatever the status.
+              const: invalid_request_error
+
+    PluginNodeConflictError:
+      type: object
+      description: The `409` answered to a graph whose plugin node another pipeline of the same scope already places.
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [type, message, node, plugin, pipeline]
+          properties:
+            type:
+              type: string
+              const: plugin_node_conflict
+            message:
+              type: string
+            node:
+              type: string
+              description: The ID of the conflicting node.
+            plugin:
+              type: string
+              description: The name of its plugin.
+            pipeline:
+              type: string
+              description: The name of the pipeline that already places it.
+
+    ProxyError:
+      type: object
+      description: |
+        The OpenAI error envelope the proxy answers with. `code` tells the
+        gateway's own refusals apart: `model_not_found`,
+        `organization_required`, `model_forbidden`, `model_ambiguous`,
+        `model_team_required`, `model_kind_mismatch`,
+        `virtual_model_kind_mismatch`, `pipeline_not_configured`,
+        `pipeline_no_terminal`, `pipeline_error`, `permission_error`,
+        `quota_exceeded`, `plan_exhausted`.
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [type, message]
+          additionalProperties: true
+          properties:
+            type:
+              type: string
+              description: |
+                `invalid_request_error`, `authentication_error`,
+                `permission_error`, `rate_limit_error` or `server_error`.
+            message:
+              type: string
+            code:
+              type: string
+              description: A machine-readable code, when there is one.
+            param:
+              type: string
+            candidates:
+              type: array
+              description: With `model_ambiguous`, the qualified names (`<org>/<team>/<model>`) the caller can use instead.
+              items:
+                type: string
+
+    ProxyPipelineRejection:
+      type: object
+      description: The body of a request a pipeline rejected (`403`).
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: The rejection message.
+
+    AnthropicError:
+      type: object
+      description: The Anthropic error envelope of the Messages routes.
+      required: [type, error]
+      properties:
+        type:
+          type: string
+          const: error
+        error:
+          type: object
+          required: [type, message]
+          properties:
+            type:
+              type: string
+              description: |
+                `invalid_request_error`, `authentication_error`,
+                `permission_error`, `rate_limit_error`, `not_found_error` or
+                `api_error`.
+            message:
+              type: string
+
+    ModelList:
+      type: object
+      required: [object, data]
+      properties:
+        object:
+          type: string
+          const: list
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelCard"
+
+    ModelCard:
+      type: object
+      description: |
+        A model card in the OpenRouter format, plus Xolo's `xolo` object. A
+        model reachable under several names (organization-wide and through
+        teams) has one card per name.
+      required: [id, object, created, owned_by, name, description, architecture, default_parameters, pricing, supported_parameters, xolo]
+      properties:
+        id:
+          type: string
+          description: The name to call the model by on the proxy, `<org>/<model>`, `<org>/<team>/<model>` or `~/<model>`.
+          examples: ["acme/gpt-4o", "acme/research/gpt-4o", "~/my-router"]
+        object:
+          type: string
+          const: model
+        created:
+          type: integer
+          description: Unix time the model was declared in Xolo.
+        owned_by:
+          type: string
+          const: xolo
+        name:
+          type: string
+          description: The local name of the model (its proxy name, or the virtual model's name).
+        description:
+          type: string
+        context_length:
+          type: integer
+          description: The context window in tokens. Absent when unknown.
+        architecture:
+          $ref: "#/components/schemas/ModelArchitecture"
+        default_parameters:
+          type: "null"
+          description: Always null.
+        pricing:
+          $ref: "#/components/schemas/ModelPricing"
+        per_request_limits:
+          $ref: "#/components/schemas/PerRequestLimits"
+        top_provider:
+          $ref: "#/components/schemas/TopProvider"
+        supported_parameters:
+          type: array
+          description: |
+            The chat parameters the model takes: the base set
+            (`max_tokens`, `max_completion_tokens`, `temperature`, `top_p`,
+            `stop`, `seed`, `frequency_penalty`, `presence_penalty`,
+            `logit_bias`, `user`, `response_format`, `structured_outputs`),
+            plus `tools`, `tool_choice`, `parallel_tool_calls` with the tools
+            capability and `reasoning`, `include_reasoning` with the
+            reasoning capability. Empty for a model of another kind than
+            `completion`.
+          items:
+            type: string
+        xolo:
+          $ref: "#/components/schemas/XoloModelDeclarations"
+
+    ModelArchitecture:
+      type: object
+      required: [input_modalities, output_modalities, modality]
+      properties:
+        input_modalities:
+          type: array
+          description: "`text`, plus `image` with the vision capability."
+          items:
+            type: string
+        output_modalities:
+          type: array
+          description: |
+            `text`, plus `audio` with the audio capability. For a model of
+            another kind, only its kind: `embeddings` or `decision`.
+          items:
+            type: string
+        modality:
+          type: string
+          description: Always `text`.
+        instruct_type:
+          type: string
+        tokenizer:
+          type: string
+
+    ModelPricing:
+      type: object
+      description: |
+        The price, in units of `xolo.currency` per 1 000 tokens (not per
+        token as on OpenRouter). Zero when unknown: then `xolo.currency` is
+        absent.
+      required: [prompt, completion]
+      properties:
+        prompt:
+          type: number
+          description: Price of 1 000 input tokens.
+        completion:
+          type: number
+          description: Price of 1 000 output tokens.
+
+    PerRequestLimits:
+      type: object
+      description: The token limits the operator set on a completion model. Absent when none.
+      properties:
+        prompt_tokens:
+          type: integer
+        completion_tokens:
+          type: integer
+
+    TopProvider:
+      type: object
+      description: The windows of a completion model, to size `max_tokens` with. Absent when unknown.
+      properties:
+        context_length:
+          type: integer
+        max_completion_tokens:
+          type: integer
+          description: The most tokens the model can produce in one answer.
+
+    XoloModelDeclarations:
+      type: object
+      description: What the OpenRouter card cannot tell.
+      required: [capabilities_declared, kind]
+      properties:
+        capabilities_declared:
+          type: boolean
+          description: |
+            False when nothing declares the model's capabilities: the card
+            then reads as text only, and its capabilities are unknown rather
+            than absent.
+        currency:
+          type: string
+          description: The ISO 4217 currency of `pricing`. Absent when the price is unknown.
+        kind:
+          type: string
+          enum: [completion, embeddings, decision]
+          description: |
+            The routes the model answers: `completion` for
+            `/chat/completions` and `/messages`, `embeddings` for
+            `/embeddings`, `decision` for `/decisions`. Virtual models are
+            always `completion`.
+        source:
+          $ref: "#/components/schemas/ModelSource"
+
+    ModelSource:
+      type: object
+      description: |
+        Where the name of the card comes from, so that a client never parses
+        the `id`. `org` is set for the org and team scopes. On a personal
+        card, `org` and `team` name the team the model's requests are charged
+        to in the organization of the request, and are absent when no team is
+        charged.
+      required: [scope, model]
+      properties:
+        scope:
+          type: string
+          enum: [org, team, personal]
+          description: |
+            `org` for `<org>/<model>`, `team` for `<org>/<team>/<model>`,
+            `personal` for `~/<model>`.
+        org:
+          $ref: "#/components/schemas/SourceRef"
+        team:
+          $ref: "#/components/schemas/SourceRef"
+        model:
+          type: string
+          description: The local name of the model.
+
+    SourceRef:
+      type: object
+      required: [slug, name]
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+          description: The display name, empty when it could not be read.
+
+    QuotaPeriod:
+      type: object
+      description: One budget over one period, in microcents of the organization currency.
+      required: [budget, spent, remaining, resets_at]
+      properties:
+        budget:
+          type: [integer, "null"]
+          format: int64
+          description: The budget of the period. Null when unlimited.
+        spent:
+          type: integer
+          format: int64
+          description: What the budget's counter spent since the start of the period.
+        remaining:
+          type: [integer, "null"]
+          format: int64
+          description: "`budget - spent`, never below zero. Null when unlimited."
+        resets_at:
+          type: string
+          format: date-time
+          description: The end of the period (the next day, month or year, in the server's time zone).
+
+    QuotaPeriods:
+      type: object
+      required: [daily, monthly, yearly]
+      properties:
+        daily:
+          $ref: "#/components/schemas/QuotaPeriod"
+        monthly:
+          $ref: "#/components/schemas/QuotaPeriod"
+        yearly:
+          $ref: "#/components/schemas/QuotaPeriod"
+
+    QuotaSource:
+      type: string
+      enum: [personal, shared, none]
+      description: |
+        Where a user's budget comes from: `personal`, a budget set on the
+        user; `shared`, the user's equal share of the enclosing budget;
+        `none`, no budget applies to the user alone (its periods are
+        unlimited).
+
+    QuotaResponse:
+      type: object
+      description: The caller's budgets in one organization.
+      required: [organization_id, organization_slug, organization_name, source, currency, periods, out_of_team, teams, subscriptions]
+      properties:
+        organization_id:
+          type: string
+        organization_slug:
+          type: string
+        organization_name:
+          type: string
+        source:
+          $ref: "#/components/schemas/QuotaSource"
+        currency:
+          type: string
+          description: The ISO 4217 currency of the organization, the unit of every budget amount.
+        periods:
+          $ref: "#/components/schemas/QuotaPeriods"
+        out_of_team:
+          $ref: "#/components/schemas/OutOfTeamQuota"
+        teams:
+          type: array
+          description: |
+            The teams the user is an active member of, or only the team the
+            token is bound to.
+          items:
+            $ref: "#/components/schemas/TeamQuota"
+        subscriptions:
+          type: array
+          description: |
+            The user's shares of the subscription plans of the
+            organization's subscription-billed providers. Reused for up to 15
+            seconds.
+          items:
+            $ref: "#/components/schemas/SubscriptionQuota"
+
+    OutOfTeamQuota:
+      type: object
+      description: The user's budget for the spend they make outside any team, checked against that spend's counter.
+      required: [source, periods]
+      properties:
+        source:
+          $ref: "#/components/schemas/QuotaSource"
+        periods:
+          $ref: "#/components/schemas/QuotaPeriods"
+
+    TeamQuota:
+      type: object
+      required: [team_id, team_slug, team_name, team, member, member_source]
+      properties:
+        team_id:
+          type: string
+        team_slug:
+          type: string
+        team_name:
+          type: string
+        team:
+          allOf:
+            - $ref: "#/components/schemas/QuotaPeriods"
+          description: The team's budget, checked against the team's counter.
+        member:
+          allOf:
+            - $ref: "#/components/schemas/QuotaPeriods"
+          description: The user's budget inside the team, checked against their counter in the team.
+        member_source:
+          allOf:
+            - $ref: "#/components/schemas/QuotaSource"
+          description: |
+            `personal` when the user has a budget of their own in the team,
+            `shared` when the team shares its budget equally between its
+            members, `none` otherwise.
+
+    SubscriptionQuota:
+      type: object
+      description: The user's consumption of the plan of one subscription-billed provider of the organization.
+      required: [provider_id, provider_name, plan, currency, constraints]
+      properties:
+        provider_id:
+          type: string
+        provider_name:
+          type: string
+        plan:
+          type: string
+          description: The label of the plan.
+        currency:
+          type: string
+          description: The provider's ISO 4217 currency, the unit of the `value` amounts.
+        constraints:
+          type: array
+          description: One gauge per constraint of the plan, or per upstream model of a per-model constraint.
+          items:
+            $ref: "#/components/schemas/SubscriptionConstraint"
+
+    SubscriptionConstraint:
+      type: object
+      required: [label, kind, anchored, exhausted]
+      properties:
+        label:
+          type: string
+        kind:
+          type: string
+          enum: [rolling_window, concurrency]
+        upstream_model:
+          type: string
+          description: The upstream model a per-model constraint's gauge is for. Absent otherwise.
+        window_seconds:
+          type: integer
+          format: int64
+          description: The duration of a `rolling_window` constraint, in seconds.
+        anchored:
+          type: boolean
+          description: |
+            True for a fixed window, which resets as a whole at `resets_at`;
+            false for a sliding one, which frees up its oldest consumption
+            from `frees_up_from` on.
+        window_start:
+          type: string
+          format: date-time
+          description: The start of the current window.
+        resets_at:
+          type: string
+          format: date-time
+          description: When a fixed window resets.
+        frees_up_from:
+          type: string
+          format: date-time
+          description: On a sliding window, when the user's oldest consumption still counted leaves it.
+        tokens:
+          allOf:
+            - $ref: "#/components/schemas/SubscriptionAllowance"
+          description: The user's allowance of the constraint's token budget, in tokens. Absent when it sets none.
+        value:
+          allOf:
+            - $ref: "#/components/schemas/SubscriptionAllowance"
+          description: The user's allowance of the constraint's value budget, in microcents of the provider currency. Absent when it sets none.
+        allocation:
+          $ref: "#/components/schemas/SubscriptionAllocation"
+        concurrency:
+          $ref: "#/components/schemas/SubscriptionConcurrency"
+        exhausted:
+          type: boolean
+          description: The provider refused the plan for now, and requests are refused until `exhausted_until`, when known.
+        exhausted_until:
+          type: string
+          format: date-time
+
+    SubscriptionAllowance:
+      type: object
+      description: What the user consumed of one budget of a constraint, and what the subscription enforcer lets them consume.
+      required: [used, budget, remaining]
+      properties:
+        used:
+          type: integer
+          format: int64
+          description: The user's own consumption in the window.
+        budget:
+          type: integer
+          format: int64
+          description: The user's allowance right now.
+        remaining:
+          type: integer
+          format: int64
+          description: "`budget - used`, never below zero."
+        mode:
+          type: string
+          enum: [shared, throttled, happy_hour, capped, open, open_paced]
+          description: |
+            The rule that produced the allowance. Absent for the static
+            division of the budget by the member count.
+        share:
+          type: integer
+          format: int64
+          description: The user's share, which `mode` may widen. Absent when unknown.
+
+    SubscriptionAllocation:
+      type: object
+      description: The basis of the user's share, when the subscription enforcer computed one.
+      required: [active_users, member_count, degraded]
+      properties:
+        active_users:
+          type: integer
+          description: The users active in the window.
+        member_count:
+          type: integer
+          description: The members of the organization.
+        degraded:
+          type: boolean
+          description: |
+            The active users could not be counted: the share is divided
+            between every member (the narrower share, which is the one
+            reported).
+
+    SubscriptionConcurrency:
+      type: object
+      description: The user's requests in flight on a `concurrency` constraint.
+      required: [in_flight]
+      properties:
+        in_flight:
+          type: integer
+        max:
+          type: integer
+          description: The most concurrent requests of the constraint. Absent when it sets none.
+
+    UsageResponse:
+      type: object
+      required: [organizations]
+      properties:
+        organizations:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuotaResponse"
+
+    CatalogPrefill:
+      type: object
+      description: |
+        What the model form can pre-fill from the open model catalog. Fields
+        the catalog does not know are absent.
+      required: [version]
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+        currency:
+          type: string
+          description: The ISO 4217 currency of the prices.
+        prompt_cost:
+          type: number
+          description: Price per million input tokens.
+        cached_prompt_cost:
+          type: number
+          description: Price per million cached input tokens.
+        completion_cost:
+          type: number
+          description: Price per million output tokens.
+        prices_vary:
+          type: boolean
+          description: The provider publishes other prices than this base tier (by prompt size or time of day).
+        context_window:
+          type: integer
+          format: int64
+        output_window:
+          type: integer
+          format: int64
+        active_params:
+          type: number
+          description: Active parameters, in billions.
+        tokens_per_sec_low:
+          type: number
+        tokens_per_sec_high:
+          type: number
+        cap_tools:
+          type: boolean
+        cap_vision:
+          type: boolean
+        cap_reasoning:
+          type: boolean
+        cap_audio:
+          type: boolean
+        api_type:
+          type: string
+          description: The API to call the model with, when it is not the provider's own.
+        api_base_url:
+          type: string
+          description: The endpoint to call the model at, when it is not the provider's own.
+        estimated:
+          type: array
+          description: The fields whose value is an estimate rather than a published figure.
+          items:
+            type: string
+        version:
+          type: string
+          description: The version of the catalog.
+
+    ExchangeRate:
+      type: object
+      required: [from, to, rate]
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        rate:
+          type: number
+          description: Units of `to` per unit of `from`.
+
+    PluginUIConfig:
+      type: object
+      properties:
+        configJson:
+          type: string
+          description: The node configuration, as a JSON document in a string.
+          example: "{}"
+
+    PipelineGraph:
+      type: object
+      description: A dataflow graph of typed nodes and edges between their ports.
+      required: [nodes, edges]
+      properties:
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/PipelineNode"
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/PipelineEdge"
+
+    PipelineNode:
+      type: object
+      required: [id, type, position]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [generator, sink, model, value, model_ref, compare, select, math, sample, context, trace, note, model_fallback, block, plugin]
+        position:
+          type: object
+          description: The position of the node on the editor canvas.
+          required: [x, y]
+          properties:
+            x:
+              type: number
+            y:
+              type: number
+        data:
+          type: object
+          additionalProperties: true
+          description: |
+            The configuration of the node, by type (see the `configSchema` of
+            its node type). A plugin node holds `pluginName` and `config`.
+
+    PipelineEdge:
+      type: object
+      required: [id, source, sourcePort, target, targetPort]
+      properties:
+        id:
+          type: string
+        source:
+          type: string
+          description: The ID of the source node.
+        sourcePort:
+          type: string
+          description: The output port of the source node.
+        target:
+          type: string
+          description: The ID of the target node.
+        targetPort:
+          type: string
+          description: The input port of the target node.
+
+    PipelineEntity:
+      type: object
+      description: A virtual model or a middleware, with its graph.
+      required: [id, orgId, name, description, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+        orgId:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        graph:
+          $ref: "#/components/schemas/PipelineGraph"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    VirtualModelCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: The name of the model, unique in its scope.
+        description:
+          type: string
+        graph:
+          $ref: "#/components/schemas/PipelineGraph"
+
+    GraphUpdate:
+      type: object
+      properties:
+        description:
+          type: string
+          description: The new description; empty keeps the current one.
+        graph:
+          allOf:
+            - $ref: "#/components/schemas/PipelineGraph"
+          description: The new graph; absent keeps the current one.
+
+    PipelineBundle:
+      type: object
+      description: A pipeline exported as a file, to import elsewhere.
+      required: [name]
+      properties:
+        version:
+          type: string
+          description: The bundle format, `1`.
+        exportedAt:
+          type: string
+          format: date-time
+        name:
+          type: string
+        description:
+          type: string
+        graph:
+          oneOf:
+            - $ref: "#/components/schemas/PipelineGraph"
+            - type: "null"
+        published:
+          type: boolean
+          description: |
+            Whether an organization virtual model is offered on the API.
+            Absent from personal exports and older bundles: an imported
+            organization virtual model is then published.
+
+    PortDescriptor:
+      type: object
+      properties:
+        name:
+          type: string
+        port_type:
+          type: string
+          enum: [request, response, number, string, boolean]
+        required:
+          type: boolean
+
+    NodeTypeDescriptor:
+      type: object
+      required: [type, label, description, inputPorts, outputPorts, hasUI]
+      properties:
+        type:
+          type: string
+          enum: [generator, sink, model, value, model_ref, compare, select, math, sample, context, trace, note, model_fallback, block, plugin]
+        pluginName:
+          type: string
+          description: The plugin of a `plugin` node type.
+        version:
+          type: string
+          description: The plugin's own version; absent for built-in types.
+        label:
+          type: string
+        description:
+          type: string
+        inputPorts:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortDescriptor"
+        outputPorts:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortDescriptor"
+        configSchema:
+          type: string
+          description: The JSON Schema of the node's `data`, as a string.
+        hasUI:
+          type: boolean
+          description: The plugin serves a user interface to configure its node.
+
+    PipelineModelOption:
+      type: object
+      required: [proxyName, kind]
+      properties:
+        proxyName:
+          type: string
+          description: The value a `model_name` port expects.
+        kind:
+          type: string
+          enum: [model, virtual, personal]
+        description:
+          type: string
+        group:
+          type: string
+          description: The provider name of a model, the organization name of a virtual model; absent for a personal one.
+
+    ModelRef:
+      type: object
+      required: [kind, id]
+      properties:
+        kind:
+          type: string
+          enum: [llm, virtual]
+          description: "`llm` for a provider model, `virtual` for a virtual model."
+        id:
+          type: string
+          description: The ID of the model.
+
+    Middleware:
+      allOf:
+        - $ref: "#/components/schemas/PipelineEntity"
+        - type: object
+          required: [enabled, priority, appliesToAll, targets]
+          properties:
+            enabled:
+              type: boolean
+            priority:
+              type: integer
+              description: Middlewares applying to a model are chained by ascending priority (lower runs first, outermost).
+            appliesToAll:
+              type: boolean
+              description: The middleware applies to every model of the organization.
+            targets:
+              type: [array, "null"]
+              description: The models it applies to when `appliesToAll` is false.
+              items:
+                $ref: "#/components/schemas/ModelRef"
+
+    MiddlewareCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+
+    MiddlewareSettings:
+      type: object
+      description: Only the fields present are changed.
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        enabled:
+          type: boolean
+        priority:
+          type: integer
+        appliesToAll:
+          type: boolean
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelRef"
+
+    PersonalVirtualModel:
+      type: object
+      required: [id, userId, name, description, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        name:
+          type: string
+          description: The name, called `~/<name>` on the proxy.
+        description:
+          type: string
+        graph:
+          $ref: "#/components/schemas/PipelineGraph"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ChatMessage:
+      type: object
+      required: [role]
+      additionalProperties: true
+      properties:
+        role:
+          type: string
+          enum: [system, developer, user, assistant, tool]
+        content:
+          description: A string, or an array of content parts (text, image...).
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: object
+                additionalProperties: true
+            - type: "null"
+        name:
+          type: string
+        tool_calls:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolCall"
+        tool_call_id:
+          type: string
+        reasoning_content:
+          type: string
+          description: The model's reasoning, in responses and replayed in multi-turn conversations.
+        reasoning_details:
+          type: array
+          description: The structured reasoning, in the OpenRouter convention.
+          items:
+            $ref: "#/components/schemas/ReasoningDetail"
+
+    ReasoningDetail:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+        text:
+          type: string
+        summary:
+          type: string
+        data:
+          type: string
+        format:
+          type: string
+        index:
+          type: integer
+        signature:
+          type: string
+
+    ToolCall:
+      type: object
+      required: [id, type, function]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          const: function
+        function:
+          type: object
+          required: [name, arguments]
+          properties:
+            name:
+              type: string
+            arguments:
+              type: string
+              description: The arguments, as a JSON document in a string.
+
+    ChatTool:
+      type: object
+      required: [type, function]
+      properties:
+        type:
+          type: string
+          const: function
+        function:
+          type: object
+          required: [name]
+          properties:
+            name:
+              type: string
+            description:
+              type: string
+            parameters:
+              type: object
+              additionalProperties: true
+              description: The JSON Schema of the arguments.
+
+    ChatCompletionRequest:
+      type: object
+      required: [model, messages]
+      additionalProperties: true
+      properties:
+        model:
+          type: string
+          description: "`<org>/<model>`, `<org>/<team>/<model>` or `~/<model>`."
+          examples: ["acme/gpt-4o"]
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatMessage"
+        stream:
+          type: boolean
+          default: false
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatTool"
+        tool_choice:
+          description: "`none`, `auto`, `required`, or an object naming a function (forwarded as is)."
+          oneOf:
+            - type: string
+            - type: object
+              additionalProperties: true
+        temperature:
+          type: number
+        max_tokens:
+          type: integer
+        max_completion_tokens:
+          type: integer
+          description: The current name of `max_tokens`; wins when both are given.
+        seed:
+          type: integer
+        response_format:
+          type: object
+          additionalProperties: true
+          properties:
+            type:
+              type: string
+              enum: [text, json_object, json_schema]
+            json_schema:
+              type: object
+              additionalProperties: true
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                schema:
+                  type: object
+                  additionalProperties: true
+                strict:
+                  type: boolean
+        reasoning_effort:
+          type: string
+          description: For example `low`, `medium`, `high`.
+
+    ChatCompletionResponse:
+      type: object
+      required: [id, object, created, model, choices, usage]
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+          const: chat.completion
+        created:
+          type: integer
+        model:
+          type: string
+        choices:
+          type: array
+          description: A single choice.
+          items:
+            type: object
+            required: [index, message, finish_reason]
+            properties:
+              index:
+                type: integer
+              message:
+                $ref: "#/components/schemas/ChatMessage"
+              finish_reason:
+                type: string
+                description: "`stop`, `length`, `tool_calls`, `content_filter`..."
+        usage:
+          $ref: "#/components/schemas/ChatUsage"
+
+    ChatUsage:
+      type: object
+      required: [prompt_tokens, completion_tokens, total_tokens]
+      properties:
+        prompt_tokens:
+          type: integer
+        completion_tokens:
+          type: integer
+        total_tokens:
+          type: integer
+
+    ChatCompletionChunk:
+      type: object
+      description: One `data:` event of a streamed chat completion.
+      required: [id, object, created, model, choices]
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+          const: chat.completion.chunk
+        created:
+          type: integer
+        model:
+          type: string
+        choices:
+          type: array
+          items:
+            type: object
+            properties:
+              index:
+                type: integer
+              delta:
+                type: object
+                additionalProperties: true
+                properties:
+                  role:
+                    type: string
+                  content:
+                    type: string
+                  reasoning_content:
+                    type: string
+                  reasoning_details:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ReasoningDetail"
+                  tool_calls:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                      properties:
+                        index:
+                          type: integer
+                        id:
+                          type: string
+                        type:
+                          type: string
+                        function:
+                          type: object
+                          properties:
+                            name:
+                              type: string
+                            arguments:
+                              type: string
+              finish_reason:
+                type: [string, "null"]
+        usage:
+          $ref: "#/components/schemas/ChatUsage"
+
+    EmbeddingsRequest:
+      type: object
+      required: [model, input]
+      additionalProperties: true
+      properties:
+        model:
+          type: string
+          description: "`<org>/<model>` or `<org>/<team>/<model>` of an `embeddings` model."
+        input:
+          description: A string or an array of strings.
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        dimensions:
+          type: integer
+
+    EmbeddingsResponse:
+      type: object
+      required: [object, model, data, usage]
+      properties:
+        object:
+          type: string
+          const: list
+        model:
+          type: string
+        data:
+          type: array
+          items:
+            type: object
+            required: [index, object, embedding]
+            properties:
+              index:
+                type: integer
+              object:
+                type: string
+                const: embedding
+              embedding:
+                type: array
+                items:
+                  type: number
+        usage:
+          type: object
+          required: [prompt_tokens, total_tokens]
+          properties:
+            prompt_tokens:
+              type: integer
+            total_tokens:
+              type: integer
+
+    MessagesRequest:
+      type: object
+      required: [model, messages]
+      additionalProperties: true
+      properties:
+        model:
+          type: string
+          description: "`<org>/<model>`, `<org>/<team>/<model>` or `~/<model>`."
+        max_tokens:
+          type: integer
+        messages:
+          type: array
+          items:
+            type: object
+            required: [role, content]
+            properties:
+              role:
+                type: string
+                enum: [user, assistant]
+              content:
+                description: A string, or an array of content blocks.
+                oneOf:
+                  - type: string
+                  - type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+        system:
+          description: The system prompt, a string or an array of content blocks (`cache_control` included).
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: object
+                additionalProperties: true
+        tools:
+          type: array
+          items:
+            type: object
+            required: [name]
+            additionalProperties: true
+            properties:
+              name:
+                type: string
+              description:
+                type: string
+              input_schema:
+                type: object
+                additionalProperties: true
+        tool_choice:
+          type: object
+          additionalProperties: true
+        temperature:
+          type: number
+        top_p:
+          type: number
+        top_k:
+          type: integer
+        stop_sequences:
+          type: array
+          items:
+            type: string
+        stream:
+          type: boolean
+          default: false
+        thinking:
+          type: object
+          properties:
+            type:
+              type: string
+              enum: [enabled, disabled, adaptive]
+            budget_tokens:
+              type: integer
+        output_config:
+          type: object
+          additionalProperties: true
+          properties:
+            effort:
+              type: string
+              enum: [low, medium, high, xhigh, max]
+
+    MessagesResponse:
+      type: object
+      required: [id, type, role, model, content, stop_reason, stop_sequence, usage]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          const: message
+        role:
+          type: string
+          const: assistant
+        model:
+          type: string
+        content:
+          type: array
+          description: Content blocks (`text`, `thinking`, `tool_use`...).
+          items:
+            type: object
+            additionalProperties: true
+        stop_reason:
+          type: string
+        stop_sequence:
+          type: [string, "null"]
+        usage:
+          type: object
+          required: [input_tokens, output_tokens]
+          properties:
+            input_tokens:
+              type: integer
+            output_tokens:
+              type: integer
+            cache_creation_input_tokens:
+              type: integer
+            cache_read_input_tokens:
+              type: integer
+
+    CountTokensResponse:
+      type: object
+      required: [input_tokens]
+      properties:
+        input_tokens:
+          type: integer
+          description: The estimated input tokens.
+
+    DecisionRequest:
+      type: object
+      required: [model, state, questions]
+      properties:
+        model:
+          type: string
+          description: "`<org>/<model>` or `<org>/<team>/<model>` of a `decision` model."
+        state:
+          description: The state to evaluate, any JSON value but null. It travels upstream unchanged.
+        questions:
+          type: object
+          description: The questions, by ID.
+          additionalProperties:
+            $ref: "#/components/schemas/DecisionQuestion"
+
+    DecisionQuestion:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [noul, choice, score]
+        instructions:
+          description: What to evaluate, any JSON value.
+        criteria:
+          description: |
+            `noul`: an object `{"true": ..., "false": ...}`; `choice`: an
+            object mapping each option to its description; `score`: an array
+            of levels, lowest first.
+          oneOf:
+            - type: object
+              additionalProperties: true
+            - type: array
+              items: {}
+
+    DecisionResponse:
+      type: object
+      required: [model, answers]
+      properties:
+        model:
+          type: string
+        answers:
+          type: object
+          description: The answers, by question ID. A question the provider left unanswered is absent.
+          additionalProperties:
+            $ref: "#/components/schemas/DecisionAnswer"
+        usage:
+          type: object
+          description: Absent when the provider reported none.
+          required: [input_tokens, output_tokens, total_tokens]
+          properties:
+            input_tokens:
+              type: integer
+            output_tokens:
+              type: integer
+            total_tokens:
+              type: integer
+
+    DecisionAnswer:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [noul, choice, score]
+        noul:
+          type: number
+          description: For `noul`, the probability that the statement is true.
+        choice:
+          type: string
+          description: For `choice`, the option chosen.
+        score:
+          type: number
+          description: For `score`, the score.
+        legend:
+          type: object
+          description: For `score`, the levels.
+          additionalProperties:
+            type: string
+        probabilities:
+          type: object
+          description: For `choice` and `score`, the probability of each option or level.
+          additionalProperties:
+            type: number
+        confidence:
+          type: number
