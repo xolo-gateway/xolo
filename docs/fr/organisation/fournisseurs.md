@@ -614,11 +614,11 @@ Le formulaire d'un modèle suivi présente un encart **Suivi du catalogue**. Il 
 
 Quand une version du catalogue ne liste plus l'offre d'un modèle suivi, alors qu'elle liste toujours son fournisseur, Xolo :
 
-- désactive le modèle dès cette première version, s'il était activé ;
+- désactive le modèle dès cette première version, s'il était activé, et à chaque version suivante où il a été réactivé : pour garder activé un modèle que le catalogue ne liste plus, détachez-le avec **Ne plus suivre le catalogue** ;
 - le supprime après `XOLO_CATALOG_FOLLOW_REMOVE_AFTER` versions consécutives sans l'offre (7 par défaut, `0` pour ne jamais supprimer) ;
-- ne supprime jamais un modèle encore référencé par un modèle virtuel, un middleware, un modèle personnel d'un membre ou une équipe qui l'accorde : il reste désactivé, et l'encart **Suivi du catalogue** dit ce qui le référence.
+- ne supprime jamais un modèle encore référencé : par le pipeline d'un modèle virtuel ou d'un middleware de son organisation, ou d'une autre organisation du même tenant qui le nomme avec l'identifiant de la sienne, par un middleware qui le cible, par un modèle personnel d'un membre ou par une équipe qui l'accorde. Il reste désactivé, et l'encart **Suivi du catalogue** dit ce qui le référence.
 
-L'encart indique depuis quelle version l'offre a disparu et combien de versions l'ont confirmé. Si l'offre revient, le décompte repart de zéro et le modèle est réactivé, à condition que ce soit Xolo qui l'ait désactivé : un modèle que vous aviez désactivé vous-même le reste. Une version qui ne liste plus le fournisseur ne désactive ni ne supprime rien, pas plus qu'une même version relue. Un modèle détaché ou ajouté à la main n'est jamais concerné. `XOLO_CATALOG_FOLLOW_REMOVE=false` laisse ces modèles en l'état.
+L'encart indique depuis quelle version l'offre a disparu et combien de versions l'ont confirmé. Si l'offre revient, le décompte repart de zéro et le modèle est réactivé, à condition que ce soit Xolo qui l'ait désactivé : un modèle que vous aviez désactivé vous-même le reste. Une version qui ne liste plus le fournisseur ne désactive ni ne supprime rien, pas plus qu'une même version relue, ni une offre que la version liste toujours mais que l'adresse du fournisseur ne sert pas. Un modèle détaché ou ajouté à la main n'est jamais concerné. `XOLO_CATALOG_FOLLOW_REMOVE=false` laisse ces modèles en l'état.
 
 Le suivi tourne en tâche de fond sur chaque instance, à l'intervalle de relecture du catalogue (`XOLO_CATALOG_REFRESH_INTERVAL`). Le réglage `XOLO_CATALOG_FOLLOW=false` le désactive sans retirer l'import. Seuls les modèles importés depuis le catalogue sont suivis, ceux d'un bundle ou du pré-remplissage ne le sont pas. Le forfait du fournisseur n'est pas suivi.
 

@@ -39,6 +39,7 @@ func (r ModelReference) String() string { return r.Kind + ":" + r.Name }
 // ModelReferenceStores are the stores ModelReferences reads.
 type ModelReferenceStores interface {
 	GetOrgByID(ctx context.Context, id model.OrgID) (model.Organization, error)
+	ListOrgs(ctx context.Context, opts port.ListOrgsOptions) ([]model.Organization, int64, error)
 	ListOrgMembers(ctx context.Context, orgID model.OrgID, opts port.ListOrgMembersOptions) ([]model.Membership, int64, error)
 	ListOrgTeams(ctx context.Context, orgID model.OrgID) ([]model.Team, error)
 	ListVirtualModels(ctx context.Context, orgID model.OrgID) ([]model.VirtualModel, error)
@@ -46,10 +47,11 @@ type ModelReferenceStores interface {
 	ListPersonalVirtualModels(ctx context.Context, userID model.UserID) ([]model.PersonalVirtualModel, error)
 }
 
-// ModelReferences finds the references of a real model in its organization:
-// the static model references of the pipelines of its virtual models, its
-// middlewares and its members' personal virtual models, and the model grants
-// of its teams.
+// ModelReferences finds the references of a real model: the static model
+// references of the pipelines of the virtual models and middlewares of its
+// tenant's organizations and of its organization members' personal virtual
+// models, the explicit targets of its organization's middlewares, and the
+// model grants of its organization's teams.
 type ModelReferences struct {
 	stores ModelReferenceStores
 }
@@ -59,43 +61,80 @@ func NewModelReferences(stores ModelReferenceStores) *ModelReferences {
 	return &ModelReferences{stores: stores}
 }
 
-// LLMModelReferences implements LLMModelReferenceFinder. An organization
-// pipeline names the model by its proxy name, or qualified with the
-// organization slug; a personal one always qualified.
+// LLMModelReferences implements LLMModelReferenceFinder. A pipeline of the
+// model's organization names it by its proxy name, or qualified with the
+// organization slug, and possibly one of its teams; a pipeline of another
+// organization of the tenant, or a personal one, only qualified. Only a
+// member of the model's organization can call it from a personal pipeline,
+// and only its organization's middlewares and teams target it by ID.
 func (r *ModelReferences) LLMModelReferences(ctx context.Context, m model.LLMModel) ([]ModelReference, error) {
 	org, err := r.stores.GetOrgByID(ctx, m.OrgID())
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	qualified := org.Slug() + "/" + m.ProxyName()
+	teams, err := r.stores.ListOrgTeams(ctx, org.ID())
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	teamSlugs := make(map[string]bool, len(teams))
+	for _, team := range teams {
+		teamSlugs[team.Slug()] = true
+	}
 	names := func(graph *model.PipelineGraph, local bool) bool {
 		return slices.ContainsFunc(model.StaticModelRefs(graph), func(ref string) bool {
-			return ref == qualified || (local && ref == m.ProxyName())
+			name, ok := model.ParseModelName(ref, func(orgSlug, segment string) bool {
+				return orgSlug == org.Slug() && teamSlugs[segment]
+			})
+			if !ok || name.Local != m.ProxyName() {
+				return false
+			}
+			return name.Org == org.Slug() || (local && name.Org == "")
 		})
 	}
 
 	var refs []ModelReference
-	vms, err := r.stores.ListVirtualModels(ctx, org.ID())
+	tenantID := org.TenantID()
+	orgs, _, err := r.stores.ListOrgs(ctx, port.ListOrgsOptions{TenantID: &tenantID})
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	for _, vm := range vms {
-		if names(vm.Graph(), true) {
-			refs = append(refs, ModelReference{ModelReferenceVirtualModel, vm.Name()})
+	// Its own organization first.
+	slices.SortStableFunc(orgs, func(a, b model.Organization) int {
+		switch {
+		case a.ID() == org.ID():
+			return -1
+		case b.ID() == org.ID():
+			return 1
 		}
-	}
-	middlewares, err := r.stores.ListMiddlewares(ctx, org.ID())
-	if err != nil {
-		return nil, errors.WithStack(err)
-	}
-	for _, mw := range middlewares {
-		if names(mw.Graph(), true) {
-			refs = append(refs, ModelReference{ModelReferenceMiddleware, mw.Name()})
+		return 0
+	})
+	for _, o := range orgs {
+		own := o.ID() == org.ID()
+		prefix := ""
+		if !own {
+			prefix = o.Slug() + "/"
 		}
-	}
-	teams, err := r.stores.ListOrgTeams(ctx, org.ID())
-	if err != nil {
-		return nil, errors.WithStack(err)
+		vms, err := r.stores.ListVirtualModels(ctx, o.ID())
+		if err != nil {
+			return nil, errors.WithStack(err)
+		}
+		for _, vm := range vms {
+			if names(vm.Graph(), own) {
+				refs = append(refs, ModelReference{ModelReferenceVirtualModel, prefix + vm.Name()})
+			}
+		}
+		middlewares, err := r.stores.ListMiddlewares(ctx, o.ID())
+		if err != nil {
+			return nil, errors.WithStack(err)
+		}
+		for _, mw := range middlewares {
+			targets := own && slices.ContainsFunc(mw.Targets(), func(t model.ModelRef) bool {
+				return t.Kind == model.ModelRefKindLLM && t.ID == string(m.ID())
+			})
+			if targets || names(mw.Graph(), own) {
+				refs = append(refs, ModelReference{ModelReferenceMiddleware, prefix + mw.Name()})
+			}
+		}
 	}
 	for _, team := range teams {
 		if slices.ContainsFunc(team.ModelGrants(), func(g model.ModelGrant) bool {

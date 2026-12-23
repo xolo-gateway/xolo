@@ -29,6 +29,11 @@ templ modelCatalogPanel(vmodel ModelFormVModel, readonly bool) {
 			}
 			if gone := origin.Gone; gone != nil {
 				@common.InfoBanner(common.ToneWarning, i18n.T(ctx, "org.model.catalog.gone", gone.Since, gone.Releases))
+				if gone.Disabled {
+					@common.SectionNote() {
+						{ i18n.T(ctx, "org.model.catalog.gone_disabled") }
+					}
+				}
 				if len(gone.Referenced) > 0 {
 					@common.SectionNote() {
 						{ i18n.T(ctx, "org.model.catalog.gone_referenced", strings.Join(gone.Referenced, ", ")) }

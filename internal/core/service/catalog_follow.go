@@ -593,6 +593,8 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 		}
 	}
 
+	// BundleFor found it: the release has the provider.
+	listed := c.Provider(catalogProvider)
 	var writes []catalogFieldWrite
 	var gone []model.CatalogTrackedModel
 	next := map[model.LLMModelID]model.CatalogOrigin{}
@@ -603,10 +605,11 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 		}
 		i := slices.IndexFunc(tb.Bundle.Models, func(bm model.ProviderBundleModel) bool { return bm.RealModel == t.Origin.Model })
 		if i < 0 {
-			// The offering is gone, or the provider's endpoint no longer
-			// serves it: the model keeps its values, and is disabled then
-			// removed when following the catalog removes models.
-			if f.removal != nil {
+			// The provider's endpoint no longer serves the offering, or the
+			// release no longer lists it: the model keeps its values. Only an
+			// offering the release itself no longer lists disables, then
+			// removes, the model, when following the catalog removes models.
+			if f.removal != nil && listed.Offering(t.Origin.Model) == nil {
 				gone = append(gone, t)
 			}
 			continue
@@ -670,7 +673,8 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 			writes = append(writes, catalogFieldWrite{model: m, values: applied, fields: take, enabled: enable})
 		}
 	}
-	writes = append(writes, f.offeringsGone(ctx, c, gone, byID, next, report)...)
+	goneWrites, errs := f.offeringsGone(ctx, c, gone, byID, next, report)
+	writes = append(writes, goneWrites...)
 
 	if len(writes) > 0 {
 		result, err := applyCatalogFields(ctx, f.providers, p, writes)
@@ -716,7 +720,7 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 			}
 		}
 	}
-	errs := f.removeGone(ctx, c, gone, byID, next, report)
+	errs = append(errs, f.removeGone(ctx, c, gone, byID, next, report)...)
 	// An origin the store fails to save is compared again next time; the
 	// others are saved.
 	for _, t := range tracked {
@@ -733,11 +737,15 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 }
 
 // offeringsGone counts the release c for the models of gone, whose offering
-// it no longer lists, in the origins next will save: the first release
-// without the offering disables an enabled model, which the returned writes
-// do. A release already counted counts nothing more.
-func (f *CatalogFollower) offeringsGone(ctx context.Context, c *catalog.Catalog, gone []model.CatalogTrackedModel, byID map[model.LLMModelID]model.LLMModel, next map[model.LLMModelID]model.CatalogOrigin, report *CatalogFollowReport) []catalogFieldWrite {
+// it no longer lists, in the origins next will save, and returns the writes
+// that disable the ones still enabled: at the first release without the
+// offering, and at every later one the operator enabled them again by. Their
+// origin is saved first, so that the model is never disabled without the
+// record that following the catalog did it, which enables it again when the
+// offering comes back. A release already counted counts nothing more.
+func (f *CatalogFollower) offeringsGone(ctx context.Context, c *catalog.Catalog, gone []model.CatalogTrackedModel, byID map[model.LLMModelID]model.LLMModel, next map[model.LLMModelID]model.CatalogOrigin, report *CatalogFollowReport) ([]catalogFieldWrite, []error) {
 	var writes []catalogFieldWrite
+	var errs []error
 	for _, t := range gone {
 		m := byID[t.ModelID]
 		g := model.CatalogOfferingGone{Since: c.Version}
@@ -751,18 +759,24 @@ func (f *CatalogFollower) offeringsGone(ctx context.Context, c *catalog.Catalog,
 		report.Models++
 		g.Last = c.Version
 		g.Releases++
-		if t.Origin.Gone == nil && m.Enabled() {
-			// Only the model following the catalog disabled is enabled
-			// again when the offering comes back.
+		origin := t.Origin
+		origin.Gone = &g
+		if m.Enabled() {
 			g.Disabled = true
+			if err := f.origins.UpdateCatalogOrigin(ctx, t.ModelID, origin); err != nil {
+				// Detached since it was read, or not recorded: the model is
+				// left enabled, and the release counted again next time.
+				if !errors.Is(err, port.ErrNotFound) {
+					errs = append(errs, errors.Wrapf(err, "model %s", m.ProxyName()))
+				}
+				continue
+			}
 			disabled := false
 			writes = append(writes, catalogFieldWrite{model: m, enabled: &disabled})
 		}
-		origin := t.Origin
-		origin.Gone = &g
 		next[m.ID()] = origin
 	}
-	return writes
+	return writes, errs
 }
 
 // removeGone removes the models of gone whose offering enough consecutive
@@ -793,6 +807,10 @@ func (f *CatalogFollower) removeGone(ctx context.Context, c *catalog.Catalog, go
 			names := make([]string, len(refs))
 			for i, r := range refs {
 				names[i] = r.String()
+			}
+			if slices.Equal(names, origin.Gone.Referenced) {
+				// Already reported.
+				continue
 			}
 			origin.Gone.Referenced = names
 			next[t.ModelID] = origin
