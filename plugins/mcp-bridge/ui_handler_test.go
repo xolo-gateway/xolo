@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -95,6 +97,11 @@ func (c failingConfigHostClient) SaveConfig(context.Context, string, string, str
 // The other half of the non-atomicity: the credential is stored, the
 // configuration is not, and the member is told the credential changed.
 func TestSaveConfigFailsAfterSecret(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
 	_, ui, hc := newOAuthPlugin(t)
 	form := url.Values{"endpoint": {"https://mcp.example.net/mcp"}, "auth_value": {"s3cr3t"}}
 	req := httptest.NewRequest(http.MethodPost, "/api/config", strings.NewReader(form.Encode()))
@@ -115,5 +122,15 @@ func TestSaveConfigFailsAfterSecret(t *testing.T) {
 	}
 	if value, ok, err := hc.GetSecret(context.Background(), "org-1", "mcp-bridge", "node-1", secretKeyAuthValue); err != nil || !ok || value != "s3cr3t" {
 		t.Errorf("expected the credential stored, got %q %v %v", value, ok, err)
+	}
+	// The cause the member does not see is left to the operator.
+	logged := logs.String()
+	for _, want := range []string{`"level":"ERROR"`, "config store down", `"org_id":"org-1"`, `"node_id":"node-1"`, `"credential_stored":true`} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("expected %s in the log, got %s", want, logged)
+		}
+	}
+	if strings.Contains(logged, "s3cr3t") {
+		t.Errorf("the credential was logged: %s", logged)
 	}
 }

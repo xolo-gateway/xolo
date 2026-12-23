@@ -181,6 +181,10 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := host.SaveConfig(ctx, orgID, pluginName, string(cfgJSON)); err != nil {
+		// The member is told what changed; the operator needs the cause.
+		slog.ErrorContext(ctx, "mcp-bridge/ui: could not save the configuration",
+			slog.Any("error", err), slog.String("org_id", orgID), slog.String("node_id", nodeID),
+			slog.Bool("credential_stored", authValue != ""))
 		if authValue != "" {
 			http.Error(w, i18n.T(ctx, "plugin.mcp_bridge.config_not_saved_after_secret"), http.StatusInternalServerError)
 			return
