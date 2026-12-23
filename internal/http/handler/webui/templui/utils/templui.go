@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 
 	"github.com/a-h/templ"
+	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 
 	twmerge "github.com/Oudwins/tailwind-merge-go"
 )
@@ -71,8 +72,10 @@ var ScriptVersion = fmt.Sprintf("%d", time.Now().Unix())
 //	    }
 //	}
 //
-// Xolo overrides it in the common component package, so the script URLs
-// carry the path of the base URL.
-var ScriptURL = func(_ context.Context, path string) string {
-	return path + "?v=" + ScriptVersion
+// The default serves the plugin pages: the scripts come from the host assets
+// under the base path of the plugin UI request (pluginsdk.HostScriptURL), and
+// a context outside a plugin UI request gives path itself. Xolo overrides it
+// in the common component package, from its own base URL.
+var ScriptURL = func(ctx context.Context, path string) string {
+	return pluginsdk.HostScriptURL(ctx, path) + "?v=" + ScriptVersion
 }
