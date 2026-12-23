@@ -756,6 +756,8 @@
   "org.model.prefill_catalog": "Pré-remplir depuis le catalogue",
   "org.model.catalog.title": "Suivi du catalogue",
   "org.model.catalog.followed": "Importé du catalogue ouvert de modèles : %s, %s, release %s. Une valeur qu'une nouvelle release change est reprise tant que vous ne l'avez pas modifiée ici.",
+  "org.model.catalog.gone": "Le catalogue ne liste plus cette offre depuis la version %s (%d version(s) sans elle). Le suivi du catalogue désactive le modèle, puis le supprime si l'offre ne revient pas, sauf s'il est encore référencé.",
+  "org.model.catalog.gone_referenced": "Conservé, car encore référencé par : %s.",
   "org.model.catalog.divergences": "Ces valeurs diffèrent de celles du catalogue : les vôtres sont conservées.",
   "org.model.catalog.values": "%s ici, %s dans le catalogue",
   "org.model.catalog.value.prompt_cost": "Prix d'entrée",

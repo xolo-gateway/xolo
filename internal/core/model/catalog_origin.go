@@ -30,6 +30,28 @@ type CatalogOrigin struct {
 	// holds it was not changed by the operator, and the catalog's value,
 	// in Applied, is tried again on the next release.
 	Held map[string]float64 `json:"held,omitempty"`
+	// Gone, when set, records that the releases since Gone.Since no longer
+	// list the offering while they still have the provider.
+	Gone *CatalogOfferingGone `json:"gone,omitempty"`
+}
+
+// CatalogOfferingGone is the absence of a model's offering from the catalog
+// releases, as following the catalog counts it: the model is disabled at the
+// first release without it, and removed once enough consecutive releases
+// confirm it is gone.
+type CatalogOfferingGone struct {
+	// Since is the first release without the offering, Last the last one
+	// counted: following the same release again counts nothing more.
+	Since string `json:"since"`
+	Last  string `json:"last"`
+	// Releases counts the consecutive releases without the offering.
+	Releases int `json:"releases"`
+	// Disabled is set when following the catalog disabled the model: only
+	// then does the offering's return enable it again.
+	Disabled bool `json:"disabled,omitempty"`
+	// Referenced lists what still referenced the model when it was due for
+	// removal, which keeps it.
+	Referenced []string `json:"referenced,omitempty"`
 }
 
 // CatalogTrackedModel is a model with a catalog origin, as following the

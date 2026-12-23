@@ -39,7 +39,11 @@ func (s *memoryOriginStore) GetCatalogOrigin(_ context.Context, id model.LLMMode
 func (s *memoryOriginStore) ListCatalogTrackedModels(context.Context) ([]model.CatalogTrackedModel, error) {
 	var tracked []model.CatalogTrackedModel
 	for id, o := range s.origins {
-		m := s.models.models[id]
+		m, ok := s.models.models[id]
+		if !ok {
+			// The origin goes with its model, as the column of its row.
+			continue
+		}
 		tracked = append(tracked, model.CatalogTrackedModel{ModelID: id, OrgID: m.OrgID(), ProviderID: m.ProviderID(), Origin: o})
 	}
 	return tracked, nil
@@ -781,5 +785,165 @@ func TestCatalogFollower_FollowsAgainAHeldThroughputTheCatalogBringsBack(t *test
 	}
 	if divergences := CatalogDivergences(store.models[id], origin); len(divergences) != 1 || divergences[0].Field != "tokens_per_sec_high" {
 		t.Fatalf("divergences = %+v, want the operator's min only", divergences)
+	}
+}
+
+func (s *memoryProviderStore) DeleteLLMModel(_ context.Context, id model.LLMModelID) error {
+	if _, ok := s.models[id]; !ok {
+		return port.ErrNotFound
+	}
+	delete(s.models, id)
+	return nil
+}
+
+// fixedReferences answers refs for every model, or err.
+type fixedReferences struct {
+	refs []ModelReference
+	err  error
+}
+
+func (r fixedReferences) LLMModelReferences(context.Context, model.LLMModel) ([]ModelReference, error) {
+	return r.refs, r.err
+}
+
+// releaseWithout is followRelease without the model's offering, the provider
+// still there.
+func releaseWithout(version string) *catalog.Catalog {
+	c := followRelease(version, 2, 6, 128_000)
+	c.Providers[0].Offerings = nil
+	return c
+}
+
+func follow(t *testing.T, f *CatalogFollower, c *catalog.Catalog) CatalogFollowReport {
+	t.Helper()
+	report, err := f.Follow(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
+func TestCatalogFollower_DisablesAModelWhoseOfferingIsGoneOnce(t *testing.T) {
+	store, origins, _, id := importedFromCatalog(t, followRelease("v1", 2, 6, 128_000), "USD", nil)
+	follower := NewCatalogFollower(store, origins, nil, WithCatalogRemoval(3, fixedReferences{}))
+
+	report := follow(t, follower, releaseWithout("v2"))
+	if report.Disabled != 1 || store.models[id].Enabled() {
+		t.Fatalf("report %+v, enabled %v: want the model disabled", report, store.models[id].Enabled())
+	}
+	gone := origins.origins[id].Gone
+	if gone == nil || gone.Since != "v2" || gone.Releases != 1 || !gone.Disabled || origins.origins[id].Version != "v1" {
+		t.Fatalf("origin %+v, gone %+v", origins.origins[id], gone)
+	}
+	// Following the same release again, on another replica, counts nothing.
+	if report := follow(t, follower, releaseWithout("v2")); report.changed() || origins.origins[id].Gone.Releases != 1 {
+		t.Fatalf("report %+v, releases %d: following v2 again must count nothing", report, origins.origins[id].Gone.Releases)
+	}
+}
+
+func TestCatalogFollower_RemovesAModelAfterEnoughReleasesWithoutItsOffering(t *testing.T) {
+	store, origins, _, id := importedFromCatalog(t, followRelease("v1", 2, 6, 128_000), "USD", nil)
+	follower := NewCatalogFollower(store, origins, nil, WithCatalogRemoval(3, fixedReferences{}))
+	follow(t, follower, releaseWithout("v2"))
+	follow(t, follower, releaseWithout("v3"))
+	if _, ok := store.models[id]; !ok {
+		t.Fatal("removed after two releases, want three")
+	}
+	if report := follow(t, follower, releaseWithout("v4")); report.Removed != 1 {
+		t.Fatalf("report %+v: want the model removed", report)
+	}
+	if _, ok := store.models[id]; ok {
+		t.Fatal("the model is still there after three releases without its offering")
+	}
+	if report := follow(t, follower, releaseWithout("v4")); report.changed() {
+		t.Fatalf("report %+v: following v4 again must do nothing", report)
+	}
+}
+
+func TestCatalogFollower_EnablesAgainAModelWhoseOfferingIsBack(t *testing.T) {
+	store, origins, _, id := importedFromCatalog(t, followRelease("v1", 2, 6, 128_000), "USD", nil)
+	follower := NewCatalogFollower(store, origins, nil, WithCatalogRemoval(3, fixedReferences{}))
+	follow(t, follower, releaseWithout("v2"))
+	follow(t, follower, releaseWithout("v3"))
+
+	report := follow(t, follower, followRelease("v4", 3, 6, 128_000))
+	m := store.models[id]
+	if report.Enabled != 1 || !m.Enabled() || origins.origins[id].Gone != nil {
+		t.Fatalf("report %+v, enabled %v, gone %+v: want the model enabled again and its count reset", report, m.Enabled(), origins.origins[id].Gone)
+	}
+	if m.PromptCostPer1KTokens() != 3000 || origins.origins[id].Version != "v4" {
+		t.Fatalf("prompt cost %d, version %q: want the catalog change of v4 taken too", m.PromptCostPer1KTokens(), origins.origins[id].Version)
+	}
+	// Gone again: a fresh count, starting over.
+	follow(t, follower, releaseWithout("v5"))
+	if g := origins.origins[id].Gone; g == nil || g.Since != "v5" || g.Releases != 1 {
+		t.Fatalf("gone %+v: want a count starting over at v5", g)
+	}
+}
+
+func TestCatalogFollower_LeavesDisabledAModelTheOperatorDisabled(t *testing.T) {
+	store, origins, _, id := importedFromCatalog(t, followRelease("v1", 2, 6, 128_000), "USD", nil)
+	store.models[id].(*model.BaseLLMModel).SetEnabled(false)
+	follower := NewCatalogFollower(store, origins, nil, WithCatalogRemoval(3, fixedReferences{}))
+
+	if report := follow(t, follower, releaseWithout("v2")); report.Disabled != 0 || origins.origins[id].Gone.Disabled {
+		t.Fatalf("report %+v, gone %+v: the operator disabled the model, not the follow", report, origins.origins[id].Gone)
+	}
+	if report := follow(t, follower, followRelease("v3", 2, 6, 128_000)); report.Enabled != 0 || store.models[id].Enabled() {
+		t.Fatalf("report %+v: a model the operator disabled stays disabled", report)
+	}
+}
+
+func TestCatalogFollower_RemovesNothingWhenTheReleaseLosesTheProvider(t *testing.T) {
+	store, origins, _, id := importedFromCatalog(t, followRelease("v1", 2, 6, 128_000), "USD", nil)
+	follower := NewCatalogFollower(store, origins, nil, WithCatalogRemoval(1, fixedReferences{}))
+	release := followRelease("v2", 2, 6, 128_000)
+	release.Providers = nil
+	if report := follow(t, follower, release); report.changed() || !store.models[id].Enabled() || origins.origins[id].Gone != nil {
+		t.Fatalf("report %+v: a release without the provider must leave its models as they are", report)
+	}
+}
+
+func TestCatalogFollower_KeepsDisabledAModelStillReferenced(t *testing.T) {
+	store, origins, _, id := importedFromCatalog(t, followRelease("v1", 2, 6, 128_000), "USD", nil)
+	refs := fixedReferences{refs: []ModelReference{{ModelReferenceVirtualModel, "assistant"}}}
+	follower := NewCatalogFollower(store, origins, nil, WithCatalogRemoval(1, refs))
+
+	report := follow(t, follower, releaseWithout("v2"))
+	if report.Referenced != 1 || report.Removed != 0 || report.Disabled != 1 {
+		t.Fatalf("report %+v: want the model disabled and kept", report)
+	}
+	m, ok := store.models[id]
+	if !ok || m.Enabled() {
+		t.Fatal("a referenced model must stay, disabled")
+	}
+	if g := origins.origins[id].Gone; g == nil || len(g.Referenced) != 1 || g.Referenced[0] != "virtual_model:assistant" {
+		t.Fatalf("gone %+v: want what references the model", g)
+	}
+}
+
+func TestCatalogFollower_OnlyDisablesWithoutARemovalCount(t *testing.T) {
+	store, origins, _, id := importedFromCatalog(t, followRelease("v1", 2, 6, 128_000), "USD", nil)
+	follower := NewCatalogFollower(store, origins, nil, WithCatalogRemoval(0, fixedReferences{}))
+	for _, v := range []string{"v2", "v3", "v4", "v5"} {
+		follow(t, follower, releaseWithout(v))
+	}
+	if m, ok := store.models[id]; !ok || m.Enabled() || origins.origins[id].Gone.Releases != 4 {
+		t.Fatal("with no removal count the model is disabled and kept")
+	}
+}
+
+func TestCatalogFollower_CountsAgainAReleaseWhoseReferenceCheckFailed(t *testing.T) {
+	store, origins, _, id := importedFromCatalog(t, followRelease("v1", 2, 6, 128_000), "USD", nil)
+	failing := NewCatalogFollower(store, origins, nil, WithCatalogRemoval(1, fixedReferences{err: errors.New("down")}))
+	if _, err := failing.Follow(context.Background(), releaseWithout("v2")); err == nil {
+		t.Fatal("want the reference check failure")
+	}
+	if _, ok := store.models[id]; !ok || store.models[id].Enabled() || !origins.origins[id].Gone.Disabled {
+		t.Fatal("want the model disabled and kept, its disabling remembered")
+	}
+	working := NewCatalogFollower(store, origins, nil, WithCatalogRemoval(1, fixedReferences{}))
+	if report := follow(t, working, releaseWithout("v3")); report.Removed != 1 {
+		t.Fatalf("report %+v: want the model removed on the next release", report)
 	}
 }

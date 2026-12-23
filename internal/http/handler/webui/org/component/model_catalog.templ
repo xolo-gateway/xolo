@@ -2,6 +2,7 @@ package component
 
 import (
 	"context"
+	"strings"
 
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
@@ -25,6 +26,14 @@ templ modelCatalogPanel(vmodel ModelFormVModel, readonly bool) {
 		@common.SectionBody(common.SectionBodyProps{Class: "space-y-3"}) {
 			@common.SectionNote() {
 				{ i18n.T(ctx, "org.model.catalog.followed", origin.Provider, origin.Model, origin.Version) }
+			}
+			if gone := origin.Gone; gone != nil {
+				@common.InfoBanner(common.ToneWarning, i18n.T(ctx, "org.model.catalog.gone", gone.Since, gone.Releases))
+				if len(gone.Referenced) > 0 {
+					@common.SectionNote() {
+						{ i18n.T(ctx, "org.model.catalog.gone_referenced", strings.Join(gone.Referenced, ", ")) }
+					}
+				}
 			}
 			if len(vmodel.CatalogDivergences) > 0 {
 				<p class="text-sm">{ i18n.T(ctx, "org.model.catalog.divergences") }</p>

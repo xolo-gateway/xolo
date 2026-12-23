@@ -604,13 +604,21 @@ Un modèle importé depuis le catalogue garde la trace de son entrée : le fourn
 
 - une valeur que le catalogue change est reprise si le modèle a encore la valeur importée ;
 - une valeur que vous avez modifiée est conservée, quoi que fasse le catalogue ;
-- le nom proxy, l'activation, la limite de tokens et le corps additionnel ne sont jamais touchés.
+- le nom proxy, la limite de tokens et le corps additionnel ne sont jamais touchés, et l'activation seulement quand l'offre disparaît du catalogue (voir plus bas).
 
 Chaque prix, chaque fenêtre et chaque borne de débit est suivi séparément. Modifier le prix d'entrée laisse ainsi le prix de sortie suivre le catalogue.
 
-Pour un fournisseur dans une autre devise que le catalogue, un prix que le catalogue change est converti au taux du jour. Un prix qu'il ne change pas reste celui de l'import, même si le taux bouge. Sans taux de change, le fournisseur est laissé en l'état jusqu'à la relecture suivante. Un modèle dont le catalogue ne liste plus l'offre garde ses valeurs. Les écritures passent par les mêmes contrôles qu'un import. Un changement d'API qui ne servirait plus le type du modèle est donc refusé.
+Pour un fournisseur dans une autre devise que le catalogue, un prix que le catalogue change est converti au taux du jour. Un prix qu'il ne change pas reste celui de l'import, même si le taux bouge. Sans taux de change, le fournisseur est laissé en l'état jusqu'à la relecture suivante. Les écritures passent par les mêmes contrôles qu'un import. Un changement d'API qui ne servirait plus le type du modèle est donc refusé.
 
 Le formulaire d'un modèle suivi présente un encart **Suivi du catalogue**. Il rappelle l'entrée et la version suivies, et liste les champs qui diffèrent du catalogue avec les deux valeurs. Le bouton **Utiliser la valeur du catalogue** applique celle du catalogue. Pour les débits, si la valeur reprise passait de l'autre côté du débit gardé (un débit max sous le débit min), les deux débits du catalogue sont repris ensemble, et l'encart l'annonce sous la ligne ; un débit que le catalogue ne donne pas est alors effacé et déduit de l'autre. Le suivi automatique, lui, ne reprend pas un tel débit si vous avez modifié l'autre : l'écart reste proposé. Ce débit continue pourtant de suivre le catalogue. Une version suivante du catalogue le reprend dès qu'il ne passe plus de l'autre côté, par exemple si vous avez ramené l'autre débit, tant que vous n'avez pas modifié ce débit vous-même. **Ne plus suivre le catalogue** détache le modèle, qui garde alors ses valeurs. Les champs dont la valeur est une estimation du catalogue, et que vous n'avez pas modifiés, portent le badge **estimé**.
+
+Quand une version du catalogue ne liste plus l'offre d'un modèle suivi, alors qu'elle liste toujours son fournisseur, Xolo :
+
+- désactive le modèle dès cette première version, s'il était activé ;
+- le supprime après `XOLO_CATALOG_FOLLOW_REMOVE_AFTER` versions consécutives sans l'offre (7 par défaut, `0` pour ne jamais supprimer) ;
+- ne supprime jamais un modèle encore référencé par un modèle virtuel, un middleware, un modèle personnel d'un membre ou une équipe qui l'accorde : il reste désactivé, et l'encart **Suivi du catalogue** dit ce qui le référence.
+
+L'encart indique depuis quelle version l'offre a disparu et combien de versions l'ont confirmé. Si l'offre revient, le décompte repart de zéro et le modèle est réactivé, à condition que ce soit Xolo qui l'ait désactivé : un modèle que vous aviez désactivé vous-même le reste. Une version qui ne liste plus le fournisseur ne désactive ni ne supprime rien, pas plus qu'une même version relue. Un modèle détaché ou ajouté à la main n'est jamais concerné. `XOLO_CATALOG_FOLLOW_REMOVE=false` laisse ces modèles en l'état.
 
 Le suivi tourne en tâche de fond sur chaque instance, à l'intervalle de relecture du catalogue (`XOLO_CATALOG_REFRESH_INTERVAL`). Le réglage `XOLO_CATALOG_FOLLOW=false` le désactive sans retirer l'import. Seuls les modèles importés depuis le catalogue sont suivis, ceux d'un bundle ou du pré-remplissage ne le sont pas. Le forfait du fournisseur n'est pas suivi.
 

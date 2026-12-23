@@ -328,11 +328,12 @@ func AcceptCatalogValue(ctx context.Context, store port.ProviderStore, p model.P
 }
 
 // catalogFieldWrite is the catalog values, named in fields, to write to
-// model.
+// model, and the enabled flag to give it when enabled is set.
 type catalogFieldWrite struct {
-	model  model.LLMModel
-	values model.ProviderBundleModel
-	fields []string
+	model   model.LLMModel
+	values  model.ProviderBundleModel
+	fields  []string
+	enabled *bool
 }
 
 // applyCatalogFields writes the given values of each model of p through the
@@ -355,6 +356,10 @@ func applyCatalogFields(ctx context.Context, store port.ProviderStore, p model.P
 			v.set(&bm, w.values)
 			fields[v.group] = true
 		}
+		if w.enabled != nil {
+			bm.Enabled = *w.enabled
+			fields[BundleFieldEnabled] = true
+		}
 		sel.Fields[len(bundle.Models)] = fields
 		bundle.Models = append(bundle.Models, bm)
 	}
@@ -373,21 +378,51 @@ func (keptNames) Release(string)         {}
 // CatalogFollower keeps the models imported from the open model catalog up
 // to date with its releases: a value a newer release changes is written to
 // the models that still hold the previous one, while a value the operator
-// changed is kept, and offered in the model form.
+// changed is kept, and offered in the model form. With WithCatalogRemoval, a
+// model whose offering a release no longer lists is disabled, then removed.
 type CatalogFollower struct {
 	providers port.ProviderStore
 	origins   port.CatalogOriginStore
 	rates     CurrencyConverter
+	removal   *catalogRemoval
 	// mu runs one follow at a time.
 	mu sync.Mutex
+}
+
+// catalogRemoval is how following the catalog treats a model whose offering
+// is gone: disabled at the first release without it, removed after
+// `after` consecutive releases without it (never when after is 0), unless
+// refs finds something still referencing it.
+type catalogRemoval struct {
+	after int
+	refs  LLMModelReferenceFinder
+}
+
+// CatalogFollowerOption configures a CatalogFollower.
+type CatalogFollowerOption func(*CatalogFollower)
+
+// WithCatalogRemoval has following the catalog disable a model whose offering
+// a release no longer lists, while the release still has the provider, and
+// remove it once `after` consecutive releases confirm it is gone. after 0
+// only disables it. A model refs finds referenced is disabled but kept. A
+// model the offering comes back to is enabled again when following the
+// catalog is what disabled it.
+func WithCatalogRemoval(after int, refs LLMModelReferenceFinder) CatalogFollowerOption {
+	return func(f *CatalogFollower) {
+		f.removal = &catalogRemoval{after: max(after, 0), refs: refs}
+	}
 }
 
 // NewCatalogFollower follows the catalog for the models of providers, whose
 // origins are in origins. rates converts the catalog prices into the
 // currency of a provider billing in another; nil leaves such providers as
 // they are.
-func NewCatalogFollower(providers port.ProviderStore, origins port.CatalogOriginStore, rates CurrencyConverter) *CatalogFollower {
-	return &CatalogFollower{providers: providers, origins: origins, rates: rates}
+func NewCatalogFollower(providers port.ProviderStore, origins port.CatalogOriginStore, rates CurrencyConverter, opts ...CatalogFollowerOption) *CatalogFollower {
+	f := &CatalogFollower{providers: providers, origins: origins, rates: rates}
+	for _, opt := range opts {
+		opt(f)
+	}
+	return f
 }
 
 // CatalogFollowReport counts what following a release did.
@@ -404,14 +439,29 @@ type CatalogFollowReport struct {
 	// Failed counts the models the store refused to write: they are
 	// compared with the release again next time.
 	Failed int
+	// Disabled counts the models disabled because the release no longer
+	// lists their offering, Enabled the ones enabled again as it came back,
+	// Removed the ones removed after enough releases without it.
+	Disabled int
+	Enabled  int
+	Removed  int
+	// Referenced counts the models due for removal kept because something
+	// still references them.
+	Referenced int
+}
+
+// changed reports whether following the release changed or kept anything.
+func (r CatalogFollowReport) changed() bool {
+	return r.Updated > 0 || r.Kept > 0 || r.Failed > 0 || r.Disabled > 0 || r.Enabled > 0 || r.Removed > 0 || r.Referenced > 0
 }
 
 // Follow compares the models imported from an older release than c with c.
 // For each field the catalog gives, a model whose value is still the one it
 // was imported with takes the new catalog value; one the operator changed
-// keeps its own. A model whose provider or offering the release no longer
-// has is left as it is. Following is idempotent: it can run on every
-// replica, and again on the same release.
+// keeps its own. A model whose provider the release no longer has is left as
+// it is, and so is one whose offering is gone, unless WithCatalogRemoval
+// says otherwise. Following is idempotent: it can run on every replica, and
+// again on the same release.
 //
 // It returns the report of what it did even when it fails: a provider it
 // could not follow, for want of an exchange rate or of the store, does not
@@ -482,10 +532,12 @@ func (f *CatalogFollower) Run(ctx context.Context, source *catalog.Source, inter
 			} else {
 				retry = time.Minute
 			}
-			if report.Updated > 0 || report.Kept > 0 || report.Failed > 0 {
+			if report.changed() {
 				slog.InfoContext(ctx, "followed the model catalog", slog.String("version", c.Version),
 					slog.Int("models", report.Models), slog.Int("updated", report.Updated), slog.Int("fields", report.Fields),
-					slog.Int("kept", report.Kept), slog.Int("failed", report.Failed))
+					slog.Int("kept", report.Kept), slog.Int("failed", report.Failed),
+					slog.Int("disabled", report.Disabled), slog.Int("enabled", report.Enabled),
+					slog.Int("removed", report.Removed), slog.Int("referenced", report.Referenced))
 			}
 		}
 		select {
@@ -542,6 +594,7 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 	}
 
 	var writes []catalogFieldWrite
+	var gone []model.CatalogTrackedModel
 	next := map[model.LLMModelID]model.CatalogOrigin{}
 	for _, t := range tracked {
 		m, ok := byID[t.ModelID]
@@ -551,7 +604,11 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 		i := slices.IndexFunc(tb.Bundle.Models, func(bm model.ProviderBundleModel) bool { return bm.RealModel == t.Origin.Model })
 		if i < 0 {
 			// The offering is gone, or the provider's endpoint no longer
-			// serves it: the model keeps its values.
+			// serves it: the model keeps its values, and is disabled then
+			// removed when following the catalog removes models.
+			if f.removal != nil {
+				gone = append(gone, t)
+			}
 			continue
 		}
 		report.Models++
@@ -560,6 +617,14 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 		origin := t.Origin
 		origin.Version, origin.Currency, origin.Catalog, origin.Estimated = c.Version, tb.Bundle.Provider.Currency, raw, tb.Estimated[raw.RealModel]
 		origin.Held = nil
+		// The offering is back: the model is enabled again if following the
+		// catalog disabled it, and its absence count starts over.
+		var enable *bool
+		if g := t.Origin.Gone; g != nil && g.Disabled && !m.Enabled() {
+			enable = new(bool)
+			*enable = true
+		}
+		origin.Gone = nil
 		var take, retried []string
 		for _, v := range catalogValues {
 			// A bound held back still follows the catalog while the model
@@ -601,10 +666,11 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 			}
 		}
 		next[m.ID()] = origin
-		if len(take) > 0 {
-			writes = append(writes, catalogFieldWrite{model: m, values: applied, fields: take})
+		if len(take) > 0 || enable != nil {
+			writes = append(writes, catalogFieldWrite{model: m, values: applied, fields: take, enabled: enable})
 		}
 	}
+	writes = append(writes, f.offeringsGone(ctx, c, gone, byID, next, report)...)
 
 	if len(writes) > 0 {
 		result, err := applyCatalogFields(ctx, f.providers, p, writes)
@@ -639,11 +705,20 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 				report.Updated++
 				report.Fields += written
 			}
+			switch {
+			case w.enabled == nil:
+			case *w.enabled:
+				report.Enabled++
+				slog.InfoContext(ctx, "enabled a model again, its offering is back in the model catalog", slog.String("model", w.model.ProxyName()), slog.String("version", c.Version))
+			default:
+				report.Disabled++
+				slog.InfoContext(ctx, "disabled a model, the model catalog no longer lists its offering", slog.String("model", w.model.ProxyName()), slog.String("version", c.Version))
+			}
 		}
 	}
+	errs := f.removeGone(ctx, c, gone, byID, next, report)
 	// An origin the store fails to save is compared again next time; the
 	// others are saved.
-	var errs []error
 	for _, t := range tracked {
 		origin, ok := next[t.ModelID]
 		if !ok {
@@ -655,4 +730,86 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 		}
 	}
 	return stderrors.Join(errs...)
+}
+
+// offeringsGone counts the release c for the models of gone, whose offering
+// it no longer lists, in the origins next will save: the first release
+// without the offering disables an enabled model, which the returned writes
+// do. A release already counted counts nothing more.
+func (f *CatalogFollower) offeringsGone(ctx context.Context, c *catalog.Catalog, gone []model.CatalogTrackedModel, byID map[model.LLMModelID]model.LLMModel, next map[model.LLMModelID]model.CatalogOrigin, report *CatalogFollowReport) []catalogFieldWrite {
+	var writes []catalogFieldWrite
+	for _, t := range gone {
+		m := byID[t.ModelID]
+		g := model.CatalogOfferingGone{Since: c.Version}
+		if t.Origin.Gone != nil {
+			g = *t.Origin.Gone
+			g.Referenced = slices.Clone(g.Referenced)
+		}
+		if g.Last == c.Version {
+			continue
+		}
+		report.Models++
+		g.Last = c.Version
+		g.Releases++
+		if t.Origin.Gone == nil && m.Enabled() {
+			// Only the model following the catalog disabled is enabled
+			// again when the offering comes back.
+			g.Disabled = true
+			disabled := false
+			writes = append(writes, catalogFieldWrite{model: m, enabled: &disabled})
+		}
+		origin := t.Origin
+		origin.Gone = &g
+		next[m.ID()] = origin
+	}
+	return writes
+}
+
+// removeGone removes the models of gone whose offering enough consecutive
+// releases no longer list, as counted in next, unless something still
+// references them: those are kept, disabled, and their origin lists what
+// references them. A removed model has no origin left to save.
+func (f *CatalogFollower) removeGone(ctx context.Context, c *catalog.Catalog, gone []model.CatalogTrackedModel, byID map[model.LLMModelID]model.LLMModel, next map[model.LLMModelID]model.CatalogOrigin, report *CatalogFollowReport) []error {
+	if f.removal == nil || f.removal.after == 0 {
+		return nil
+	}
+	var errs []error
+	for _, t := range gone {
+		origin, ok := next[t.ModelID]
+		if !ok || origin.Gone == nil || origin.Gone.Releases < f.removal.after {
+			continue
+		}
+		m := byID[t.ModelID]
+		var refs []ModelReference
+		if f.removal.refs != nil {
+			var err error
+			if refs, err = f.removal.refs.LLMModelReferences(ctx, m); err != nil {
+				// Counted all the same: removed on the next release.
+				errs = append(errs, errors.Wrapf(err, "model %s", m.ProxyName()))
+				continue
+			}
+		}
+		if len(refs) > 0 {
+			names := make([]string, len(refs))
+			for i, r := range refs {
+				names[i] = r.String()
+			}
+			origin.Gone.Referenced = names
+			next[t.ModelID] = origin
+			report.Referenced++
+			slog.WarnContext(ctx, "kept a model the model catalog no longer lists, as it is still referenced",
+				slog.String("model", m.ProxyName()), slog.String("version", c.Version), slog.Any("references", names))
+			continue
+		}
+		if err := f.providers.DeleteLLMModel(ctx, t.ModelID); err != nil && !errors.Is(err, port.ErrNotFound) {
+			errs = append(errs, errors.Wrapf(err, "model %s", m.ProxyName()))
+			continue
+		}
+		delete(next, t.ModelID)
+		report.Removed++
+		slog.InfoContext(ctx, "removed a model the model catalog no longer lists",
+			slog.String("model", m.ProxyName()), slog.String("since", origin.Gone.Since), slog.String("version", c.Version),
+			slog.Int("releases", origin.Gone.Releases))
+	}
+	return errs
 }
