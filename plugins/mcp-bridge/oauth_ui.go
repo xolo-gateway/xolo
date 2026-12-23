@@ -62,7 +62,13 @@ func (o *oauthClient) handleStartConnect(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	redirectURI := strings.TrimSuffix(publicBaseURL, "/") + pd.BasePath + "callback"
+	redirectURI, err := callbackURL(publicBaseURL, pd.BasePath)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		pd.Error = i18n.T(ctx, "plugin.mcp_bridge.connect.invalid_link")
+		renderTempl(w, r, connectPage(pd))
+		return
+	}
 	authURL, err := o.start(ctx, userID, pd.NodeID, pd.Endpoint, redirectURI)
 	if err != nil {
 		slog.WarnContext(ctx, "mcp-bridge/ui: could not start the authorization", slog.Any("error", err))
@@ -148,6 +154,19 @@ func parseEndpoint(raw string) (*url.URL, error) {
 		return nil, errors.New("invalid endpoint")
 	}
 	return u, nil
+}
+
+// callbackURL is the redirect URI of the authorization: the origin of the
+// public base URL, then the plugin base path. That path is the one the browser
+// sees, so it already carries the path of the public base URL.
+func callbackURL(publicBaseURL, basePath string) (string, error) {
+	u, err := url.Parse(publicBaseURL)
+	if err != nil {
+		return "", err
+	}
+	u.Path, u.RawPath = strings.TrimSuffix(basePath, "/")+"/callback", ""
+	u.RawQuery, u.Fragment = "", ""
+	return u.String(), nil
 }
 
 func basePath(r *http.Request) string {
