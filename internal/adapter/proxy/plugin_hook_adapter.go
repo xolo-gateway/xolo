@@ -54,9 +54,13 @@ func (a *PipelineHookAdapter) WithPluginHeaderAllowlist(allowlist PluginHeaderAl
 }
 
 // RejectionRecorder records a request the pipeline refused: a block node or
-// a plugin rejecting it.
+// a plugin rejecting it, or a model_fallback node whose every candidate the
+// gateway turned down before the call. status is the HTTP status the refusal
+// is answered with; zero for the plain 403 a pipeline rejection gives when
+// it carries no status of its own, so that request logs keep showing a bare
+// "rejected" for those.
 type RejectionRecorder interface {
-	RecordRejection(ctx context.Context, req *genaiProxy.ProxyRequest)
+	RecordRejection(ctx context.Context, req *genaiProxy.ProxyRequest, status int)
 }
 
 // WithRejectionRecorder records the requests the pipeline refuses, so that
@@ -264,13 +268,29 @@ func (a *PipelineHookAdapter) PreRequest(ctx context.Context, req *genaiProxy.Pr
 // rejectionResponse is the 403 answer of a pipeline rejection, recorded for
 // the request logs.
 func rejectionResponse(ctx context.Context, a *PipelineHookAdapter, req *genaiProxy.ProxyRequest, message string) *genaiProxy.HookResult {
+	return refusalResponse(ctx, a, req, message, 0, nil)
+}
+
+// refusalResponse builds the answer of a refusal, handed to the rejection
+// recorder with the status of that answer, and records it for the request
+// logs. status zero means the plain 403 of a pipeline rejection, recorded
+// with no status so the logs keep showing a bare "rejected"; body is the
+// error payload, the message string when nil.
+func refusalResponse(ctx context.Context, a *PipelineHookAdapter, req *genaiProxy.ProxyRequest, message string, status int, body any) *genaiProxy.HookResult {
+	recordedStatus := status
+	if status == 0 {
+		status = http.StatusForbidden
+	}
 	if a.rejections != nil {
-		a.rejections.RecordRejection(ctx, req)
+		a.rejections.RecordRejection(ctx, req, recordedStatus)
+	}
+	if body == nil {
+		body = map[string]any{"error": message}
 	}
 	return &genaiProxy.HookResult{
 		Response: &genaiProxy.ProxyResponse{
-			StatusCode: http.StatusForbidden,
-			Body:       map[string]any{"error": message},
+			StatusCode: status,
+			Body:       body,
 		},
 	}
 }
@@ -314,7 +334,10 @@ func (a *PipelineHookAdapter) finishForwardExecution(ctx context.Context, req *g
 			if refusalErr.Response == nil {
 				return rejectionResponse(ctx, a, req, refusalErr.Error())
 			}
-			return &genaiProxy.HookResult{Response: refusalErr.Response}
+			// The refusal is recorded like any other pipeline rejection, with
+			// the status it answers (a 429): it reached no provider but its
+			// trace carries a rejected span, which the request logs must show.
+			return refusalResponse(ctx, a, req, refusalErr.Error(), refusalErr.Response.StatusCode, refusalErr.Response.Body)
 		}
 		var rejErr *pipeline.RejectionError
 		if errors.As(runErr, &rejErr) {

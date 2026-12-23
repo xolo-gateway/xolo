@@ -22,8 +22,10 @@ func NewRequestFailureID() RequestFailureID {
 // The calls the gateway refused itself, for a quota or an access rule, are
 // not recorded: they say nothing of the providers. Those a pipeline refused,
 // a block node or a plugin rejecting them, are: they show how the
-// organization routes its requests. They have the "rejected" class, and
-// neither provider nor HTTP status.
+// organization routes its requests. They have the "rejected" class, no
+// provider, and the HTTP status the refusal was answered with when it was
+// not the plain 403 (a model_fallback node whose every candidate the gateway
+// turned down answers 429 and keeps that status here).
 type RequestFailure struct {
 	ID            RequestFailureID
 	CreatedAt     time.Time

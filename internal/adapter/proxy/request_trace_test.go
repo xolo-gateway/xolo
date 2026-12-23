@@ -475,7 +475,7 @@ func TestUsageTrackerRecordsAPipelineRejection(t *testing.T) {
 	})
 	span.EndWith(model.TraceSpanRejected, "rejected")
 
-	tracker.RecordRejection(context.Background(), req)
+	tracker.RecordRejection(context.Background(), req, 0)
 
 	require.Nil(t, usageStore.recorded, "a refusal is not usage")
 	require.Len(t, usageStore.failures, 1)
@@ -488,6 +488,27 @@ func TestUsageTrackerRecordsAPipelineRejection(t *testing.T) {
 	require.NotNil(t, failure.Trace, "the trace shows the node that refused")
 	require.Equal(t, model.TraceSpanRejected, failure.Trace.Spans[0].Status)
 	require.Equal(t, "virtual_model:vm-1", failure.Trace.Spans[0].Attributes[model.TraceAttributeGraph])
+}
+
+// TestUsageTrackerRecordsARejectionWithItsStatus asserts that the status a
+// refusal answered is kept on the failure record, as for a fallback node
+// refused on budget (429): the record is still a rejection, with no provider
+// nor model, and the status says what the client received.
+func TestUsageTrackerRecordsARejectionWithItsStatus(t *testing.T) {
+	tracker, usageStore, req, _ := failureFixture(t)
+	req.Timing.UpstreamStartAt = time.Time{}
+	req.Timing.CompletedAt = time.Time{}
+	req.Metadata[MetaProviderKeyUsed] = model.ProviderKeyID("k2")
+
+	tracker.RecordRejection(context.Background(), req, http.StatusTooManyRequests)
+
+	require.Len(t, usageStore.failures, 1)
+	failure := usageStore.failures[0]
+	require.Equal(t, "rejected", failure.ErrorClass)
+	require.Equal(t, http.StatusTooManyRequests, failure.HTTPStatus)
+	require.Empty(t, failure.ProviderID)
+	require.Empty(t, failure.ModelID)
+	require.Empty(t, failure.ProviderKeyID)
 }
 
 // TestUsageTrackerKeepsTheTraceOfAFailure asserts that a failure keeps the

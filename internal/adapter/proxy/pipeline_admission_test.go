@@ -302,7 +302,8 @@ func TestAdmission_QualifiedCandidateResolvesInItsOwnOrg(t *testing.T) {
 }
 
 // finishForwardExecution hands the ModelRefusalError back as the refusal of
-// the first candidate: the very 429 body the plain model node would answer.
+// the first candidate: the very 429 body the plain model node would answer,
+// recorded like any other pipeline rejection with that status.
 func TestFinishForwardExecution_CarriesTheFallbackRefusal(t *testing.T) {
 	body := map[string]any{
 		"error": map[string]any{
@@ -313,21 +314,29 @@ func TestFinishForwardExecution_CarriesTheFallbackRefusal(t *testing.T) {
 	}
 	refusal := &genaiProxy.ProxyResponse{StatusCode: http.StatusTooManyRequests, Body: body}
 	req := &genaiProxy.ProxyRequest{Model: "acme/vm", Metadata: map[string]any{}}
+	recorder := &recordedRejections{}
 
-	result := (&PipelineHookAdapter{}).finishForwardExecution(context.Background(), req, pipeline.ExecutionContext{},
+	result := (&PipelineHookAdapter{}).WithRejectionRecorder(recorder).finishForwardExecution(context.Background(), req, pipeline.ExecutionContext{},
 		nil, &pipeline.ModelRefusalError{NodeID: "fb", Response: refusal})
 
 	require.NotNil(t, result)
 	require.NotNil(t, result.Response)
 	require.Equal(t, http.StatusTooManyRequests, result.Response.StatusCode)
 	require.Equal(t, body, result.Response.Body)
+	require.Len(t, recorder.requests, 1, "the refusal is recorded for the request logs")
+	require.Same(t, req, recorder.requests[0])
+	require.Equal(t, http.StatusTooManyRequests, recorder.statuses[0], "the record keeps the 429 the client received")
 }
 
-// A refusal carrying no response falls back to the rejection answer.
+// A refusal carrying no response falls back to the plain rejection answer,
+// recorded with no status like any other pipeline rejection.
 func TestFinishForwardExecution_RefusalWithoutResponseIsA403Rejection(t *testing.T) {
 	req := &genaiProxy.ProxyRequest{Model: "acme/vm", Metadata: map[string]any{}}
-	result := (&PipelineHookAdapter{}).finishForwardExecution(context.Background(), req, pipeline.ExecutionContext{},
+	recorder := &recordedRejections{}
+	result := (&PipelineHookAdapter{}).WithRejectionRecorder(recorder).finishForwardExecution(context.Background(), req, pipeline.ExecutionContext{},
 		nil, &pipeline.ModelRefusalError{NodeID: "fb"})
 	require.NotNil(t, result)
 	require.Equal(t, http.StatusForbidden, result.Response.StatusCode)
+	require.Len(t, recorder.requests, 1)
+	require.Equal(t, 0, recorder.statuses[0], "a plain rejection is recorded with no HTTP status")
 }

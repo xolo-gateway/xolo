@@ -14,9 +14,10 @@ import (
 
 // ModelFallbackExecutor handles NodeTypeModelFallback: an ordered list of real
 // models where the next one is called when the previous fails. Resolution is
-// eager for the first model, so a misconfigured primary fails at pipeline time
-// like a plain model node, and lazy for the others, which are only looked up
-// when they are needed.
+// eager for the elected model, so a misconfigured primary fails at pipeline
+// time like a plain model node, and lazy for the others, which are only looked
+// up when they are needed. When the gateway turns a candidate down before the
+// call, the first admitted candidate that resolves is elected instead.
 //
 // Candidates are real models of the org, not virtual models: a virtual model
 // carries its own pipeline, whose post-response nodes could not run from
@@ -79,6 +80,8 @@ func (e *ModelFallbackExecutor) Forward(ctx context.Context, node model.Pipeline
 	// plan in cooldown): the hooks after the pipeline run on the elected model
 	// only, so a refused one would turn the whole request down before any call
 	// instead of letting the chain fall through to the next candidate (#61).
+	// The candidates admitted here are resolved eagerly, one after the other,
+	// see below.
 	admitted := candidates
 	var firstRefusal *genaiProxy.ProxyResponse
 	if ec.Admission != nil {
@@ -102,13 +105,37 @@ func (e *ModelFallbackExecutor) Forward(ctx context.Context, node model.Pipeline
 		}
 	}
 
-	primary, realModel, modelID, err := resolve(ctx, admitted[0])
-	if err != nil {
-		return nil, errors.Wrapf(err, "model_fallback node %s: could not resolve primary model %q", node.ID, admitted[0])
+	// Resolve the elected model eagerly: the hooks after the pipeline run on
+	// it alone, so the node fails here when its primary cannot be resolved,
+	// as a plain model node would. Once the gateway has turned a candidate
+	// down (budget exhausted, plan in cooldown), an admitted candidate it
+	// could not judge (unknown model, foreign org, personal model, team
+	// forbidden) must not take the place of a usable one further down the
+	// chain: the first that resolves is elected, and when none does the node
+	// answers the refusal of the first candidate the gateway turned down (#61).
+	elected := 0
+	primary, realModel, modelID, resolveErr := resolve(ctx, admitted[0])
+	if resolveErr != nil && firstRefusal != nil {
+		for i := 1; i < len(admitted); i++ {
+			c, real, id, err := resolve(ctx, admitted[i])
+			if err != nil {
+				slog.WarnContext(ctx, "model fallback: candidate does not resolve, skipping",
+					slog.String("node", node.ID), slog.String("model", admitted[i]), slog.Any("error", err))
+				continue
+			}
+			primary, realModel, modelID, elected, resolveErr = c, real, id, i, nil
+			break
+		}
+	}
+	if resolveErr != nil {
+		if firstRefusal != nil {
+			return nil, &ModelRefusalError{NodeID: node.ID, Response: firstRefusal}
+		}
+		return nil, errors.Wrapf(resolveErr, "model_fallback node %s: could not resolve primary model %q", node.ID, admitted[0])
 	}
 
 	fc := &fallbackClient{
-		candidates:        admitted,
+		candidates:        admitted[elected:],
 		resolve:           resolve,
 		nodeID:            node.ID,
 		drainTimeout:      e.drainTimeout,
