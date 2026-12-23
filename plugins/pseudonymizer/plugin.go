@@ -1829,7 +1829,17 @@ func (p *Plugin) indecisRecognizer(ctx context.Context, cfg Config) (goanon.Reco
 		return nil, fmt.Errorf("get indecis model: %w", err)
 	}
 
-	// First, see personAsPER: every filter and pass after it reads PER.
+	rec := recognizer.New(model, modelQuestions, indecisFilters(cfg)...)
+	// The recognizer's own threshold also drops the typed and sensitive
+	// passages below it, which then neither type nor flag a mask.
+	rec.MinConfidence = cfg.MinConfidence
+	return gatedRecognizer{rec: rec, decisions: decisions, wait: maxDecisionWait}, nil
+}
+
+// indecisFilters returns the filters the indecis recognizer applies, in order,
+// to what the model found. personAsPER comes first: every filter and pass
+// after it reads PER.
+func indecisFilters(cfg Config) []goanon.EntityFilter {
 	filters := []goanon.EntityFilter{personAsPER()}
 	if cfg.BuiltinRegexPatterns {
 		filters = append(filters, goanon.RegexEntityFilter(builtinRegexPatterns(cfg)))
@@ -1837,11 +1847,7 @@ func (p *Plugin) indecisRecognizer(ctx context.Context, cfg Config) (goanon.Reco
 	if cfg.BuiltinSecretPatterns {
 		filters = append(filters, goanon.RegexEntityFilter(goanon.SecretPatterns()))
 	}
-	rec := recognizer.New(model, modelQuestions, append(filters, postFilters(cfg)...)...)
-	// The recognizer's own threshold also drops the typed and sensitive
-	// passages below it, which then neither type nor flag a mask.
-	rec.MinConfidence = cfg.MinConfidence
-	return gatedRecognizer{rec: rec, decisions: decisions, wait: maxDecisionWait}, nil
+	return append(filters, postFilters(cfg)...)
 }
 
 // crfRecognizer downloads the CRF model of language and builds go-anon's

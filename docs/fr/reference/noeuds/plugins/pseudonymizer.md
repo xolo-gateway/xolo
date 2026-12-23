@@ -55,6 +55,8 @@ Le modèle `indecis` (environ 310 Mo) est téléchargé depuis la release d'inde
 
 `PER` et `PERSON` désignent le même type dans `skip_types` et `blocklist`. Une configuration écrite pour un moteur ignore et bloque les mêmes personnes avec l'autre.
 
+Le plugin traite les personnes du moteur `indecis` comme celles du moteur `crf`. Un nom de famille que le modèle n'a pas détecté, plus loin qu'un nom complet qu'il a détecté, prend ainsi le même jeton. Les jetons gardent le libellé `PERSON`, mais les événements du plugin comptent ces personnes sous `PER` avec les deux moteurs, dans `types` comme dans `leak_types`.
+
 ## En pratique
 
 Il agit dans les deux sens, sur la requête puis sur la réponse. Xolo doit donc attendre la fin de la réponse avant de la renvoyer quand le plugin a remplacé quelque chose, ou quand la conversation montre au modèle un de ses jetons, même rendu inerte. Un jeton est le pseudonyme que le plugin écrit à la place d'une valeur. Le plugin émet un événement quand il détecte une donnée sensible. Au retour, les jetons sont restitués dans le texte de la réponse et dans les arguments des appels d'outils qu'elle contient. Le modèle dérive ses nouveaux appels de l'historique pseudonymisé qu'il vient de lire, et un jeton laissé dans un `Read(path=…)` ferait exécuter l'appel sur un chemin qui n'existe pas.
