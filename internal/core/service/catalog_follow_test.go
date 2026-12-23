@@ -1004,3 +1004,21 @@ func TestCatalogFollower_ReportsAReferencedModelOnceForTheSameReferences(t *test
 		t.Fatalf("report %+v: new references are reported", report)
 	}
 }
+
+func TestCatalogFollower_DisablesOnTheNextFollowAModelWhoseDisableFailed(t *testing.T) {
+	store, origins, _, id := importedFromCatalog(t, followRelease("v1", 2, 6, 128_000), "USD", nil)
+	follower := NewCatalogFollower(store, origins, nil, WithCatalogRemoval(5, &fixedReferences{}))
+	store.refuse = map[string]bool{store.models[id].ProxyName(): true}
+	if report := follow(t, follower, releaseWithout("v2")); report.Failed != 1 || !store.models[id].Enabled() {
+		t.Fatalf("report %+v: want the disable refused", report)
+	}
+	store.refuse = nil
+	// The same release, read again at the next refresh.
+	report := follow(t, follower, releaseWithout("v2"))
+	if report.Disabled != 1 || store.models[id].Enabled() {
+		t.Fatalf("report %+v: want the model disabled on the next follow", report)
+	}
+	if g := origins.origins[id].Gone; g.Releases != 1 || !g.Disabled {
+		t.Fatalf("gone %+v: the release is counted once", g)
+	}
+}

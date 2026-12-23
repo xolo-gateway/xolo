@@ -82,13 +82,18 @@ func (r *ModelReferences) LLMModelReferences(ctx context.Context, m model.LLMMod
 	}
 	names := func(graph *model.PipelineGraph, local bool) bool {
 		return slices.ContainsFunc(model.StaticModelRefs(graph), func(ref string) bool {
+			if local && ref == m.ProxyName() {
+				// A proxy name can contain slashes: the router falls back
+				// on it when its first segment names no organization.
+				return true
+			}
 			name, ok := model.ParseModelName(ref, func(orgSlug, segment string) bool {
 				return orgSlug == org.Slug() && teamSlugs[segment]
 			})
 			if !ok || name.Local != m.ProxyName() {
 				return false
 			}
-			return name.Org == org.Slug() || (local && name.Org == "")
+			return name.Org == org.Slug()
 		})
 	}
 

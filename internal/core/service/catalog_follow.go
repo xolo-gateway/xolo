@@ -679,7 +679,7 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 	if len(writes) > 0 {
 		result, err := applyCatalogFields(ctx, f.providers, p, writes)
 		if err != nil {
-			return err
+			return stderrors.Join(append(errs, err)...)
 		}
 		for _, failure := range result.Failed {
 			// The model still holds its values: compared again next time.
@@ -739,10 +739,11 @@ func (f *CatalogFollower) followGroup(ctx context.Context, c *catalog.Catalog, p
 // offeringsGone counts the release c for the models of gone, whose offering
 // it no longer lists, in the origins next will save, and returns the writes
 // that disable the ones still enabled: at the first release without the
-// offering, and at every later one the operator enabled them again by. Their
-// origin is saved first, so that the model is never disabled without the
-// record that following the catalog did it, which enables it again when the
-// offering comes back. A release already counted counts nothing more.
+// offering, and at every later follow that finds them enabled again, by the
+// operator or because the write failed. Their origin is saved first, so that
+// the model is never disabled without the record that following the catalog
+// did it, which enables it again when the offering comes back. A release
+// already counted counts nothing more.
 func (f *CatalogFollower) offeringsGone(ctx context.Context, c *catalog.Catalog, gone []model.CatalogTrackedModel, byID map[model.LLMModelID]model.LLMModel, next map[model.LLMModelID]model.CatalogOrigin, report *CatalogFollowReport) ([]catalogFieldWrite, []error) {
 	var writes []catalogFieldWrite
 	var errs []error
@@ -753,12 +754,15 @@ func (f *CatalogFollower) offeringsGone(ctx context.Context, c *catalog.Catalog,
 			g = *t.Origin.Gone
 			g.Referenced = slices.Clone(g.Referenced)
 		}
-		if g.Last == c.Version {
+		counted := g.Last == c.Version
+		if counted && !m.Enabled() {
 			continue
 		}
 		report.Models++
-		g.Last = c.Version
-		g.Releases++
+		if !counted {
+			g.Last = c.Version
+			g.Releases++
+		}
 		origin := t.Origin
 		origin.Gone = &g
 		if m.Enabled() {

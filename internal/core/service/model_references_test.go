@@ -128,3 +128,22 @@ func TestModelReferences_FindsWhatReferencesTheModel(t *testing.T) {
 		t.Fatalf("references %v, want %v", got, want)
 	}
 }
+
+// A proxy name can hold slashes, a Hugging Face ID for instance.
+func TestModelReferences_FindsABareReferenceToAProxyNameWithASlash(t *testing.T) {
+	org := model.NewOrganization("tenant", "acme", "Acme", "")
+	p := model.NewProvider(org.ID(), "Example", "openai", "https://api.example.com/v1", "key", "USD")
+	m := model.NewLLMModelFromBundle(model.NewLLMModelID(), p.ID(), org.ID(), p.CreatedAt(), model.ProviderBundleModel{RealModel: "meta-llama/Llama", ProxyName: "meta-llama/Llama"})
+	bare := model.NewVirtualModel(org.ID(), "bare", "")
+	bare.SetGraph(graphNaming(t, "meta-llama/Llama", ""))
+	qualified := model.NewVirtualModel(org.ID(), "qualified", "")
+	qualified.SetGraph(graphNaming(t, "other", "acme/meta-llama/Llama"))
+	stores := &memoryReferenceStores{org: org, vms: map[model.OrgID][]model.VirtualModel{org.ID(): {bare, qualified}}}
+	refs, err := NewModelReferences(stores).LLMModelReferences(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 2 {
+		t.Fatalf("references %v, want both virtual models", refs)
+	}
+}
