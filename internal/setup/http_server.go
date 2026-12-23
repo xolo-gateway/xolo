@@ -256,6 +256,7 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		return webcomponent.ProxyStatusOf(state), true
 	})
 
+	quotaEnforcer := proxyAdapter.NewXoloQuotaEnforcer(quotaService, usageStore, providerStore)
 	pipelineHookAdapter := proxyAdapter.NewPipelineHookAdapter(
 		pluginManager,
 		virtualModelStore,
@@ -265,6 +266,7 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		middlewareStore,
 		orgModelRouter,
 	).WithQuotaInfo(proxyAdapter.NewQuotaInfoResolver(quotaService, usageStore)).WithTeams(teamStore).
+		WithModelAdmission(quotaEnforcer, subscriptionEnforcer).
 		WithBackwardTimeout(conf.Proxy.PipelineBackwardTimeout).
 		WithDrainTimeout(conf.Proxy.DrainTimeout).
 		WithFirstChunkTimeout(conf.Proxy.UpstreamTimeout).
@@ -388,7 +390,7 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		proxy.WithHook(proxyAdapter.NewTeamScopeHook(orgStore, teamStore, providerStore, virtualModelStore, personalVMStore)),
 		proxy.WithHook(pipelineHookAdapter),
 		proxy.WithHook(orgModelRouter),
-		proxy.WithHook(proxyAdapter.NewXoloQuotaEnforcer(quotaService, usageStore, providerStore)),
+		proxy.WithHook(quotaEnforcer),
 		proxy.WithHook(subscriptionEnforcer),
 		proxy.WithHook(usageTracker),
 		proxy.WithHook(proxyAdapter.NewXoloEventEmitterHook(eventEmitter)),

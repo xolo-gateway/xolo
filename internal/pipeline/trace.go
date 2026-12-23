@@ -180,7 +180,8 @@ var ErrStreamTruncated = errors.New("stream ended before completion")
 // the request or a provider's account: the HTTP status a provider answered
 // and a class, "http_<status>", "timeout", "canceled", "truncated",
 // "rejected", "access" or "error". A timeout has no status: the provider
-// answered nothing.
+// answered nothing. A model_fallback refusal of the gateway is "rejected",
+// with the status of the refusal it carries.
 //
 // A status the provider answered wins over what else the error says, but the
 // gateway's own timeout and an expired deadline: a cancellation or a network
@@ -191,6 +192,7 @@ func ClassifyError(err error) (status int, class string) {
 		httpErr      *llm.HTTPError
 		rejectionErr *RejectionError
 		accessErr    *ModelAccessError
+		refusalErr   *ModelRefusalError
 		timeout      interface{ Timeout() bool }
 	)
 	switch {
@@ -206,9 +208,23 @@ func ClassifyError(err error) (status int, class string) {
 		return 0, "rejected"
 	case errors.As(err, &accessErr):
 		return 0, "access"
+	case errors.As(err, &refusalErr):
+		// A refusal of the gateway itself, not of a provider: the class is
+		// "rejected", as for a pipeline rejection, and the status is the
+		// carried response's so the client's 429 stays visible.
+		return refusalStatus(refusalErr), "rejected"
 	case errors.As(err, &timeout) && timeout.Timeout():
 		return 0, "timeout"
 	default:
 		return 0, "error"
 	}
+}
+
+// refusalStatus is the HTTP status a model_fallback refusal carries, or 0 when
+// it carries no response.
+func refusalStatus(err *ModelRefusalError) int {
+	if err.Response == nil {
+		return 0
+	}
+	return err.Response.StatusCode
 }

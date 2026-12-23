@@ -807,10 +807,14 @@ func TestPersonalVirtualModelWithoutTeam(t *testing.T) {
 	require.Equal(t, string(legal.ID()), string(TeamIDFromMeta(req.Metadata)), "the single team is charged")
 }
 
-type recordedRejections struct{ requests []*genaiProxy.ProxyRequest }
+type recordedRejections struct {
+	requests []*genaiProxy.ProxyRequest
+	statuses []int
+}
 
-func (r *recordedRejections) RecordRejection(_ context.Context, req *genaiProxy.ProxyRequest) {
+func (r *recordedRejections) RecordRejection(_ context.Context, req *genaiProxy.ProxyRequest, status int) {
 	r.requests = append(r.requests, req)
+	r.statuses = append(r.statuses, status)
 }
 
 // TestPipelineRejectionIsRecordedWithItsGraph asserts that a request a block
@@ -840,6 +844,7 @@ func TestPipelineRejectionIsRecordedWithItsGraph(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, result.Response.StatusCode)
 
 	require.Len(t, recorder.requests, 1)
+	require.Equal(t, 0, recorder.statuses[0], "a block rejection carries no HTTP status")
 	trace := existingRequestTrace(req.Metadata).usageTrace(time.Now())
 	var block *model.TraceSpan
 	for i, span := range trace.Spans {

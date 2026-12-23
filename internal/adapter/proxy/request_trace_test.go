@@ -475,7 +475,7 @@ func TestUsageTrackerRecordsAPipelineRejection(t *testing.T) {
 	})
 	span.EndWith(model.TraceSpanRejected, "rejected")
 
-	tracker.RecordRejection(context.Background(), req)
+	tracker.RecordRejection(context.Background(), req, 0)
 
 	require.Nil(t, usageStore.recorded, "a refusal is not usage")
 	require.Len(t, usageStore.failures, 1)
@@ -488,6 +488,27 @@ func TestUsageTrackerRecordsAPipelineRejection(t *testing.T) {
 	require.NotNil(t, failure.Trace, "the trace shows the node that refused")
 	require.Equal(t, model.TraceSpanRejected, failure.Trace.Spans[0].Status)
 	require.Equal(t, "virtual_model:vm-1", failure.Trace.Spans[0].Attributes[model.TraceAttributeGraph])
+}
+
+// TestUsageTrackerRecordsARejectionWithItsStatus asserts that the status a
+// refusal answered is kept on the failure record, as for a fallback node
+// refused on budget (429): the record is still a rejection, with no provider
+// nor model, and the status says what the client received.
+func TestUsageTrackerRecordsARejectionWithItsStatus(t *testing.T) {
+	tracker, usageStore, req, _ := failureFixture(t)
+	req.Timing.UpstreamStartAt = time.Time{}
+	req.Timing.CompletedAt = time.Time{}
+	req.Metadata[MetaProviderKeyUsed] = model.ProviderKeyID("k2")
+
+	tracker.RecordRejection(context.Background(), req, http.StatusTooManyRequests)
+
+	require.Len(t, usageStore.failures, 1)
+	failure := usageStore.failures[0]
+	require.Equal(t, "rejected", failure.ErrorClass)
+	require.Equal(t, http.StatusTooManyRequests, failure.HTTPStatus)
+	require.Empty(t, failure.ProviderID)
+	require.Empty(t, failure.ModelID)
+	require.Empty(t, failure.ProviderKeyID)
 }
 
 // TestUsageTrackerKeepsTheTraceOfAFailure asserts that a failure keeps the
@@ -521,4 +542,21 @@ func TestUsageTrackerHandsTheProviderStatusToTheTrace(t *testing.T) {
 		require.Equal(t, http.StatusOK, outcome.HTTPStatus, "stream=%v", stream)
 		require.Equal(t, 10, outcome.InputTokens)
 	}
+}
+
+// TestUsageTrackerHandsNoProviderStatusForARejection asserts that a gateway
+// refusal, which reached no provider, leaves the provider status of the trace
+// outcome at zero: the 429 stays on the failure record and the HTTP span, not
+// on xolo.provider.http.status_code.
+func TestUsageTrackerHandsNoProviderStatusForARejection(t *testing.T) {
+	tracker, _, req, _ := failureFixture(t)
+	req.Timing.UpstreamStartAt = time.Time{}
+	req.Timing.CompletedAt = time.Time{}
+	ctx, exchange := telemetry.WithExchange(context.Background())
+
+	tracker.RecordRejection(ctx, req, http.StatusTooManyRequests)
+
+	outcome := exchange.Recorded()
+	require.NotNil(t, outcome)
+	require.Zero(t, outcome.HTTPStatus, "a gateway refusal answered no provider status")
 }

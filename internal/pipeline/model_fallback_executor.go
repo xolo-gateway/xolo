@@ -7,15 +7,17 @@ import (
 	"time"
 
 	"github.com/bornholm/genai/llm"
+	genaiProxy "github.com/bornholm/genai/proxy"
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 )
 
 // ModelFallbackExecutor handles NodeTypeModelFallback: an ordered list of real
 // models where the next one is called when the previous fails. Resolution is
-// eager for the first model, so a misconfigured primary fails at pipeline time
-// like a plain model node, and lazy for the others, which are only looked up
-// when they are needed.
+// eager for the elected model, so a misconfigured primary fails at pipeline
+// time like a plain model node, and lazy for the others, which are only looked
+// up when they are needed. When the gateway turns a candidate down before the
+// call, the first admitted candidate that resolves is elected instead.
 //
 // Candidates are real models of the org, not virtual models: a virtual model
 // carries its own pipeline, whose post-response nodes could not run from
@@ -73,13 +75,96 @@ func (e *ModelFallbackExecutor) Forward(ctx context.Context, node model.Pipeline
 		}
 		return e.resolver.ResolveRealModel(ctx, orgID, ec.withoutTeam(name))
 	}
-	primary, realModel, modelID, err := resolve(ctx, candidates[0])
-	if err != nil {
-		return nil, errors.Wrapf(err, "model_fallback node %s: could not resolve primary model %q", node.ID, candidates[0])
+
+	// Drop the candidates the gateway itself would refuse (budget exhausted,
+	// plan in cooldown): the hooks after the pipeline run on the elected model
+	// only, so a refused one would turn the whole request down before any call
+	// instead of letting the chain fall through to the next candidate (#61).
+	// The candidates admitted here are resolved eagerly, one after the other,
+	// see below.
+	admitted := candidates
+	var firstRefusal *genaiProxy.ProxyResponse
+	if ec.Admission != nil {
+		admitted = make([]string, 0, len(candidates))
+		for _, name := range candidates {
+			refusal := ec.Admission.Admit(ctx, ec.withoutTeam(name))
+			if refusal == nil {
+				admitted = append(admitted, name)
+				continue
+			}
+			if firstRefusal == nil {
+				firstRefusal = refusal
+			}
+			slog.InfoContext(ctx, "model fallback: candidate refused by the gateway, skipping",
+				slog.String("node", node.ID), slog.String("model", name))
+		}
+		if len(admitted) == 0 {
+			// Answer the refusal of the first candidate, as if the node were a
+			// plain model node: the client sees the 429 it would have seen.
+			return nil, &ModelRefusalError{NodeID: node.ID, Response: firstRefusal}
+		}
+	}
+
+	// Resolve the elected model eagerly: the hooks after the pipeline run on
+	// it alone, so the node fails here when its primary cannot be resolved,
+	// as a plain model node would. Once the gateway has turned a candidate
+	// down (budget exhausted, plan in cooldown), a candidate it could not
+	// judge because the name designates no model reachable from the request
+	// (unknown model, foreign org, personal model, team forbidden) must not
+	// take the place of a usable one further down the chain: the first that
+	// resolves is elected, and when none does the node answers the refusal of
+	// the first candidate the gateway turned down (#61). A store failure is
+	// not such a refusal: it is reported as the technical error it is, never
+	// as a 429. A model of another kind is a configuration mistake the runtime
+	// chain skips, so the walk skips it too; its error is still reported when
+	// nothing resolves, rather than being masked by the budget refusal.
+	elected := 0
+	var wrongKindErr error
+	primary, realModel, modelID, resolveErr := resolve(ctx, admitted[0])
+	if resolveErr != nil && firstRefusal != nil && (candidateRefusal(resolveErr) || errors.Is(resolveErr, model.ErrNotAConversationModel)) {
+		for i := 1; i < len(admitted); i++ {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			c, real, id, err := resolve(ctx, admitted[i])
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				if candidateRefusal(err) {
+					slog.WarnContext(ctx, "model fallback: candidate does not resolve, skipping",
+						slog.String("node", node.ID), slog.String("model", admitted[i]), slog.Any("error", err))
+					continue
+				}
+				if !errors.Is(err, model.ErrNotAConversationModel) {
+					return nil, errors.Wrapf(err, "model_fallback node %s: could not resolve fallback model %q", node.ID, admitted[i])
+				}
+				if wrongKindErr == nil {
+					wrongKindErr = err
+				}
+				slog.WarnContext(ctx, "model fallback: candidate holds no conversation, skipping",
+					slog.String("node", node.ID), slog.String("model", admitted[i]), slog.Any("error", err))
+				continue
+			}
+			primary, realModel, modelID, elected, resolveErr = c, real, id, i, nil
+			break
+		}
+	}
+	if resolveErr != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if wrongKindErr != nil && !errors.Is(resolveErr, model.ErrNotAConversationModel) {
+			return nil, errors.Wrapf(wrongKindErr, "model_fallback node %s: a fallback model holds no conversation", node.ID)
+		}
+		if firstRefusal != nil && candidateRefusal(resolveErr) {
+			return nil, &ModelRefusalError{NodeID: node.ID, Response: firstRefusal}
+		}
+		return nil, errors.Wrapf(resolveErr, "model_fallback node %s: could not resolve primary model %q", node.ID, admitted[0])
 	}
 
 	fc := &fallbackClient{
-		candidates:        candidates,
+		candidates:        admitted[elected:],
 		resolve:           resolve,
 		nodeID:            node.ID,
 		drainTimeout:      e.drainTimeout,
@@ -94,6 +179,18 @@ func (e *ModelFallbackExecutor) Forward(ctx context.Context, node model.Pipeline
 		ModelOutcome:    fc,
 		OutputValues:    map[string]interface{}{"response": ""},
 	}, nil
+}
+
+// candidateRefusal reports whether err says the candidate name designates no
+// model reachable from the request, as opposed to a failure to look it up or a
+// model of another kind (a configuration mistake that keeps its own refusal):
+// only such a refusal lets the chain move to its next candidate.
+func candidateRefusal(err error) bool {
+	var access *ModelAccessError
+	if errors.As(err, &access) {
+		return true
+	}
+	return errors.Is(err, model.ErrModelNotAvailable)
 }
 
 type resolvedCandidate struct {

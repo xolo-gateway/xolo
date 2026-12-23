@@ -72,6 +72,15 @@ func (e *XoloQuotaEnforcer) Priority() int { return 5 }
 
 // PreRequest implements proxy.PreRequestHook.
 func (e *XoloQuotaEnforcer) PreRequest(ctx context.Context, req *genaiProxy.ProxyRequest) (*genaiProxy.HookResult, error) {
+	return e.Admit(ctx, req)
+}
+
+// Admit returns the refusal this enforcer would answer for the request (a
+// 429 quota_exceeded HookResult), or nil when the budget leaves the request
+// through. It is also consulted by a model_fallback node to elect, before the
+// hooks run, the first candidate the gateway accepts (#61): the predicate and
+// the hook are therefore the same code, never two versions of the rule.
+func (e *XoloQuotaEnforcer) Admit(ctx context.Context, req *genaiProxy.ProxyRequest) (*genaiProxy.HookResult, error) {
 	populateMetaFromContext(ctx, req)
 
 	userID := model.UserID(req.UserID)

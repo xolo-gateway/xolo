@@ -82,6 +82,80 @@ func (s tenantOrgStore) GetOrgBySlug(ctx context.Context, tenantID model.TenantI
 	return s.teamsOrgStore.GetOrgBySlug(ctx, tenantID, slug)
 }
 
+// betaModelStore serves the models of both organizations: beta holds a model
+// "qwen" and acme a same-named one.
+type betaModelStore struct {
+	teamsProviderStore
+	beta      model.Organization
+	betaModel model.LLMModel
+}
+
+func (s betaModelStore) GetLLMModelByProxyName(ctx context.Context, orgID model.OrgID, name string) (model.LLMModel, error) {
+	if orgID == s.beta.ID() && name == s.betaModel.ProxyName() {
+		return s.betaModel, nil
+	}
+	return s.teamsProviderStore.GetLLMModelByProxyName(ctx, orgID, name)
+}
+
+// ResolveNamedModel, which serves the model_fallback admission, reads a name
+// exactly as ResolveRealModel does: a bare name is local to the requesting
+// org, a qualified one resolves in the org it names when the user belongs to
+// it, and a name of another org the user does not belong to resolves to no
+// model (never to the requester's same-named model).
+func TestResolveNamedModel_ReadsNamesLikeResolveRealModel(t *testing.T) {
+	w := newTeamsWorld(t)
+	beta := model.NewOrganization(testTenantID, "beta", "Beta", "")
+	betaModel := model.NewLLMModel(w.provider.ID(), beta.ID(), "qwen", "qwen-real", "", 0, 0)
+	orgs := tenantOrgStore{teamsOrgStore: teamsOrgStore{w: w}, beta: beta}
+	store := betaModelStore{teamsProviderStore: teamsProviderStore{w: w}, beta: beta, betaModel: betaModel}
+	router := NewOrgModelRouter(store, orgs, teamsTestSecretKey)
+	ctx := httpCtx.SetUser(context.Background(), w.user)
+	ctx = httpCtx.SetTenant(ctx, model.NewTenant("default", "Default", ""))
+
+	// A bare name is a model of the requesting organization.
+	m, err := router.ResolveNamedModel(ctx, w.org.ID(), "gpt")
+	require.NoError(t, err)
+	require.Equal(t, w.models["gpt"].ID(), m.ID())
+
+	// A qualified name of the requesting organization reads the same.
+	m, err = router.ResolveNamedModel(ctx, w.org.ID(), "acme/mistral")
+	require.NoError(t, err)
+	require.Equal(t, w.models["mistral"].ID(), m.ID())
+
+	// A qualified name of an organization the user does not belong to resolves
+	// to no model, even when that organization holds a model of the name.
+	_, err = router.ResolveNamedModel(ctx, w.org.ID(), "beta/qwen")
+	require.Error(t, err)
+
+	// Once the user is a member of beta, the qualified name resolves there.
+	memberships := memberOrgStore{tenantOrgStore: orgs, orgs: []model.OrgID{w.org.ID(), beta.ID()}}
+	router = NewOrgModelRouter(store, memberships, teamsTestSecretKey)
+	m, err = router.ResolveNamedModel(ctx, w.org.ID(), "beta/qwen")
+	require.NoError(t, err)
+	require.Equal(t, betaModel.ID(), m.ID())
+
+	// An unknown org segment is a local name holding a slash: read in the
+	// requesting org, then dropped.
+	m, err = router.ResolveNamedModel(ctx, w.org.ID(), "nosuchorg/gpt")
+	require.NoError(t, err)
+	require.Equal(t, w.models["gpt"].ID(), m.ID())
+}
+
+// memberOrgStore returns the given memberships, the user belonging to each
+// listed org.
+type memberOrgStore struct {
+	tenantOrgStore
+	orgs []model.OrgID
+}
+
+func (s memberOrgStore) GetUserMemberships(_ context.Context, _ model.UserID) ([]model.Membership, error) {
+	memberships := make([]model.Membership, 0, len(s.orgs))
+	for _, orgID := range s.orgs {
+		memberships = append(memberships, model.NewMembership(s.w.user.ID(), orgID))
+	}
+	return memberships, nil
+}
+
 // GetUserMemberships: the world's user is a member of its organization only.
 func (s tenantOrgStore) GetUserMemberships(context.Context, model.UserID) ([]model.Membership, error) {
 	return []model.Membership{model.NewMembership(s.w.user.ID(), s.w.org.ID())}, nil
@@ -139,4 +213,56 @@ func TestPluginModelListsKeepTheDelegatedModelsWhenPermissionsFail(t *testing.T)
 		Edge("in", "request", "m", "request").Edge("m", "response", "out", "response").Build()
 	delegating := a.withProtoLists(ctx, pipeline.ExecutionContext{Access: access, OrgSlug: w.org.Slug()}.Delegating(graph), w.org.ID())
 	require.Equal(t, []string{"mistral"}, protoModelNames(delegating))
+}
+
+// failingMembershipStore fails GetUserMemberships, as a store that cannot
+// answer would.
+type failingMembershipStore struct {
+	tenantOrgStore
+	err error
+}
+
+func (s failingMembershipStore) GetUserMemberships(context.Context, model.UserID) ([]model.Membership, error) {
+	return nil, s.err
+}
+
+// A store failure answering the membership check must propagate as the
+// technical error it is, never be told to the client as "not available", while
+// a denial of membership stays a model refusal.
+func TestResolveNamedModel_TellsAMembershipStoreFailureFromADenial(t *testing.T) {
+	w := newTeamsWorld(t)
+	beta := model.NewOrganization(testTenantID, "beta", "Beta", "")
+	betaModel := model.NewLLMModel(w.provider.ID(), beta.ID(), "qwen", "qwen-real", "", 0, 0)
+	orgs := tenantOrgStore{teamsOrgStore: teamsOrgStore{w: w}, beta: beta}
+	store := betaModelStore{teamsProviderStore: teamsProviderStore{w: w}, beta: beta, betaModel: betaModel}
+	ctx := httpCtx.SetUser(context.Background(), w.user)
+	ctx = httpCtx.SetTenant(ctx, model.NewTenant("default", "Default", ""))
+
+	storeErr := errors.New("database is down")
+	router := NewOrgModelRouter(store, failingMembershipStore{tenantOrgStore: orgs, err: storeErr}, teamsTestSecretKey)
+	_, err := router.ResolveNamedModel(ctx, w.org.ID(), "beta/qwen")
+	require.Error(t, err)
+	require.ErrorIs(t, err, storeErr, "the store failure must propagate")
+	require.NotErrorIs(t, err, model.ErrModelNotAvailable, "a store failure is not a model refusal")
+
+	// Without membership in beta, the same name is a refusal of the model.
+	router = NewOrgModelRouter(store, orgs, teamsTestSecretKey)
+	_, err = router.ResolveNamedModel(ctx, w.org.ID(), "beta/qwen")
+	require.ErrorIs(t, err, model.ErrModelNotAvailable)
+}
+
+// A context without an authenticated user is a propagation failure, not a
+// denial of membership: it must not be reported as a model refusal.
+func TestResolveNamedModel_MissingUserIsNotAModelRefusal(t *testing.T) {
+	w := newTeamsWorld(t)
+	beta := model.NewOrganization(testTenantID, "beta", "Beta", "")
+	betaModel := model.NewLLMModel(w.provider.ID(), beta.ID(), "qwen", "qwen-real", "", 0, 0)
+	orgs := tenantOrgStore{teamsOrgStore: teamsOrgStore{w: w}, beta: beta}
+	store := betaModelStore{teamsProviderStore: teamsProviderStore{w: w}, beta: beta, betaModel: betaModel}
+	router := NewOrgModelRouter(store, orgs, teamsTestSecretKey)
+	ctx := httpCtx.SetTenant(context.Background(), model.NewTenant("default", "Default", ""))
+
+	_, err := router.ResolveNamedModel(ctx, w.org.ID(), "beta/qwen")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, model.ErrModelNotAvailable, "a missing user is not a model refusal")
 }

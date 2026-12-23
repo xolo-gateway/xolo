@@ -57,6 +57,13 @@ func KindOrDefault(k ModelKind) ModelKind {
 // outage.
 var ErrNotAConversationModel = errors.New("the model holds no conversation")
 
+// ErrModelNotAvailable is the refusal of a name designating no model reachable
+// from the request: unknown in the organization, belonging to another
+// organization, personal, or denied by the team's permissions. A configuration
+// or access mistake, not an outage: errors of the stores keep their own type
+// and are never wrapped in it.
+var ErrModelNotAvailable = errors.New("the model is not available")
+
 // IsKnownModelKind reports whether k is one of ModelKinds.
 func IsKnownModelKind(k ModelKind) bool {
 	for _, known := range ModelKinds() {

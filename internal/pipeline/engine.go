@@ -374,6 +374,28 @@ func (e *Engine) MayModifyResponse(ctx context.Context, exec *ForwardExecution) 
 	return false
 }
 
+// ModelAdmission tells whether the gateway would accept a request for a
+// model. It answers with the refusal the gateway would return, nil when the
+// request passes the gateway-side checks (budget, plan). A model that cannot
+// be checked is admitted, leaving the answer to the hooks that follow the
+// pipeline.
+type ModelAdmission interface {
+	Admit(ctx context.Context, name string) (refusal *genaiProxy.ProxyResponse)
+}
+
+// ModelRefusalError is returned when every candidate of a model_fallback
+// node is refused by the gateway (budget exhausted, plan in cooldown). It
+// carries the refusal of the first candidate, which the proxy answers as is,
+// so the client receives the same 429 a plain model node would give.
+type ModelRefusalError struct {
+	NodeID   string
+	Response *genaiProxy.ProxyResponse
+}
+
+func (e *ModelRefusalError) Error() string {
+	return fmt.Sprintf("model_fallback node %s: every candidate was refused by the gateway", e.NodeID)
+}
+
 // RejectionError is returned when a pipeline node blocks the request.
 type RejectionError struct {
 	Reason string

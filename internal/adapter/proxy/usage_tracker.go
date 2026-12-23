@@ -325,10 +325,13 @@ func (t *XoloUsageTracker) OnError(ctx context.Context, req *genaiProxy.ProxyReq
 }
 
 // RecordRejection implements RejectionRecorder: it records a request the
-// pipeline refused, a block node or a plugin rejecting it, with its trace.
-// It reached no provider, so it has neither provider nor HTTP status. Like a
-// failure, it is written before the refusal is sent to the client.
-func (t *XoloUsageTracker) RecordRejection(ctx context.Context, req *genaiProxy.ProxyRequest) {
+// pipeline refused, a block node or a plugin rejecting it, or a
+// model_fallback node whose every candidate the gateway turned down before
+// the call, with its trace. It reached no provider, so it has neither
+// provider nor model; status is the HTTP status the refusal was answered
+// with (zero when the refusal carried none, a 429 for a fallback refused on
+// budget or plan) and is kept on the record.
+func (t *XoloUsageTracker) RecordRejection(ctx context.Context, req *genaiProxy.ProxyRequest, status int) {
 	if req.UserID == "" {
 		return
 	}
@@ -339,6 +342,7 @@ func (t *XoloUsageTracker) RecordRejection(ctx context.Context, req *genaiProxy.
 	// The refusal reached no provider, whatever model the metadata already
 	// names: a plugin refusing late finds one resolved.
 	failure.ErrorClass = "rejected"
+	failure.HTTPStatus = status
 	failure.ModelID, failure.ProviderKeyID, failure.ProviderID = "", "", ""
 	t.recordFailure(ctx, req, failure)
 }
@@ -373,6 +377,18 @@ func (t *XoloUsageTracker) newFailure(ctx context.Context, req *genaiProxy.Proxy
 	return failure
 }
 
+// providerHTTPStatus is the status the provider answered for the failed
+// request, zero when it answered nothing. A gateway refusal (the "rejected"
+// class) never reached a provider: its 429 is the gateway's, kept on the
+// failure record and the HTTP span, and must not be exported as the provider's
+// status.
+func providerHTTPStatus(failure *model.RequestFailure) int {
+	if failure.ErrorClass == "rejected" {
+		return 0
+	}
+	return failure.HTTPStatus
+}
+
 // recordFailure writes failure, within the failure record timeout, and hands
 // it to the trace of the request.
 func (t *XoloUsageTracker) recordFailure(ctx context.Context, req *genaiProxy.ProxyRequest, failure *model.RequestFailure) {
@@ -382,7 +398,7 @@ func (t *XoloUsageTracker) recordFailure(ctx context.Context, req *genaiProxy.Pr
 		RequestedModel: failure.ProxyModelName,
 		Status:         "failed",
 		ErrorClass:     failure.ErrorClass,
-		HTTPStatus:     failure.HTTPStatus,
+		HTTPStatus:     providerHTTPStatus(failure),
 		TenantID:       string(httpCtx.TenantID(ctx)),
 		OrgID:          string(failure.OrgID),
 		TeamID:         string(failure.TeamID),

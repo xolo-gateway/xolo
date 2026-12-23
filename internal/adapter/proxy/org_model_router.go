@@ -420,9 +420,50 @@ func (r *OrgModelRouter) ListModels(ctx context.Context) ([]genaiProxy.ModelInfo
 // ("meta/llama-3"), then dropped. Access to the model is the pipeline's to
 // check.
 func (r *OrgModelRouter) ResolveRealModel(ctx context.Context, orgID model.OrgID, proxyName string) (llm.Client, string, model.LLMModelID, error) {
+	_, llmModel, localName, err := r.resolveModelName(ctx, orgID, proxyName)
+	if err != nil {
+		return nil, "", "", err
+	}
+	// Pipelines and plugins hold conversations: a model of another kind has
+	// no chat client to give them.
+	if llmModel.Kind() != model.ModelKindCompletion {
+		return nil, "", "", errors.WithStack(&conversationKindError{name: localName, kind: llmModel.Kind()})
+	}
+
+	client, err := r.clientForModel(ctx, llmModel)
+	if err != nil {
+		return nil, "", "", errors.WithStack(err)
+	}
+
+	return client, llmModel.RealModel(), llmModel.ID(), nil
+}
+
+// ResolveNamedModel returns the LLM model a proxy name designates in orgID,
+// read as ResolveRealModel reads it: a qualified name whose first segment is
+// an organization of the tenant resolves in that organization, any other name
+// is a local name of orgID (it may itself hold a slash). It builds no client
+// and checks no access: it serves the model_fallback admission, which reads
+// the billing mode and cost of a candidate before the node resolves it. A
+// name of another organization the user does not belong to resolves to no
+// model, as in ResolveRealModel.
+func (r *OrgModelRouter) ResolveNamedModel(ctx context.Context, orgID model.OrgID, proxyName string) (model.LLMModel, error) {
+	_, llmModel, _, err := r.resolveModelName(ctx, orgID, proxyName)
+	if err != nil {
+		return nil, err
+	}
+	return llmModel, nil
+}
+
+// resolveModelName resolves a model name to the model it designates, the
+// organization it was found in, and the local name the lookup used. A
+// qualified name whose first segment names an organization of the tenant is
+// resolved in that organization, after checking the requesting user is a
+// member of it; otherwise it is read as a local name of orgID, holding a
+// slash when the segment named no organization.
+func (r *OrgModelRouter) resolveModelName(ctx context.Context, orgID model.OrgID, proxyName string) (model.OrgID, model.LLMModel, string, error) {
 	name, ok := model.ParseModelName(proxyName, nil)
 	if !ok || name.Personal() {
-		return nil, "", "", errors.Errorf("model '%s' not available in organization", proxyName)
+		return "", nil, "", unavailableError(proxyName, "not available in organization")
 	}
 	if name.Qualified() {
 		org, err := r.orgStore.GetOrgBySlug(ctx, httpCtx.TenantID(ctx), name.Org)
@@ -432,13 +473,17 @@ func (r *OrgModelRouter) ResolveRealModel(ctx context.Context, orgID model.OrgID
 		case err != nil:
 			// Never fall back to a model of orgID: the access check read the
 			// name as one of the organization it names.
-			return nil, "", "", errors.WithStack(err)
+			return "", nil, "", errors.WithStack(err)
 		default:
-			// When the referenced org differs from the token's org, verify that the
-			// requesting user is actually a member of that org.
+			// The referenced org differs from the token's org: verify the
+			// requesting user belongs to it before looking the model up, so the
+			// answer does not say whether the other org holds that model name.
 			if org.ID() != orgID {
 				if err := r.assertOrgMembership(ctx, org.ID()); err != nil {
-					return nil, "", "", errors.Errorf("model '%s' not available in your organizations", proxyName)
+					if isModelAccessRefusal(err) {
+						return "", nil, "", unavailableError(proxyName, "not available in your organizations")
+					}
+					return "", nil, "", err
 				}
 			}
 			orgID = org.ID()
@@ -456,22 +501,48 @@ func (r *OrgModelRouter) ResolveRealModel(ctx context.Context, orgID model.OrgID
 	}
 	if err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			return nil, "", "", errors.Errorf("model '%s' not available in organization", proxyName)
+			return "", nil, "", unavailableError(proxyName, "not available in organization")
 		}
-		return nil, "", "", errors.WithStack(err)
+		return "", nil, "", errors.WithStack(err)
 	}
-	// Pipelines and plugins hold conversations: a model of another kind has
-	// no chat client to give them.
-	if llmModel.Kind() != model.ModelKindCompletion {
-		return nil, "", "", errors.WithStack(&conversationKindError{name: proxyName, kind: llmModel.Kind()})
-	}
+	return orgID, llmModel, proxyName, nil
+}
 
-	client, err := r.clientForModel(ctx, llmModel)
-	if err != nil {
-		return nil, "", "", errors.WithStack(err)
-	}
+// modelUnavailableError is the refusal of a name designating no model reachable
+// from the request. It unwraps to model.ErrModelNotAvailable so a pipeline
+// fallback chain tells it from a store failure and moves to its next
+// candidate; the message keeps the wording the clients already saw.
+type modelUnavailableError struct {
+	message string
+}
 
-	return client, llmModel.RealModel(), llmModel.ID(), nil
+func (e *modelUnavailableError) Error() string { return e.message }
+
+func (e *modelUnavailableError) Unwrap() error { return model.ErrModelNotAvailable }
+
+func unavailableError(proxyName, reason string) error {
+	return errors.WithStack(&modelUnavailableError{
+		message: fmt.Sprintf("model '%s' %s", proxyName, reason),
+	})
+}
+
+// refusalError is the denial of the organization membership check, as opposed
+// to the technical error of the store that could not answer it.
+type refusalError struct {
+	message string
+}
+
+func (e *refusalError) Error() string { return e.message }
+
+// isModelAccessRefusal reports whether err denies the requesting user access to
+// the model, as opposed to a failure to answer the question: only the former
+// may be told to the client as "not available".
+func isModelAccessRefusal(err error) bool {
+	if errors.Is(err, model.ErrModelNotAvailable) {
+		return true
+	}
+	var refusal *refusalError
+	return errors.As(err, &refusal)
 }
 
 // assertOrgMembership returns nil if the requesting user (from HTTP context) is
@@ -479,7 +550,10 @@ func (r *OrgModelRouter) ResolveRealModel(ctx context.Context, orgID model.OrgID
 func (r *OrgModelRouter) assertOrgMembership(ctx context.Context, orgID model.OrgID) error {
 	u := httpCtx.User(ctx)
 	if u == nil {
-		return errors.New("no authenticated user in context")
+		// Not a denial of membership: the request carries no identity to
+		// judge, a context-propagation failure told as the technical error
+		// it is.
+		return errors.WithStack(errors.New("no authenticated user in context"))
 	}
 	memberships, err := r.orgStore.GetUserMemberships(ctx, u.ID())
 	if err != nil {
@@ -490,7 +564,7 @@ func (r *OrgModelRouter) assertOrgMembership(ctx context.Context, orgID model.Or
 			return nil
 		}
 	}
-	return errors.New("not a member of this organization")
+	return errors.WithStack(&refusalError{message: "not a member of this organization"})
 }
 
 // parseQualifiedModelName splits "org-slug/model-name" into its two parts. The
