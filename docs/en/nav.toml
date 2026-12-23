@@ -19,6 +19,7 @@ nav = [
     { "Governance" = [
       "organisation/membres.md",
       "organisation/invitations.md",
+      "organisation/inscription.md",
       "organisation/roles.md",
       "organisation/equipes.md",
       "organisation/budget.md",

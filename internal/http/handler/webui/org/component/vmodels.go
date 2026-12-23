@@ -436,6 +436,8 @@ type RolesPageVModel struct {
 	// audit one role in a matrix that shows them all.
 	RoleID  string
 	Success string
+	// Error is the translated reason the last deletion was refused.
+	Error string
 }
 
 // ModelGrantOption is a selectable model (LLM or virtual) for team model
@@ -464,18 +466,6 @@ func roleLabelFromMap(ctx context.Context, names map[string]string, roleID strin
 		}
 	}
 	return i18n.T(ctx, "org.invites.role_unavailable")
-}
-
-// BuiltinRoleLabel returns the label of a builtin role kind.
-func BuiltinRoleLabel(ctx context.Context, kind string) string {
-	switch kind {
-	case model.BuiltinKindOwner:
-		return i18n.T(ctx, "org.members.builtin_role.owner")
-	case model.BuiltinKindAdmin:
-		return i18n.T(ctx, "org.members.builtin_role.admin")
-	default:
-		return i18n.T(ctx, "org.members.builtin_role.user")
-	}
 }
 
 // ProviderBundleImportVModel is the import of a provider bundle: the upload

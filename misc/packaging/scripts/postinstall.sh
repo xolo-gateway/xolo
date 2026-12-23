@@ -15,7 +15,8 @@ if [ ! -e "$secret" ]; then
     {
         echo "# Generated on the first installation of the xolo package. Back it up."
         echo "XOLO_SECRET_KEY=$(random_hex 32)"
-        echo "XOLO_HTTP_SESSION_KEYS=$(random_hex 16)"
+        # A signing key, then the key encrypting the session cookie.
+        echo "XOLO_HTTP_SESSION_KEYS=$(random_hex 16),$(random_hex 16)"
     } >"$secret.tmp"
     chown root:xolo "$secret.tmp"
     chmod 0640 "$secret.tmp"

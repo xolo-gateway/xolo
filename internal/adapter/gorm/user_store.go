@@ -316,6 +316,14 @@ func (s *Store) SaveUser(ctx context.Context, user model.User) error {
 			return errors.WithStack(err)
 		}
 
+		// An account activated, by whoever it is, is no longer one an
+		// enrollment rule may activate: a later deactivation prevails.
+		if gormUser.Active {
+			if err := db.Delete(&EnrollmentPendingActivation{}, "user_id = ?", gormUser.ID).Error; err != nil {
+				return errors.WithStack(err)
+			}
+		}
+
 		// Handle preferences separately with the correct conflict column
 		if gormUser.Preferences != nil {
 			gormUser.Preferences.UserID = gormUser.ID
@@ -500,6 +508,8 @@ func deleteUsersWithin(db *gorm.DB, userIDs []string) (int64, error) {
 		&UserRole{},
 		&UserPreferences{},
 		&PersonalVirtualModel{},
+		&EnrollmentApplication{},
+		&EnrollmentPendingActivation{},
 	}
 	for _, m := range userScoped {
 		if err := db.Where("user_id IN ?", userIDs).Delete(m).Error; err != nil {

@@ -332,6 +332,10 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		return nil, errors.Wrap(err, "could not start oidc session sweep from config")
 	}
 
+	if _, err := startEnrollmentActivationSweepFromConfig(ctx, conf); err != nil {
+		return nil, errors.Wrap(err, "could not start enrollment activation sweep from config")
+	}
+
 	if _, err := startLifecyclePurgeFromConfig(ctx, conf); err != nil {
 		return nil, errors.Wrap(err, "could not start lifecycle purge from config")
 	}
@@ -367,7 +371,15 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		return nil, errors.WithStack(err)
 	}
 
-	webuiHandler := webui.NewHandler(taskRunner, userStore, orgStore, roleStore, providerStore, virtualModelStore, middlewareStore, personalVMStore, usageStore, inviteStore, invitationService, applicationStore, quotaStore, quotaService, exchangeRateService, secretStore, conf.SecretKey, pluginManager, subscriptionState, fairShareService, eventStore, alertStore, alertIncidentStore, eventSettingsStore, conf.Events.MaxPerOrg, conf.Events.DefaultPerOrg).WithTeams(teamStore).WithCatalog(catalogSource, modelStates).WithThroughputChecks(modelStates).WithProviderHealth(providerHealth).
+	enrollmentService, err := getEnrollmentServiceFromConfig(ctx, conf)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	if enrollmentService != nil {
+		oidcAuthn.SetComparedClaims(enrollmentService.ComparedClaims)
+	}
+
+	webuiHandler := webui.NewHandler(taskRunner, userStore, orgStore, roleStore, providerStore, virtualModelStore, middlewareStore, personalVMStore, usageStore, inviteStore, invitationService, applicationStore, quotaStore, quotaService, exchangeRateService, secretStore, conf.SecretKey, pluginManager, subscriptionState, fairShareService, eventStore, alertStore, alertIncidentStore, eventSettingsStore, conf.Events.MaxPerOrg, conf.Events.DefaultPerOrg).WithTeams(teamStore).WithCatalog(catalogSource, modelStates).WithThroughputChecks(modelStates).WithProviderHealth(providerHealth).WithEnrollment(enrollmentService).
 		WithOwnership(gormStore.OwnershipPolicy()).
 		WithBudgetTransactions(budgetTransactions).
 		WithPlatformHealth(admin.HealthSources{

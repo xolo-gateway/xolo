@@ -3,6 +3,7 @@ package component
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -186,6 +187,27 @@ func TestTimePhraseKeepsAStampWithoutSlot(t *testing.T) {
 				t.Errorf("TimePhrase rendered\n%s\nwant\n%s", got, test.want)
 			}
 		})
+	}
+}
+
+// A layout may also come from the catalogs, which TestEveryTimeLayoutIsOneTheBrowserCanFill
+// does not see: each language must give one the browser can fill.
+func TestEveryTranslatedTimeLayoutIsOneTheBrowserCanFill(t *testing.T) {
+	layouts := map[string]bool{"2006-01-02": true, "02/01/2006": true, "01/02/2006": true}
+	for _, language := range []string{"en", "es", "fr"} {
+		content, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "i18n", "locales", language+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var messages map[string]any
+		if err := json.Unmarshal(content, &messages); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"admin.enrollment.date_layout", "profile.date_layout"} {
+			if layout, _ := messages[key].(string); !layouts[layout] {
+				t.Errorf("%s: %s is %q, which the browser may not fill", language, key, layout)
+			}
+		}
 	}
 }
 
