@@ -1829,7 +1829,8 @@ func (p *Plugin) indecisRecognizer(ctx context.Context, cfg Config) (goanon.Reco
 		return nil, fmt.Errorf("get indecis model: %w", err)
 	}
 
-	var filters []goanon.EntityFilter
+	// First, see personAsPER: every filter and pass after it reads PER.
+	filters := []goanon.EntityFilter{personAsPER()}
 	if cfg.BuiltinRegexPatterns {
 		filters = append(filters, goanon.RegexEntityFilter(builtinRegexPatterns(cfg)))
 	}
@@ -1942,6 +1943,22 @@ func postFilters(cfg Config) []goanon.EntityFilter {
 		}
 	}
 	return filters
+}
+
+// personAsPER retypes the persons of the indecis model, PERSON, as go-anon's
+// own PER. go-anon's passes on names only read PER: left as PERSON, a person
+// reaches none of them, and a surname the detector missed after its full name
+// stays in clear instead of taking the same placeholder (#385). The
+// placeholder still reads PERSON, the label go-anon writes for PER.
+func personAsPER() goanon.EntityFilter {
+	return func(_ string, entities []goanon.Entity) []goanon.Entity {
+		for i := range entities {
+			if entities[i].Type == typePerson {
+				entities[i].Type = goanon.TypePER
+			}
+		}
+		return entities
+	}
 }
 
 // typeAliases returns t and the type naming the same thing for the other
