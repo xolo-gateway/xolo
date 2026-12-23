@@ -29,6 +29,29 @@ func TestParse_SessionCookieMaxAge(t *testing.T) {
 	}
 }
 
+// A sign-out ends the session at a provider that can end it, unless told
+// otherwise.
+func TestParse_OIDCEndSession(t *testing.T) {
+	t.Setenv("XOLO_SECRET_KEY", testSecretKey)
+
+	conf, err := Parse()
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if !conf.HTTP.Authn.OIDCEndSession {
+		t.Errorf("default: got false, want true")
+	}
+
+	t.Setenv("XOLO_HTTP_AUTHN_OIDC_END_SESSION", "false")
+	conf, err = Parse()
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if conf.HTTP.Authn.OIDCEndSession {
+		t.Errorf("disabled: got true, want false")
+	}
+}
+
 func TestTrustedProxyPrefixes(t *testing.T) {
 	limit := HTTPRateLimit{TrustedProxies: []string{"10.244.0.0/16", " 192.0.2.10 ", "", "2001:db8::/32", "10.1.2.3/8", "::ffff:10.96.0.0/108"}}
 	prefixes, err := limit.TrustedProxyPrefixes()

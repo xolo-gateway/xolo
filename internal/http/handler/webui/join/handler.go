@@ -51,8 +51,9 @@ func (h *Handler) getJoinPage(w http.ResponseWriter, r *http.Request) {
 	}
 	templ.Handler(component.JoinPage(component.JoinPageVModel{
 		User: user, Org: view.Org, RoleName: view.Role.Name(), LoginURL: loginURL,
-		AcceptURL:  baseURL.JoinPath("/join/" + tokenID).String(),
-		DeclineURL: baseURL.JoinPath("/no-org/invitations/" + tokenID + "/decline").String(),
+		AcceptURL:        baseURL.JoinPath("/join/" + tokenID).String(),
+		DeclineURL:       baseURL.JoinPath("/no-org/invitations/" + tokenID + "/decline").String(),
+		SwitchAccountURL: switchAccountURL(baseURL, tokenID),
 	})).ServeHTTP(w, r)
 }
 
@@ -85,17 +86,29 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 // SignInURL is the login page of baseURL, told to come back to the invitation
 // tokenID once the person is signed in.
 func SignInURL(baseURL *url.URL, tokenID string) string {
-	login := baseURL.JoinPath("/auth/oidc/login")
-	// The path the browser sees, base URL path included: the callback
-	// redirects to it as it is.
-	next := baseURL.JoinPath("/join", tokenID).Path
+	return withNext(baseURL.JoinPath("/auth/oidc/login"), invitationPath(baseURL, tokenID))
+}
+
+// switchAccountURL signs out, then signs in again and comes back to the
+// invitation tokenID.
+func switchAccountURL(baseURL *url.URL, tokenID string) string {
+	return withNext(baseURL.JoinPath("/auth/oidc/logout"), invitationPath(baseURL, tokenID))
+}
+
+// invitationPath is the path of the invitation page as the browser sees it,
+// base URL path included: the callback redirects to it as it is.
+func invitationPath(baseURL *url.URL, tokenID string) string {
+	path := baseURL.JoinPath("/join", tokenID).Path
 	// JoinPath leaves the path relative when the base URL has none.
-	if !strings.HasPrefix(next, "/") {
-		next = "/" + next
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
 	}
-	query := url.Values{oidc.NextParam: {next}}
-	login.RawQuery = query.Encode()
-	return login.String()
+	return path
+}
+
+func withNext(u *url.URL, next string) string {
+	u.RawQuery = url.Values{oidc.NextParam: {next}}.Encode()
+	return u.String()
 }
 
 var _ http.Handler = (*Handler)(nil)

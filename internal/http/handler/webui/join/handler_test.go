@@ -17,3 +17,9 @@ func TestSignInURLComesBackToTheInvitation(t *testing.T) {
 		require.Equal(t, want, SignInURL(u, "tok"))
 	}
 }
+
+func TestSwitchAccountURLComesBackToTheInvitation(t *testing.T) {
+	u, err := url.Parse("https://xolo.example")
+	require.NoError(t, err)
+	require.Equal(t, "https://xolo.example/auth/oidc/logout?next=%2Fjoin%2Ftok", switchAccountURL(u, "tok"))
+}

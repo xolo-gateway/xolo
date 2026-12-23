@@ -28,8 +28,43 @@ func (h *Handler) handleProvider(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		gothic.BeginAuthHandler(w, r)
+		h.beginAuth(w, r)
 	}
+}
+
+// beginAuth redirects to the provider's authorization endpoint, as
+// gothic.BeginAuthHandler does. After a sign-out, a provider whose session the
+// sign-out did not end is asked to let the person choose an account, or it
+// would sign the same account straight back in: every provider but the one
+// the signed-out marker names, which is set only after an RP-initiated logout.
+func (h *Handler) beginAuth(w http.ResponseWriter, r *http.Request) {
+	authURL, err := gothic.GetAuthURL(w, r)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprintln(w, err)
+		return
+	}
+
+	if signedOut, err := r.Cookie(signedOutCookie); err == nil && signedOut.Value != r.PathValue("provider") {
+		authURL = withQuery(authURL, url.Values{"prompt": {"select_account"}})
+	}
+
+	http.Redirect(w, r, authURL, http.StatusTemporaryRedirect)
+}
+
+// withQuery sets values on the query of rawURL. A URL that does not parse is
+// returned unchanged.
+func withQuery(rawURL string, values url.Values) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	query := u.Query()
+	for key, vals := range values {
+		query[key] = vals
+	}
+	u.RawQuery = query.Encode()
+	return u.String()
 }
 
 // startAuthentication records when the sign-in starts, before the redirection
@@ -161,22 +196,37 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.setFlagCookie(w, r, signedOutCookie, 0)
-
-	if user == nil {
-		// next, a local path, is where a sign-in that failed was to come back
-		// to (see signInFailed): the login page keeps it for the retry.
-		if next, ok := localPath(r.URL.Query().Get(NextParam)); ok && next != "/" {
-			http.Redirect(w, r, loginURL(httpCtx.BaseURL(ctx), next), http.StatusTemporaryRedirect)
-			return
-		}
-		http.Redirect(w, r, "/", http.StatusTemporaryRedirect)
-		return
+	// The marker is the one the provider logout route will set: the provider
+	// of the session ended here when that provider can end its own session,
+	// else a flag naming none. A sign-out stopped on the way then leaves the
+	// marker that route would have left.
+	if _, _, canEnd := h.endSession(providerOf(user)); canEnd {
+		h.setCookie(w, r, signedOutCookie, user.Provider, 0)
+	} else {
+		h.setFlagCookie(w, r, signedOutCookie, 0)
 	}
+
+	// next, a local path, is where the person comes back to once signed in
+	// again, with another account: an invitation, for instance.
+	next, hasNext := localPath(r.URL.Query().Get(NextParam))
 
 	baseURL := httpCtx.BaseURL(ctx)
 
+	if user == nil {
+		// next is where a sign-in that failed was to come back to (see
+		// signInFailed): the login page keeps it for the retry.
+		if hasNext && next != "/" {
+			http.Redirect(w, r, loginURL(baseURL, next), http.StatusTemporaryRedirect)
+			return
+		}
+		http.Redirect(w, r, baseURL.String(), http.StatusTemporaryRedirect)
+		return
+	}
+
 	redirectURL := baseURL.JoinPath(fmt.Sprintf("/auth/oidc/providers/%s/logout", user.Provider))
+	if hasNext {
+		redirectURL.RawQuery = url.Values{NextParam: {next}}.Encode()
+	}
 
 	http.Redirect(w, r, redirectURL.String(), http.StatusTemporaryRedirect)
 }
@@ -184,17 +234,62 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleProviderLogout(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
+	next, hasNext := localPath(r.URL.Query().Get(NextParam))
+
+	// Reached with a Xolo session still open (a bookmark, a link), the route
+	// goes through the sign-out first, which ends that session and comes back.
+	// A session that cannot be read goes there too: the sign-out tells an
+	// absent session from a failure, and fails on the latter.
+	user, err := h.retrieveSessionUser(r)
+	if (err == nil && user != nil) || (err != nil && !errors.Is(err, errSessionNotFound)) {
+		logout := httpCtx.BaseURL(ctx).JoinPath("/auth/oidc/logout")
+		if hasNext {
+			logout.RawQuery = url.Values{NextParam: {next}}.Encode()
+		}
+		http.Redirect(w, r, logout.String(), http.StatusTemporaryRedirect)
+		return
+	}
+
 	if err := gothic.Logout(w, r); err != nil {
 		slog.WarnContext(ctx, "could not logout user", slogx.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
 
-	h.setFlagCookie(w, r, signedOutCookie, 0)
-
 	baseURL := httpCtx.BaseURL(ctx)
 
-	http.Redirect(w, r, baseURL.String(), http.StatusTemporaryRedirect)
+	// The Xolo session cookie was removed by the sign-out: the path to come
+	// back to goes into a new one, which outlives the round trip to the
+	// provider. rememberNextURL logs a failure to save it.
+	if hasNext && next != "/" {
+		h.rememberNextURL(w, r, next)
+	}
+
+	// The login page, and not the home page: the home page would send the
+	// browser to the login page anyway, but through LoginRedirect, which
+	// forgets the stored path.
+	afterLogout := loginURL(baseURL, "")
+
+	provider := r.PathValue("provider")
+	endpoint, clientID, ok := h.endSession(provider)
+	if !ok {
+		h.setFlagCookie(w, r, signedOutCookie, 0)
+		http.Redirect(w, r, afterLogout, http.StatusTemporaryRedirect)
+		return
+	}
+
+	// The signed-out marker names the provider whose session ends here: the
+	// next sign-in through any other provider still asks to choose an
+	// account (see beginAuth).
+	h.setCookie(w, r, signedOutCookie, provider, 0)
+
+	// RP-initiated logout: client_id stands for id_token_hint, which would
+	// mean keeping the ID token in the session cookie. The provider must list
+	// afterLogout among the client's post-logout redirect URIs.
+	http.Redirect(w, r, withQuery(endpoint, url.Values{
+		"client_id":                {clientID},
+		"post_logout_redirect_uri": {afterLogout},
+	}), http.StatusTemporaryRedirect)
 }
 
 func getUserDisplayName(user goth.User) string {
@@ -245,4 +340,12 @@ func (h *Handler) proveIdentity(user *authn.User, raw map[string]any) error {
 		user.EmailVerified = authn.IsTrue(verified)
 	}
 	return nil
+}
+
+// providerOf is the provider user signed in with, or "" without a user.
+func providerOf(user *authn.User) string {
+	if user == nil {
+		return ""
+	}
+	return user.Provider
 }

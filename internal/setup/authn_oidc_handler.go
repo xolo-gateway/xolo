@@ -195,6 +195,10 @@ func getOIDCAuthnHandlerFromConfig(ctx context.Context, conf *config.Config) (*o
 		return nil, errors.WithStack(err)
 	}
 
+	if !conf.HTTP.Authn.OIDCEndSession {
+		providersWithJWKS = withoutEndSession(providersWithJWKS)
+	}
+
 	opts := []oidc.OptionFunc{
 		oidc.WithProviders(providers...),
 		oidc.WithProvidersWithJWKS(providersWithJWKS),
@@ -226,6 +230,17 @@ func getOIDCAuthnHandlerFromConfig(ctx context.Context, conf *config.Config) (*o
 	)
 
 	return handler, nil
+}
+
+// withoutEndSession forgets the end_session_endpoint of providers: a sign-out
+// then ends the Xolo session only (XOLO_HTTP_AUTHN_OIDC_END_SESSION=false).
+func withoutEndSession(providers []oidc.ProviderWithJWKS) []oidc.ProviderWithJWKS {
+	out := make([]oidc.ProviderWithJWKS, len(providers))
+	for i, p := range providers {
+		p.EndSessionURL = ""
+		out[i] = p
+	}
+	return out
 }
 
 func getRandomBytes(n int) ([]byte, error) {
@@ -414,6 +429,8 @@ func buildGiteaProvider(
 			UserInfoURL:      userInfoEndpoint,
 			ClientID:         key,
 			ClientSecret:     secret,
+			// Already checked by validateOIDCDiscovery: absolute http(s) or empty.
+			EndSessionURL: discovery.EndSessionEndpoint,
 		}
 	}
 
@@ -504,6 +521,8 @@ func buildOIDCProvider(
 		RequiredScope:    np.RequiredScope,
 		RequiredAudience: np.RequiredAudience,
 		AllowedAudiences: np.AllowedAudiences,
+		// Already checked by validateOIDCDiscovery: absolute http(s) or empty.
+		EndSessionURL: discovery.EndSessionEndpoint,
 	}
 
 	return factory, provider, withJWKS, nil

@@ -40,6 +40,13 @@ type Authn struct {
 	// populated in config.Parse() from XOLO_HTTP_AUTHN_OIDC_PROVIDERS (CSV of
 	// IDs) + per-ID env prefixes XOLO_HTTP_AUTHN_OIDC_PROVIDER_<ID>_*.
 	OIDCProviders []NamedOIDCProvider `env:"-"`
+	// OIDCEndSession, true by default, sends a sign-out through the
+	// end_session_endpoint of a provider that publishes one (RP-initiated
+	// logout), which ends the session at the provider too. That provider must
+	// list <base URL>/auth/oidc/login among the client's post-logout redirect
+	// URIs: false keeps the session at the provider open, as before, for a
+	// provider whose client cannot be changed.
+	OIDCEndSession bool `env:"OIDC_END_SESSION" envDefault:"true"`
 }
 
 // OAuth2Token configures authentication of API requests by validating an opaque

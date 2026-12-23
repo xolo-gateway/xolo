@@ -14,6 +14,8 @@
   "layout.proxy.title": "Santé des fournisseurs ces dernières minutes",
   "layout.proxy.unknown": "Pas de trafic récent",
   "layout.logout": "Déconnexion",
+  "layout.signed_in_as": "Connecté en tant que %s.",
+  "layout.switch_account": "Utiliser un autre compte",
   "layout.login": "Connexion",
   "layout.user_menu": "Menu utilisateur",
   "layout.description": "Xolo, passerelle LLM auto-hébergée : fournisseurs, modèles, budgets et usage.",

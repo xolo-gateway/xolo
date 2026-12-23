@@ -15,6 +15,7 @@ import (
 	"github.com/markbates/goth"
 	"github.com/markbates/goth/providers/openidConnect"
 	"github.com/xolo-gateway/xolo/internal/config"
+	"github.com/xolo-gateway/xolo/internal/http/middleware/authn/oidc"
 )
 
 // captureHandler is an slog.Handler that records structured records in memory
@@ -1761,4 +1762,25 @@ func TestBuildGiteaProviderUsesDiscoveredEndpoints(t *testing.T) {
 			t.Errorf("BeginAuth URL: got %q, want prefix %q (static authorization_endpoint must reach the running provider)", authURL, staticAuth)
 		}
 	})
+}
+
+// Without RP-initiated logout, no provider keeps its end_session_endpoint, and
+// the providers given are left as they are.
+func TestWithoutEndSession(t *testing.T) {
+	given := []oidc.ProviderWithJWKS{
+		{ID: "keycloak", ClientID: "xolo", EndSessionURL: "https://idp.example.test/logout"},
+		{ID: "gitea", ClientID: "xolo"},
+	}
+	got := withoutEndSession(given)
+	if len(got) != 2 || got[0].ID != "keycloak" || got[0].ClientID != "xolo" || got[1].ID != "gitea" {
+		t.Fatalf("providers changed: %+v", got)
+	}
+	for _, p := range got {
+		if p.EndSessionURL != "" {
+			t.Errorf("%s keeps %q", p.ID, p.EndSessionURL)
+		}
+	}
+	if given[0].EndSessionURL == "" {
+		t.Error("the given providers were changed")
+	}
 }
