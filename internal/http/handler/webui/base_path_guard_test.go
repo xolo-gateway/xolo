@@ -13,7 +13,7 @@ import (
 // server. Behind a reverse proxy serving Xolo under the path of
 // XOLO_HTTP_BASE_URL, the browser following it leaves that path (#381): it
 // must go through common.LocalURL, common.BaseURL or the base URL itself.
-var bareLocalURL = regexp.MustCompile(`http\.Redirect\(w, r, "/|Href:\s*"/|\s(href|src|action|hx-get|hx-post|hx-put|hx-delete)="/`)
+var bareLocalURL = regexp.MustCompile(`http\.Redirect\(\w+, \w+, "/|Href:\s*"/|\s(href|src|action|hx-[a-z-]+)="/|"(href|src|action|hx-[a-z-]+)":\s*"/`)
 
 func TestNoBareLocalURLInTheWebUI(t *testing.T) {
 	root := filepath.Join("..", "..")
