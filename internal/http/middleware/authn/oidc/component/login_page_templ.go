@@ -9,7 +9,6 @@ import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
 import (
-	"fmt"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	templuibutton "github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
 	templuicard "github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/card"
@@ -104,7 +103,7 @@ func LoginPage(vmodel LoginPageVModel) templ.Component {
 						var templ_7745c5c3_Var6 string
 						templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(ctx, "auth.login.heading"))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/middleware/authn/oidc/component/login_page.templ`, Line: 32, Col: 40}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/middleware/authn/oidc/component/login_page.templ`, Line: 31, Col: 40}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 						if templ_7745c5c3_Err != nil {
@@ -135,7 +134,7 @@ func LoginPage(vmodel LoginPageVModel) templ.Component {
 						var templ_7745c5c3_Var8 string
 						templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(ctx, "auth.login.oidc_description"))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/middleware/authn/oidc/component/login_page.templ`, Line: 35, Col: 49}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/middleware/authn/oidc/component/login_page.templ`, Line: 34, Col: 49}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 						if templ_7745c5c3_Err != nil {
@@ -201,7 +200,7 @@ func LoginPage(vmodel LoginPageVModel) templ.Component {
 							var templ_7745c5c3_Var11 string
 							templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(p.Label)
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/middleware/authn/oidc/component/login_page.templ`, Line: 55, Col: 15}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/middleware/authn/oidc/component/login_page.templ`, Line: 54, Col: 15}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 							if templ_7745c5c3_Err != nil {
@@ -212,7 +211,7 @@ func LoginPage(vmodel LoginPageVModel) templ.Component {
 						templ_7745c5c3_Err = templuibutton.Button(templuibutton.Props{
 							Variant: templuibutton.VariantOutline,
 							Class:   "w-full justify-center gap-2",
-							Href:    fmt.Sprintf("/auth/oidc/providers/%s", p.ID),
+							Href:    component.BaseURLString(ctx, component.WithPath("/auth/oidc/providers", p.ID)),
 							// The provider hand-off leaves the application: a boosted swap
 							// would have nothing to put back into #content.
 							Attributes: templ.Attributes{
@@ -253,7 +252,7 @@ func LoginPage(vmodel LoginPageVModel) templ.Component {
 						var templ_7745c5c3_Var13 string
 						templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(vmodel.Version)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/middleware/authn/oidc/component/login_page.templ`, Line: 61, Col: 72}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/middleware/authn/oidc/component/login_page.templ`, Line: 60, Col: 72}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 						if templ_7745c5c3_Err != nil {

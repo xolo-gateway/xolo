@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/bornholm/go-x/slogx"
@@ -16,7 +17,9 @@ import (
 
 func (h *Handler) handleProvider(w http.ResponseWriter, r *http.Request) {
 	if _, err := gothic.CompleteUserAuth(w, r); err == nil {
-		http.Redirect(w, r, "/auth/oidc/logout", http.StatusTemporaryRedirect)
+		// A goth session already complete: the sign-out clears it, keeping
+		// the path to come back to, as after a failed sign-in.
+		h.signInFailed(w, r)
 	} else {
 		if h.sessions != nil {
 			if err := h.startAuthentication(w, r); err != nil {
@@ -44,7 +47,7 @@ func (h *Handler) handleProviderCallback(w http.ResponseWriter, r *http.Request)
 	gothUser, err := gothic.CompleteUserAuth(w, r)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "could not complete user auth", slog.Any("error", errors.WithStack(err)))
-		http.Redirect(w, r, "/auth/oidc/logout", http.StatusTemporaryRedirect)
+		h.signInFailed(w, r)
 		return
 	}
 
@@ -71,31 +74,31 @@ func (h *Handler) handleProviderCallback(w http.ResponseWriter, r *http.Request)
 
 	if user.Subject == "" {
 		slog.ErrorContext(r.Context(), "could not authenticate user", slog.Any("error", errors.New("user subject missing")))
-		http.Redirect(w, r, "/auth/logout", http.StatusTemporaryRedirect)
+		h.signInFailed(w, r)
 		return
 	}
 
 	if user.Email == "" {
 		slog.ErrorContext(r.Context(), "could not authenticate user", slog.Any("error", errors.New("user email missing")))
-		http.Redirect(w, r, "/auth/oidc/logout", http.StatusTemporaryRedirect)
+		h.signInFailed(w, r)
 		return
 	}
 
 	if user.Provider == "" {
 		slog.ErrorContext(r.Context(), "could not authenticate user", slog.Any("error", errors.New("user provider missing")))
-		http.Redirect(w, r, "/auth/oidc/logout", http.StatusTemporaryRedirect)
+		h.signInFailed(w, r)
 		return
 	}
 
 	if err := h.proveIdentity(user, gothUser.RawData); err != nil {
 		slog.ErrorContext(r.Context(), "could not authenticate user", slog.Any("error", err), slog.String("provider", user.Provider))
-		http.Redirect(w, r, "/auth/oidc/logout", http.StatusTemporaryRedirect)
+		h.signInFailed(w, r)
 		return
 	}
 
 	if err := h.storeSessionUser(w, r, user); err != nil {
 		slog.ErrorContext(r.Context(), "could not store session user", slog.Any("error", errors.WithStack(err)))
-		http.Redirect(w, r, "/auth/oidc/logout", http.StatusTemporaryRedirect)
+		h.signInFailed(w, r)
 		return
 	}
 
@@ -118,6 +121,32 @@ func (h *Handler) handleProviderCallback(w http.ResponseWriter, r *http.Request)
 	http.Redirect(w, r, redirectTo, http.StatusSeeOther)
 }
 
+// signInFailed ends a sign-in that failed through the sign-out, which clears
+// the session and marks the browser signed out, so the login page is shown
+// instead of looping through the provider. The path the sign-in was to come
+// back to goes along: the retry still lands there.
+func (h *Handler) signInFailed(w http.ResponseWriter, r *http.Request) {
+	target := httpCtx.BaseURL(r.Context()).JoinPath("/auth/oidc/logout")
+	if sess, err := h.getSession(r); err == nil && sess != nil {
+		if stored, ok := sess.Values[nextURLAttr].(string); ok {
+			if next, ok := localPath(stored); ok {
+				target.RawQuery = url.Values{NextParam: {next}}.Encode()
+			}
+		}
+	}
+	http.Redirect(w, r, target.String(), http.StatusTemporaryRedirect)
+}
+
+// loginURL is the login page of baseURL, with the path to come back to after
+// sign-in when next is not empty.
+func loginURL(baseURL *url.URL, next string) string {
+	login := baseURL.JoinPath("/auth/oidc/login")
+	if next != "" {
+		login.RawQuery = url.Values{NextParam: {next}}.Encode()
+	}
+	return login.String()
+}
+
 func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -135,6 +164,12 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 	h.setFlagCookie(w, r, signedOutCookie, 0)
 
 	if user == nil {
+		// next, a local path, is where a sign-in that failed was to come back
+		// to (see signInFailed): the login page keeps it for the retry.
+		if next, ok := localPath(r.URL.Query().Get(NextParam)); ok && next != "/" {
+			http.Redirect(w, r, loginURL(httpCtx.BaseURL(ctx), next), http.StatusTemporaryRedirect)
+			return
+		}
 		http.Redirect(w, r, "/", http.StatusTemporaryRedirect)
 		return
 	}

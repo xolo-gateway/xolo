@@ -3,10 +3,12 @@ package oidc
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/gorilla/sessions"
 	"github.com/stretchr/testify/require"
+	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 )
 
 func newLoginRedirectHandler(providers ...Provider) *Handler {
@@ -94,6 +96,10 @@ func TestLocalPath(t *testing.T) {
 		`/\evil.example`:        false,
 		"https://evil.example/": false,
 		"/a\r\nSet-Cookie: x":   false,
+		"/\t/evil.example":      false,
+		"/\n/evil.example":      false,
+		"/\x7f/evil.example":    false,
+		"/\x00/evil.example":    false,
 	} {
 		_, ok := localPath(value)
 		require.Equal(t, want, ok, value)
@@ -132,4 +138,189 @@ func TestLoginRedirectForgetsPreviousPath(t *testing.T) {
 	b.keep(rec)
 	_, ok := storedNextURL(t, h, b)
 	require.False(t, ok)
+}
+
+// A page that does not require authentication, such as an invitation, sends
+// the browser to the login page with the path to come back to: the callback
+// then returns there.
+func TestLoginPageRemembersNextPath(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+	b := newBrowser()
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken"))
+	b.keep(rec)
+	require.Equal(t, http.StatusOK, rec.Code)
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/join/token", next)
+}
+
+// With a single provider, the login page skips the provider choice as
+// LoginRedirect does, once the path is stored.
+func TestLoginPageWithNextSkipsProviderChoice(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	b := newBrowser()
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken"))
+	b.keep(rec)
+	require.Equal(t, http.StatusSeeOther, rec.Code)
+	require.Equal(t, "/auth/oidc/providers/dex", rec.Header().Get("Location"))
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/join/token", next)
+
+	// Without a path to come back to, the login page stays a page: after a
+	// sign-out, it is where the browser chooses again.
+	rec = httptest.NewRecorder()
+	h.getLoginPage(rec, newBrowser().request(http.MethodGet, "/auth/oidc/login"))
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+// After a sign-out, the provider choice is shown, and the stored path waits
+// for the provider the person picks.
+func TestLoginPageWithNextAfterLogoutShowsChoice(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	b := newBrowser()
+
+	rec := httptest.NewRecorder()
+	h.handleLogout(rec, b.request(http.MethodGet, "/auth/oidc/logout"))
+	b.keep(rec)
+
+	rec = httptest.NewRecorder()
+	h.getLoginPage(rec, b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken"))
+	b.keep(rec)
+	require.Equal(t, http.StatusOK, rec.Code)
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/join/token", next)
+}
+
+func TestLoginPageIgnoresForeignNextPath(t *testing.T) {
+	for _, next := range []string{"https://evil.example/", "//evil.example", `/\evil.example`, "/\t/evil.example", "join", "/"} {
+		t.Run(next, func(t *testing.T) {
+			h := newLoginRedirectHandler(Provider{ID: "dex"})
+			b := newBrowser()
+
+			rec := httptest.NewRecorder()
+			h.getLoginPage(rec, b.request(http.MethodGet, "/auth/oidc/login?next="+url.QueryEscape(next)))
+			b.keep(rec)
+			require.Equal(t, http.StatusOK, rec.Code)
+			_, ok := storedNextURL(t, h, b)
+			require.False(t, ok)
+		})
+	}
+}
+
+// With a base URL that has a path, the stored path is the one the browser
+// sees, as the callback redirects to it as it is.
+func TestLoginRedirectStoresTheBrowserPath(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/orgs/home/?tab=models")
+	r = r.WithContext(httpCtx.SetBaseURL(r.Context(), "https://xolo.example.test/xolo/"))
+
+	rec := httptest.NewRecorder()
+	h.LoginRedirect(rec, r)
+	b.keep(rec)
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/xolo/orgs/home/?tab=models", next)
+}
+
+// With a base URL that has a path, the login page and the provider route the
+// browser is sent to carry it.
+func TestLoginRedirectTargetsCarryTheBasePath(t *testing.T) {
+	withBase := func(r *http.Request) *http.Request {
+		return r.WithContext(httpCtx.SetBaseURL(r.Context(), "https://xolo.example.test/xolo/"))
+	}
+
+	rec := httptest.NewRecorder()
+	newLoginRedirectHandler(Provider{ID: "dex"}).LoginRedirect(rec, withBase(newBrowser().request(http.MethodGet, "/orgs/home/")))
+	require.Equal(t, "/xolo/auth/oidc/providers/dex", rec.Header().Get("Location"))
+
+	rec = httptest.NewRecorder()
+	newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"}).LoginRedirect(rec, withBase(newBrowser().request(http.MethodGet, "/orgs/home/")))
+	require.Equal(t, "/xolo/auth/oidc/login", rec.Header().Get("Location"))
+}
+
+// An HTMX request, such as a boosted form, is shown the login page instead of
+// a redirect to the provider it could not follow; the path is still stored.
+func TestLoginPageWithNextForHTMXShowsThePage(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken")
+	r.Header.Set("HX-Request", "true")
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	b.keep(rec)
+	require.Equal(t, http.StatusOK, rec.Code)
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/join/token", next)
+}
+
+// LoginRedirect sends an HTMX request to the login page, never straight to the
+// provider, whose origin it could not follow.
+func TestLoginRedirectSendsHTMXToTheLoginPage(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	r := newBrowser().request(http.MethodGet, "/orgs/home/")
+	r.Header.Set("HX-Request", "true")
+
+	rec := httptest.NewRecorder()
+	h.LoginRedirect(rec, r)
+	require.Equal(t, http.StatusSeeOther, rec.Code)
+	require.Equal(t, "/auth/oidc/login", rec.Header().Get("Location"))
+}
+
+// A boosted navigation is a page: its path is remembered, unlike a fragment's.
+func TestLoginRedirectRemembersBoostedNavigation(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/orgs/home/usage")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+
+	rec := httptest.NewRecorder()
+	h.LoginRedirect(rec, r)
+	b.keep(rec)
+	require.Equal(t, "/auth/oidc/login", rec.Header().Get("Location"))
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/orgs/home/usage", next)
+}
+
+// A fragment request or a form submission leaves the path stored before, such
+// as the invitation the login page stored; a page navigation replaces it.
+func TestLoginRedirectKeepsTheStoredPathOnFragments(t *testing.T) {
+	for _, c := range []struct {
+		name, method, target string
+		htmx                 bool
+		want                 string
+	}{
+		{"htmx fragment", http.MethodGet, "/orgs/home/widgets", true, "/join/token"},
+		{"form submission", http.MethodPost, "/orgs/home/", false, "/join/token"},
+		{"page navigation", http.MethodGet, "/orgs/home/usage", false, "/orgs/home/usage"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+			b := newBrowser()
+			rec := httptest.NewRecorder()
+			h.getLoginPage(rec, b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken"))
+			b.keep(rec)
+
+			r := b.request(c.method, c.target)
+			if c.htmx {
+				r.Header.Set("HX-Request", "true")
+			}
+			rec = httptest.NewRecorder()
+			h.LoginRedirect(rec, r)
+			b.keep(rec)
+			next, ok := storedNextURL(t, h, b)
+			require.True(t, ok)
+			require.Equal(t, c.want, next)
+		})
+	}
 }
