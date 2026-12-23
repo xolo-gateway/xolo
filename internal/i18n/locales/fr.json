@@ -1938,6 +1938,8 @@
   "profile.models.api.model_name": "Nom du modèle",
   "profile.models.api.model_name_format": "<organisation>/<modèle>",
   "profile.models.api.more": "Noms des modèles et exemples d'appel",
+  "profile.models.api.opencode_key_hint": "OpenCode 2 a besoin de %s dans l'environnement de son service en arrière-plan, pas seulement dans votre shell : sinon ses requêtes sont refusées en HTTP 401.",
+  "profile.models.api.opencode_title": "OpenCode 2 · ~/.config/opencode/opencode.json",
   "profile.models.api.title": "Accès à l'API",
   "profile.models.badge.subscription": "abonnement",
   "profile.models.badge.undetermined": "capacités non déterminées",
