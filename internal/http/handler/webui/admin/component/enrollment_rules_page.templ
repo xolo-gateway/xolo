@@ -77,7 +77,7 @@ templ EnrollmentRulesPage(vmodel EnrollmentRulesPageVModel) {
 										{ vmodel.RoleName(rule) }
 									}
 									@table.Cell(table.CellProps{Class: "text-muted-foreground"}) {
-										{ rule.UpdatedAt().Format(i18n.T(ctx, "admin.enrollment.date_layout")) }
+										@common.Time(rule.UpdatedAt(), i18n.T(ctx, "admin.enrollment.date_layout"))
 									}
 									@table.Cell(table.CellProps{Class: "text-right"}) {
 										<form method="POST" action={ common.BaseURLString(ctx, common.WithPath("/admin/enrollment-rules/", string(rule.OrgID()), "/", string(rule.ID()), "/approve")) }>

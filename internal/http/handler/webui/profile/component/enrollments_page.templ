@@ -110,7 +110,7 @@ templ EnrollmentsPage(vmodel EnrollmentsPageVModel) {
 										}
 									}
 									@table.Cell(table.CellProps{Class: "text-muted-foreground"}) {
-										{ notice.EnrolledAt.Format(i18n.T(ctx, "profile.date_layout")) }
+										@common.Time(notice.EnrolledAt, i18n.T(ctx, "profile.date_layout"))
 									}
 									@table.Cell(table.CellProps{Class: "text-right"}) {
 										@common.ConfirmDelete(common.ConfirmDeleteProps{
