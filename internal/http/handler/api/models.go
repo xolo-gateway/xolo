@@ -138,7 +138,7 @@ type Handler struct {
 	now        func() time.Time
 	// subscriptionUsage reports the caller's subscription shares, see
 	// WithSubscriptionUsage.
-	subscriptionUsage subscriptionUsageReader
+	subscriptionUsage *cachedSubscriptionUsage
 	mux               *http.ServeMux
 	// routes are the patterns registered on mux, see Routes.
 	routes []string

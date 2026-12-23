@@ -1,0 +1,96 @@
+package api
+
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/core/service"
+)
+
+// measuring answers one provider's gauges, complete unless failing, after
+// waiting for release when it is set.
+type measuring struct {
+	failing   bool
+	release   chan struct{}
+	started   chan struct{}
+	reads     atomic.Int32
+	cancelled atomic.Bool
+	once      sync.Once
+}
+
+func (m *measuring) Measure(ctx context.Context, _ model.OrgID, _ model.UserID) ([]service.PersonalProviderUsage, bool) {
+	m.reads.Add(1)
+	if m.started != nil {
+		m.once.Do(func() { close(m.started) })
+	}
+	if m.release != nil {
+		<-m.release
+	}
+	if ctx.Err() != nil {
+		m.cancelled.Store(true)
+	}
+	return []service.PersonalProviderUsage{{Plan: model.SubscriptionPlan{Label: "Go"}}}, !m.failing
+}
+
+func newCache(m *measuring) *cachedSubscriptionUsage {
+	return (&Handler{}).WithSubscriptionUsage(m).subscriptionUsage
+}
+
+func TestCachedSubscriptionUsage_DoesNotReuseAnIncompleteMeasurement(t *testing.T) {
+	m := &measuring{failing: true}
+	c := newCache(m)
+	for range 3 {
+		if got := c.Usage(context.Background(), "org-a", "user-1"); len(got) != 1 {
+			t.Fatalf("the figures read are answered, got %d providers", len(got))
+		}
+	}
+	if n := m.reads.Load(); n != 3 {
+		t.Fatalf("%d measurements, want one per request while a read fails", n)
+	}
+}
+
+func TestCachedSubscriptionUsage_MeasuresBeyondTheRequestThatStartedIt(t *testing.T) {
+	m := &measuring{release: make(chan struct{}), started: make(chan struct{})}
+	c := newCache(m)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		c.Usage(ctx, "org-a", "user-1")
+		close(done)
+	}()
+	<-m.started
+	cancel()
+	close(m.release)
+	<-done
+	if m.cancelled.Load() {
+		t.Fatal("the measurement saw the request's cancellation")
+	}
+	c.Usage(context.Background(), "org-a", "user-1")
+	if n := m.reads.Load(); n != 1 {
+		t.Fatalf("%d measurements, want the first one reused", n)
+	}
+}
+
+func TestCachedSubscriptionUsage_SharesAMeasurementBetweenTheRequestsWaitingForIt(t *testing.T) {
+	m := &measuring{release: make(chan struct{}), started: make(chan struct{})}
+	c := newCache(m)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); c.Usage(context.Background(), "org-a", "user-1") }()
+	<-m.started
+	for range 4 {
+		wg.Add(1)
+		go func() { defer wg.Done(); c.Usage(context.Background(), "org-a", "user-1") }()
+	}
+	// Let the waiting requests join the measurement under way.
+	time.Sleep(50 * time.Millisecond)
+	close(m.release)
+	wg.Wait()
+	if n := m.reads.Load(); n != 1 {
+		t.Fatalf("%d measurements, want one for the requests that waited together", n)
+	}
+}

@@ -7,12 +7,15 @@ import (
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/service"
+	"golang.org/x/sync/singleflight"
 )
 
 // subscriptionUsageReader measures a user's consumption of the subscription
 // plans of an organization, as service.PersonalSubscriptionUsage does.
 type subscriptionUsageReader interface {
-	Usage(ctx context.Context, orgID model.OrgID, userID model.UserID) []service.PersonalProviderUsage
+	// Measure answers the gauges and whether every read they needed
+	// succeeded.
+	Measure(ctx context.Context, orgID model.OrgID, userID model.UserID) ([]service.PersonalProviderUsage, bool)
 }
 
 // SubscriptionUsageCacheTTL is how long the quota endpoints reuse a user's
@@ -45,17 +48,31 @@ type subscriptionUsageKey struct {
 type cachedSubscriptionUsage struct {
 	usage subscriptionUsageReader
 	cache *expirable.LRU[subscriptionUsageKey, []service.PersonalProviderUsage]
+	// measures runs one measurement at a time per pair: the requests that
+	// miss the cache together share it.
+	measures singleflight.Group
 }
 
 // Usage returns the same slice to every reader until it expires: the readers
 // only encode it, and must not change it.
+//
+// The measurement is shared by the requests waiting for it, so it does not
+// stop when the request that started it goes away. A measurement one of
+// whose reads failed is answered, the figures it could read, but not
+// reused: the next request measures again.
 func (c *cachedSubscriptionUsage) Usage(ctx context.Context, orgID model.OrgID, userID model.UserID) []service.PersonalProviderUsage {
 	key := subscriptionUsageKey{orgID, userID}
 	if usage, ok := c.cache.Get(key); ok {
 		return usage
 	}
-	usage := c.usage.Usage(ctx, orgID, userID)
-	c.cache.Add(key, usage)
+	measured, _, _ := c.measures.Do(string(orgID)+"\x00"+string(userID), func() (any, error) {
+		usage, complete := c.usage.Measure(context.WithoutCancel(ctx), orgID, userID)
+		if complete {
+			c.cache.Add(key, usage)
+		}
+		return usage, nil
+	})
+	usage, _ := measured.([]service.PersonalProviderUsage)
 	return usage
 }
 

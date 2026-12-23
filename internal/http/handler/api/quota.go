@@ -101,18 +101,12 @@ func (h *Handler) handleQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	orgID, status, msg := h.quotaOrg(r, user.ID())
+	membership, team, status, msg := h.quotaOrg(r, user.ID())
 	if status != http.StatusOK {
 		writeError(w, status, msg)
 		return
 	}
-	membership, err := h.quotaMembership(ctx, user.ID(), orgID)
-	if err != nil {
-		slog.ErrorContext(ctx, "could not fetch user memberships", slogx.Error(err))
-		writeError(w, http.StatusInternalServerError, "internal server error")
-		return
-	}
-	response, err := h.orgUsage(ctx, user.ID(), membership, h.tokenTeam(ctx))
+	response, err := h.orgUsage(ctx, user.ID(), membership, team)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not resolve user quota", slogx.Error(err))
 		writeError(w, http.StatusInternalServerError, "internal server error")
@@ -154,9 +148,8 @@ func (h *Handler) handleMyUsage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response := usageResponse{Organizations: make([]quotaResponse, 0, len(memberships))}
-	team := h.tokenTeam(ctx)
 	for _, m := range memberships {
-		usage, err := h.orgUsage(ctx, user.ID(), m, team)
+		usage, err := h.orgUsage(ctx, user.ID(), m, scope.team)
 		if err != nil {
 			slog.ErrorContext(ctx, "could not resolve user quota", slogx.Error(err), slog.String("organization", string(m.OrgID())))
 			writeError(w, http.StatusInternalServerError, "internal server error")
@@ -179,21 +172,6 @@ func (h *Handler) quotaUser(w http.ResponseWriter, r *http.Request) (model.User,
 		return nil, false
 	}
 	return user, true
-}
-
-// quotaMembership returns the user's membership of orgID, which quotaOrg
-// checked.
-func (h *Handler) quotaMembership(ctx context.Context, userID model.UserID, orgID model.OrgID) (model.Membership, error) {
-	memberships, err := h.userMemberships(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range memberships {
-		if m.OrgID() == orgID {
-			return m, nil
-		}
-	}
-	return nil, errors.Errorf("no membership of organization %s", orgID)
 }
 
 // orgUsage reads the budgets of userID in the organization of membership.
@@ -324,27 +302,19 @@ func (h *Handler) quotaPeriods(ctx context.Context, target *quotaPeriods, budget
 	return nil
 }
 
-// tokenTeam is the team the caller's token is bound to, empty when none.
-func (h *Handler) tokenTeam(ctx context.Context) model.TeamID {
-	scope, err := h.resolveCallerScope(ctx)
-	if err != nil {
-		return ""
-	}
-	return scope.team
-}
-
 // quotaOrg resolves the organization of the request: the one an API token is
 // bound to, otherwise the organization parameter, otherwise the one the proxy
 // charges the caller's requests to (service.RequestOrgID), their oldest
 // organization. The caller must be an active member of it: anything else is
-// the same 404, whether the organization exists or not.
-func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.OrgID, int, string) {
+// the same 404, whether the organization exists or not. It returns the
+// caller's membership of it, and the team their token is bound to, if any.
+func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.Membership, model.TeamID, int, string) {
 	ctx := r.Context()
 	requested := model.OrgID(r.URL.Query().Get("organization"))
 	scope, err := h.resolveCallerScope(ctx)
 	if err != nil {
 		status, msg := scopeErrorStatus(ctx, err)
-		return "", status, msg
+		return nil, "", status, msg
 	}
 	// Only active memberships of active organizations are read: a suspended
 	// organization has no budget to report.
@@ -352,7 +322,7 @@ func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.OrgID, i
 	memberships := scope.memberships
 	if scope.tokenOrg != "" {
 		if requested != "" && requested != scope.tokenOrg {
-			return "", http.StatusNotFound, "organization not found"
+			return nil, "", http.StatusNotFound, "organization not found"
 		}
 		orgID = scope.tokenOrg
 		// The budget is a member's: the token's organization must also be
@@ -360,7 +330,7 @@ func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.OrgID, i
 		memberships, err = h.userMemberships(ctx, userID)
 		if err != nil {
 			slog.ErrorContext(ctx, "could not fetch user memberships", slogx.Error(err))
-			return "", http.StatusInternalServerError, "internal server error"
+			return nil, "", http.StatusInternalServerError, "internal server error"
 		}
 	}
 
@@ -371,15 +341,15 @@ func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.OrgID, i
 		orgID = scope.requestOrg(ctx)
 		switch {
 		case len(memberships) == 0:
-			return "", http.StatusBadRequest, "no active organization membership"
+			return nil, "", http.StatusBadRequest, "no active organization membership"
 		case orgID == "":
-			return "", http.StatusBadRequest, "missing organization parameter"
+			return nil, "", http.StatusBadRequest, "missing organization parameter"
 		}
 	}
 	for _, m := range memberships {
 		if m.OrgID() == orgID {
-			return orgID, http.StatusOK, ""
+			return m, scope.team, http.StatusOK, ""
 		}
 	}
-	return "", http.StatusNotFound, "organization not found"
+	return nil, "", http.StatusNotFound, "organization not found"
 }

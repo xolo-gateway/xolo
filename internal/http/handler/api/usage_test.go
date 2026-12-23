@@ -71,14 +71,21 @@ type suspendedTeamMember struct{ model.TeamMember }
 func (suspendedTeamMember) Status() model.Status { return model.StatusSuspended }
 
 // fakeSubscriptionUsage answers gauges per organization and counts the reads.
+// A failing measurement answers its gauges as incomplete.
 type fakeSubscriptionUsage struct {
-	usage map[model.OrgID][]service.PersonalProviderUsage
-	reads int
+	usage   map[model.OrgID][]service.PersonalProviderUsage
+	failing bool
+	reads   int
+	// cancelled records whether a measurement saw its context cancelled.
+	cancelled bool
 }
 
-func (f *fakeSubscriptionUsage) Usage(_ context.Context, orgID model.OrgID, _ model.UserID) []service.PersonalProviderUsage {
+func (f *fakeSubscriptionUsage) Measure(ctx context.Context, orgID model.OrgID, _ model.UserID) ([]service.PersonalProviderUsage, bool) {
 	f.reads++
-	return f.usage[orgID]
+	if ctx.Err() != nil {
+		f.cancelled = true
+	}
+	return f.usage[orgID], !f.failing
 }
 
 type usageBody struct {

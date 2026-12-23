@@ -54,6 +54,27 @@ type PersonalProviderUsage struct {
 	Constraints []model.SubscriptionConstraintUsage
 }
 
+// Measure is Usage, also telling whether every read it made succeeded: a
+// figure left out or zeroed because a read failed is not to be reused.
+func (s *PersonalSubscriptionUsage) Measure(ctx context.Context, orgID model.OrgID, userID model.UserID) ([]PersonalProviderUsage, bool) {
+	failed := false
+	usage := s.Usage(context.WithValue(ctx, measureFailuresKey{}, &failed), orgID, userID)
+	return usage, !failed
+}
+
+// measureFailuresKey carries, in the context of a measurement, whether a read
+// of it failed (see Measure).
+type measureFailuresKey struct{}
+
+// measureFailed reports a failed read of a measurement: logged, and marked
+// for Measure. The figures it fed fall back to what is known.
+func measureFailed(ctx context.Context, msg string, err slog.Attr) {
+	slog.WarnContext(ctx, msg, err)
+	if failed, ok := ctx.Value(measureFailuresKey{}).(*bool); ok {
+		*failed = true
+	}
+}
+
 // Usage builds subscription plan consumption for one org,
 // scoped to a single user's personal share, and usage figures reflect only this
 // user. Rolling-window budgets go through the same allocator as the enforcer, so
@@ -65,14 +86,14 @@ type PersonalProviderUsage struct {
 func (s *PersonalSubscriptionUsage) Usage(ctx context.Context, orgID model.OrgID, userID model.UserID) []PersonalProviderUsage {
 	providers, err := s.providers.ListProviders(ctx, orgID)
 	if err != nil {
-		slog.WarnContext(ctx, "could not list providers for subscription usage", slogx.Error(err))
+		measureFailed(ctx, "could not list providers for subscription usage", slogx.Error(err))
 		return nil
 	}
 
 	// Member count for fair-share division (mirrors the subscription enforcer).
 	memberCount := int64(0)
 	if _, count, err := s.members.ListOrgMembers(ctx, orgID, port.ListOrgMembersOptions{}); err != nil {
-		slog.WarnContext(ctx, "could not count org members for fair-share usage", slogx.Error(err))
+		measureFailed(ctx, "could not count org members for fair-share usage", slogx.Error(err))
 	} else {
 		memberCount = count
 	}
@@ -102,7 +123,7 @@ func (s *PersonalSubscriptionUsage) Usage(ctx context.Context, orgID model.OrgID
 		var models []model.LLMModel
 		if plan.HasPerModelConstraint() || plan.HasSharedConstraint() {
 			if models, err = s.providers.ListLLMModels(ctx, orgID); err != nil {
-				slog.WarnContext(ctx, "could not list models for per-model plan usage", slogx.Error(err))
+				measureFailed(ctx, "could not list models for per-model plan usage", slogx.Error(err))
 			}
 		}
 
@@ -199,7 +220,7 @@ func (s *PersonalSubscriptionUsage) pooledUsage(
 	// that model. Not fatal: they are then shown the key a newcomer gets.
 	last, hasLast, err := s.usage.LastPlanUsage(ctx, model.PlanUsageScope{OrgID: p.OrgID(), ProviderID: p.ID()}, userID)
 	if err != nil {
-		slog.WarnContext(ctx, "could not read the user's last provider key", slogx.Error(err))
+		measureFailed(ctx, "could not read the user's last provider key", slogx.Error(err))
 		hasLast = false
 	}
 	var lastModel model.LLMModel
@@ -316,7 +337,7 @@ func (s *PersonalSubscriptionUsage) keyPlanFill(ctx context.Context, p model.Pro
 		}
 		usage, err := s.readPlanUsage(ctx, c, scope, models, "", c.CurrentWindowStart(now))
 		if err != nil {
-			slog.WarnContext(ctx, "could not sum a pooled key's plan usage", slogx.Error(err))
+			measureFailed(ctx, "could not sum a pooled key's plan usage", slogx.Error(err))
 			continue
 		}
 		fill = max(fill, c.Fill(usage.Tokens, usage.Value))
@@ -446,7 +467,7 @@ func (s *PersonalSubscriptionUsage) fillRollingWindowUsage(
 	planUsageFailed := false
 	if fairShareApplies(s.fairShare, c, userID, memberCount) {
 		if usage, sumErr := s.readPlanUsage(ctx, c, scope, models, "", since); sumErr != nil {
-			slog.WarnContext(ctx, "could not sum org plan usage", slogx.Error(sumErr))
+			measureFailed(ctx, "could not sum org plan usage", slogx.Error(sumErr))
 			planUsageFailed = true
 		} else {
 			planUsage = usage
@@ -458,7 +479,7 @@ func (s *PersonalSubscriptionUsage) fillRollingWindowUsage(
 	var userUsage *PlanUsage
 	if c.Shared() {
 		if usage, sumErr := s.readPlanUsage(ctx, c, scope, models, userID, since); sumErr != nil {
-			slog.WarnContext(ctx, "could not sum user plan usage", slogx.Error(sumErr))
+			measureFailed(ctx, "could not sum user plan usage", slogx.Error(sumErr))
 		} else {
 			userUsage = usage
 		}
@@ -475,7 +496,7 @@ func (s *PersonalSubscriptionUsage) fillRollingWindowUsage(
 		// plain sum would show figures the constraint does not count.
 		if !c.Shared() {
 			if usage, sumErr := s.readPlanUsage(ctx, c, scope, models, userID, since); sumErr != nil {
-				slog.WarnContext(ctx, "could not sum user plan usage", slogx.Error(sumErr))
+				measureFailed(ctx, "could not sum user plan usage", slogx.Error(sumErr))
 			} else {
 				userUsage = usage
 			}
@@ -488,7 +509,7 @@ func (s *PersonalSubscriptionUsage) fillRollingWindowUsage(
 	// only their consumption, so another member's oldest record leaving the
 	// window frees none of it.
 	if oldest, oldestErr := s.usage.EarliestPlanUsageSince(ctx, scope, userID, since); oldestErr != nil {
-		slog.WarnContext(ctx, "could not get earliest user plan usage", slogx.Error(oldestErr))
+		measureFailed(ctx, "could not get earliest user plan usage", slogx.Error(oldestErr))
 	} else {
 		cu.OldestUsage = oldest
 	}
@@ -542,7 +563,7 @@ func (s *PersonalSubscriptionUsage) perModelUsage(
 
 	byModel, err := s.usage.SumPlanUsageByModelSince(ctx, providerScope, userID, c.CurrentWindowStart(now))
 	if err != nil {
-		slog.WarnContext(ctx, "could not sum per-model plan usage", slogx.Error(err))
+		measureFailed(ctx, "could not sum per-model plan usage", slogx.Error(err))
 		return []model.SubscriptionConstraintUsage{idle}
 	}
 
@@ -611,7 +632,7 @@ func applyFairShare(
 		UserUsage:   userUsage,
 	})
 	if err != nil {
-		slog.WarnContext(ctx, "could not resolve fair-share denominators", slogx.Error(err))
+		measureFailed(ctx, "could not resolve fair-share denominators", slogx.Error(err))
 		return false
 	}
 
