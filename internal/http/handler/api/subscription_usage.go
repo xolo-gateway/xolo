@@ -24,6 +24,11 @@ type subscriptionUsageReader interface {
 // behalf of their users would otherwise pay those reads on every call.
 const SubscriptionUsageCacheTTL = 15 * time.Second
 
+// subscriptionUsageMeasureTimeout bounds a measurement, which outlives the
+// request that started it: a read that hangs fails it rather than holding
+// every request of the pair.
+const subscriptionUsageMeasureTimeout = 10 * time.Second
+
 // subscriptionUsageCacheSize bounds the (organization, user) pairs cached.
 const subscriptionUsageCacheSize = 4096
 
@@ -32,8 +37,9 @@ const subscriptionUsageCacheSize = 4096
 // SubscriptionUsageCacheTTL. Without it, they report none.
 func (h *Handler) WithSubscriptionUsage(usage subscriptionUsageReader) *Handler {
 	h.subscriptionUsage = &cachedSubscriptionUsage{
-		usage: usage,
-		cache: expirable.NewLRU[subscriptionUsageKey, []service.PersonalProviderUsage](subscriptionUsageCacheSize, nil, SubscriptionUsageCacheTTL),
+		usage:   usage,
+		cache:   expirable.NewLRU[subscriptionUsageKey, []service.PersonalProviderUsage](subscriptionUsageCacheSize, nil, SubscriptionUsageCacheTTL),
+		timeout: subscriptionUsageMeasureTimeout,
 	}
 	return h
 }
@@ -51,13 +57,16 @@ type cachedSubscriptionUsage struct {
 	// measures runs one measurement at a time per pair: the requests that
 	// miss the cache together share it.
 	measures singleflight.Group
+	// timeout bounds each measurement.
+	timeout time.Duration
 }
 
 // Usage returns the same slice to every reader until it expires: the readers
 // only encode it, and must not change it.
 //
 // The measurement is shared by the requests waiting for it, so it does not
-// stop when the request that started it goes away. A measurement one of
+// stop when the request that started it goes away, but it stops after the
+// timeout, its pending reads failed. A measurement one of
 // whose reads failed is answered, the figures it could read, but not
 // reused: the next request measures again.
 func (c *cachedSubscriptionUsage) Usage(ctx context.Context, orgID model.OrgID, userID model.UserID) []service.PersonalProviderUsage {
@@ -66,7 +75,9 @@ func (c *cachedSubscriptionUsage) Usage(ctx context.Context, orgID model.OrgID, 
 		return usage
 	}
 	measured, _, _ := c.measures.Do(string(orgID)+"\x00"+string(userID), func() (any, error) {
-		usage, complete := c.usage.Measure(context.WithoutCancel(ctx), orgID, userID)
+		measureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.timeout)
+		defer cancel()
+		usage, complete := c.usage.Measure(measureCtx, orgID, userID)
 		if complete {
 			c.cache.Add(key, usage)
 		}

@@ -94,3 +94,33 @@ func TestCachedSubscriptionUsage_SharesAMeasurementBetweenTheRequestsWaitingForI
 		t.Fatalf("%d measurements, want one for the requests that waited together", n)
 	}
 }
+
+// hanging measures until its context ends, then answers its gauges as
+// incomplete, as a measurement whose reads failed.
+type hanging struct{ reads atomic.Int32 }
+
+func (h *hanging) Measure(ctx context.Context, _ model.OrgID, _ model.UserID) ([]service.PersonalProviderUsage, bool) {
+	h.reads.Add(1)
+	<-ctx.Done()
+	return nil, false
+}
+
+func TestCachedSubscriptionUsage_StopsAMeasurementThatHangs(t *testing.T) {
+	h := &hanging{}
+	c := (&Handler{}).WithSubscriptionUsage(h).subscriptionUsage
+	c.timeout = 20 * time.Millisecond
+	done := make(chan struct{})
+	go func() {
+		c.Usage(context.Background(), "org-a", "user-1")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the measurement is not bounded")
+	}
+	c.Usage(context.Background(), "org-a", "user-1")
+	if n := h.reads.Load(); n != 2 {
+		t.Fatalf("%d measurements, want the stopped one not reused", n)
+	}
+}
