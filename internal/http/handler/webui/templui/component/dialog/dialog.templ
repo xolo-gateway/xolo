@@ -328,5 +328,5 @@ templ Description(props ...DescriptionProps) {
 }
 
 templ Script() {
-	<script defer nonce={ templ.GetNonce(ctx) } src={ utils.ScriptURL("/assets/js/dialog.min.js") }></script>
+	<script defer nonce={ templ.GetNonce(ctx) } src={ utils.ScriptURL(ctx, "/assets/js/dialog.min.js") }></script>
 }

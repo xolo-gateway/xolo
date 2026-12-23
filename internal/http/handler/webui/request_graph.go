@@ -162,8 +162,8 @@ func (h *Handler) servePersonalGraph(w http.ResponseWriter, r *http.Request, use
 			SelectedItem: "usage",
 			FullBleed:    true,
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: "/usage"},
-				{Label: i18n.T(ctx, "request_details.graph.breadcrumb", id), Href: "/usage"},
+				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: common.LocalURL(ctx, "/usage")},
+				{Label: i18n.T(ctx, "request_details.graph.breadcrumb", id), Href: common.LocalURL(ctx, "/usage")},
 				{Label: pvm.Name(), Href: ""},
 			},
 		},

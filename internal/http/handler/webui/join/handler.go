@@ -10,6 +10,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
+	commonComp "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/join/component"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/authn/oidc"
 )
@@ -79,7 +80,7 @@ func (h *Handler) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	templ.Handler(component.JoinSuccess(component.JoinSuccessVModel{
 		User: user, OrgName: result.Org.Name(), OrgSlug: result.Org.Slug(),
-		RoleName: strings.Join(names, ", "), AlreadyMember: result.AlreadyMember, Destination: destination,
+		RoleName: strings.Join(names, ", "), AlreadyMember: result.AlreadyMember, Destination: commonComp.LocalURL(r.Context(), destination),
 	})).ServeHTTP(w, r)
 }
 

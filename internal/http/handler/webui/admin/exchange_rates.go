@@ -56,7 +56,7 @@ func (h *Handler) fillExchangeRatesPageVModelAppLayout(ctx context.Context, vmod
 		IsAdmin:      isAdmin,
 		SelectedItem: "exchange-rates",
 		Breadcrumbs: []commonComp.BreadcrumbItem{
-			{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: "/admin/"},
+			{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: commonComp.LocalURL(ctx, "/admin/")},
 			{Label: i18n.T(ctx, "admin.breadcrumb.exchange_rates"), Href: ""},
 		},
 		Context: commonComp.ContextPlatform,

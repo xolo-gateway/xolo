@@ -502,7 +502,7 @@ func (h *Handler) importModels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(vmodel.Skipped) == 0 {
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/providers/"+string(p.ID())+"/models?success=imported", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/providers/"+string(p.ID())+"/models?success=imported"), http.StatusSeeOther)
 		return
 	}
 
@@ -579,9 +579,9 @@ func (h *Handler) modelImportVModel(ctx context.Context, org model.Organization,
 			ContextSlug:  orgSlug,
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.providers"), Href: "/orgs/" + orgSlug + "/admin/providers"},
-				{Label: p.Name(), Href: "/orgs/" + orgSlug + "/admin/providers/" + string(p.ID()) + "/models"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.providers"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers")},
+				{Label: p.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers/"+string(p.ID())+"/models")},
 				{Label: i18n.T(ctx, "org.nav.import"), Href: ""},
 			},
 		},

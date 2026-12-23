@@ -113,7 +113,7 @@ func TestCreateToken_MissingOrgIDRedirects(t *testing.T) {
 	}
 
 	loc := rr.Header().Get("Location")
-	if !strings.HasPrefix(loc, "/profile/tokens?") {
+	if !strings.HasPrefix(loc, "http://xolo.test/profile/tokens?") {
 		t.Fatalf("expected redirect to /profile/tokens, got %q", loc)
 	}
 

@@ -68,7 +68,7 @@ func (h *Handler) getIndexPage(w http.ResponseWriter, r *http.Request) {
 			IsAdmin:      true,
 			SelectedItem: "overview",
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: "/admin/"},
+				{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: common.LocalURL(ctx, "/admin/")},
 				{Label: i18n.T(ctx, "admin.breadcrumb.overview"), Href: ""},
 			},
 			Context: common.ContextPlatform,

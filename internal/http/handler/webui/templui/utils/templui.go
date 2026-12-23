@@ -2,6 +2,7 @@
 package utils
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -65,10 +66,13 @@ var ScriptVersion = fmt.Sprintf("%d", time.Now().Unix())
 // Example override in your app:
 //
 //	func init() {
-//	    utils.ScriptURL = func(path string) string {
+//	    utils.ScriptURL = func(ctx context.Context, path string) string {
 //	        return myAssetManifest.GetURL(path)
 //	    }
 //	}
-var ScriptURL = func(path string) string {
+//
+// Xolo overrides it in the common component package, so the script URLs
+// carry the path of the base URL.
+var ScriptURL = func(_ context.Context, path string) string {
 	return path + "?v=" + ScriptVersion
 }

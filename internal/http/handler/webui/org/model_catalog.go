@@ -12,6 +12,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
+	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
@@ -63,7 +64,7 @@ func (h *Handler) acceptCatalogValue(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, modelEditURL(org, p, m)+"?success=catalog_accepted", http.StatusSeeOther)
+	http.Redirect(w, r, modelEditURL(r.Context(), org, p, m)+"?success=catalog_accepted", http.StatusSeeOther)
 }
 
 // detachCatalogOrigin stops following the catalog for a model: it keeps its
@@ -86,7 +87,7 @@ func (h *Handler) detachCatalogOrigin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, modelEditURL(org, p, m)+"?success=catalog_detached", http.StatusSeeOther)
+	http.Redirect(w, r, modelEditURL(r.Context(), org, p, m)+"?success=catalog_detached", http.StatusSeeOther)
 }
 
 // resolveModelCatalogOrigin resolves the model of the path, checked against
@@ -116,6 +117,6 @@ func (h *Handler) resolveModelCatalogOrigin(w http.ResponseWriter, r *http.Reque
 	return org, p, m, origin, true
 }
 
-func modelEditURL(org model.Organization, p model.Provider, m model.LLMModel) string {
-	return "/orgs/" + org.Slug() + "/admin/providers/" + string(p.ID()) + "/models/" + string(m.ID()) + "/edit"
+func modelEditURL(ctx context.Context, org model.Organization, p model.Provider, m model.LLMModel) string {
+	return common.LocalURL(ctx, "/orgs/"+org.Slug()+"/admin/providers/"+string(p.ID())+"/models/"+string(m.ID())+"/edit")
 }

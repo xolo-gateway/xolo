@@ -233,3 +233,22 @@ func TestHandlerStoresTheChoiceOfASignedInMember(t *testing.T) {
 		}
 	})
 }
+
+// TestHandlerRedirectsUnderTheBaseURLPath: behind a reverse proxy serving Xolo
+// under /xolo, return_to is the path Xolo handled; the browser goes back to it
+// under the base URL (issue #381).
+func TestHandlerRedirectsUnderTheBaseURLPath(t *testing.T) {
+	inner := Handler(bundle(t), true, nil, nil)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inner.ServeHTTP(w, r.WithContext(httpCtx.SetBaseURL(r.Context(), "https://host/xolo")))
+	})
+	for returnTo, location := range map[string]string{
+		"/orgs/acme?tab=1":    "https://host/xolo/orgs/acme?tab=1",
+		"//evil.example/path": "https://host/xolo/",
+	} {
+		rec := post(handler, "", url.Values{"locale": {"es"}, "return_to": {returnTo}})
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != location {
+			t.Errorf("return_to %q: status=%d location=%q, want %q", returnTo, rec.Code, rec.Header().Get("Location"), location)
+		}
+	}
+}

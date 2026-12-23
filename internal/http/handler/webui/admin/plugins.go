@@ -38,7 +38,7 @@ func (h *Handler) fillPluginsDiagnosticsPageViewModel(r *http.Request) (*compone
 			IsAdmin:      isAdmin,
 			SelectedItem: "plugins",
 			Breadcrumbs: []commonComp.BreadcrumbItem{
-				{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: "/admin/"},
+				{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: commonComp.LocalURL(ctx, "/admin/")},
 				{Label: i18n.T(ctx, "admin.breadcrumb.plugins"), Href: ""},
 			},
 			Context: commonComp.ContextPlatform,

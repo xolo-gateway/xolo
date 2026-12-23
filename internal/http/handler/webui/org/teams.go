@@ -127,8 +127,8 @@ func (h *Handler) teamLayout(ctx context.Context, org model.Organization, crumbs
 		ContextSlug:  org.Slug(),
 		ContextOrgID: org.ID(),
 		Breadcrumbs: append([]common.BreadcrumbItem{
-			{Label: org.Name(), Href: "/orgs/" + org.Slug() + "/usage"},
-			{Label: i18n.T(ctx, "org.nav.teams"), Href: "/orgs/" + org.Slug() + "/admin/teams"},
+			{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+org.Slug()+"/usage")},
+			{Label: i18n.T(ctx, "org.nav.teams"), Href: common.LocalURL(ctx, "/orgs/"+org.Slug()+"/admin/teams")},
 		}, crumbs...),
 	}
 }
@@ -148,8 +148,8 @@ func (h *Handler) teamSlugError(ctx context.Context, orgID model.OrgID, slug str
 	return "", err
 }
 
-func teamURL(org model.Organization, team model.Team, parts ...string) string {
-	return "/orgs/" + org.Slug() + "/admin/teams/" + string(team.ID()) + strings.Join(parts, "")
+func teamURL(ctx context.Context, org model.Organization, team model.Team, parts ...string) string {
+	return common.LocalURL(ctx, "/orgs/"+org.Slug()+"/admin/teams/"+string(team.ID())+strings.Join(parts, ""))
 }
 
 func (h *Handler) getTeamsPage(w http.ResponseWriter, r *http.Request) {
@@ -266,7 +266,7 @@ func (h *Handler) createTeam(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, teamURL(scope.org, team)+"?success=created", http.StatusSeeOther)
+	http.Redirect(w, r, teamURL(r.Context(), scope.org, team)+"?success=created", http.StatusSeeOther)
 }
 
 func (h *Handler) getTeamPage(w http.ResponseWriter, r *http.Request) {
@@ -530,7 +530,7 @@ func (h *Handler) updateTeam(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, teamURL(scope.org, team)+"?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, teamURL(r.Context(), scope.org, team)+"?success=saved", http.StatusSeeOther)
 }
 
 // formStatus reads the status of a suspend or reactivate form.
@@ -582,7 +582,7 @@ func (h *Handler) setTeamStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, teamURL(scope.org, team)+"?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, teamURL(r.Context(), scope.org, team)+"?success=saved", http.StatusSeeOther)
 }
 
 // setTeamMemberStatus suspends or reactivates a member in the team: a
@@ -619,7 +619,7 @@ func (h *Handler) setTeamMemberStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, teamURL(scope.org, scope.team)+"?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, teamURL(r.Context(), scope.org, scope.team)+"?success=saved", http.StatusSeeOther)
 }
 
 func (h *Handler) deleteTeam(w http.ResponseWriter, r *http.Request) {
@@ -653,7 +653,7 @@ func (h *Handler) deleteTeam(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "/orgs/"+scope.org.Slug()+"/admin/teams?success=deleted", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+scope.org.Slug()+"/admin/teams?success=deleted"), http.StatusSeeOther)
 }
 
 // saveTeamBudget saves the parts of the team budget the user may change: the
@@ -741,7 +741,7 @@ func (h *Handler) saveTeamBudget(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	http.Redirect(w, r, teamURL(scope.org, scope.team)+"?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, teamURL(r.Context(), scope.org, scope.team)+"?success=saved", http.StatusSeeOther)
 }
 
 func (h *Handler) addTeamMember(w http.ResponseWriter, r *http.Request) {
@@ -776,7 +776,7 @@ func (h *Handler) addTeamMember(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, teamURL(scope.org, scope.team)+"?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, teamURL(r.Context(), scope.org, scope.team)+"?success=saved", http.StatusSeeOther)
 }
 
 // teamMembership resolves a membership of the organization of the team: a
@@ -843,7 +843,7 @@ func (h *Handler) removeTeamMember(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, teamURL(scope.org, scope.team)+"?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, teamURL(r.Context(), scope.org, scope.team)+"?success=saved", http.StatusSeeOther)
 }
 
 func (h *Handler) getTeamMemberPage(w http.ResponseWriter, r *http.Request) {
@@ -904,7 +904,7 @@ func (h *Handler) renderTeamMemberPage(w http.ResponseWriter, r *http.Request, s
 	}
 	templ.Handler(component.TeamMemberPage(component.TeamMemberPageVModel{
 		AppLayoutVModel: h.teamLayout(ctx, scope.org,
-			common.BreadcrumbItem{Label: scope.team.Name(), Href: teamURL(scope.org, scope.team)},
+			common.BreadcrumbItem{Label: scope.team.Name(), Href: teamURL(ctx, scope.org, scope.team)},
 			common.BreadcrumbItem{Label: name}),
 		Org:     scope.org,
 		Team:    scope.team,
@@ -991,7 +991,7 @@ func (h *Handler) updateTeamMemberRoles(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, teamURL(scope.org, scope.team, "/members/", string(member.MembershipID()))+"?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, teamURL(r.Context(), scope.org, scope.team, "/members/", string(member.MembershipID()))+"?success=saved", http.StatusSeeOther)
 }
 
 func (h *Handler) saveTeamMemberBudget(w http.ResponseWriter, r *http.Request) {
@@ -1035,7 +1035,7 @@ func (h *Handler) saveTeamMemberBudget(w http.ResponseWriter, r *http.Request) {
 	if !h.saveQuotaChecked(w, r, quota, func(msg string) { h.renderTeamMemberPage(w, r, scope, member, "", msg) }) {
 		return
 	}
-	http.Redirect(w, r, teamURL(scope.org, scope.team, "/members/", string(member.MembershipID()))+"?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, teamURL(r.Context(), scope.org, scope.team, "/members/", string(member.MembershipID()))+"?success=saved", http.StatusSeeOther)
 }
 
 // saveQuotaChecked saves a budget once checked against the cascades of its
