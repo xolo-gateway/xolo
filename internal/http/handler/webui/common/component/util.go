@@ -81,8 +81,14 @@ func CurrentURL(ctx context.Context, funcs ...httpURL.MutationFunc) templ.SafeUR
 	return templ.SafeURL(currentURL(ctx, funcs...))
 }
 
+// currentURL falls back to the bare request URL without a base URL in ctx,
+// as LocalURL does.
 func currentURL(ctx context.Context, funcs ...httpURL.MutationFunc) string {
-	return httpURL.PathUnder(httpCtx.BaseURL(ctx), httpURL.Mutate(httpCtx.CurrentURL(ctx), funcs...)).String()
+	mutated := httpURL.Mutate(httpCtx.CurrentURL(ctx), funcs...)
+	if base, ok := httpCtx.LookupBaseURL(ctx); ok {
+		mutated = httpURL.PathUnder(base, mutated)
+	}
+	return mutated.String()
 }
 
 // CurrentURLString returns the current request URL as a plain string. It is

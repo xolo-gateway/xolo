@@ -597,9 +597,10 @@ templ budgetForecastCell(forecast int64, projectionPct int, periodLabel string, 
 }
 
 // usageBudgetHref is the page managing the budget the usage card shows.
+// BudgetHref is already under the path of the base URL.
 func usageBudgetHref(ctx context.Context, vmodel OrgUsagePageVModel) string {
 	if vmodel.BudgetHref != "" {
-		return common.BaseURLString(ctx, common.WithPath(vmodel.BudgetHref))
+		return vmodel.BudgetHref
 	}
 	return common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/admin/quota"))
 }

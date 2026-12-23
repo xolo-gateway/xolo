@@ -1,0 +1,51 @@
+package webui
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// bareLocalURL matches a link or a redirection written as a bare path of the
+// server. Behind a reverse proxy serving Xolo under the path of
+// XOLO_HTTP_BASE_URL, the browser following it leaves that path (#381): it
+// must go through common.LocalURL, common.BaseURL or the base URL itself.
+var bareLocalURL = regexp.MustCompile(`http\.Redirect\(w, r, "/|Href:\s*"/|\s(href|src|action|hx-get|hx-post|hx-put|hx-delete)="/`)
+
+func TestNoBareLocalURLInTheWebUI(t *testing.T) {
+	root := filepath.Join("..", "..")
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			// The vendored templui components load their scripts through
+			// utils.ScriptURL, overridden by the common components.
+			if strings.HasSuffix(filepath.ToSlash(path), "templui/component") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		name := d.Name()
+		if strings.HasSuffix(name, "_test.go") || strings.HasSuffix(name, "_templ.go") ||
+			!(strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".templ")) {
+			return nil
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(content), "\n") {
+			if bareLocalURL.MatchString(line) {
+				t.Errorf("%s:%d: bare local URL, use common.LocalURL: %s", path, i+1, strings.TrimSpace(line))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
