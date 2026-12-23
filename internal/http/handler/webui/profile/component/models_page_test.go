@@ -48,6 +48,10 @@ func TestModelsPageVirtualModelCapabilities(t *testing.T) {
 	if !strings.Contains(html, "~/.config/opencode/opencode.json") || strings.Contains(html, "&#34;provider&#34;:") {
 		t.Errorf("the OpenCode example must target opencode.json in the OpenCode 2 format, got:\n%s", html)
 	}
+	// Without the key in its background service, OpenCode gets HTTP 401.
+	if !strings.Contains(html, "OpenCode 2 a besoin de XOLO_API_KEY") || !strings.Contains(html, "HTTP 401") {
+		t.Errorf("the OpenCode example must say where XOLO_API_KEY is needed, got:\n%s", html)
+	}
 	if got := strings.Count(html, "capacités non déterminées"); got != 1 {
 		t.Errorf("only the undetermined model must carry the badge, got %d", got)
 	}
