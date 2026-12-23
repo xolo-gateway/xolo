@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/d5/tengo/v2"
 	"github.com/d5/tengo/v2/stdlib"
@@ -47,7 +49,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	}, nil
 }
 
-func (p *Plugin) PreRequest(_ context.Context, in *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
+func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*proto.PreRequestOutput, error) {
 	cfg, err := parseConfig(in.GetCtx().GetConfigJson())
 	if err != nil || cfg.Script == "" {
 		return &proto.PreRequestOutput{Allowed: true}, nil
@@ -84,7 +86,7 @@ func (p *Plugin) PreRequest(_ context.Context, in *proto.PreRequestInput) (*prot
 		headersMap[name] = value
 	}
 
-	ctx := map[string]interface{}{
+	ctxMap := map[string]interface{}{
 		"request": requestMap,
 		"inputs":  inputsMap,
 		"headers": headersMap,
@@ -98,7 +100,7 @@ func (p *Plugin) PreRequest(_ context.Context, in *proto.PreRequestInput) (*prot
 	s.SetImports(mods)
 	s.SetMaxAllocs(1 << 20)
 
-	if err := s.Add("ctx", ctx); err != nil {
+	if err := s.Add("ctx", ctxMap); err != nil {
 		return nil, fmt.Errorf("script-processor: inject ctx: %w", err)
 	}
 	if err := s.Add("result", map[string]interface{}{}); err != nil {
@@ -109,7 +111,14 @@ func (p *Plugin) PreRequest(_ context.Context, in *proto.PreRequestInput) (*prot
 	if err != nil {
 		return nil, fmt.Errorf("script-processor: compile: %w", err)
 	}
-	if err := compiled.Run(); err != nil {
+	runCtx, cancel := context.WithTimeout(ctx, cfg.scriptTimeout())
+	defer cancel()
+	if err := compiled.RunContext(runCtx); err != nil {
+		// The script's own limit only: when the caller's deadline has
+		// expired, the cutoff is not the script's fault.
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			return nil, fmt.Errorf("script-processor: script exceeded its time limit: %w", err)
+		}
 		return nil, fmt.Errorf("script-processor: run: %w", err)
 	}
 
@@ -161,6 +170,31 @@ type Config struct {
 	Script  string    `json:"script"`
 	Inputs  []PortDef `json:"inputs,omitempty"`
 	Outputs []PortDef `json:"outputs,omitempty"`
+	// TimeoutMs bounds the run of the script, whatever the caller's deadline.
+	// Zero (the default) means defaultScriptTimeout.
+	TimeoutMs int `json:"timeout_ms,omitempty"`
+}
+
+const (
+	// defaultScriptTimeout is the time a script may run before the node fails.
+	defaultScriptTimeout = 500 * time.Millisecond
+	// maxScriptTimeout caps what an administrator may configure: a script is a
+	// small transformation on the request path, not a computation.
+	maxScriptTimeout = 10 * time.Second
+)
+
+// scriptTimeout is the configured limit, the default when unset, capped at
+// maxScriptTimeout.
+func (c Config) scriptTimeout() time.Duration {
+	if c.TimeoutMs <= 0 {
+		return defaultScriptTimeout
+	}
+	// Compare before multiplying: a huge TimeoutMs would overflow the
+	// Duration and come out negative.
+	if time.Duration(c.TimeoutMs) > maxScriptTimeout/time.Millisecond {
+		return maxScriptTimeout
+	}
+	return time.Duration(c.TimeoutMs) * time.Millisecond
 }
 
 func parseConfig(raw string) (Config, error) {
@@ -197,6 +231,14 @@ const configSchemaJSON = `{
           "portType": { "type": "string", "enum": ["number","string","boolean","request"] }
         }
       }
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "title": "Délai maximal d'exécution (millisecondes)",
+      "description": "Au-delà, le nœud échoue et le script est arrêté. Défaut : 500, maximum : 10000.",
+      "default": 500,
+      "minimum": 1,
+      "maximum": 10000
     }
   }
 }`

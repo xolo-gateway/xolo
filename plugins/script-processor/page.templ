@@ -6,6 +6,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/alert"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/card"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/input"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/label"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
@@ -117,6 +118,22 @@ templ page(pd uiPageData) {
 								class="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm font-mono shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 								placeholder={ scriptPlaceholder }
 							>{ pd.Config.Script }</textarea>
+							<div class="space-y-1 pt-2">
+								@label.Label(label.Props{For: "timeout_ms"}) {
+									{ i18n.T(ctx, "plugin.script_processor.timeout.label") }
+								}
+								@input.Input(input.Props{
+									ID:          "timeout_ms",
+									Name:        "timeout_ms",
+									Type:        input.TypeNumber,
+									Value:       zeroAsEmpty(pd.Config.TimeoutMs),
+									Placeholder: "500",
+									Attributes:  templ.Attributes{"min": "1", "max": "10000"},
+								})
+								<p class="text-xs text-muted-foreground">
+									{ i18n.T(ctx, "plugin.script_processor.timeout.help") }
+								</p>
+							</div>
 							<div class="text-xs text-muted-foreground space-y-1">
 								<p>
 									<strong>ctx.request</strong> { i18n.T(ctx, "plugin.script_processor.script.help.request") }<code class="font-mono">model</code>, <code class="font-mono">temperature</code>, <code class="font-mono">messages</code>…)

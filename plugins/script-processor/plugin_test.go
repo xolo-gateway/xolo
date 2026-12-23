@@ -3,7 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"math"
+	"runtime"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
@@ -64,6 +68,99 @@ func TestPreRequest_ReadsTheMessagesEnteringTheNode(t *testing.T) {
 			}
 			if out.ModifiedMessagesJson != tc.want {
 				t.Errorf("messages = %s, want %s", out.ModifiedMessagesJson, tc.want)
+			}
+		})
+	}
+}
+
+// A loop that allocates nothing still has to stop at the script's time
+// limit: the node fails and the VM's goroutine ends instead of spinning.
+func TestPreRequest_BoundsTheRunOfALoop(t *testing.T) {
+	for name, tc := range map[string]struct {
+		config Config
+		// bound is the time PreRequest may take: a handful of the limit,
+		// not the default's, so a configured limit has to be honoured.
+		bound time.Duration
+	}{
+		"default limit": {
+			config: Config{Script: `export func(ctx) { for { } }`},
+			bound:  2 * time.Second,
+		},
+		"configured limit": {
+			config: Config{Script: `export func(ctx) { for { } }`, TimeoutMs: 50},
+			bound:  300 * time.Millisecond,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := runtime.NumGoroutine()
+			config, err := json.Marshal(tc.config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			_, err = (&Plugin{}).PreRequest(context.Background(), &proto.PreRequestInput{
+				Ctx: &proto.RequestContext{ConfigJson: string(config)},
+			})
+			if err == nil {
+				t.Fatal("PreRequest: want an error, got nil")
+			}
+			if elapsed := time.Since(start); elapsed > tc.bound {
+				t.Errorf("PreRequest returned after %s, want less than %s", elapsed, tc.bound)
+			}
+			if want := "script-processor: script exceeded its time limit"; !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %q, want it to contain %q", err, want)
+			}
+			// RunContext waits for the VM's goroutine before returning: a
+			// runner that left it spinning would show up here.
+			deadline := time.Now().Add(time.Second)
+			for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if got := runtime.NumGoroutine(); got > before {
+				t.Errorf("goroutines after PreRequest = %d, want at most %d: the script's goroutine outlived it", got, before)
+			}
+		})
+	}
+}
+
+// A caller's deadline is not the script's own limit: the failure names it
+// as a run error, not as a script overrun.
+func TestPreRequest_CallerDeadlineIsNotTheScriptLimit(t *testing.T) {
+	config, err := json.Marshal(Config{Script: `export func(ctx) { for { } }`, TimeoutMs: 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err = (&Plugin{}).PreRequest(ctx, &proto.PreRequestInput{
+		Ctx: &proto.RequestContext{ConfigJson: string(config)},
+	})
+	if err == nil {
+		t.Fatal("PreRequest: want an error, got nil")
+	}
+	if strings.Contains(err.Error(), "time limit") {
+		t.Errorf("error = %q, want no script-limit attribution", err)
+	}
+	if want := "script-processor: run:"; !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %q, want it to contain %q", err, want)
+	}
+}
+
+// An empty limit keeps the default, and a configured limit is capped.
+func TestConfig_ScriptTimeout(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ms   int
+		want time.Duration
+	}{
+		"unset uses the default":    {0, defaultScriptTimeout},
+		"negative uses the default": {-1, defaultScriptTimeout},
+		"configured":                {50, 50 * time.Millisecond},
+		"capped":                    {60_000, maxScriptTimeout},
+		"huge does not overflow":    {math.MaxInt, maxScriptTimeout},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := (Config{TimeoutMs: tc.ms}).scriptTimeout(); got != tc.want {
+				t.Errorf("scriptTimeout = %s, want %s", got, tc.want)
 			}
 		})
 	}

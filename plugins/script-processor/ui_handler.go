@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
@@ -76,9 +77,10 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg := Config{
-		Script:  strings.TrimSpace(r.FormValue("script")),
-		Inputs:  parsePortsFromForm(r, "input"),
-		Outputs: parsePortsFromForm(r, "output"),
+		Script:    strings.TrimSpace(r.FormValue("script")),
+		Inputs:    parsePortsFromForm(r, "input"),
+		Outputs:   parsePortsFromForm(r, "output"),
+		TimeoutMs: parseTimeoutMs(r.FormValue("timeout_ms")),
 	}
 
 	b, _ := json.Marshal(cfg)
@@ -145,10 +147,34 @@ func basePath(r *http.Request) string {
 
 func configFromForm(r *http.Request) Config {
 	return Config{
-		Script:  r.FormValue("script"),
-		Inputs:  parsePortsFromForm(r, "input"),
-		Outputs: parsePortsFromForm(r, "output"),
+		Script:    r.FormValue("script"),
+		Inputs:    parsePortsFromForm(r, "input"),
+		Outputs:   parsePortsFromForm(r, "output"),
+		TimeoutMs: parseTimeoutMs(r.FormValue("timeout_ms")),
 	}
+}
+
+// parseTimeoutMs reads the time limit field, bounded to what the schema
+// declares: empty or unreadable is zero (the default), a value below the
+// minimum is the default, a value above the maximum is the maximum, so the
+// saved configuration never contradicts the runtime's behaviour.
+func parseTimeoutMs(raw string) int {
+	n, _ := strconv.Atoi(strings.TrimSpace(raw))
+	if n <= 0 {
+		return 0
+	}
+	if n > int(maxScriptTimeout/time.Millisecond) {
+		return int(maxScriptTimeout / time.Millisecond)
+	}
+	return n
+}
+
+// zeroAsEmpty prints a zero as an empty field, so a placeholder shows.
+func zeroAsEmpty(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return strconv.Itoa(n)
 }
 
 func parsePortsFromForm(r *http.Request, prefix string) []PortDef {
