@@ -53,8 +53,8 @@ func (h *Handler) getOrgsPage(w http.ResponseWriter, r *http.Request) {
 			User:         user,
 			SelectedItem: "orgs",
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: "/admin/"},
-				{Label: i18n.T(ctx, "admin.breadcrumb.orgs"), Href: "/admin/orgs"},
+				{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: common.LocalURL(ctx, "/admin/")},
+				{Label: i18n.T(ctx, "admin.breadcrumb.orgs"), Href: common.LocalURL(ctx, "/admin/orgs")},
 			},
 			Context: common.ContextPlatform,
 		},
@@ -182,7 +182,7 @@ func (h *Handler) createOrg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/admin/orgs?success=created", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/admin/orgs?success=created"), http.StatusSeeOther)
 }
 
 // renderOrgFormError re-renders the organisation form with errMsg and the
@@ -238,8 +238,8 @@ func orgNotFound(w http.ResponseWriter, r *http.Request) {
 // for the second.
 func orgFormBreadcrumbs(ctx context.Context, org model.Organization) []common.BreadcrumbItem {
 	crumbs := []common.BreadcrumbItem{
-		{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: "/admin/"},
-		{Label: i18n.T(ctx, "admin.breadcrumb.orgs"), Href: "/admin/orgs"},
+		{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: common.LocalURL(ctx, "/admin/")},
+		{Label: i18n.T(ctx, "admin.breadcrumb.orgs"), Href: common.LocalURL(ctx, "/admin/orgs")},
 	}
 	if org == nil {
 		return append(crumbs, common.BreadcrumbItem{Label: i18n.T(ctx, "admin.breadcrumb.new_org"), Href: ""})
@@ -324,5 +324,5 @@ func (h *Handler) updateOrg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/admin/orgs?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/admin/orgs?success=saved"), http.StatusSeeOther)
 }

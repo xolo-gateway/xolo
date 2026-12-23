@@ -188,8 +188,8 @@ func (h *Handler) fillUsersPageVModelAppLayout(ctx context.Context, vmodel *comp
 		IsAdmin:      isAdmin,
 		SelectedItem: "users",
 		Breadcrumbs: []commonComp.BreadcrumbItem{
-			{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: "/admin/"},
-			{Label: i18n.T(ctx, "admin.breadcrumb.users"), Href: "/admin/users"},
+			{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: commonComp.LocalURL(ctx, "/admin/")},
+			{Label: i18n.T(ctx, "admin.breadcrumb.users"), Href: commonComp.LocalURL(ctx, "/admin/users")},
 		},
 		Context: commonComp.ContextPlatform,
 	}
@@ -300,8 +300,8 @@ func (h *Handler) fillEditUserPageVModelAppLayout(ctx context.Context, vmodel *c
 		IsAdmin:      isAdmin,
 		SelectedItem: "users",
 		Breadcrumbs: []commonComp.BreadcrumbItem{
-			{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: "/admin/"},
-			{Label: i18n.T(ctx, "admin.breadcrumb.users"), Href: "/admin/users"},
+			{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: commonComp.LocalURL(ctx, "/admin/")},
+			{Label: i18n.T(ctx, "admin.breadcrumb.users"), Href: commonComp.LocalURL(ctx, "/admin/users")},
 		},
 		Context: commonComp.ContextPlatform,
 	}

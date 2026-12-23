@@ -48,7 +48,7 @@ func (h *Handler) getSettingsPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
 				{Label: i18n.T(ctx, "org.nav.settings"), Href: ""},
 			},
 		},
@@ -131,5 +131,5 @@ func (h *Handler) saveSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/settings?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/settings?success=saved"), http.StatusSeeOther)
 }

@@ -2848,9 +2848,10 @@ func budgetForecastCell(forecast int64, projectionPct int, periodLabel string, c
 }
 
 // usageBudgetHref is the page managing the budget the usage card shows.
+// BudgetHref is already under the path of the base URL.
 func usageBudgetHref(ctx context.Context, vmodel OrgUsagePageVModel) string {
 	if vmodel.BudgetHref != "" {
-		return common.BaseURLString(ctx, common.WithPath(vmodel.BudgetHref))
+		return vmodel.BudgetHref
 	}
 	return common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/admin/quota"))
 }
@@ -2943,7 +2944,7 @@ func orgFailureRow(vmodel OrgUsagePageVModel, failure *model.RequestFailure) tem
 				var templ_7745c5c3_Var139 string
 				templ_7745c5c3_Var139, templ_7745c5c3_Err = templ.JoinStringErrs(displayRequestOwner(vmodel.Users, vmodel.ApplicationsMap, failure.ApplicationID, failure.UserID))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_page.templ`, Line: 627, Col: 101}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_page.templ`, Line: 628, Col: 101}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var139))
 				if templ_7745c5c3_Err != nil {
@@ -2974,7 +2975,7 @@ func orgFailureRow(vmodel OrgUsagePageVModel, failure *model.RequestFailure) tem
 				var templ_7745c5c3_Var141 string
 				templ_7745c5c3_Var141, templ_7745c5c3_Err = templ.JoinStringErrs(failure.ProxyModelName)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_page.templ`, Line: 630, Col: 27}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/org/component/usage_page.templ`, Line: 631, Col: 27}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var141))
 				if templ_7745c5c3_Err != nil {

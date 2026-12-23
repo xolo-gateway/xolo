@@ -109,7 +109,7 @@ func (h *Handler) getProfilePage(w http.ResponseWriter, r *http.Request) {
 			User:         user,
 			SelectedItem: "profile",
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: "/usage"},
+				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: common.LocalURL(ctx, "/usage")},
 				{Label: i18n.T(ctx, "profile.breadcrumb.profile"), Href: ""},
 			},
 			Context: common.ContextPersonal,
@@ -182,8 +182,8 @@ func (h *Handler) renderTokensPage(w http.ResponseWriter, r *http.Request, creat
 			User:         user,
 			SelectedItem: "tokens",
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: "/usage"},
-				{Label: i18n.T(ctx, "profile.breadcrumb.profile"), Href: "/profile/"},
+				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: common.LocalURL(ctx, "/usage")},
+				{Label: i18n.T(ctx, "profile.breadcrumb.profile"), Href: common.LocalURL(ctx, "/profile/")},
 				{Label: i18n.T(ctx, "profile.breadcrumb.tokens"), Href: ""},
 			},
 			Context: common.ContextPersonal,
@@ -316,7 +316,7 @@ func redirectTokensWithForm(r *http.Request, errorCode string) string {
 	q.Set("expires_at", strings.TrimSpace(r.FormValue("expires_at")))
 	q.Set("org_id", strings.TrimSpace(r.FormValue("org_id")))
 	q.Set("team_id", strings.TrimSpace(r.FormValue("team_id")))
-	return "/profile/tokens?" + q.Encode()
+	return common.LocalURL(r.Context(), "/profile/tokens?"+q.Encode())
 }
 
 func (h *Handler) deleteToken(w http.ResponseWriter, r *http.Request) {
@@ -367,7 +367,7 @@ func (h *Handler) deleteToken(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Redirect back to tokens page
-	http.Redirect(w, r, "/profile/tokens?token_deleted=1", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/tokens?token_deleted=1"), http.StatusSeeOther)
 }
 
 func (h *Handler) getInvitationsPage(w http.ResponseWriter, r *http.Request) {
@@ -393,8 +393,8 @@ func (h *Handler) getInvitationsPage(w http.ResponseWriter, r *http.Request) {
 			User:         user,
 			SelectedItem: "profile",
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: "/usage"},
-				{Label: i18n.T(ctx, "profile.breadcrumb.profile"), Href: "/profile/"},
+				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: common.LocalURL(ctx, "/usage")},
+				{Label: i18n.T(ctx, "profile.breadcrumb.profile"), Href: common.LocalURL(ctx, "/profile/")},
 				{Label: i18n.T(ctx, "profile.breadcrumb.invitations"), Href: ""},
 			},
 			Context: common.ContextPersonal,

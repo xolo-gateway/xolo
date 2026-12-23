@@ -10,6 +10,7 @@ type contextKey int
 const (
 	hostClientKey contextKey = iota
 	pluginNameKey
+	pluginBasePathKey
 )
 
 // HostClientFromContext retrieves the HostClient injected by ServeWithUI middleware.
@@ -44,4 +45,22 @@ func ContextWithHostClientForTest(ctx context.Context, client HostClient) contex
 // Réservé aux tests des plugins.
 func ContextWithPluginNameForTest(ctx context.Context, name string) context.Context {
 	return contextWithPluginName(ctx, name)
+}
+
+// PluginBasePathFromContext retrieves the base path of the plugin UI, the
+// X-Xolo-Plugin-Base-Path header injected by ServeWithUI middleware. It is ""
+// outside a plugin UI request.
+func PluginBasePathFromContext(ctx context.Context) string {
+	v, _ := ctx.Value(pluginBasePathKey).(string)
+	return v
+}
+
+func contextWithPluginBasePath(ctx context.Context, basePath string) context.Context {
+	return context.WithValue(ctx, pluginBasePathKey, basePath)
+}
+
+// ContextWithPluginBasePathForTest injects the base path of the plugin UI in
+// the context. Reserved for the plugins' tests.
+func ContextWithPluginBasePathForTest(ctx context.Context, basePath string) context.Context {
+	return contextWithPluginBasePath(ctx, basePath)
 }

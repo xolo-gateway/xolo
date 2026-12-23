@@ -52,18 +52,43 @@ func WithUser(username string, password string) httpURL.MutationFunc {
 	}
 }
 
+// BaseURL is the base URL with funcs applied. The path WithPath sets goes
+// under the path of the base URL, which a reverse proxy may strip.
 func BaseURL(ctx context.Context, funcs ...httpURL.MutationFunc) templ.SafeURL {
-	baseURL := httpCtx.BaseURL(ctx)
-	mutated := httpURL.Mutate(baseURL, funcs...)
-	return templ.SafeURL(mutated.String())
+	return templ.SafeURL(httpURL.MutateUnder(httpCtx.BaseURL(ctx), funcs...).String())
+}
+
+// LocalURL is the URL the browser follows for ref, a path the server handles
+// with an optional query, such as "/orgs/acme/usage?view=all": the path of the
+// base URL comes first. Links and redirections built from a bare path go
+// through it. Anything that is not such a path is returned unchanged, and so
+// is ref without a base URL in ctx: the server is then served from the root.
+func LocalURL(ctx context.Context, ref string) string {
+	base, ok := httpCtx.LookupBaseURL(ctx)
+	if !ok {
+		return ref
+	}
+	return httpURL.Local(base, ref)
 }
 
 func BaseURLString(ctx context.Context, funcs ...httpURL.MutationFunc) string {
 	return string(BaseURL(ctx, funcs...))
 }
 
+// CurrentURL is the URL of the current request with funcs applied, as the
+// browser sees it: under the path of the base URL.
 func CurrentURL(ctx context.Context, funcs ...httpURL.MutationFunc) templ.SafeURL {
-	return templ.SafeURL(httpURL.Mutate(httpCtx.CurrentURL(ctx), funcs...).String())
+	return templ.SafeURL(currentURL(ctx, funcs...))
+}
+
+// currentURL falls back to the bare request URL without a base URL in ctx,
+// as LocalURL does.
+func currentURL(ctx context.Context, funcs ...httpURL.MutationFunc) string {
+	mutated := httpURL.Mutate(httpCtx.CurrentURL(ctx), funcs...)
+	if base, ok := httpCtx.LookupBaseURL(ctx); ok {
+		mutated = httpURL.PathUnder(base, mutated)
+	}
+	return mutated.String()
 }
 
 // CurrentURLString returns the current request URL as a plain string. It is
@@ -71,7 +96,7 @@ func CurrentURL(ctx context.Context, funcs ...httpURL.MutationFunc) templ.SafeUR
 // that need to apply mutations across multiple branches (templ does not
 // allow reassigning a `templ.SafeURL` value from a single declaration).
 func CurrentURLString(ctx context.Context) string {
-	return httpURL.Mutate(httpCtx.CurrentURL(ctx)).String()
+	return currentURL(ctx)
 }
 
 // MutateCurrentURL returns the URL of the current request with funcs
@@ -81,7 +106,7 @@ func CurrentURLString(ctx context.Context) string {
 // are available: a render of /models invokes the sort helper twice
 // per segment and the show-all link, so the round-trip adds up.
 func MutateCurrentURL(ctx context.Context, funcs ...httpURL.MutationFunc) string {
-	return httpURL.Mutate(httpCtx.CurrentURL(ctx), funcs...).String()
+	return currentURL(ctx, funcs...)
 }
 
 // MutateURLString parses rawURL, applies funcs and returns the resulting URL

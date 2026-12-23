@@ -51,7 +51,7 @@ func (h *Handler) getDashboard(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
 				{Label: i18n.T(ctx, "org.nav.dashboard"), Href: ""},
 			},
 		},

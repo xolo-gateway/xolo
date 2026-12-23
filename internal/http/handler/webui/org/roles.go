@@ -52,7 +52,7 @@ func (h *Handler) getRolesPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
 				{Label: i18n.T(ctx, "org.nav.roles"), Href: ""},
 			},
 		},
@@ -137,7 +137,7 @@ func (h *Handler) createRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/roles?success=created", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/roles?success=created"), http.StatusSeeOther)
 }
 
 func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request) {
@@ -201,7 +201,7 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/roles?success=updated", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/roles?success=updated"), http.StatusSeeOther)
 }
 
 // toggleRolePermission grants or revokes a single permission on a role, from the
@@ -281,7 +281,7 @@ func (h *Handler) toggleRolePermission(w http.ResponseWriter, r *http.Request) {
 	}
 	target.RawQuery = query.Encode()
 
-	http.Redirect(w, r, target.String(), http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), target.String()), http.StatusSeeOther)
 }
 
 // togglePermission adds or removes a code from a role's permission list,
@@ -346,7 +346,7 @@ func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/roles?success=deleted", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/roles?success=deleted"), http.StatusSeeOther)
 }
 
 // renderRoleForm builds and renders the role create/edit form.
@@ -383,8 +383,8 @@ func (h *Handler) renderRoleForm(w http.ResponseWriter, r *http.Request, org mod
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.roles"), Href: "/orgs/" + orgSlug + "/admin/roles"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.roles"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/roles")},
 				{Label: crumb, Href: ""},
 			},
 		},

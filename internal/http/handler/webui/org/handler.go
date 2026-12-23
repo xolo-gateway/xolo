@@ -9,6 +9,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/authz"
 	"github.com/xolo-gateway/xolo/internal/plugin"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
@@ -197,12 +198,12 @@ func NewHandler(
 	// Org admin routes — redirect /{orgSlug}/admin/ to /{orgSlug}/usage
 	h.mux.Handle("GET /{orgSlug}/admin/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		orgSlug := r.PathValue("orgSlug")
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/usage", http.StatusMovedPermanently)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/usage"), http.StatusMovedPermanently)
 	}))
 	// Redirect /{orgSlug} to /{orgSlug}/usage
 	h.mux.Handle("GET /{orgSlug}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		orgSlug := r.PathValue("orgSlug")
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/usage", http.StatusMovedPermanently)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/usage"), http.StatusMovedPermanently)
 	}))
 
 	h.mux.Handle("GET /{orgSlug}/admin/members", assertPerm(rbac.PermMembersRead)(http.HandlerFunc(h.getMembersPage)))

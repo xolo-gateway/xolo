@@ -207,5 +207,5 @@ templ Indicators(props ...IndicatorsProps) {
 }
 
 templ Script() {
-	<script defer nonce={ templ.GetNonce(ctx) } src={ utils.ScriptURL("/assets/js/carousel.min.js") }></script>
+	<script defer nonce={ templ.GetNonce(ctx) } src={ utils.ScriptURL(ctx, "/assets/js/carousel.min.js") }></script>
 }

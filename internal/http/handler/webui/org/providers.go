@@ -85,7 +85,7 @@ func (h *Handler) getProvidersPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
 				{Label: i18n.T(ctx, "org.nav.providers"), Href: ""},
 			},
 		},
@@ -116,8 +116,8 @@ func (h *Handler) getNewProviderPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.providers"), Href: "/orgs/" + orgSlug + "/admin/providers"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.providers"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers")},
 				{Label: i18n.T(ctx, "org.nav.providers_new_provider"), Href: ""},
 			},
 		},
@@ -184,7 +184,7 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/providers?success=created", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/providers?success=created"), http.StatusSeeOther)
 }
 
 func (h *Handler) getEditProviderPage(w http.ResponseWriter, r *http.Request) {
@@ -211,8 +211,8 @@ func (h *Handler) getEditProviderPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.providers"), Href: "/orgs/" + orgSlug + "/admin/providers"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.providers"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers")},
 				{Label: p.Name(), Href: ""},
 			},
 		},
@@ -382,7 +382,7 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/providers?success=updated", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/providers?success=updated"), http.StatusSeeOther)
 }
 
 func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request) {
@@ -408,7 +408,7 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/providers?success=deleted", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/providers?success=deleted"), http.StatusSeeOther)
 }
 
 // unknownProviderTypeMessage is the form error for a type the registry
@@ -463,9 +463,9 @@ func (h *Handler) getModelsPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.providers"), Href: "/orgs/" + orgSlug + "/admin/providers"},
-				{Label: p.Name(), Href: "/orgs/" + orgSlug + "/admin/providers/" + string(p.ID()) + "/models"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.providers"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers")},
+				{Label: p.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers/"+string(p.ID())+"/models")},
 			},
 		},
 	}
@@ -498,9 +498,9 @@ func (h *Handler) getNewModelPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.providers"), Href: "/orgs/" + orgSlug + "/admin/providers"},
-				{Label: p.Name(), Href: "/orgs/" + orgSlug + "/admin/providers/" + string(p.ID()) + "/models"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.providers"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers")},
+				{Label: p.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers/"+string(p.ID())+"/models")},
 				{Label: p.Name(), Href: ""},
 			},
 		},
@@ -1454,7 +1454,7 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/providers/"+string(p.ID())+"/models?success=created", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/providers/"+string(p.ID())+"/models?success=created"), http.StatusSeeOther)
 }
 
 func (h *Handler) getEditModelPage(w http.ResponseWriter, r *http.Request) {
@@ -1484,9 +1484,9 @@ func (h *Handler) getEditModelPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.providers"), Href: "/orgs/" + orgSlug + "/admin/providers"},
-				{Label: p.Name(), Href: "/orgs/" + orgSlug + "/admin/providers/" + string(p.ID()) + "/models"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.providers"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers")},
+				{Label: p.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers/"+string(p.ID())+"/models")},
 				{Label: m.ProxyName(), Href: ""},
 			},
 		},
@@ -1647,7 +1647,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 	// The operator saw the throughputs in their current meaning.
 	h.clearThroughputCheck(ctx, existing.ID())
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/providers/"+providerID+"/models?success=updated", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/providers/"+providerID+"/models?success=updated"), http.StatusSeeOther)
 }
 
 func (h *Handler) renderModelFormError(w http.ResponseWriter, r *http.Request, ctx context.Context, user model.User, orgSlug string, org model.Organization, p model.Provider, m model.LLMModel, isNew bool, errMsg string) {
@@ -1667,9 +1667,9 @@ func (h *Handler) renderModelFormError(w http.ResponseWriter, r *http.Request, c
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.providers"), Href: "/orgs/" + orgSlug + "/admin/providers"},
-				{Label: p.Name(), Href: "/orgs/" + orgSlug + "/admin/providers/" + string(p.ID()) + "/models"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.providers"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers")},
+				{Label: p.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers/"+string(p.ID())+"/models")},
 				modelCrumb(ctx, m),
 			},
 		},
@@ -1696,7 +1696,7 @@ func providerCrumb(ctx context.Context, orgSlug string, p model.Provider, isNew 
 	if isNew {
 		return common.BreadcrumbItem{Label: i18n.T(ctx, "org.nav.providers_new_provider"), Href: ""}
 	}
-	return common.BreadcrumbItem{Label: p.Name(), Href: "/orgs/" + orgSlug + "/admin/providers/" + string(p.ID()) + "/models"}
+	return common.BreadcrumbItem{Label: p.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers/"+string(p.ID())+"/models")}
 }
 
 func (h *Handler) renderProviderFormError(w http.ResponseWriter, r *http.Request, ctx context.Context, user model.User, orgSlug string, org model.Organization, p model.Provider, isNew bool, errMsg string) {
@@ -1714,8 +1714,8 @@ func (h *Handler) renderProviderFormError(w http.ResponseWriter, r *http.Request
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.providers"), Href: "/orgs/" + orgSlug + "/admin/providers"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.providers"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers")},
 				providerCrumb(ctx, orgSlug, p, isNew),
 			},
 		},
@@ -1806,7 +1806,7 @@ func (h *Handler) deleteModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/providers/"+providerID+"/models?success=deleted", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/providers/"+providerID+"/models?success=deleted"), http.StatusSeeOther)
 }
 
 // formPublished reads the "Published on the API" switch of the model form.

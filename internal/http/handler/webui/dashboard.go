@@ -347,7 +347,7 @@ func (h *Handler) getDashboardPage(w http.ResponseWriter, r *http.Request) {
 			User:         user,
 			SelectedItem: "usage",
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "nav.context.personal"), Href: "/usage"},
+				{Label: i18n.T(ctx, "nav.context.personal"), Href: common.LocalURL(ctx, "/usage")},
 				{Label: i18n.T(ctx, "nav.group.usage"), Href: ""},
 			},
 			Context: common.ContextPersonal,

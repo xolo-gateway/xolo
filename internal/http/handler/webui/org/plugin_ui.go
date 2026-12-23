@@ -22,8 +22,9 @@ import (
 //
 // Headers injected into every upstream request:
 //   - X-Xolo-Org-Id        — org UUID, used by the plugin to scope GetConfig/SaveConfig calls
-//   - X-Xolo-Plugin-Base-Path — absolute prefix under which the plugin UI is mounted in the app,
-//     used by the plugin to construct correct relative URLs
+//   - X-Xolo-Plugin-Base-Path — absolute prefix under which the browser reaches the plugin UI,
+//     used by the plugin to construct correct relative URLs. It starts with the path of
+//     X-Xolo-Public-Base-URL: an absolute URL is the origin of that URL followed by it.
 //   - X-Xolo-User-Id       — the signed-in user, for plugins acting on their behalf
 //   - X-Xolo-Public-Base-URL — public URL of the tenant, to build absolute URLs
 //     (OAuth redirect URIs, links given to the user)
@@ -81,7 +82,9 @@ func (h *Handler) servePluginUI(w http.ResponseWriter, r *http.Request) {
 	target, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", uiPort))
 	proxy := httputil.NewSingleHostReverseProxy(target)
 
-	pluginBasePath := fmt.Sprintf("/orgs/%s/plugins/%s/ui", orgSlug, pluginName)
+	// The path the browser sees: the plugin builds its links from it and its
+	// redirections are put under it.
+	pluginBasePath := strings.TrimSuffix(httpCtx.BaseURL(ctx).Path, "/") + fmt.Sprintf("/orgs/%s/plugins/%s/ui", orgSlug, pluginName)
 	nodeID := r.URL.Query().Get("nodeId")
 
 	proxy.Director = nil

@@ -48,7 +48,7 @@ func (h *Handler) getPersonalModelsPage(w http.ResponseWriter, r *http.Request) 
 			User:         user,
 			SelectedItem: "personal-models",
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: "/usage"},
+				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: common.LocalURL(ctx, "/usage")},
 				{Label: i18n.T(ctx, "profile.breadcrumb.my_models"), Href: ""},
 			},
 			Context: common.ContextPersonal,
@@ -97,8 +97,8 @@ func (h *Handler) getNewPersonalModelPage(w http.ResponseWriter, r *http.Request
 			User:         user,
 			SelectedItem: "personal-models",
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: "/usage"},
-				{Label: i18n.T(ctx, "profile.breadcrumb.my_models"), Href: "/profile/personal-models"},
+				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: common.LocalURL(ctx, "/usage")},
+				{Label: i18n.T(ctx, "profile.breadcrumb.my_models"), Href: common.LocalURL(ctx, "/profile/personal-models")},
 				{Label: i18n.T(ctx, "profile.breadcrumb.new"), Href: ""},
 			},
 			Context: common.ContextPersonal,
@@ -129,7 +129,7 @@ func (h *Handler) createPersonalModel(w http.ResponseWriter, r *http.Request) {
 	// as the update path and the org-side create path: ?error=name_required,
 	// mapped to "Le nom est obligatoire." in common/flash.templ.
 	if name == "" {
-		http.Redirect(w, r, "/profile/personal-models?error=name_required", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models?error=name_required"), http.StatusSeeOther)
 		return
 	}
 
@@ -138,14 +138,14 @@ func (h *Handler) createPersonalModel(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		if existing != nil {
-			http.Redirect(w, r, "/profile/personal-models?error=exists", http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models?error=exists"), http.StatusSeeOther)
 			return
 		}
 	case errors.Is(err, port.ErrNotFound):
 		// No collision, proceed.
 	default:
 		slog.ErrorContext(ctx, "could not check personal virtual model name uniqueness", slogx.Error(err))
-		http.Redirect(w, r, "/profile/personal-models?error=create_failed", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models?error=create_failed"), http.StatusSeeOther)
 		return
 	}
 
@@ -156,7 +156,7 @@ func (h *Handler) createPersonalModel(w http.ResponseWriter, r *http.Request) {
 
 	overrides, err := common.ParseCatalogOverrides(r)
 	if err != nil {
-		http.Redirect(w, r, "/profile/personal-models?error=invalid_overrides", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models?error=invalid_overrides"), http.StatusSeeOther)
 		return
 	}
 
@@ -167,15 +167,15 @@ func (h *Handler) createPersonalModel(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, port.ErrAlreadyExists) {
 			// Mirror of updatePersonalModel: a concurrent create slipped past
 			// the pre-check and the idx_pvm_user_name unique index caught it.
-			http.Redirect(w, r, "/profile/personal-models?error=exists", http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models?error=exists"), http.StatusSeeOther)
 			return
 		}
 		slog.ErrorContext(ctx, "could not create personal virtual model", slogx.Error(err))
-		http.Redirect(w, r, "/profile/personal-models?error=create_failed", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models?error=create_failed"), http.StatusSeeOther)
 		return
 	}
 
-	http.Redirect(w, r, "/profile/personal-models?success=created", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models?success=created"), http.StatusSeeOther)
 }
 
 func (h *Handler) getEditPersonalModelPage(w http.ResponseWriter, r *http.Request) {
@@ -222,8 +222,8 @@ func (h *Handler) getEditPersonalModelPage(w http.ResponseWriter, r *http.Reques
 			User:         user,
 			SelectedItem: "personal-models",
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: "/usage"},
-				{Label: i18n.T(ctx, "profile.breadcrumb.my_models"), Href: "/profile/personal-models"},
+				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: common.LocalURL(ctx, "/usage")},
+				{Label: i18n.T(ctx, "profile.breadcrumb.my_models"), Href: common.LocalURL(ctx, "/profile/personal-models")},
 				{Label: vm.Name(), Href: ""},
 			},
 			Context: common.ContextPersonal,
@@ -272,7 +272,7 @@ func (h *Handler) updatePersonalModel(w http.ResponseWriter, r *http.Request) {
 	// and createVirtualModel, mapped to "Le nom est obligatoire." in
 	// common/flash.templ.
 	if name == "" {
-		http.Redirect(w, r, "/profile/personal-models/"+vmID+"/edit?error=name_required", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models/"+vmID+"/edit?error=name_required"), http.StatusSeeOther)
 		return
 	}
 
@@ -284,7 +284,7 @@ func (h *Handler) updatePersonalModel(w http.ResponseWriter, r *http.Request) {
 			// guard makes a collision with the current row impossible since
 			// GetPersonalVirtualModelByName matches on (user_id, name).
 			if existing != nil {
-				http.Redirect(w, r, "/profile/personal-models/"+vmID+"/edit?error=exists", http.StatusSeeOther)
+				http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models/"+vmID+"/edit?error=exists"), http.StatusSeeOther)
 				return
 			}
 		case errors.Is(err, port.ErrNotFound):
@@ -293,7 +293,7 @@ func (h *Handler) updatePersonalModel(w http.ResponseWriter, r *http.Request) {
 			// See updateVirtualModel — surface a store error other than
 			// not-found instead of silently treating it as "no conflict".
 			slog.ErrorContext(ctx, "could not check personal virtual model name uniqueness", slogx.Error(err))
-			http.Redirect(w, r, "/profile/personal-models/"+vmID+"/edit?error=update_failed", http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models/"+vmID+"/edit?error=update_failed"), http.StatusSeeOther)
 			return
 		}
 	}
@@ -305,7 +305,7 @@ func (h *Handler) updatePersonalModel(w http.ResponseWriter, r *http.Request) {
 
 	overrides, err := common.ParseCatalogOverrides(r)
 	if err != nil {
-		http.Redirect(w, r, "/profile/personal-models/"+vmID+"/edit?error=invalid_overrides", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models/"+vmID+"/edit?error=invalid_overrides"), http.StatusSeeOther)
 		return
 	}
 
@@ -334,15 +334,15 @@ func (h *Handler) updatePersonalModel(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, port.ErrAlreadyExists) {
 			// Mirror of updateVirtualModel — concurrent rename caught by the
 			// idx_pvm_user_name unique index after the pre-check passed.
-			http.Redirect(w, r, "/profile/personal-models/"+vmID+"/edit?error=exists", http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models/"+vmID+"/edit?error=exists"), http.StatusSeeOther)
 			return
 		}
 		slog.ErrorContext(ctx, "could not save personal virtual model", slogx.Error(err))
-		http.Redirect(w, r, "/profile/personal-models/"+vmID+"/edit?error=update_failed", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models/"+vmID+"/edit?error=update_failed"), http.StatusSeeOther)
 		return
 	}
 
-	http.Redirect(w, r, "/profile/personal-models?success=updated", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models?success=updated"), http.StatusSeeOther)
 }
 
 func (h *Handler) deletePersonalModel(w http.ResponseWriter, r *http.Request) {
@@ -380,7 +380,7 @@ func (h *Handler) deletePersonalModel(w http.ResponseWriter, r *http.Request) {
 		slog.ErrorContext(ctx, "could not prune secrets for deleted personal virtual model", slogx.Error(err))
 	}
 
-	http.Redirect(w, r, "/profile/personal-models?success=deleted", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models?success=deleted"), http.StatusSeeOther)
 }
 
 func (h *Handler) getPersonalPipelineEditorPage(w http.ResponseWriter, r *http.Request) {
@@ -418,8 +418,8 @@ func (h *Handler) getPersonalPipelineEditorPage(w http.ResponseWriter, r *http.R
 			SelectedItem: "personal-models",
 			FullBleed:    true,
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: "/usage"},
-				{Label: i18n.T(ctx, "profile.breadcrumb.my_models"), Href: "/profile/personal-models"},
+				{Label: i18n.T(ctx, "profile.breadcrumb.personal_space"), Href: common.LocalURL(ctx, "/usage")},
+				{Label: i18n.T(ctx, "profile.breadcrumb.my_models"), Href: common.LocalURL(ctx, "/profile/personal-models")},
 				{Label: vm.Name(), Href: ""},
 			},
 			Context: common.ContextPersonal,

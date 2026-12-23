@@ -66,7 +66,7 @@ func (h *Handler) getMembersPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
 				{Label: i18n.T(ctx, "org.nav.members"), Href: ""},
 			},
 		},
@@ -110,7 +110,7 @@ func (h *Handler) deleteMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/members?success=removed", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/members?success=removed"), http.StatusSeeOther)
 }
 
 func (h *Handler) getEditMemberPage(w http.ResponseWriter, r *http.Request) {
@@ -166,8 +166,8 @@ func (h *Handler) getEditMemberPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.members"), Href: "/orgs/" + orgSlug + "/admin/members"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.members"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/members")},
 				{Label: membership.User().Email(), Href: ""},
 			},
 		},
@@ -265,7 +265,7 @@ func (h *Handler) postEditMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/members?success=updated", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/members?success=updated"), http.StatusSeeOther)
 }
 
 // isLastOwner reports whether the given membership is the only one holding a

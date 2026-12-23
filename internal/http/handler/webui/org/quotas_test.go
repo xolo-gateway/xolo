@@ -991,3 +991,27 @@ func TestSaveApplicationQuotaClearedFieldSetsToUnlimited(t *testing.T) {
 		t.Errorf("yearly budget wiped: got %d, want %d", got, yearly)
 	}
 }
+
+// TestSaveApplicationQuotaRedirectsUnderTheBaseURLPath: behind a reverse proxy
+// serving Xolo under /xolo, the redirection after a save stays under it
+// (issue #381).
+func TestSaveApplicationQuotaRedirectsUnderTheBaseURLPath(t *testing.T) {
+	org := model.NewOrganization("tenant", "acme", "Acme", "EUR")
+	app := model.NewApplication(org.ID(), "acme-app", "", true)
+	h := handlerWithStubs(org, app, &stubQuotaStore{}, &stubUsageStore{})
+
+	form := url.Values{"daily_budget": {"10"}}
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.SetPathValue("orgSlug", org.Slug())
+	r.SetPathValue("appID", string(app.ID()))
+	r = r.WithContext(httpCtx.SetBaseURL(r.Context(), "https://host/xolo"))
+
+	rec := httptest.NewRecorder()
+	h.saveApplicationQuota(rec, r)
+
+	want := "https://host/xolo/orgs/acme/admin/applications/" + string(app.ID()) + "/quota?success=saved"
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
+		t.Errorf("status = %d, location = %q, want 303 to %q", rec.Code, rec.Header().Get("Location"), want)
+	}
+}

@@ -37,7 +37,7 @@ func (h *Handler) getModelsPage(w http.ResponseWriter, r *http.Request) {
 			User:         user,
 			SelectedItem: "models",
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "nav.context.personal"), Href: "/usage"},
+				{Label: i18n.T(ctx, "nav.context.personal"), Href: common.LocalURL(ctx, "/usage")},
 				{Label: i18n.T(ctx, "nav.models"), Href: ""},
 			},
 			Context: common.ContextPersonal,

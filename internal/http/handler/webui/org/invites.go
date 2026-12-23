@@ -101,7 +101,7 @@ func (h *Handler) getInvitesPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
 				{Label: i18n.T(ctx, "org.nav.invitations"), Href: ""},
 			},
 		},
@@ -155,8 +155,8 @@ func (h *Handler) getNewInvitePage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.invitations"), Href: "/orgs/" + orgSlug + "/admin/invites"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.invitations"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/invites")},
 			},
 		},
 	}
@@ -211,7 +211,7 @@ func (h *Handler) createInvite(w http.ResponseWriter, r *http.Request) {
 	baseURL := httpCtx.BaseURL(ctx)
 	joinURL := baseURL.JoinPath("/join/" + string(invite.ID())).String()
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/invites?success=created&new_url="+joinURL, http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/invites?success=created&new_url="+joinURL), http.StatusSeeOther)
 }
 
 func (h *Handler) deleteInvite(w http.ResponseWriter, r *http.Request) {
@@ -236,7 +236,7 @@ func (h *Handler) deleteInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/invites?success=deleted", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/invites?success=deleted"), http.StatusSeeOther)
 }
 
 func (h *Handler) revokeInvite(w http.ResponseWriter, r *http.Request) {
@@ -261,7 +261,7 @@ func (h *Handler) revokeInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/invites?success=revoked", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/invites?success=revoked"), http.StatusSeeOther)
 }
 
 // inviteScopeOf is what the current user may do with the invitations of an

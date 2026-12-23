@@ -24,7 +24,7 @@ templ JoinError(vmodel JoinErrorVModel) {
 			@card.Content() {
 				<div class="space-y-4">
 					<p class="text-sm text-muted-foreground">{ vmodel.Message }</p>
-					@button.Button(button.Props{Href: "/", Class: "w-full"}) {
+					@button.Button(button.Props{Href: common.LocalURL(ctx, "/"), Class: "w-full"}) {
 						{ i18n.T(ctx, "join.error.back_home") }
 					}
 				</div>

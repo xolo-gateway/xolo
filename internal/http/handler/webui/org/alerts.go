@@ -44,7 +44,7 @@ func alertsRedirectURL(orgSlug, success string, r *http.Request) string {
 	if personalView(r) {
 		u += "&view=personal"
 	}
-	return u
+	return common.LocalURL(r.Context(), u)
 }
 
 func (h *Handler) getAlertsPage(w http.ResponseWriter, r *http.Request) {
@@ -374,7 +374,7 @@ func (h *Handler) newAlertFormVModel(ctx context.Context, org model.Organization
 		FormFor:        "0s",
 		FormEnabled:    true,
 		AppLayoutVModel: h.eventsLayout(ctx, org, user, personal, eventsNavAlerts, []common.BreadcrumbItem{
-			{Label: i18n.T(ctx, "org.nav.alerts"), Href: "/orgs/" + orgSlug + "/events/alerts"},
+			{Label: i18n.T(ctx, "org.nav.alerts"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/events/alerts")},
 			{Label: label, Href: ""},
 		}),
 	}

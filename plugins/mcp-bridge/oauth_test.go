@@ -795,3 +795,19 @@ func TestPlugin_OAuth_CallbackKeepsAnOfferWrittenSinceItStarted(t *testing.T) {
 		t.Error("expected the authorization stored")
 	}
 }
+
+// TestCallbackURLPutsTheBasePathOnce: the plugin base path is the one the
+// browser sees and already starts with the path of the public base URL, so
+// the redirect URI takes only the origin of the latter (#381).
+func TestCallbackURLPutsTheBasePathOnce(t *testing.T) {
+	for _, tc := range []struct{ public, base, want string }{
+		{"https://host/xolo", "/xolo/profile/plugins/mcp-bridge/ui/", "https://host/xolo/profile/plugins/mcp-bridge/ui/callback"},
+		{"https://xolo.example.net", "/profile/plugins/mcp-bridge/ui/", "https://xolo.example.net/profile/plugins/mcp-bridge/ui/callback"},
+		{"https://host:8443/xolo/", "/xolo/profile/plugins/mcp-bridge/ui", "https://host:8443/xolo/profile/plugins/mcp-bridge/ui/callback"},
+	} {
+		got, err := callbackURL(tc.public, tc.base)
+		if err != nil || got != tc.want {
+			t.Errorf("callbackURL(%q, %q) = %q, %v, want %q", tc.public, tc.base, got, err, tc.want)
+		}
+	}
+}

@@ -53,7 +53,7 @@ func (h *Handler) getMiddlewaresPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
 				{Label: i18n.T(ctx, "org.nav.middlewares"), Href: ""},
 			},
 		},
@@ -85,8 +85,8 @@ func (h *Handler) getNewMiddlewarePage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.middlewares"), Href: "/orgs/" + orgSlug + "/admin/middlewares"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.middlewares"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/middlewares")},
 				{Label: i18n.T(ctx, "org.nav.new"), Href: ""},
 			},
 		},
@@ -123,16 +123,16 @@ func (h *Handler) createMiddleware(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, port.ErrAlreadyExists) {
-			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/middlewares?error=exists", http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/middlewares?error=exists"), http.StatusSeeOther)
 			return
 		}
 		slog.ErrorContext(ctx, "could not create middleware", slog.Any("error", err))
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/middlewares?error=create_failed", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/middlewares?error=create_failed"), http.StatusSeeOther)
 		return
 	}
 
 	// Send the user to the edit page so they can define scope and pipeline.
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/middlewares/"+string(mw.ID())+"/edit", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/middlewares/"+string(mw.ID())+"/edit"), http.StatusSeeOther)
 }
 
 func (h *Handler) getEditMiddlewarePage(w http.ResponseWriter, r *http.Request) {
@@ -172,8 +172,8 @@ func (h *Handler) getEditMiddlewarePage(w http.ResponseWriter, r *http.Request) 
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.middlewares"), Href: "/orgs/" + orgSlug + "/admin/middlewares"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.middlewares"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/middlewares")},
 				{Label: mw.Name(), Href: ""},
 			},
 		},
@@ -238,7 +238,7 @@ func (h *Handler) updateMiddleware(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if code := middlewareSaveError(err); code != "" {
-			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/middlewares?error="+code, http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/middlewares?error="+code), http.StatusSeeOther)
 			return
 		}
 		slog.ErrorContext(ctx, "could not save middleware", slog.Any("error", err))
@@ -246,7 +246,7 @@ func (h *Handler) updateMiddleware(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/middlewares?success=updated", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/middlewares?success=updated"), http.StatusSeeOther)
 }
 
 // toggleMiddleware flips the enabled flag from the list screen.
@@ -284,7 +284,7 @@ func (h *Handler) toggleMiddleware(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if code := middlewareSaveError(err); code != "" {
-			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/middlewares?error="+code, http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/middlewares?error="+code), http.StatusSeeOther)
 			return
 		}
 		slog.ErrorContext(ctx, "could not save middleware", slog.Any("error", err))
@@ -292,7 +292,7 @@ func (h *Handler) toggleMiddleware(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/middlewares?success=updated", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/middlewares?success=updated"), http.StatusSeeOther)
 }
 
 func (h *Handler) deleteMiddleware(w http.ResponseWriter, r *http.Request) {
@@ -323,7 +323,7 @@ func (h *Handler) deleteMiddleware(w http.ResponseWriter, r *http.Request) {
 		slog.ErrorContext(ctx, "could not prune secrets for deleted middleware", slog.Any("error", err))
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/middlewares?success=deleted", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/middlewares?success=deleted"), http.StatusSeeOther)
 }
 
 func (h *Handler) getMiddlewarePipelineEditorPage(w http.ResponseWriter, r *http.Request) {
@@ -357,8 +357,8 @@ func (h *Handler) getMiddlewarePipelineEditorPage(w http.ResponseWriter, r *http
 			ContextOrgID: org.ID(),
 			FullBleed:    true,
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.middlewares"), Href: "/orgs/" + orgSlug + "/admin/middlewares"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.middlewares"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/middlewares")},
 				{Label: mw.Name(), Href: ""},
 			},
 		},
