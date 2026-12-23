@@ -245,9 +245,11 @@ func traceURL(traceID string) string {
 }
 
 // FailureLabel says how the provider failed a request: the HTTP status it
-// answered, or the class of the error when it did not answer.
+// answered, or the class of the error when it did not answer. A refusal of
+// the gateway reached no provider: its own status (the 429 of an exhausted
+// budget) would read like a provider answer, so the class alone labels it.
 func FailureLabel(ctx context.Context, httpStatus int, class string) string {
-	if httpStatus != 0 {
+	if httpStatus != 0 && class != "rejected" {
 		return i18n.T(ctx, "request_details.failure.http", httpStatus)
 	}
 	switch class {

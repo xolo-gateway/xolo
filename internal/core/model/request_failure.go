@@ -46,7 +46,10 @@ type RequestFailure struct {
 	// through, PrimaryProviderKey for the provider's own.
 	ProviderKeyID ProviderKeyID
 	// HTTPStatus is the status the provider answered, zero when it did not
-	// answer, and ErrorClass sorts the failure without its message, see
+	// answer. On a rejected record (ErrorClass "rejected") the request
+	// reached no provider: the field holds the status the gateway answered
+	// the client itself, as the 429 of an exhausted budget, which telemetry
+	// exports as zero. ErrorClass sorts the failure without its message, see
 	// TraceSpan.ErrorClass.
 	HTTPStatus int
 	ErrorClass string

@@ -40,7 +40,8 @@ type Outcome struct {
 	ErrorClass string
 	// HTTPStatus is the status of the provider's answer as the proxy relayed
 	// it, the status the provider failed with, or zero when it answered
-	// nothing.
+	// nothing: a refusal the gateway pronounced before any provider reached
+	// (a 429 for an exhausted budget, for instance) leaves it zero.
 	HTTPStatus int
 	TenantID   string
 	OrgID      string

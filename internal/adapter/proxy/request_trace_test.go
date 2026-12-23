@@ -543,3 +543,20 @@ func TestUsageTrackerHandsTheProviderStatusToTheTrace(t *testing.T) {
 		require.Equal(t, 10, outcome.InputTokens)
 	}
 }
+
+// TestUsageTrackerHandsNoProviderStatusForARejection asserts that a gateway
+// refusal, which reached no provider, leaves the provider status of the trace
+// outcome at zero: the 429 stays on the failure record and the HTTP span, not
+// on xolo.provider.http.status_code.
+func TestUsageTrackerHandsNoProviderStatusForARejection(t *testing.T) {
+	tracker, _, req, _ := failureFixture(t)
+	req.Timing.UpstreamStartAt = time.Time{}
+	req.Timing.CompletedAt = time.Time{}
+	ctx, exchange := telemetry.WithExchange(context.Background())
+
+	tracker.RecordRejection(ctx, req, http.StatusTooManyRequests)
+
+	outcome := exchange.Recorded()
+	require.NotNil(t, outcome)
+	require.Zero(t, outcome.HTTPStatus, "a gateway refusal answered no provider status")
+}

@@ -2,6 +2,7 @@ package component
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -235,5 +236,20 @@ func TestBuildRequestDetails_TraceInTheFullViewOnly(t *testing.T) {
 	SetTraceURLTemplate("")
 	if got := BuildRequestDetails(context.Background(), RequestDetailsInput{Record: r, Level: RequestDetailFull}); got.TraceURL != "" || got.TraceID == "" {
 		t.Errorf("without a template = %q, %q; want the ID alone", got.TraceID, got.TraceURL)
+	}
+}
+
+// A refusal of the gateway reached no provider: the status it answered (the
+// 429 of an exhausted budget) must not read like a provider answer, so the
+// class alone labels it.
+func TestFailureLabel_RefusalIsLabelledByItsClassNotItsStatus(t *testing.T) {
+	ctx := context.Background()
+	refused := FailureLabel(ctx, http.StatusTooManyRequests, "rejected")
+	notStatused := FailureLabel(ctx, 0, "rejected")
+	if refused != notStatused {
+		t.Errorf("a gateway refusal is labelled by its status: %q, want %q", refused, notStatused)
+	}
+	if got := FailureLabel(ctx, http.StatusTooManyRequests, ""); got == refused {
+		t.Errorf("a provider 429 must keep its HTTP label, got %q", got)
 	}
 }

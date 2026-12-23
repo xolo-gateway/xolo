@@ -463,7 +463,7 @@ func (r *OrgModelRouter) ResolveNamedModel(ctx context.Context, orgID model.OrgI
 func (r *OrgModelRouter) resolveModelName(ctx context.Context, orgID model.OrgID, proxyName string) (model.OrgID, model.LLMModel, string, error) {
 	name, ok := model.ParseModelName(proxyName, nil)
 	if !ok || name.Personal() {
-		return "", nil, "", errors.Errorf("model '%s' not available in organization", proxyName)
+		return "", nil, "", unavailableError(proxyName, "not available in organization")
 	}
 	if name.Qualified() {
 		org, err := r.orgStore.GetOrgBySlug(ctx, httpCtx.TenantID(ctx), name.Org)
@@ -480,7 +480,10 @@ func (r *OrgModelRouter) resolveModelName(ctx context.Context, orgID model.OrgID
 			// answer does not say whether the other org holds that model name.
 			if org.ID() != orgID {
 				if err := r.assertOrgMembership(ctx, org.ID()); err != nil {
-					return "", nil, "", errors.Errorf("model '%s' not available in your organizations", proxyName)
+					if isModelAccessRefusal(err) {
+						return "", nil, "", unavailableError(proxyName, "not available in your organizations")
+					}
+					return "", nil, "", err
 				}
 			}
 			orgID = org.ID()
@@ -498,11 +501,48 @@ func (r *OrgModelRouter) resolveModelName(ctx context.Context, orgID model.OrgID
 	}
 	if err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			return "", nil, "", errors.Errorf("model '%s' not available in organization", proxyName)
+			return "", nil, "", unavailableError(proxyName, "not available in organization")
 		}
 		return "", nil, "", errors.WithStack(err)
 	}
 	return orgID, llmModel, proxyName, nil
+}
+
+// modelUnavailableError is the refusal of a name designating no model reachable
+// from the request. It unwraps to model.ErrModelNotAvailable so a pipeline
+// fallback chain tells it from a store failure and moves to its next
+// candidate; the message keeps the wording the clients already saw.
+type modelUnavailableError struct {
+	message string
+}
+
+func (e *modelUnavailableError) Error() string { return e.message }
+
+func (e *modelUnavailableError) Unwrap() error { return model.ErrModelNotAvailable }
+
+func unavailableError(proxyName, reason string) error {
+	return errors.WithStack(&modelUnavailableError{
+		message: fmt.Sprintf("model '%s' %s", proxyName, reason),
+	})
+}
+
+// refusalError is the denial of the organization membership check, as opposed
+// to the technical error of the store that could not answer it.
+type refusalError struct {
+	message string
+}
+
+func (e *refusalError) Error() string { return e.message }
+
+// isModelAccessRefusal reports whether err denies the requesting user access to
+// the model, as opposed to a failure to answer the question: only the former
+// may be told to the client as "not available".
+func isModelAccessRefusal(err error) bool {
+	if errors.Is(err, model.ErrModelNotAvailable) {
+		return true
+	}
+	var refusal *refusalError
+	return errors.As(err, &refusal)
 }
 
 // assertOrgMembership returns nil if the requesting user (from HTTP context) is
@@ -510,7 +550,10 @@ func (r *OrgModelRouter) resolveModelName(ctx context.Context, orgID model.OrgID
 func (r *OrgModelRouter) assertOrgMembership(ctx context.Context, orgID model.OrgID) error {
 	u := httpCtx.User(ctx)
 	if u == nil {
-		return errors.New("no authenticated user in context")
+		// Not a denial of membership: the request carries no identity to
+		// judge, a context-propagation failure told as the technical error
+		// it is.
+		return errors.WithStack(errors.New("no authenticated user in context"))
 	}
 	memberships, err := r.orgStore.GetUserMemberships(ctx, u.ID())
 	if err != nil {
@@ -521,7 +564,7 @@ func (r *OrgModelRouter) assertOrgMembership(ctx context.Context, orgID model.Or
 			return nil
 		}
 	}
-	return errors.New("not a member of this organization")
+	return errors.WithStack(&refusalError{message: "not a member of this organization"})
 }
 
 // parseQualifiedModelName splits "org-slug/model-name" into its two parts. The

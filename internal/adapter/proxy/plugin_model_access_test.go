@@ -214,3 +214,55 @@ func TestPluginModelListsKeepTheDelegatedModelsWhenPermissionsFail(t *testing.T)
 	delegating := a.withProtoLists(ctx, pipeline.ExecutionContext{Access: access, OrgSlug: w.org.Slug()}.Delegating(graph), w.org.ID())
 	require.Equal(t, []string{"mistral"}, protoModelNames(delegating))
 }
+
+// failingMembershipStore fails GetUserMemberships, as a store that cannot
+// answer would.
+type failingMembershipStore struct {
+	tenantOrgStore
+	err error
+}
+
+func (s failingMembershipStore) GetUserMemberships(context.Context, model.UserID) ([]model.Membership, error) {
+	return nil, s.err
+}
+
+// A store failure answering the membership check must propagate as the
+// technical error it is, never be told to the client as "not available", while
+// a denial of membership stays a model refusal.
+func TestResolveNamedModel_TellsAMembershipStoreFailureFromADenial(t *testing.T) {
+	w := newTeamsWorld(t)
+	beta := model.NewOrganization(testTenantID, "beta", "Beta", "")
+	betaModel := model.NewLLMModel(w.provider.ID(), beta.ID(), "qwen", "qwen-real", "", 0, 0)
+	orgs := tenantOrgStore{teamsOrgStore: teamsOrgStore{w: w}, beta: beta}
+	store := betaModelStore{teamsProviderStore: teamsProviderStore{w: w}, beta: beta, betaModel: betaModel}
+	ctx := httpCtx.SetUser(context.Background(), w.user)
+	ctx = httpCtx.SetTenant(ctx, model.NewTenant("default", "Default", ""))
+
+	storeErr := errors.New("database is down")
+	router := NewOrgModelRouter(store, failingMembershipStore{tenantOrgStore: orgs, err: storeErr}, teamsTestSecretKey)
+	_, err := router.ResolveNamedModel(ctx, w.org.ID(), "beta/qwen")
+	require.Error(t, err)
+	require.ErrorIs(t, err, storeErr, "the store failure must propagate")
+	require.NotErrorIs(t, err, model.ErrModelNotAvailable, "a store failure is not a model refusal")
+
+	// Without membership in beta, the same name is a refusal of the model.
+	router = NewOrgModelRouter(store, orgs, teamsTestSecretKey)
+	_, err = router.ResolveNamedModel(ctx, w.org.ID(), "beta/qwen")
+	require.ErrorIs(t, err, model.ErrModelNotAvailable)
+}
+
+// A context without an authenticated user is a propagation failure, not a
+// denial of membership: it must not be reported as a model refusal.
+func TestResolveNamedModel_MissingUserIsNotAModelRefusal(t *testing.T) {
+	w := newTeamsWorld(t)
+	beta := model.NewOrganization(testTenantID, "beta", "Beta", "")
+	betaModel := model.NewLLMModel(w.provider.ID(), beta.ID(), "qwen", "qwen-real", "", 0, 0)
+	orgs := tenantOrgStore{teamsOrgStore: teamsOrgStore{w: w}, beta: beta}
+	store := betaModelStore{teamsProviderStore: teamsProviderStore{w: w}, beta: beta, betaModel: betaModel}
+	router := NewOrgModelRouter(store, orgs, teamsTestSecretKey)
+	ctx := httpCtx.SetTenant(context.Background(), model.NewTenant("default", "Default", ""))
+
+	_, err := router.ResolveNamedModel(ctx, w.org.ID(), "beta/qwen")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, model.ErrModelNotAvailable, "a missing user is not a model refusal")
+}

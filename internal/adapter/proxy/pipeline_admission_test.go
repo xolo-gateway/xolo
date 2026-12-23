@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -116,7 +117,7 @@ func (r candidateModelStore) ResolveNamedModel(_ context.Context, orgID model.Or
 	if name.Qualified() {
 		if id, found := r.orgs[name.Org]; found {
 			if r.members != nil && id != orgID && !r.members[id] {
-				return nil, errors.New("model '" + proxyName + "' not available in your organizations")
+				return nil, fmt.Errorf("model %q not available in your organizations: %w", proxyName, model.ErrModelNotAvailable)
 			}
 			orgID = id
 			proxyName = name.Local
