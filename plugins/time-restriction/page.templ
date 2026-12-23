@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	"fmt"
 	"slices"
 	"strconv"
@@ -32,7 +33,7 @@ templ page(pd uiPageData) {
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<base href={ pd.BasePath }/>
-			<link rel="stylesheet" href="/assets/templui.css"/>
+			<link rel="stylesheet" href={ pluginsdk.HostPath(pd.BasePath, "/assets/templui.css") }/>
 			<style>
 				/* Visually-hidden checkbox (kept in layout flow so :checked + selector works) */
 				.day-toggle {

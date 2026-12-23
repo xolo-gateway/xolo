@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/alert"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/card"
@@ -15,7 +16,7 @@ templ connectPage(pd connectPageData) {
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<base href={ pd.BasePath }/>
-			<link rel="stylesheet" href="/assets/templui.css"/>
+			<link rel="stylesheet" href={ pluginsdk.HostPath(pd.BasePath, "/assets/templui.css") }/>
 		</head>
 		<body class="bg-background text-foreground min-h-screen p-4 space-y-4">
 			<h1 class="text-lg font-semibold">{ i18n.T(ctx, "plugin.mcp_bridge.connect.title") }</h1>
