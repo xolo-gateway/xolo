@@ -610,6 +610,28 @@ func TestPersonalVirtualModelCard_SessionWithDivergingOrgs(t *testing.T) {
 	}
 }
 
+// The organizations tried agree on every price but the cached one: the
+// cached tokens could be billed at either, so the price is left out too.
+func TestPersonalVirtualModelCard_SessionWithDivergingCachedPrices(t *testing.T) {
+	orgA := model.NewOrganization(testTenantID, "acme", "ACME", "")
+	orgB := model.NewOrganization(testTenantID, "umbrella", "Umbrella", "")
+	inA := realModel(orgA, "shared", 64_000, model.ModelCapabilities{}, 1000, 2000)
+	inA.SetCachedPromptCostPer1KTokens(100)
+	inB := realModel(orgB, "shared", 64_000, model.ModelCapabilities{}, 1000, 2000)
+	inB.SetCachedPromptCostPer1KTokens(200)
+	pvm := personalVMWithGraph("mine", modelNodeGraph(t, "shared"))
+
+	got := cardScenario{
+		orgs:   []model.Organization{orgA, orgB},
+		models: map[model.OrgID][]model.LLMModel{orgA.ID(): {inA}, orgB.ID(): {inB}},
+		pvms:   []model.PersonalVirtualModel{pvm},
+	}.call(t)["~/mine"]
+
+	if got.Pricing.Prompt != 0 || got.Pricing.Completion != 0 || got.Pricing.InputCacheRead != 0 {
+		t.Errorf("pricing = %+v, want none when the cached prices disagree", got.Pricing)
+	}
+}
+
 func TestVirtualModelCard_ValueNodeWithoutPortType(t *testing.T) {
 	org := model.NewOrganization(testTenantID, "acme", "ACME", "")
 	a := realModel(org, "a", 70_000, model.ModelCapabilities{}, 0, 0)
@@ -653,6 +675,8 @@ func TestModelCard_Declarations(t *testing.T) {
 		currencies: map[model.ProviderID]string{dollars.ProviderID(): "USD"},
 	}.call(t)
 
+	// A price in an unknown or mixed currency is left out, the cached one
+	// with the others.
 	tests := []struct {
 		id       string
 		declared bool
@@ -673,8 +697,9 @@ func TestModelCard_Declarations(t *testing.T) {
 			t.Errorf("%s is missing from the catalogue", tt.id)
 			continue
 		}
-		if entry.Xolo.CapabilitiesDeclared != tt.declared || entry.Xolo.Currency != tt.currency || entry.Pricing.Prompt != tt.prompt {
-			t.Errorf("%s: declared=%t currency=%q prompt=%v, want %t %q %v", tt.id, entry.Xolo.CapabilitiesDeclared, entry.Xolo.Currency, entry.Pricing.Prompt, tt.declared, tt.currency, tt.prompt)
+		// Neither model sets a cached price: it is the prompt price.
+		if entry.Xolo.CapabilitiesDeclared != tt.declared || entry.Xolo.Currency != tt.currency || entry.Pricing.Prompt != tt.prompt || entry.Pricing.InputCacheRead != tt.prompt {
+			t.Errorf("%s: declared=%t currency=%q prompt=%v cached=%v, want %t %q %v", tt.id, entry.Xolo.CapabilitiesDeclared, entry.Xolo.Currency, entry.Pricing.Prompt, entry.Pricing.InputCacheRead, tt.declared, tt.currency, tt.prompt)
 		}
 	}
 }
@@ -708,7 +733,7 @@ func TestModelCard_ProviderFailureLeavesTheCurrencyUnknown(t *testing.T) {
 		t.Fatalf("catalogue = %+v", resp.Data)
 	}
 	// A price without its currency would be read in the client's own.
-	if p := resp.Data[0].Pricing; p.Prompt != 0 || p.Completion != 0 {
+	if p := resp.Data[0].Pricing; p.Prompt != 0 || p.Completion != 0 || p.InputCacheRead != 0 {
 		t.Errorf("pricing = %+v, want none without a currency", p)
 	}
 }
