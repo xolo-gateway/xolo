@@ -37,9 +37,9 @@ func NewOrgScopeHook(orgStore port.OrgStore) *OrgScopeHook {
 
 func (h *OrgScopeHook) Name() string { return "xolo.org-scope" }
 
-// Priority runs the hook before all those that read the organization of the
-// request, the first being the session ID (1).
-func (h *OrgScopeHook) Priority() int { return 0 }
+// Priority runs the hook before all the others, which read the organization of
+// the request: hooks of equal priority run in no set order.
+func (h *OrgScopeHook) Priority() int { return -1 }
 
 // PreRequest implements proxy.PreRequestHook.
 func (h *OrgScopeHook) PreRequest(ctx context.Context, req *genaiProxy.ProxyRequest) (*genaiProxy.HookResult, error) {
@@ -52,12 +52,12 @@ func (h *OrgScopeHook) PreRequest(ctx context.Context, req *genaiProxy.ProxyRequ
 		return nil, nil
 	}
 	slug, _, qualified := strings.Cut(req.Model, "/")
-	if !qualified || slug == "" {
+	// "~" is the prefix of the personal models, which name no organization.
+	if !qualified || slug == "" || slug == "~" {
 		return nil, nil
 	}
 	org, err := h.orgStore.GetOrgBySlug(ctx, httpCtx.TenantID(ctx), slug)
 	if errors.Is(err, port.ErrNotFound) {
-		// Not an organization, "~" of a personal model included.
 		return nil, nil
 	}
 	if err != nil {

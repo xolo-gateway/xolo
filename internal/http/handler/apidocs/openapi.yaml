@@ -213,9 +213,10 @@ paths:
         1. the organization the API token is bound to. An `organization`
            parameter naming another one is answered `404`;
         2. the `organization` parameter;
-        3. the organization the proxy charges the caller's requests to: their
-           oldest active membership. A caller with no active membership is
-           answered `400`.
+        3. the caller's oldest active membership. The proxy charges it the
+           requests whose model names no other organization of the caller;
+           for the others, give the `organization` parameter. A caller with
+           no active membership is answered `400`.
 
         The caller must be an active member of that organization, which must
         be active: anything else is answered the same `404`, whether the

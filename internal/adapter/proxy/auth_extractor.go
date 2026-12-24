@@ -37,8 +37,8 @@ func XoloAuthExtractor() func(r *http.Request) (string, error) {
 		slog.Debug("XoloAuthExtractor: checking", "hasHttpUser", httpx.User(ctx) != nil, "hasAuthnUser", authn.ContextUser(ctx) != nil, "path", r.URL.Path)
 
 		if user := httpx.User(ctx); user != nil {
-			// The token's organization, else the first membership's: the
-			// model listing describes the charge of a request from the same
+			// The token's organization, else the first membership's, until
+			// OrgScopeHook reads the one the model names: the model listing describes the charge of a request from the same
 			// organization (service.RequestOrgID).
 			var tokenOrg model.OrgID
 			authTokenID := ""
