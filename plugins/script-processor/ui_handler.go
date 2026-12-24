@@ -6,8 +6,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/a-h/templ"
+	"github.com/xolo-gateway/xolo/internal/i18n"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	"github.com/xolo-gateway/xolo/plugins/internal/uilocale"
 )
@@ -28,6 +31,7 @@ type uiPageData struct {
 	OrgID    string
 	Config   Config
 	Success  bool
+	Error    string
 }
 
 func loadPageData(r *http.Request) uiPageData {
@@ -76,9 +80,23 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg := Config{
-		Script:  strings.TrimSpace(r.FormValue("script")),
-		Inputs:  parsePortsFromForm(r, "input"),
-		Outputs: parsePortsFromForm(r, "output"),
+		Script:    strings.TrimSpace(r.FormValue("script")),
+		Inputs:    parsePortsFromForm(r, "input"),
+		Outputs:   parsePortsFromForm(r, "output"),
+		TimeoutMs: parseTimeoutMs(r.FormValue("timeout_ms")),
+	}
+	// The page is re-rendered with the submitted configuration and the
+	// reason, rather than an error page that would lose the script.
+	if err := validateScript(cfg.Script); err != nil {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		renderTempl(w, r, page(uiPageData{
+			BasePath: basePath(r),
+			OrgID:    orgID,
+			Config:   cfg,
+			Error:    i18n.T(ctx, "plugin.script_processor.script.too_long", utf8.RuneCountInString(cfg.Script), maxScriptLength),
+		}))
+		return
 	}
 
 	b, _ := json.Marshal(cfg)
@@ -145,10 +163,34 @@ func basePath(r *http.Request) string {
 
 func configFromForm(r *http.Request) Config {
 	return Config{
-		Script:  r.FormValue("script"),
-		Inputs:  parsePortsFromForm(r, "input"),
-		Outputs: parsePortsFromForm(r, "output"),
+		Script:    r.FormValue("script"),
+		Inputs:    parsePortsFromForm(r, "input"),
+		Outputs:   parsePortsFromForm(r, "output"),
+		TimeoutMs: parseTimeoutMs(r.FormValue("timeout_ms")),
 	}
+}
+
+// parseTimeoutMs reads the time limit field, bounded to what the schema
+// declares: empty or unreadable is zero (the default), a value below the
+// minimum is the default, a value above the maximum is the maximum, so the
+// saved configuration never contradicts the runtime's behaviour.
+func parseTimeoutMs(raw string) int {
+	n, _ := strconv.Atoi(strings.TrimSpace(raw))
+	if n <= 0 {
+		return 0
+	}
+	if n > int(maxScriptTimeout/time.Millisecond) {
+		return int(maxScriptTimeout / time.Millisecond)
+	}
+	return n
+}
+
+// zeroAsEmpty prints a zero as an empty field, so a placeholder shows.
+func zeroAsEmpty(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return strconv.Itoa(n)
 }
 
 func parsePortsFromForm(r *http.Request, prefix string) []PortDef {

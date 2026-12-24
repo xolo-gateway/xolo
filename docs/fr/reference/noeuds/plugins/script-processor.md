@@ -14,9 +14,12 @@ Ce plugin ouvre son propre écran de configuration dans le panneau de droite.
 
 | Champ | Rôle | Défaut |
 | --- | --- | --- |
-| `script` | Script Tengo, un module qui exporte `func(ctx)` |  |
+| `script` | Script Tengo, un module qui exporte `func(ctx)` (65536 caractères au plus) |  |
 | `inputs` | Ports d'entrée |  |
 | `outputs` | Ports de sortie |  |
+| `timeout_ms` | Durée maximale d'exécution du script, en millisecondes (plafonnée à 10000) | 500 |
+
+La limite couvre la compilation et l'exécution du script ; un script terminé juste à la limite peut échouer au lieu de réussir. La compilation n'est pas interruptible : elle est bornée par la taille du script (65536 caractères au plus). La préparation des entrées (`ctx.inputs`, `ctx.request`, `ctx.headers`) précède le minuteur et n'entre pas dans la limite.
 
 ## En pratique
 
