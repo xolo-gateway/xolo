@@ -28,6 +28,16 @@ info:
       a personal virtual model. Its errors follow the OpenAI envelope
       (`ProxyError`), and the Anthropic envelope on the Messages routes.
 
+    **Scope.** This document describes the API served on the public HTTP
+    listener, the one of the web console. It does not describe the
+    Provisionning API, a separate machine-to-machine API that provisions
+    tenants, organizations, members and their settings: it is served on its
+    own listener and port (`XOLO_PROVISIONNING_API_*`, disabled by default),
+    authenticated by mutual TLS only, and documented apart. Its only effect
+    here is the ownership policy (`XOLO_OWNERSHIP`): a resource it is set to
+    administer can no longer be written through this API, which answers
+    `403`.
+
     **Authentication.** Every endpoint but this document requires a caller,
     authenticated by one of:
 
@@ -1999,9 +2009,9 @@ components:
     ForbiddenOrLockedText:
       description: |
         Plain text: `forbidden` when the caller lacks the permission, or the
-        write is refused because the resource is locked (reserved to the
-        control plane by the ownership policy, or frozen by a pending
-        deletion), or the account is deactivated.
+        write is refused because the resource is locked (administered by the
+        Provisionning API under the ownership policy, `XOLO_OWNERSHIP`, or
+        frozen by a pending deletion), or the account is deactivated.
       content:
         text/plain:
           schema:
@@ -2009,8 +2019,9 @@ components:
     LockedText:
       description: |
         Plain text: the write is refused because the resource is locked
-        (reserved to the control plane by the ownership policy, or frozen by
-        a pending deletion), or the account is deactivated.
+        (administered by the Provisionning API under the ownership policy,
+        `XOLO_OWNERSHIP`, or frozen by a pending deletion), or the account is
+        deactivated.
       content:
         text/plain:
           schema:
