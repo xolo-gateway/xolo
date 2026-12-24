@@ -43,6 +43,8 @@ func TestRun(t *testing.T) {
 			args: []string{"validate"}, code: exitProblems, out: "n1: script-processor: compile: Compile Error: unresolved reference 'nope'\n\tat process:1:27\n"},
 		"script file first": {files: map[string]string{"scripts/n1.tengo": "export func("},
 			args: []string{"validate"}, code: exitProblems, out: "n1: script-processor: compile: Parse Error: expected 'IDENT', found 'EOF'\n\tat process:1:13\n"},
+		"script file of an ID with a slash": {files: map[string]string{"graph.json": strings.Replace(testGraph, `"id":"n1"`, `"id":"a/n1"`, 1), "scripts/a/n1.tengo": "export func(ctx) { return nope }"},
+			args: []string{"validate"}, code: exitProblems, out: "a/n1: script-processor: compile: Compile Error: unresolved reference 'nope'\n\tat process:1:27\n"},
 		"missing graph":   {args: []string{"validate", "other.json"}, code: exitUsage, err: "other.json"},
 		"broken graph":    {files: map[string]string{"graph.json": "{"}, args: []string{"validate"}, code: exitUsage, err: "graph.json: unexpected end of JSON input"},
 		"script compiles": {args: []string{"script-check"}, stdin: "export func(ctx) { return {} }", out: "ok\n"},

@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"path/filepath"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -120,12 +119,15 @@ func nodeScript(node model.PipelineNode, dir string) (string, error) {
 	if json.Unmarshal(node.Data, &data) != nil || data.PluginName != "script-processor" {
 		return "", nil
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "scripts", path.Base(node.ID)+".tengo"))
-	if err == nil {
-		return string(raw), nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return "", err
+	// A node ID may hold a slash, but never leads out of scripts.
+	if file := filepath.FromSlash(node.ID) + ".tengo"; filepath.IsLocal(file) {
+		raw, err := os.ReadFile(filepath.Join(dir, "scripts", file))
+		if err == nil {
+			return string(raw), nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
 	}
 	var config struct {
 		Script string `json:"script"`
