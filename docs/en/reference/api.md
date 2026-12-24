@@ -3,7 +3,7 @@
 Xolo describes its HTTP API in an [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0) document, served by the instance itself:
 
 - `GET /api/openapi.json`: the document, to read with a tool or to give to a client generator;
-- `/api/docs`: a page to browse it and try the routes with a token ([Swagger UI](https://swagger.io/tools/swagger-ui/), embedded in the binary).
+- `/api/docs`: a page to browse it and try the routes with a token ([Swagger UI](https://swagger.io/tools/swagger-ui/), embedded in the binary). The web UI leads to it through the "API documentation" link at the bottom of the sidebar.
 
 When `XOLO_HTTP_BASE_URL` has a path (`https://host/xolo`), it comes before both routes, and the document gives that path as its server. In multi-tenant mode, each tenant reads the document at its own address. The document and the page are public: they describe the same routes for everyone and hold no data. `XOLO_HTTP_API_DOCS_ENABLED=false` removes them (see [Configuration](../exploitation/configuration.md)).
 

@@ -382,7 +382,8 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 			Responses:  gormStore,
 			Thresholds: conf.ProviderHealth.Thresholds(),
 		}).
-		WithTenantSettings(tenantSettingsStore)
+		WithTenantSettings(tenantSettingsStore).
+		WithAPIDocs(conf.HTTP.APIDocs)
 
 	apiHandler := newAPIHandler(apiHandlerDeps{
 		providers: providerStore, orgs: orgStore, virtualModels: virtualModelStore, personalModels: personalVMStore,
