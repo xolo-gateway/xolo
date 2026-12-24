@@ -66,9 +66,12 @@ test("the files of the agent are kept until the canvas changes", async () => {
   await workspace.load(graph);
   await run("echo draft > scripts/draft.tengo");
   assert.equal(await workspace.load(graph), false);
+  const moved = graph.nodes.map(n => ({ ...n, position: { x: 50, y: 50 } }));
+  assert.equal(await workspace.load({ ...graph, nodes: moved }), false, "a node that moved changes nothing");
   assert.equal(await run("cat scripts/draft.tengo"), "draft\n");
+  await workspace.beside(graph);
   assert.equal(await workspace.load({ ...graph, nodes: graph.nodes.slice(0, 3) }), true);
-  assert.equal(await run("ls scripts"), "");
+  assert.equal(await run("ls scripts; ls | grep canvas"), "");
 });
 
 test("a graph that would not run is not collected", async () => {
@@ -124,6 +127,7 @@ test("the example of a script given to the model runs", async () => {
   assert.equal(await found("see AB123456"), "true\n");
   assert.equal(await found("nothing"), "false\n");
   assert.deepEqual(Object.keys(await workspace.scriptsOf(`script-run "scripts/it's.tengo"`)), ["it's.tengo"]);
+  assert.deepEqual(await workspace.scriptsOf("script-run scripts/an-ex.tengo"), {}, "not ex.tengo");
   assert.deepEqual(Object.keys(await workspace.scriptsOf("script-run scripts/it\\'s.tengo")), ["it's.tengo"]);
   assert.deepEqual(await workspace.scriptsOf("cd scripts && script-run ex.tengo; cat no.tengo"), { "ex.tengo": `${SCRIPT_EXAMPLE}\n` });
 });

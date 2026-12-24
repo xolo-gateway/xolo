@@ -1,5 +1,5 @@
 import type { NodeTypeDescriptor, PipelineGraph, PipelineModelOption } from '../types'
-import { nodeTypeFile, renameNodes, scriptConfig, unknownModels, withScript } from './graph.ts'
+import { compareGraphs, isUnchanged, nodeTypeFile, renameNodes, scriptConfig, unknownModels, withScript } from './graph.ts'
 
 /** What the workspace needs of a shell: HardnessWorker, or Hardness in tests. */
 export interface Shell {
@@ -52,7 +52,7 @@ export class Workspace {
   /** The warnings the agent was last told about. */
   private warned = ''
   /** The canvas the files were last written from. */
-  private loaded: string | null = null
+  private loaded: PipelineGraph | null = null
   /** The graph last read from the files. */
   private collected: PipelineGraph | null = null
   /** The IDs the canvas gave to the nodes proposed, by those they had. */
@@ -80,7 +80,9 @@ export class Workspace {
    * it replaced files of an earlier canvas.
    */
   async load(graph: PipelineGraph): Promise<boolean> {
-    if (JSON.stringify(graph) === this.loaded) return false
+    // The canvas keeps the places of the nodes: moving one is no reason to lose
+    // a draft.
+    if (this.loaded && isUnchanged(compareGraphs(this.loaded, graph))) return false
     const replaced = this.loaded !== null
     this.renamed.clear()
     await this.write(graph)
@@ -101,7 +103,7 @@ export class Workspace {
   }
 
   private async write(graph: PipelineGraph): Promise<void> {
-    await this.shell.exec(`rm -rf ${HOME}/scripts && mkdir -p ${HOME}/scripts`)
+    await this.shell.exec(`rm -rf ${HOME}/scripts ${HOME}/canvas.json && mkdir -p ${HOME}/scripts`)
     const nodes = []
     for (const node of graph.nodes) {
       const script = scriptConfig(node)?.script
@@ -113,18 +115,19 @@ export class Workspace {
       nodes.push(withScript(node, undefined))
     }
     await this.shell.writeFile(`${HOME}/graph.json`, pretty({ ...graph, nodes }))
-    this.loaded = JSON.stringify(graph)
+    this.loaded = graph
     this.warned = ''
   }
 
   /** scriptsOf returns the scripts a command names, by file name, as they are now. */
   async scriptsOf(command: string): Promise<Record<string, string>> {
-    // Whatever way the command quotes them.
+    // Whatever way the command quotes them, and whole names only.
     const bare = (text: string) => text.replace(/[\\'"]/g, '')
+    const words = new Set(bare(command).split(/[\s;&|<>()/]+/))
     const { stdout } = await this.shell.exec(`ls ${HOME}/scripts`)
     const scripts: Record<string, string> = {}
     for (const file of stdout.split('\n')) {
-      if (file.endsWith('.tengo') && bare(command).includes(bare(file))) {
+      if (file.endsWith('.tengo') && words.has(bare(file))) {
         scripts[file] = await this.shell.readFile(`${HOME}/scripts/${file}`)
       }
     }
