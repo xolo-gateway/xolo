@@ -53,8 +53,8 @@ func TestRun(t *testing.T) {
 			out: "script-processor: script exceeded its time limit: context deadline exceeded\n"},
 		"script fails": {args: []string{"script-run"}, stdin: `export func(ctx) { return ctx.inputs.n / 0 }`, code: exitProblems,
 			out: "script-processor: run: Runtime Error: invalid operation: undefined / int\n\tat process:1:27\n\tat (main):1:37\n"},
-		"no command":   {args: []string{"pipeline-check"}, code: exitUsage, err: "usage: "},
-		"bad option":   {args: []string{"validate", "-nope"}, code: exitUsage, err: "usage: validate"},
+		"no command": {args: []string{"pipeline-check"}, code: exitUsage, err: "usage: "},
+		"bad option": {args: []string{"validate", "-nope"}, code: exitUsage, err: "usage: validate"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
