@@ -91,7 +91,7 @@ Le bouton `Tester` de l'éditeur ouvre une conversation avec le modèle virtuel.
 
 - Le test passe par la version enregistrée : un avertissement signale les modifications qui ne le sont pas.
 - Les messages sont des requêtes ordinaires, faites en votre nom : ils suivent les budgets, apparaissent dans l'usage et sont facturés.
-- Pour un middleware, choisissez l'un des modèles auxquels il s'applique : il s'exécute sur les requêtes vers ce modèle.
+- Pour un middleware, choisissez l'un des modèles auxquels il s'applique, les seuls proposés. Rattaché à des équipes, il ne s'exécute que si la requête est imputée à l'une d'elles.
 - La conversation reste dans la page et disparaît avec elle.
 
 ## Nœuds de plugin et secrets

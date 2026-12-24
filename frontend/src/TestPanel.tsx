@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChatPanel } from './chat/ChatPanel'
 import { fetchChatModels, rememberedModel, rememberModel, type CallableModel } from './chat/models'
+import { fetchMiddlewareScope, fetchPipelineModels } from './api'
 import { t } from './i18n'
+import { targetNames } from './middlewareTargets'
 
 /**
  * TestPanel tries the pipeline being edited, as saved: a virtual model is
- * called by its name, and a middleware through the models of its organization
- * it may apply to, which the member picks.
+ * called by its name, and a middleware through a model it applies to, which the
+ * member picks: a request to any other would not run it, and look like a test.
  */
 export function TestPanel({
   baseUrl,
   edited,
+  middlewareId,
   memoryKey,
   orgSlug,
   dirty,
@@ -19,6 +22,8 @@ export function TestPanel({
   baseUrl: string
   /** The name the edited virtual model is called by, null for a middleware. */
   edited: string | null
+  /** The edited middleware, null for a model. */
+  middlewareId: string | null
   /** What the model picked for a middleware is remembered under. */
   memoryKey: string
   orgSlug: string
@@ -28,6 +33,9 @@ export function TestPanel({
 }) {
   const [listed, setListed] = useState<CallableModel[]>([])
   const [failed, setFailed] = useState(false)
+  // What the edited middleware runs on: undefined until known.
+  const [enabled, setEnabled] = useState(true)
+  const [targets, setTargets] = useState<Set<string> | null | undefined>(middlewareId ? undefined : null)
   const [model, setModel] = useState(edited ?? rememberedModel(memoryKey))
 
   useEffect(() => {
@@ -41,13 +49,33 @@ export function TestPanel({
     }
   }, [baseUrl])
 
+  // The settings are edited on another page: read when the panel opens.
+  useEffect(() => {
+    if (!middlewareId) return
+    let live = true
+    Promise.all([fetchMiddlewareScope(middlewareId), fetchPipelineModels()]).then(
+      ([scope, options]) => {
+        if (!live || !scope) return
+        setEnabled(scope.enabled)
+        setTargets(targetNames(scope, options))
+      },
+      () => live && setFailed(true)
+    )
+    return () => {
+      live = false
+    }
+  }, [middlewareId])
+
   // The other models of the organization serve as a comparison. The edited one
   // is always on offer: the list leaves out an unpublished model, and the
   // gateway then says why it refuses it.
   const models = useMemo(() => {
-    const out = orgSlug ? listed.filter(m => m.id.startsWith(`${orgSlug}/`)) : listed
-    return edited && !out.some(m => m.id === edited) ? [{ id: edited }, ...out] : out
-  }, [listed, orgSlug, edited])
+    if (targets === undefined) return []
+    const out = listed.filter(
+      m => (!orgSlug || m.id.startsWith(`${orgSlug}/`)) && (targets === null || targets.has(m.localName))
+    )
+    return edited && !out.some(m => m.id === edited) ? [{ id: edited, localName: edited }, ...out] : out
+  }, [listed, orgSlug, edited, targets])
 
   // A remembered model may be gone, or withdrawn from the member.
   const current = model === edited || models.some(m => m.id === model) ? model : ''
@@ -65,7 +93,9 @@ export function TestPanel({
       onClose={onClose}
       note={
         <>
-          {!edited && <p className="chat-panel__note">{t('test.middleware')}</p>}
+          {middlewareId && <p className="chat-panel__note">{t('test.middleware')}</p>}
+          {!enabled && <p className="chat-panel__note chat-panel__note--warn">{t('test.disabled')}</p>}
+          {targets?.size === 0 && <p className="chat-panel__note chat-panel__note--warn">{t('test.noTarget')}</p>}
           <p className={`chat-panel__note${dirty ? ' chat-panel__note--warn' : ''}`}>
             {t(dirty ? 'test.unsaved' : 'test.saved')}
           </p>

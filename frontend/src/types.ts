@@ -115,8 +115,17 @@ export interface ModelRefNodeData {
 }
 
 /** One entry of the model picker (mirrors Go api.pipelineModelOption). */
+/** What a middleware runs on, as the API gives it. */
+export interface MiddlewareScope {
+  id: string
+  enabled: boolean
+  appliesToAll: boolean
+  targets: Array<{ kind: 'llm' | 'virtual'; id: string }> | null
+}
+
 export interface PipelineModelOption {
   proxyName: string
+  id: string
   kind: 'model' | 'virtual' | 'personal'
   description?: string
   group?: string

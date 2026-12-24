@@ -1,4 +1,4 @@
-import type { VirtualModel, NodeTypeDescriptor, PipelineGraph, PipelineBundle, PipelineModelOption } from './types'
+import type { MiddlewareScope, VirtualModel, NodeTypeDescriptor, PipelineGraph, PipelineBundle, PipelineModelOption } from './types'
 import { t } from './i18n'
 
 function getBase(): string {
@@ -124,6 +124,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function fetchVirtualModel(id: string): Promise<VirtualModel> {
   return request(`${entityBase()}/${id}`)
+}
+
+/** fetchMiddlewareScope gives what the edited middleware runs on, as saved. */
+export async function fetchMiddlewareScope(id: string): Promise<MiddlewareScope | undefined> {
+  const all = await request<MiddlewareScope[]>(entityBase())
+  return all.find(mw => mw.id === id)
 }
 
 export function updateVirtualModel(

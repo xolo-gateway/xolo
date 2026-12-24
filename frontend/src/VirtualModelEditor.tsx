@@ -512,6 +512,7 @@ export function VirtualModelEditor() {
             <TestPanel
               baseUrl={baseUrl}
               edited={callableName(vmName)}
+              middlewareId={callableName(vmName) === null ? id : null}
               memoryKey={`test.${id}`}
               orgSlug={slug}
               dirty={dirty}

@@ -3131,8 +3131,11 @@ components:
 
     PipelineModelOption:
       type: object
-      required: [proxyName, kind]
+      required: [proxyName, id, kind]
       properties:
+        id:
+          type: string
+          description: The ID of the model, by which a middleware designates its targets.
         proxyName:
           type: string
           description: The value a `model_name` port expects.

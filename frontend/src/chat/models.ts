@@ -2,16 +2,30 @@
 export interface CallableModel {
   /** The name a request calls it by. */
   id: string
+  /** Its name in its organization, without the organization nor the team. */
+  localName: string
+}
+
+interface ListedModel {
+  id: string
+  xolo?: { kind?: string; source?: { org?: { slug?: string }; team?: { slug?: string } } }
+}
+
+/** localName strips what qualifies a listed name: "<org>/" or "<org>/<team>/". */
+function localName({ id, xolo }: ListedModel): string {
+  const { org, team } = xolo?.source ?? {}
+  const prefix = [org?.slug, team?.slug].filter(Boolean).join('/') + '/'
+  return prefix !== '/' && id.startsWith(prefix) ? id.slice(prefix.length) : id
 }
 
 /** fetchChatModels lists the models of the member that hold a conversation. */
 export async function fetchChatModels(baseUrl: string): Promise<CallableModel[]> {
   const res = await fetch(`${baseUrl}/api/v1/models`)
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const { data } = (await res.json()) as { data?: Array<{ id: string; xolo?: { kind?: string } }> }
+  const { data } = (await res.json()) as { data?: ListedModel[] }
   return (data ?? [])
     .filter(m => (m.xolo?.kind ?? 'completion') === 'completion')
-    .map(m => ({ id: m.id }))
+    .map(m => ({ id: m.id, localName: localName(m) }))
     .sort((a, b) => a.id.localeCompare(b.id))
 }
 
