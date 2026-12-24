@@ -124,13 +124,14 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 	}
 	expiredBeforeRun := runCtx.Err() != nil
 	if err := compiled.RunContext(runCtx); err != nil {
-		return nil, scriptRunError(ctx, runCtx, err)
+		return nil, classifyRunError(ctx, runCtx, expiredBeforeRun, err)
 	}
 	if expiredBeforeRun && runCtx.Err() != nil {
 		// Compiling consumed the whole limit: RunContext may have finished
-		// before the VM noticed its context was over. The caller's liveness
-		// only decides how the failure is worded, not whether it fails.
-		return nil, scriptRunError(ctx, runCtx, runCtx.Err())
+		// before the VM noticed its context was over. The script's own limit
+		// ran out before the run, so the wording names it even when the
+		// caller has stopped too.
+		return nil, scriptLimitExceeded(runCtx.Err())
 	}
 
 	resultVal, ok := compiled.Get("result").Value().(map[string]interface{})
@@ -224,6 +225,22 @@ func (c Config) scriptTimeout() time.Duration {
 	return time.Duration(c.TimeoutMs) * time.Millisecond
 }
 
+// scriptLimitExceeded words a failure of the script's own limit, keeping the
+// wrapped error for the caller.
+func scriptLimitExceeded(err error) error {
+	return fmt.Errorf("script-processor: script exceeded its time limit: %w", err)
+}
+
+// classifyRunError words an error returned by RunContext. A run that started
+// with its budget already consumed by the compile is a time-limit failure,
+// whoever else has given up: the script's own limit ran out before it ran.
+func classifyRunError(ctx, runCtx context.Context, expiredBeforeRun bool, err error) error {
+	if expiredBeforeRun && runCtx.Err() != nil && errors.Is(err, context.DeadlineExceeded) {
+		return scriptLimitExceeded(err)
+	}
+	return scriptRunError(ctx, runCtx, err)
+}
+
 // scriptRunError tells the script's own time limit from a failure of the run
 // or the end of the caller's deadline. A genuine script error that happens to
 // coincide with the expiry keeps its own message: only an error that is the
@@ -232,7 +249,7 @@ func scriptRunError(ctx, runCtx context.Context, err error) error {
 	// The script's own limit only: when the caller's deadline has expired,
 	// the cutoff is not the script's fault.
 	if errors.Is(err, context.DeadlineExceeded) && errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-		return fmt.Errorf("script-processor: script exceeded its time limit: %w", err)
+		return scriptLimitExceeded(err)
 	}
 	return fmt.Errorf("script-processor: run: %w", err)
 }

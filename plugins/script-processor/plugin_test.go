@@ -209,6 +209,39 @@ func TestPreRequest_LimitConsumedByCompile(t *testing.T) {
 	}
 }
 
+// A run that starts with the budget spent by the compile is a time-limit
+// failure, including when the caller has stopped too.
+func TestClassifyRunError_CompileConsumedTheLimit(t *testing.T) {
+	spent, cancelSpent := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelSpent()
+	live := context.Background()
+
+	t.Run("script overrun, caller live", func(t *testing.T) {
+		err := classifyRunError(live, spent, true, context.DeadlineExceeded)
+		if !strings.Contains(err.Error(), "script exceeded its time limit") {
+			t.Errorf("error = %q, want a script time-limit failure", err)
+		}
+	})
+	t.Run("script overrun, caller stopped too", func(t *testing.T) {
+		err := classifyRunError(spent, spent, true, context.DeadlineExceeded)
+		if !strings.Contains(err.Error(), "script exceeded its time limit") {
+			t.Errorf("error = %q, want a script time-limit failure", err)
+		}
+	})
+	t.Run("budget intact at run start", func(t *testing.T) {
+		err := classifyRunError(spent, live, false, context.DeadlineExceeded)
+		if strings.Contains(err.Error(), "time limit") {
+			t.Errorf("error = %q, want no script-limit attribution", err)
+		}
+	})
+	t.Run("genuine script error during a compile overrun", func(t *testing.T) {
+		err := classifyRunError(spent, spent, true, errors.New("boom"))
+		if strings.Contains(err.Error(), "time limit") {
+			t.Errorf("error = %q, want no script-limit attribution", err)
+		}
+	})
+}
+
 // An empty limit keeps the default, and a configured limit is capped.
 func TestConfig_ScriptTimeout(t *testing.T) {
 	for name, tc := range map[string]struct {
