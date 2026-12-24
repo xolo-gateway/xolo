@@ -91,6 +91,9 @@ func (h *Handler) handleCreatePersonalVM(w http.ResponseWriter, r *http.Request)
 	}
 
 	if err := h.personalVMStore.CreatePersonalVirtualModel(ctx, vm); err != nil {
+		if rejectLocked(w, err) {
+			return
+		}
 		if errors.Is(err, port.ErrAlreadyExists) {
 			writeError(w, http.StatusConflict, "a personal virtual model with this name already exists")
 			return
@@ -207,6 +210,9 @@ func (h *Handler) handleUpdatePersonalVM(w http.ResponseWriter, r *http.Request)
 	m.SetUpdatedAt(time.Now())
 
 	if err := h.personalVMStore.SavePersonalVirtualModel(ctx, vm); err != nil {
+		if rejectLocked(w, err) {
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
@@ -249,6 +255,9 @@ func (h *Handler) handleDeletePersonalVM(w http.ResponseWriter, r *http.Request)
 	}
 
 	if err := h.personalVMStore.DeletePersonalVirtualModel(ctx, vmID); err != nil {
+		if rejectLocked(w, err) {
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
@@ -355,6 +364,9 @@ func (h *Handler) handleImportPersonalVM(w http.ResponseWriter, r *http.Request)
 		err := h.personalVMStore.CreatePersonalVirtualModel(ctx, vm)
 		if err == nil {
 			break
+		}
+		if rejectLocked(w, err) {
+			return
 		}
 		if errors.Is(err, port.ErrAlreadyExists) {
 			if attempt == 10 {

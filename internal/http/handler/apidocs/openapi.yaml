@@ -39,8 +39,8 @@ info:
     the ownership policy (`XOLO_OWNERSHIP`), a resource it is set to
     administer can no longer be written here; and once it has recorded the
     deletion of a tenant, organization or member (`XOLO_LIFECYCLE_*`), their
-    resources are frozen until purged. The virtual model and middleware
-    endpoints of an organization answer such refused writes `403`.
+    resources are frozen until purged. The virtual model, middleware and
+    personal virtual model endpoints answer such refused writes `403`.
 
     **Authentication.** Every endpoint but this document requires a caller,
     authenticated by one of:
@@ -1239,7 +1239,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/InactiveAccount"
+          $ref: "#/components/responses/LockedText"
         "404":
           $ref: "#/components/responses/ForeignTenant"
         "409":
@@ -1294,7 +1294,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/InactiveAccount"
+          $ref: "#/components/responses/LockedText"
         "404":
           $ref: "#/components/responses/ForeignTenant"
         "409":
@@ -1374,7 +1374,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/InactiveAccount"
+          $ref: "#/components/responses/LockedText"
         "404":
           $ref: "#/components/responses/PersonalModelNotFound"
         "409":
@@ -1401,7 +1401,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/InactiveAccount"
+          $ref: "#/components/responses/LockedText"
         "404":
           $ref: "#/components/responses/PersonalModelNotFound"
         "429":
