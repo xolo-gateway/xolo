@@ -42,14 +42,17 @@ func TestRun(t *testing.T) {
 		"script in the settings": {files: map[string]string{"graph.json": strings.Replace(testGraph, "return {}", "return nope", 1)},
 			args: []string{"validate"}, code: exitProblems, out: "n1: script-processor: compile: Compile Error: unresolved reference 'nope'\n\tat process:1:27\n"},
 		"script file first": {files: map[string]string{"scripts/n1.tengo": "export func("},
-			args: []string{"validate"}, code: exitProblems, out: "n1: script-processor: compile: "},
+			args: []string{"validate"}, code: exitProblems, out: "n1: script-processor: compile: Parse Error: expected 'IDENT', found 'EOF'\n\tat process:1:13\n"},
 		"missing graph":   {args: []string{"validate", "other.json"}, code: exitUsage, err: "other.json"},
 		"broken graph":    {files: map[string]string{"graph.json": "{"}, args: []string{"validate"}, code: exitUsage, err: "graph.json: unexpected end of JSON input"},
 		"script compiles": {args: []string{"script-check"}, stdin: "export func(ctx) { return {} }", out: "ok\n"},
-		"script does not": {args: []string{"script-check", "-"}, stdin: "export func(ctx) { return nope }", code: exitProblems, out: "script-processor: compile: "},
+		"script does not": {args: []string{"script-check", "-"}, stdin: "export func(ctx) { return nope }", code: exitProblems, out: "script-processor: compile: Compile Error: unresolved reference 'nope'\n\tat process:1:27\n"},
 		"script runs": {files: map[string]string{"s.tengo": `export func(ctx) { return {outputs: {n: ctx.inputs.n * 2, m: ctx.request.model, h: ctx.headers["X-A"]}} }`, "ctx.json": `{"inputs":{"n":2.5},"request":{"model":"<m>"},"headers":{"X-A":"b"}}`},
 			args: []string{"script-run", "-ctx", "ctx.json", "s.tengo"}, out: "{\n  \"outputs\": {\n    \"h\": \"b\",\n    \"m\": \"<m>\",\n    \"n\": 5\n  }\n}\n"},
-		"script fails": {args: []string{"script-run"}, stdin: `export func(ctx) { return ctx.inputs.n / 0 }`, code: exitProblems, out: "script-processor: run: "},
+		"script too slow": {args: []string{"script-run", "-timeout", "20"}, stdin: `export func(ctx) { for { } }`, code: exitProblems,
+			out: "script-processor: script exceeded its time limit: context deadline exceeded\n"},
+		"script fails": {args: []string{"script-run"}, stdin: `export func(ctx) { return ctx.inputs.n / 0 }`, code: exitProblems,
+			out: "script-processor: run: Runtime Error: invalid operation: undefined / int\n\tat process:1:27\n\tat (main):1:37\n"},
 		"no command":   {args: []string{"pipeline-check"}, code: exitUsage, err: "usage: "},
 		"bad option":   {args: []string{"validate", "-nope"}, code: exitUsage, err: "usage: validate"},
 	} {
@@ -72,7 +75,7 @@ func TestRun(t *testing.T) {
 			if code != tc.code {
 				t.Errorf("exit code %d, want %d (stderr: %s)", code, tc.code, stderr.String())
 			}
-			if tc.code == exitOK && stdout.String() != tc.out || !strings.HasPrefix(stdout.String(), tc.out) {
+			if stdout.String() != tc.out {
 				t.Errorf("stdout = %q, want %q", stdout.String(), tc.out)
 			}
 			if !strings.Contains(stderr.String(), tc.err) {

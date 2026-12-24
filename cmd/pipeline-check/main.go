@@ -9,7 +9,7 @@
 //
 //	validate [-types FILE] [GRAPH]
 //	script-check [SCRIPT]
-//	script-run [-ctx FILE] [SCRIPT]
+//	script-run [-ctx FILE] [-timeout MS] [SCRIPT]
 package main
 
 import (
@@ -154,8 +154,9 @@ func scriptCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // scriptRun runs a script and prints the map it returned, as JSON.
 func scriptRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	flags := newFlags("script-run", "[-ctx FILE] [SCRIPT]", stderr)
+	flags := newFlags("script-run", "[-ctx FILE] [-timeout MS] [SCRIPT]", stderr)
 	ctxFile := flags.String("ctx", "", `JSON file holding the context of the script: {"request": {}, "inputs": {}, "headers": {}}`)
+	timeout := flags.Int("timeout", 0, "time limit in milliseconds, the timeout_ms of the node; 500 when unset, at most 10000")
 	if err := flags.Parse(args); err != nil {
 		return usageCode(err)
 	}
@@ -173,7 +174,7 @@ func scriptRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return failure(stderr, "script-run", err)
 		}
 	}
-	result, err := scriptrunner.Run(context.Background(), script, scriptrunner.Input(input), scriptrunner.DefaultTimeout)
+	result, err := scriptrunner.Run(context.Background(), script, scriptrunner.Input(input), scriptrunner.Timeout(*timeout))
 	if err != nil {
 		fmt.Fprintln(stdout, err)
 		return exitProblems

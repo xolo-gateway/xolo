@@ -206,6 +206,9 @@ func (c *checker) checkNode(node model.PipelineNode) {
 	}
 }
 
+// compareOps are the operators of a compare node.
+var compareOps = []string{"gt", "gte", "lt", "lte", "eq", "ne"}
+
 // checkCompare applies the rules of the compare executor: a number on value
 // or a string on text, and a text compared to an expected string for
 // equality only.
@@ -213,6 +216,10 @@ func (c *checker) checkCompare(node model.PipelineNode) {
 	var data model.CompareNodeData
 	c.decode(node, &data)
 	hasValue, hasText := c.fed(node.ID, "value"), c.fed(node.ID, "text")
+	if data.Op != "" && !slices.Contains(compareOps, data.Op) {
+		c.report(node.ID, "", "unknown operator %q; use one of %s", data.Op, strings.Join(compareOps, ", "))
+		return
+	}
 	switch {
 	case hasValue && hasText:
 		c.report(node.ID, "", "value and text are both connected; keep one")
@@ -282,7 +289,9 @@ func (c *checker) checkCycle() bool {
 }
 
 // checkBlocks refuses a block node that waits for the output of a model: the
-// forward pass ends there, so its policy would never apply.
+// forward pass ends there, so its policy would never apply. Those are the only
+// ones it misses: the engine runs every node that does not depend on a model
+// before the first one, whatever the order of the edges (see topoSort).
 func (c *checker) checkBlocks() {
 	reached := map[string]bool{}
 	var queue []string
@@ -309,9 +318,12 @@ func (c *checker) checkBlocks() {
 }
 
 // compatible reports whether an input of type in reads a value of type out:
-// the same type, or a number read from a boolean, which counts as 0 or 1.
+// the same type, or a number and a boolean, either way round. The engine reads
+// a boolean as 0 or 1, and a number as true when it is not zero.
 func compatible(out, in model.PortType) bool {
-	return out == in || out == model.PortTypeBoolean && in == model.PortTypeNumber
+	return out == in ||
+		out == model.PortTypeBoolean && in == model.PortTypeNumber ||
+		out == model.PortTypeNumber && in == model.PortTypeBoolean
 }
 
 func pluginName(node model.PipelineNode) string {
