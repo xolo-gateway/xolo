@@ -34,7 +34,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:         PluginName,
 		Version:      PluginVersion,
-		Description:  "Classe la requête dans une catégorie thématique (code, traduction, résumé, maths, rédaction…) par règles lexicales puis modèle bayésien embarqué, sans appel à un LLM.",
+		Description:  "Classe la requête selon sa nature, par règles lexicales puis modèle bayésien embarqué, sans appel à un LLM. category vaut analysis, code, conversation, creative, factual, instruction, math, rewriting, summarization, translation ou unknown. confidence dit à quel point la catégorie est sûre. Ne mesure pas la complexité : voir complexity-scorer.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST},
 		InputPorts: []*proto.PortDescriptor{
 			{Name: "request", PortType: "request", Required: true},

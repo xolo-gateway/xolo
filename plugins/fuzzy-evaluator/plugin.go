@@ -33,6 +33,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 		OutputPorts: []*proto.PortDescriptor{
 			{Name: "power_level", PortType: "number"},
 		},
+		ConfigSchema: configSchemaJSON,
 	}, nil
 }
 
@@ -80,6 +81,31 @@ type Config struct {
 	Inputs   []PortDef `json:"inputs"`
 	Outputs  []PortDef `json:"outputs"`
 }
+
+// configSchemaJSON describes Config. The plugin has a page of its own for its
+// settings; the schema is for those who write a graph without it. output_name
+// is the former name of a single output, still read.
+const configSchemaJSON = `{
+  "type": "object",
+  "properties": {
+    "rules_dsl": {
+      "type": "string",
+      "title": "Règles",
+      "description": "Variables et règles, dans le langage de go-fuzzy. Chaque port d'entrée et de sortie est une variable du même nom. Exemple : DEFINE load ( TERM low LINEAR(0.5, 0.0), TERM high LINEAR(0.5, 1.0) ); DEFINE power ( TERM small LINEAR(0.5, 0.0), TERM large LINEAR(0.5, 1.0) ); IF load IS high THEN power IS large; Vide, les règles par défaut, qui combinent complexity, budget_pressure et energy_cost en power_level."
+    },
+    "inputs": {
+      "type": "array",
+      "title": "Ports d'entrée, des nombres",
+      "items": { "type": "object", "properties": { "name": { "type": "string" } } }
+    },
+    "outputs": {
+      "type": "array",
+      "title": "Ports de sortie, des nombres",
+      "items": { "type": "object", "properties": { "name": { "type": "string" } } }
+    },
+    "output_name": { "type": "string", "title": "Port de sortie unique (ancien réglage)" }
+  }
+}`
 
 func defaultConfig() Config {
 	return Config{
