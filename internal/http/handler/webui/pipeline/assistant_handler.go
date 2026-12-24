@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +49,7 @@ func NewAssistantHandler() http.Handler {
 }
 
 func assistantHandler(fsys fs.FS) http.Handler {
+	inflate := inflater()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		version, name, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		if version != assistantVersion() || name == "" || name != path.Base(name) || strings.HasPrefix(name, ".") {
@@ -67,7 +69,7 @@ func assistantHandler(fsys fs.FS) http.Handler {
 			if acceptsGzip(r) {
 				w.Header().Set("Content-Encoding", "gzip")
 				content = compressed
-			} else if content, err = gunzip(compressed); err != nil {
+			} else if content, err = inflate(name, compressed); err != nil {
 				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 				return
 			}
@@ -78,20 +80,46 @@ func assistantHandler(fsys fs.FS) http.Handler {
 	})
 }
 
+// acceptsGzip reports whether the client takes gzip. One that does not say so
+// gets the file uncompressed.
 func acceptsGzip(r *http.Request) bool {
 	for _, encoding := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
-		name, params, _ := strings.Cut(strings.TrimSpace(encoding), ";")
-		if name == "gzip" && strings.ReplaceAll(params, " ", "") != "q=0" {
-			return true
+		name, params, _ := strings.Cut(encoding, ";")
+		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			continue
 		}
+		for _, param := range strings.Split(params, ";") {
+			key, value, _ := strings.Cut(param, "=")
+			if strings.EqualFold(strings.TrimSpace(key), "q") {
+				weight, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+				return err == nil && weight > 0
+			}
+		}
+		return true
 	}
 	return false
 }
 
-func gunzip(compressed []byte) ([]byte, error) {
-	reader, err := gzip.NewReader(bytes.NewReader(compressed))
-	if err != nil {
-		return nil, err
+// inflater returns a function that decompresses each file once: the files are
+// public, and inflating one for each request would be costly.
+func inflater() func(name string, compressed []byte) ([]byte, error) {
+	var mu sync.Mutex
+	inflated := map[string][]byte{}
+	return func(name string, compressed []byte) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if content, ok := inflated[name]; ok {
+			return content, nil
+		}
+		reader, err := gzip.NewReader(bytes.NewReader(compressed))
+		if err != nil {
+			return nil, err
+		}
+		content, err := io.ReadAll(reader)
+		if err != nil {
+			return nil, err
+		}
+		inflated[name] = content
+		return content, nil
 	}
-	return io.ReadAll(reader)
 }
