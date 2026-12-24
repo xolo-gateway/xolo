@@ -9,7 +9,6 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/service"
 )
 
-
 func (h *Handler) handleListOrganizations(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
