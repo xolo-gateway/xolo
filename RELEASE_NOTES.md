@@ -1,3 +1,18 @@
+# Unreleased — a script node's run is bounded in time
+
+A script node had no time limit: an infinite loop kept a CPU busy until the
+request timed out or the server stopped. The `script-processor` node now stops
+a script that runs past `timeout_ms` (default 500 ms, maximum 10000 ms) and
+fails the node with a time-limit error (#375).
+
+**Nodes saved before this change now have a 500 ms limit.** Their configuration
+has no `timeout_ms` key, so they get the default: a script that used to run
+longer than half a second will now fail. Set `timeout_ms` on those nodes before
+upgrading, or after, from the node's configuration form.
+
+- The limit covers compilation and execution of the script.
+- `times.sleep` stops at the limit; the rest of the `times` module is unchanged.
+- A caller's own deadline is reported as such, not as the script's limit.
 # Unreleased — times in the viewer's time zone
 
 The web UI rendered every timestamp in the server's time zone without naming

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"runtime"
 	"strings"
@@ -173,19 +174,24 @@ func TestPreRequest_BoundsASleep(t *testing.T) {
 	for name, tc := range map[string]struct {
 		script string
 		bound  time.Duration
+		limit  int
 	}{
 		"sleep longer than the limit": {
 			// Ten minutes, far past the 50 ms configured limit.
 			script: `export func(ctx) { times := import("times"); times.sleep(600000000000); return {} }`,
 			bound:  300 * time.Millisecond,
+			limit:  50,
 		},
 		"sleep within the limit": {
+			// 200 ms of budget: compiling the runner and the module takes a
+			// slice of it on a loaded runner.
 			script: `export func(ctx) { times := import("times"); times.sleep(1000000); return {outputs: {ok: true}} }`,
 			bound:  300 * time.Millisecond,
+			limit:  200,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			config, err := json.Marshal(Config{Script: tc.script, TimeoutMs: 50})
+			config, err := json.Marshal(Config{Script: tc.script, TimeoutMs: tc.limit})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -227,5 +233,16 @@ func TestSleepableTimes_KeepsTheRestOfTheModule(t *testing.T) {
 	}
 	if _, err := sleep.Call(&tengo.Int{Value: -1}); err != nil {
 		t.Errorf("sleep(-1): %v", err)
+	}
+}
+
+// A sleep whose context is already over fails, so the VM records the
+// cancellation itself instead of finishing the script as a success.
+func TestSleepUntilCanceled_ReturnsTheContextError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	attrs := sleepableTimes(ctx)
+	if _, err := attrs["sleep"].Call(&tengo.Int{Value: int64(time.Minute)}); !errors.Is(err, context.Canceled) {
+		t.Errorf("sleep on a cancelled context: error = %v, want context.Canceled", err)
 	}
 }

@@ -26,9 +26,10 @@ func sleepableTimes(ctx context.Context) map[string]tengo.Object {
 }
 
 // sleepUntilCanceled sleeps for the duration in nanoseconds the script asks
-// for, returning as soon as ctx ends. It yields undefined, like the stock
-// function; a bad argument is a runtime error (the same type the stdlib
-// reports).
+// for, returning as soon as ctx ends. A normal return yields undefined, like
+// the stock function; an expired ctx yields ctx.Err() so the VM records the
+// failure itself, whichever branch of RunContext's select wakes first. A bad
+// argument is a runtime error (the same type the stdlib reports).
 func sleepUntilCanceled(ctx context.Context) func(args ...tengo.Object) (tengo.Object, error) {
 	return func(args ...tengo.Object) (tengo.Object, error) {
 		if len(args) != 1 {
@@ -49,7 +50,7 @@ func sleepUntilCanceled(ctx context.Context) func(args ...tengo.Object) (tengo.O
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
-			return tengo.UndefinedValue, nil
+			return nil, ctx.Err()
 		case <-timer.C:
 			return tengo.UndefinedValue, nil
 		}

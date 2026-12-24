@@ -17,7 +17,7 @@ Ce plugin ouvre son propre écran de configuration dans le panneau de droite.
 | `script` | Script Tengo, un module qui exporte `func(ctx)` |  |
 | `inputs` | Ports d'entrée |  |
 | `outputs` | Ports de sortie |  |
-| `timeout_ms` | Durée maximale d'exécution du script, en millisecondes (plafonnée à 10000) | 500 |
+| `timeout_ms` | Durée maximale d'exécution du script, compilation comprise, en millisecondes (plafonnée à 10000) | 500 |
 
 ## En pratique
 

@@ -827,7 +827,7 @@ export func(ctx) {
 
 `messages` in the return map is **reserved** — it replaces the LLM messages. It cannot be used as an output port name.
 
-Available Tengo stdlib modules: `json`, `math`, `text`, `rand`, `times`. Max allocations: 1 MiB. A script that runs past its time limit (`timeout_ms`, default 500 ms, maximum 10000 ms) fails the node and is stopped: an infinite loop that allocates nothing cannot keep a CPU busy.
+Available Tengo stdlib modules: `json`, `math`, `text`, `rand`, `times`. Max allocations: 1 MiB. A script that runs past its time limit (`timeout_ms`, default 500 ms, maximum 10000 ms, compilation included) fails the node and is stopped: an infinite loop that allocates nothing cannot keep a CPU busy, and `times.sleep` stops at the limit.
 
 ## Plugin Lifecycle
 
