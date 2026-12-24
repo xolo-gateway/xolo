@@ -83,6 +83,8 @@ type checker struct {
 	nodes map[string]model.PipelineNode
 	// ports holds the ports of the nodes whose type is in the catalogue.
 	ports map[string]nodePorts
+	// answering holds the plugin nodes that answer the request themselves.
+	answering map[string]bool
 	// feeds holds the edges reaching each input port.
 	feeds    map[portKey][]model.PipelineEdge
 	problems []Problem
@@ -94,6 +96,8 @@ func newChecker(graph *model.PipelineGraph, types []NodeType) *checker {
 		nodes: map[string]model.PipelineNode{},
 		ports: map[string]nodePorts{},
 		feeds: map[portKey][]model.PipelineEdge{},
+
+		answering: map[string]bool{},
 	}
 	for _, node := range graph.Nodes {
 		c.nodes[node.ID] = node
@@ -110,6 +114,9 @@ func newChecker(graph *model.PipelineGraph, types []NodeType) *checker {
 			continue
 		}
 		c.ports[node.ID] = resolvePorts(node, types[i])
+		c.answering[node.ID] = node.Type == model.NodeTypePlugin && slices.ContainsFunc(types[i].OutputPorts, func(p Port) bool {
+			return p.Type == model.PortTypeResponse
+		})
 	}
 	for _, edge := range graph.Edges {
 		key := portKey{edge.Target, edge.TargetPort}
@@ -140,20 +147,16 @@ func (c *checker) checkEnds() {
 		c.report("", "", "the graph has no sink node, where the response leaves")
 	}
 	if !slices.ContainsFunc(c.graph.Nodes, c.answers) {
-		c.report("", "", "the graph has no model or model_fallback node, so nothing answers the request")
+		c.report("", "", "the graph has no model, model_fallback or answering plugin node, so nothing answers the request")
 	}
 }
 
 // answers reports whether a node ends the forward pass by answering the
-// request: a model, or a plugin that answers itself, which shows by its
-// response output.
+// request: a model, or a plugin that answers itself. The catalogue tells the
+// latter by its response output; a port declared in the settings of a node
+// gives a plugin no such ability.
 func (c *checker) answers(node model.PipelineNode) bool {
-	if node.Type == model.NodeTypeModel || node.Type == model.NodeTypeModelFallback {
-		return true
-	}
-	return node.Type == model.NodeTypePlugin && slices.ContainsFunc(c.ports[node.ID].outputs, func(p Port) bool {
-		return p.Type == model.PortTypeResponse
-	})
+	return node.Type == model.NodeTypeModel || node.Type == model.NodeTypeModelFallback || c.answering[node.ID]
 }
 
 // checkEdges requires each edge to join two existing ports of the same type,
@@ -301,9 +304,11 @@ func (c *checker) checkCycle() bool {
 }
 
 // checkBlocks refuses a block node that waits for the output of a model: the
-// forward pass ends there, so its policy would never apply. Those are the only
-// ones it misses: the engine runs every node that does not depend on a model
-// before the first one, whatever the order of the edges (see topoSort).
+// forward pass ends there, so its policy would never apply. Before a model,
+// the engine runs every node that does not depend on it, whatever the order
+// of the edges (see topoSort). It gives no such precedence over a plugin that
+// answers itself: a block beside one may then be refused at run time, by the
+// order of the edges, which this check does not tell.
 func (c *checker) checkBlocks() {
 	reached := map[string]bool{}
 	var queue []string

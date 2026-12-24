@@ -71,7 +71,7 @@ func TestCheck(t *testing.T) {
 		"nothing in it": {&model.PipelineGraph{}, []string{
 			"the graph has no generator node, where the request enters",
 			"the graph has no sink node, where the response leaves",
-			"the graph has no model or model_fallback node, so nothing answers the request",
+			"the graph has no model, model_fallback or answering plugin node, so nothing answers the request",
 		}},
 		"plugin that answers": {&model.PipelineGraph{
 			Nodes: nodes{node("gen", model.NodeTypeGenerator, ""), node("dummy", model.NodeTypePlugin, `{"pluginName":"dummy-model"}`), node("sink", model.NodeTypeSink, "")},
@@ -79,6 +79,12 @@ func TestCheck(t *testing.T) {
 				{ID: "a", Source: "gen", SourcePort: "request", Target: "dummy", TargetPort: "request"},
 				{ID: "b", Source: "dummy", SourcePort: "response", Target: "sink", TargetPort: "response"},
 			}}, nil},
+		"declared response output": {&model.PipelineGraph{
+			Nodes: nodes{node("gen", model.NodeTypeGenerator, ""), node("s", model.NodeTypePlugin, `{"pluginName":"script-processor","config":{"inputs":[{"name":"r","portType":"request"}],"outputs":[{"name":"a","portType":"response"}]}}`), node("sink", model.NodeTypeSink, "")},
+			Edges: []model.PipelineEdge{
+				{ID: "a", Source: "gen", SourcePort: "request", Target: "s", TargetPort: "r"},
+				{ID: "b", Source: "s", SourcePort: "a", Target: "sink", TargetPort: "response"},
+			}}, []string{"the graph has no model, model_fallback or answering plugin node, so nothing answers the request"}},
 		"unknown plugin": {graph(nodes{node("p", model.NodeTypePlugin, `{"pluginName":"nope"}`)}, [4]string{"gen", "request", "p", "request"}),
 			[]string{`p: plugin "nope" is not available`}},
 		"required input": {graph(nodes{guard}), []string{"guard.request: required input, nothing feeds it"}},
