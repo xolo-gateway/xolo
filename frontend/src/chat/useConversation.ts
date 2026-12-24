@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { streamCompletion } from './completion'
+import { CompletionError, streamCompletion } from './completion'
 import { history, type Turn } from './history'
 
 export interface Conversation {
@@ -48,7 +48,11 @@ export function useConversation(baseUrl: string, model: string): Conversation {
         .then(
           done => update(t => ({ ...t, usage: done.usage, truncated: done.finishReason === null })),
           (err: unknown) =>
-            update(t => (controller.signal.aborted ? { ...t, stopped: true } : { ...t, error: message(err) }))
+            update(t => {
+              if (controller.signal.aborted) return { ...t, stopped: true }
+              const started = err instanceof CompletionError && err.status === 0
+              return { ...t, error: message(err), charged: started || t.reasoning === true || t.content !== '' }
+            })
         )
         .finally(() => {
           update(t => ({ ...t, pending: false, reasoning: false }))

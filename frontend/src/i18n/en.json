@@ -148,6 +148,7 @@
   "test.unsaved": "You have unsaved changes: the messages run the version saved before them.",
   "test.middleware": "A middleware runs on the requests to the models it applies to, listed here. Attached to teams, it only runs on the requests charged to one of them.",
   "test.disabled": "This middleware is disabled: no request runs it.",
+  "test.noCallable": "You can call none of the models this middleware applies to.",
   "test.noTarget": "This middleware applies to no model yet. Choose some in its settings.",
   "test.modelsFailed": "The models could not be listed.",
   "chat.model": "Model",

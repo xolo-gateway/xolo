@@ -31,10 +31,11 @@ export function TestPanel({
   dirty: boolean
   onClose: () => void
 }) {
-  const [listed, setListed] = useState<CallableModel[]>([])
+  const [listed, setListed] = useState<CallableModel[] | null>(null)
   const [failed, setFailed] = useState(false)
   // What the edited middleware runs on: undefined until known.
   const [enabled, setEnabled] = useState(true)
+  const [untargeted, setUntargeted] = useState(false)
   const [targets, setTargets] = useState<Set<string> | null | undefined>(middlewareId ? undefined : null)
   const [model, setModel] = useState(edited ?? rememberedModel(memoryKey))
 
@@ -55,8 +56,11 @@ export function TestPanel({
     let live = true
     Promise.all([fetchMiddlewareScope(middlewareId), fetchPipelineModels()]).then(
       ([scope, options]) => {
-        if (!live || !scope) return
+        if (!live) return
+        // Deleted meanwhile.
+        if (!scope) return setFailed(true)
         setEnabled(scope.enabled)
+        setUntargeted(!scope.appliesToAll && !scope.targets?.length)
         setTargets(targetNames(scope, options))
       },
       () => live && setFailed(true)
@@ -71,7 +75,7 @@ export function TestPanel({
   // gateway then says why it refuses it.
   const models = useMemo(() => {
     if (targets === undefined) return []
-    const out = listed.filter(
+    const out = (listed ?? []).filter(
       m => (!orgSlug || m.id.startsWith(`${orgSlug}/`)) && (targets === null || targets.has(m.localName))
     )
     return edited && !out.some(m => m.id === edited) ? [{ id: edited, localName: edited }, ...out] : out
@@ -79,6 +83,11 @@ export function TestPanel({
 
   // A remembered model may be gone, or withdrawn from the member.
   const current = model === edited || models.some(m => m.id === model) ? model : ''
+
+  // It has targets, none of which the member can call: a disabled or
+  // unpublished model, or one not granted to them.
+  const unreachable =
+    middlewareId !== null && listed !== null && targets !== undefined && !untargeted && models.length === 0
 
   return (
     <ChatPanel
@@ -95,7 +104,8 @@ export function TestPanel({
         <>
           {middlewareId && <p className="chat-panel__note">{t('test.middleware')}</p>}
           {!enabled && <p className="chat-panel__note chat-panel__note--warn">{t('test.disabled')}</p>}
-          {targets?.size === 0 && <p className="chat-panel__note chat-panel__note--warn">{t('test.noTarget')}</p>}
+          {untargeted && <p className="chat-panel__note chat-panel__note--warn">{t('test.noTarget')}</p>}
+          {unreachable && <p className="chat-panel__note chat-panel__note--warn">{t('test.noCallable')}</p>}
           <p className={`chat-panel__note${dirty ? ' chat-panel__note--warn' : ''}`}>
             {t(dirty ? 'test.unsaved' : 'test.saved')}
           </p>

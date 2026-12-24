@@ -149,9 +149,9 @@ function Message({ turn }: { turn: Turn }) {
       {turn.error && (
         <div className="chat-panel__error" role="alert">
           {t('chat.error', { message: turn.error })}
-          {turn.content && ` ${t('chat.error.charged')}`}
         </div>
       )}
+      {turn.charged && <div className="chat-panel__meta">{t('chat.error.charged')}</div>}
       {turn.usage && (
         <div className="chat-panel__meta">
           {t('chat.usage', { prompt: turn.usage.prompt_tokens, completion: turn.usage.completion_tokens })}

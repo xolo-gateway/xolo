@@ -148,6 +148,7 @@
   "test.unsaved": "Hay cambios sin guardar: los mensajes pasan por la versión anterior.",
   "test.middleware": "Un middleware se ejecuta en las solicitudes a los modelos a los que se aplica, listados aquí. Vinculado a equipos, solo se ejecuta en las solicitudes imputadas a uno de ellos.",
   "test.disabled": "Este middleware está desactivado: ninguna solicitud lo ejecuta.",
+  "test.noCallable": "No puede llamar a ninguno de los modelos a los que se aplica este middleware.",
   "test.noTarget": "Este middleware aún no se aplica a ningún modelo. Elija alguno en su configuración.",
   "test.modelsFailed": "No se pudieron listar los modelos.",
   "chat.model": "Modelo",

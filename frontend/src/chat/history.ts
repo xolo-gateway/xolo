@@ -16,6 +16,8 @@ export interface Turn {
   truncated?: boolean
   /** Why the reply failed. */
   error?: string
+  /** The failed reply had started: its tokens are charged. */
+  charged?: boolean
   usage?: ChatUsage | null
 }
 
