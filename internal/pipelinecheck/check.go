@@ -24,6 +24,9 @@ type NodeType struct {
 	PluginName  string                 `json:"pluginName,omitempty"`
 	InputPorts  []Port                 `json:"inputPorts"`
 	OutputPorts []Port                 `json:"outputPorts"`
+	// ConfigSchema is the JSON schema of the settings, empty when the type
+	// declares none.
+	ConfigSchema string `json:"configSchema,omitempty"`
 }
 
 // Port is a port of a node type.
@@ -40,9 +43,15 @@ type Problem struct {
 	// Port is the port of Node to look at, when there is one.
 	Port    string `json:"port,omitempty"`
 	Message string `json:"message"`
+	// Warning tells a problem that lets the graph run, probably not as meant.
+	Warning bool `json:"warning,omitempty"`
 }
 
 func (p Problem) String() string {
+	if p.Warning {
+		p.Warning = false
+		return "warning: " + p.String()
+	}
 	switch {
 	case p.Port != "":
 		return fmt.Sprintf("%s.%s: %s", p.Node, p.Port, p.Message)
@@ -114,6 +123,7 @@ func newChecker(graph *model.PipelineGraph, types []NodeType) *checker {
 			continue
 		}
 		c.ports[node.ID] = resolvePorts(node, types[i])
+		c.checkSettings(node, types[i])
 		c.answering[node.ID] = node.Type == model.NodeTypePlugin && slices.ContainsFunc(types[i].OutputPorts, func(p Port) bool {
 			return p.Type == model.PortTypeResponse
 		})

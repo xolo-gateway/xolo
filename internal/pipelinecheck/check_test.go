@@ -25,6 +25,8 @@ var testTypes = []NodeType{
 	{Type: model.NodeTypeBlock, InputPorts: []Port{{Name: "condition", Type: model.PortTypeBoolean, Required: true}}},
 	{Type: model.NodeTypeTrace, InputPorts: []Port{{Name: "condition", Type: model.PortTypeBoolean}}},
 	{Type: model.NodeTypePlugin, PluginName: "script-processor"},
+	{Type: model.NodeTypePlugin, PluginName: "tuned", ConfigSchema: `{"required":["mode"],"properties":{
+		"mode":{"type":"string","enum":["a","b"]},"level":{"type":"number"},"count":{"type":"integer"},"on":{"type":"boolean"},"list":{"type":"array"}}}`},
 	{Type: model.NodeTypePlugin, PluginName: "dummy-model",
 		InputPorts:  []Port{{Name: "request", Type: model.PortTypeRequest, Required: true}},
 		OutputPorts: []Port{{Name: "response", Type: model.PortTypeResponse}}},
@@ -85,6 +87,17 @@ func TestCheck(t *testing.T) {
 				{ID: "a", Source: "gen", SourcePort: "request", Target: "s", TargetPort: "r"},
 				{ID: "b", Source: "s", SourcePort: "a", Target: "sink", TargetPort: "response"},
 			}}, []string{"the graph has no model, model_fallback or answering plugin node, so nothing answers the request"}},
+		"plugin settings": {graph(nodes{
+			node("good", model.NodeTypePlugin, `{"pluginName":"tuned","config":{"mode":"a","level":1.5,"count":2,"on":true,"list":[],"extra":null}}`),
+			node("bad", model.NodeTypePlugin, `{"pluginName":"tuned","config":{"mode":"c","level":"1","count":2.5}}`),
+			node("none", model.NodeTypePlugin, `{"pluginName":"tuned"}`),
+		}), []string{
+			`warning: good: unknown setting "extra"; it has count, level, list, mode, on`,
+			`warning: bad: the setting "count" must be of type integer`,
+			`warning: bad: the setting "level" must be of type number`,
+			`warning: bad: the setting "mode" must be one of a b`,
+			`warning: none: the setting "mode" is required`,
+		}},
 		"unknown plugin": {graph(nodes{node("p", model.NodeTypePlugin, `{"pluginName":"nope"}`)}, [4]string{"gen", "request", "p", "request"}),
 			[]string{`p: plugin "nope" is not available`}},
 		"required input": {graph(nodes{guard}), []string{"guard.request: required input, nothing feeds it"}},
