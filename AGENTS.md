@@ -171,6 +171,27 @@ See `internal/provisionning/README.md`.
 
 **IMPORTANT — composants UI :** toute nouvelle interface doit **obligatoirement** utiliser les composants templui disponibles sous `internal/http/handler/webui/templui/component/` (input, button, checkbox, label, card, badge, alert, etc.). Ne jamais utiliser de balises HTML brutes (`<input>`, `<button>`, `<select>`) là où un composant templui équivalent existe.
 
+### HTTP API and its OpenAPI description
+
+`internal/http/handler/apidocs/openapi.yaml` is the hand-written OpenAPI 3.1
+description of the public API, served at `GET /api/openapi.json` and browsed
+at `/api/docs`. Keep it up to date in the same change as the code: any route
+added, removed or renamed in `internal/http/handler/api/` (registered with
+`h.handle`, which `Routes()` lists and the server exposes) or in the proxy
+routes (`proxyRoutes` in `internal/setup/http_server.go`), and any change of a
+request or response body, parameter, status code, error or authentication,
+must be reflected there. Describe fields from the JSON tags of the Go structs,
+never from memory; nullable fields use `type: [..., "null"]`.
+
+The tests enforce part of it: `TestTheOpenAPIDescriptionCoversEveryRouteOfTheAPI`
+(`internal/setup`) compares routes and documented operations in both
+directions, `TestTheDocumentIsAValidOpenAPI31Document` validates the document,
+and `TestTheQuotaResponsesMatchTheOpenAPIDescription` checks real responses
+against their schemas. They do not see a field added to a response: check the
+schema by hand, and extend the response test when a handler gains a body worth
+guarding. The provisioning API is out of scope (see
+`internal/provisionning/README.md`).
+
 ### Adding a new proxy hook
 
 Mount hooks on the `proxy.Server` in `internal/setup/http_server.go` using `proxy.WithHook(...)`. The hook system is defined in `github.com/bornholm/genai/proxy` — see `proxy/hook.go` for the interface.
