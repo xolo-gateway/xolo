@@ -11,7 +11,10 @@ import (
 // sleepableTimes returns the stdlib "times" module with a sleep that stops
 // with ctx: the stock builtin calls time.Sleep on its whole argument, so the
 // VM's abort flag, only read between instructions, cannot interrupt it and a
-// long sleep would outlive the script's deadline.
+// long sleep would outlive the script's deadline. Every other member of the
+// module computes on time values (even `after` compares two times, it is not
+// a timer), so none of them can outlive the VM: sleep is the only member
+// that has to yield to ctx.
 func sleepableTimes(ctx context.Context) map[string]tengo.Object {
 	src := stdlib.BuiltinModules["times"]
 	attrs := make(map[string]tengo.Object, len(src))

@@ -19,6 +19,8 @@ Ce plugin ouvre son propre écran de configuration dans le panneau de droite.
 | `outputs` | Ports de sortie |  |
 | `timeout_ms` | Durée maximale d'exécution du script, en millisecondes (plafonnée à 10000) | 500 |
 
+La limite couvre la compilation et l'exécution du script ; un script terminé juste à la limite peut échouer au lieu de réussir. La compilation n'est pas interruptible : elle est bornée par la taille du script (65536 caractères au plus). La préparation des entrées (`ctx.inputs`, `ctx.request`, `ctx.headers`) précède le minuteur et n'entre pas dans la limite.
+
 ## En pratique
 
 Le script reçoit `ctx.inputs`, `ctx.request` et `ctx.headers`, renvoie `{ outputs: {...} }` et peut réécrire les messages en renvoyant aussi `messages`. Un script qui réécrit les messages doit déclarer une sortie de type `request`, reliée au nœud suivant sur le chemin du modèle. Xolo alimente lui-même cette sortie avec la requête reçue et les messages renvoyés. Le script n'a rien à mettre dans `outputs` pour elle. Sans cette liaison, la requête est refusée, sauf si le script renvoie les messages à l'identique.

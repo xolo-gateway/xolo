@@ -126,9 +126,10 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 	if err := compiled.RunContext(runCtx); err != nil {
 		return nil, scriptRunError(ctx, runCtx, err)
 	}
-	if expiredBeforeRun && runCtx.Err() != nil && ctx.Err() == nil {
+	if expiredBeforeRun && runCtx.Err() != nil {
 		// Compiling consumed the whole limit: RunContext may have finished
-		// before the VM noticed its context was over.
+		// before the VM noticed its context was over. The caller's liveness
+		// only decides how the failure is worded, not whether it fails.
 		return nil, scriptRunError(ctx, runCtx, runCtx.Err())
 	}
 
@@ -193,14 +194,15 @@ const (
 	maxScriptTimeout = 10 * time.Second
 	// maxScriptLength bounds the script a node may hold, in characters. Compiling
 	// cannot be interrupted, so the only way to bound it is to bound its
-	// input: the schema's maxLength and the textarea's maxlength count
-	// characters too, so the editor never accepts a script the save refuses.
+	// input. The schema's maxLength and the textarea's maxlength are counted
+	// in UTF-16 units, at most one per character: the editor is at least as
+	// strict as this count, so it never accepts a script the save refuses.
 	maxScriptLength = 64 << 10
 )
 
 // validateScript reports a script too large to be compiled within the bound.
-// It counts characters, the unit the schema and the textarea bound: a script
-// of accents or non-Latin text is measured as the editor measures it.
+// It counts characters (code points); the editor's UTF-16 count is never
+// smaller for the same text, so an accepted script passes here too.
 func validateScript(script string) error {
 	if n := utf8.RuneCountInString(script); n > maxScriptLength {
 		return fmt.Errorf("script-processor: script is %d characters, at most %d are allowed", n, maxScriptLength)
