@@ -224,8 +224,11 @@ func TestSecretWritesOfAnAdministrator(t *testing.T) {
 	require.Equal(t, codes.PermissionDenied, status.Code(del(ui, "org-a")))
 	admin.err = pkgerrors.Wrap(port.ErrInvalid, "secret is too long")
 	require.Equal(t, codes.InvalidArgument, status.Code(set(ui, "org-a")))
+	// The freeze may be that of the tenant or of the member.
 	admin.err = port.ErrResourceDeleted
-	require.Equal(t, codes.FailedPrecondition, status.Code(set(ui, "org-a")))
+	err = set(ui, "org-a")
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+	require.Contains(t, err.Error(), "the organization, its tenant or the member is being deleted")
 	admin.err = pkgerrors.Wrap(port.ErrNotFound, "organization org-a")
 	require.Equal(t, codes.FailedPrecondition, status.Code(set(ui, "org-a")))
 	admin.err = errors.New("driver: connection refused")
