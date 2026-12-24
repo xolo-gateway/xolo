@@ -25,6 +25,9 @@ var testTypes = []NodeType{
 	{Type: model.NodeTypeBlock, InputPorts: []Port{{Name: "condition", Type: model.PortTypeBoolean, Required: true}}},
 	{Type: model.NodeTypeTrace, InputPorts: []Port{{Name: "condition", Type: model.PortTypeBoolean}}},
 	{Type: model.NodeTypePlugin, PluginName: "script-processor"},
+	{Type: model.NodeTypePlugin, PluginName: "dummy-model",
+		InputPorts:  []Port{{Name: "request", Type: model.PortTypeRequest, Required: true}},
+		OutputPorts: []Port{{Name: "response", Type: model.PortTypeResponse}}},
 	{Type: model.NodeTypePlugin, PluginName: "guard",
 		InputPorts:  []Port{{Name: "request", Type: model.PortTypeRequest, Required: true}},
 		OutputPorts: []Port{{Name: "request", Type: model.PortTypeRequest}, {Name: "suspicious", Type: model.PortTypeBoolean}, {Name: "category", Type: model.PortTypeString}}},
@@ -70,6 +73,12 @@ func TestCheck(t *testing.T) {
 			"the graph has no sink node, where the response leaves",
 			"the graph has no model or model_fallback node, so nothing answers the request",
 		}},
+		"plugin that answers": {&model.PipelineGraph{
+			Nodes: nodes{node("gen", model.NodeTypeGenerator, ""), node("dummy", model.NodeTypePlugin, `{"pluginName":"dummy-model"}`), node("sink", model.NodeTypeSink, "")},
+			Edges: []model.PipelineEdge{
+				{ID: "a", Source: "gen", SourcePort: "request", Target: "dummy", TargetPort: "request"},
+				{ID: "b", Source: "dummy", SourcePort: "response", Target: "sink", TargetPort: "response"},
+			}}, nil},
 		"unknown plugin": {graph(nodes{node("p", model.NodeTypePlugin, `{"pluginName":"nope"}`)}, [4]string{"gen", "request", "p", "request"}),
 			[]string{`p: plugin "nope" is not available`}},
 		"required input": {graph(nodes{guard}), []string{"guard.request: required input, nothing feeds it"}},

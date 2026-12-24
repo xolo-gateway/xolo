@@ -139,9 +139,21 @@ func (c *checker) checkEnds() {
 	if !has[model.NodeTypeSink] {
 		c.report("", "", "the graph has no sink node, where the response leaves")
 	}
-	if !has[model.NodeTypeModel] && !has[model.NodeTypeModelFallback] {
+	if !slices.ContainsFunc(c.graph.Nodes, c.answers) {
 		c.report("", "", "the graph has no model or model_fallback node, so nothing answers the request")
 	}
+}
+
+// answers reports whether a node ends the forward pass by answering the
+// request: a model, or a plugin that answers itself, which shows by its
+// response output.
+func (c *checker) answers(node model.PipelineNode) bool {
+	if node.Type == model.NodeTypeModel || node.Type == model.NodeTypeModelFallback {
+		return true
+	}
+	return node.Type == model.NodeTypePlugin && slices.ContainsFunc(c.ports[node.ID].outputs, func(p Port) bool {
+		return p.Type == model.PortTypeResponse
+	})
 }
 
 // checkEdges requires each edge to join two existing ports of the same type,
@@ -296,7 +308,7 @@ func (c *checker) checkBlocks() {
 	reached := map[string]bool{}
 	var queue []string
 	for _, node := range c.graph.Nodes {
-		if node.Type == model.NodeTypeModel || node.Type == model.NodeTypeModelFallback {
+		if c.answers(node) {
 			queue = append(queue, node.ID)
 		}
 	}
