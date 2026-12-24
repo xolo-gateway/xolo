@@ -137,7 +137,7 @@ The organization is chosen in this order:
 
 1. the token's organization, for a token bound to one;
 2. otherwise the `organization` parameter;
-3. otherwise the one the gateway charges their requests to: their oldest still-active organization.
+3. otherwise their oldest still-active organization. A person in several organizations names the one they want in the `organization` parameter: the gateway charges a request without an organization token to the organization its model names.
 
 A user who is a member of no organization gets `400`. If their organizations could not be read, the gateway charges none, and a call without the parameter also gets `400`: pass `organization` then. An organization they are not an active member of, or one other than the token's, gives `404`. An application token gets `403`, since its budget is the application's. No permission is required: everyone reads only their own budget.
 

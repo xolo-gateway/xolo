@@ -9,8 +9,11 @@ import (
 // attributed to: the organization of its token, else that of its first
 // membership, empty when it has neither. Memberships come oldest first (see
 // port.OrgStore.GetUserMemberships), so the first is the same on every read.
-// The proxy charges a request to it (see proxy.XoloAuthExtractor), and a
-// listing that describes how a request would be charged reads the same one.
+// The proxy charges a request to it (see proxy.XoloAuthExtractor), unless the
+// principal has no token organization and the model name designates another of
+// its organizations (see proxy.OrgScopeHook). A listing that describes how a
+// personal model, whose name designates none, would be charged reads the same
+// one.
 func RequestOrgID(tokenOrg model.OrgID, memberships []model.Membership) model.OrgID {
 	if tokenOrg != "" {
 		return tokenOrg

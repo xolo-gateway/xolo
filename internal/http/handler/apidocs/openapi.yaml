@@ -213,9 +213,10 @@ paths:
         1. the organization the API token is bound to. An `organization`
            parameter naming another one is answered `404`;
         2. the `organization` parameter;
-        3. the organization the proxy charges the caller's requests to: their
-           oldest active membership. A caller with no active membership is
-           answered `400`.
+        3. the caller's oldest active membership. The proxy charges it the
+           requests whose model names no other organization of the caller;
+           for the others, give the `organization` parameter. A caller with
+           no active membership is answered `400`.
 
         The caller must be an active member of that organization, which must
         be active: anything else is answered the same `404`, whether the
@@ -1526,8 +1527,9 @@ paths:
       summary: Create a chat completion (OpenAI compatible)
       description: |
         OpenAI-compatible chat completion. The request is attributed to an
-        organization (the token's, else the caller's oldest active
-        membership) and to at most one team, goes through the organization's
+        organization (the token's; without one, as with a session of the web
+        UI, the one `model` names when the caller is a member of it, else
+        the caller's oldest active membership) and to at most one team, goes through the organization's
         middlewares and, for a virtual model, its pipeline, is checked
         against the budgets and the subscription plans, then forwarded to the
         provider.

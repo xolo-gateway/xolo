@@ -307,9 +307,9 @@ func (h *Handler) quotaPeriods(ctx context.Context, target *quotaPeriods, budget
 }
 
 // quotaOrg resolves the organization of the request: the one an API token is
-// bound to, otherwise the organization parameter, otherwise the one the proxy
-// charges the caller's requests to (service.RequestOrgID), their oldest
-// organization. The caller must be an active member of it: anything else is
+// bound to, otherwise the organization parameter, otherwise the caller's
+// oldest organization, which the proxy charges the requests whose model names
+// no other (service.RequestOrgID). The caller must be an active member of it: anything else is
 // the same 404, whether the organization exists or not. It returns the
 // caller's membership of it, and the team their token is bound to, if any.
 func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.Membership, model.TeamID, int, string) {

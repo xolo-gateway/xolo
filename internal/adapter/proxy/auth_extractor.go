@@ -37,8 +37,8 @@ func XoloAuthExtractor() func(r *http.Request) (string, error) {
 		slog.Debug("XoloAuthExtractor: checking", "hasHttpUser", httpx.User(ctx) != nil, "hasAuthnUser", authn.ContextUser(ctx) != nil, "path", r.URL.Path)
 
 		if user := httpx.User(ctx); user != nil {
-			// The token's organization, else the first membership's: the
-			// model listing describes the charge of a request from the same
+			// The token's organization, else the first membership's, until
+			// OrgScopeHook reads the one the model names: the model listing describes the charge of a request from the same
 			// organization (service.RequestOrgID).
 			var tokenOrg model.OrgID
 			authTokenID := ""
@@ -113,13 +113,16 @@ func (h *SetRequestMetaHook) PreRequest(ctx context.Context, req interface {
 }
 
 // PopulateMetaFromContext populates Metadata from context; called by OrgModelRouter and UsageTracker
-// using helpers instead of a hook to avoid circular dependency.
+// using helpers instead of a hook to avoid circular dependency. The organization OrgScopeHook read
+// from the model name is kept: the one of the context is only the caller's first.
 func PopulateMetaFromContext(ctx context.Context, meta map[string]any) {
 	if id := AuthTokenIDFromContext(ctx); id != "" {
 		meta[MetaAuthTokenID] = id
 	}
-	if id := OrgIDFromContext(ctx); id != "" {
-		meta[MetaOrgID] = id
+	if named, _ := meta[metaNamedOrg].(bool); !named {
+		if id := OrgIDFromContext(ctx); id != "" {
+			meta[MetaOrgID] = id
+		}
 	}
 	if id := ApplicationIDFromContext(ctx); id != "" {
 		meta[MetaApplicationID] = id

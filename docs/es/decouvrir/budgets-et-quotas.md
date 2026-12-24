@@ -137,7 +137,7 @@ La organización se elige en este orden:
 
 1. la del token, para un token vinculado a una organización;
 2. si no, el parámetro `organization`;
-3. si no, aquella a la que la pasarela factura sus solicitudes: su organización activa más antigua.
+3. si no, su organización activa más antigua. Una persona que pertenece a varias organizaciones indica la que quiere en el parámetro `organization`: la pasarela factura una solicitud sin token de organización a la organización que nombra su modelo.
 
 Un usuario que no es miembro de ninguna organización recibe `400`. Si sus organizaciones no pudieron leerse, la pasarela no factura ninguna, y una llamada sin parámetro también recibe `400`: hay que pasar entonces `organization`. Una organización de la que no es miembro activo, o distinta de la del token, da `404`. Un token de aplicación recibe `403`, ya que su presupuesto es el de la aplicación. No se requiere ningún permiso: cada uno solo consulta su propio presupuesto.
 
