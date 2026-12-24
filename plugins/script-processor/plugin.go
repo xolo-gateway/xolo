@@ -132,7 +132,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 	if expiredBeforeRun && runCtx.Err() != nil {
 		// Compiling consumed the whole limit: RunContext may have finished
 		// before the VM noticed its context was over.
-		if !time.Now().Before(budgetEnd) {
+		if !time.Now().Before(budgetEnd) && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
 			return nil, scriptLimitExceeded(runCtx.Err())
 		}
 		// The caller's deadline or cancellation was the one that fired
