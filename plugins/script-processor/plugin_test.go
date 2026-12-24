@@ -264,6 +264,12 @@ func TestClassifyRunError_CompileConsumedTheLimit(t *testing.T) {
 			t.Errorf("error = %q, want no script-limit attribution", err)
 		}
 	})
+	t.Run("caller canceled while the compile overran", func(t *testing.T) {
+		err := classifyRunError(spent, spent, true, context.Canceled)
+		if strings.Contains(err.Error(), "time limit") {
+			t.Errorf("error = %q, want no script-limit attribution", err)
+		}
+	})
 	t.Run("genuine script error during a compile overrun", func(t *testing.T) {
 		err := classifyRunError(spent, spent, true, errors.New("boom"))
 		if strings.Contains(err.Error(), "time limit") {
