@@ -1829,18 +1829,25 @@ func (p *Plugin) indecisRecognizer(ctx context.Context, cfg Config) (goanon.Reco
 		return nil, fmt.Errorf("get indecis model: %w", err)
 	}
 
-	var filters []goanon.EntityFilter
+	rec := recognizer.New(model, modelQuestions, indecisFilters(cfg)...)
+	// The recognizer's own threshold also drops the typed and sensitive
+	// passages below it, which then neither type nor flag a mask.
+	rec.MinConfidence = cfg.MinConfidence
+	return gatedRecognizer{rec: rec, decisions: decisions, wait: maxDecisionWait}, nil
+}
+
+// indecisFilters returns the filters the indecis recognizer applies, in order,
+// to what the model found. personAsPER comes first: every filter and pass
+// after it reads PER.
+func indecisFilters(cfg Config) []goanon.EntityFilter {
+	filters := []goanon.EntityFilter{personAsPER()}
 	if cfg.BuiltinRegexPatterns {
 		filters = append(filters, goanon.RegexEntityFilter(builtinRegexPatterns(cfg)))
 	}
 	if cfg.BuiltinSecretPatterns {
 		filters = append(filters, goanon.RegexEntityFilter(goanon.SecretPatterns()))
 	}
-	rec := recognizer.New(model, modelQuestions, append(filters, postFilters(cfg)...)...)
-	// The recognizer's own threshold also drops the typed and sensitive
-	// passages below it, which then neither type nor flag a mask.
-	rec.MinConfidence = cfg.MinConfidence
-	return gatedRecognizer{rec: rec, decisions: decisions, wait: maxDecisionWait}, nil
+	return append(filters, postFilters(cfg)...)
 }
 
 // crfRecognizer downloads the CRF model of language and builds go-anon's
@@ -1942,6 +1949,22 @@ func postFilters(cfg Config) []goanon.EntityFilter {
 		}
 	}
 	return filters
+}
+
+// personAsPER retypes the persons of the indecis model, PERSON, as go-anon's
+// own PER. go-anon's passes on names only read PER: left as PERSON, a person
+// reaches none of them, and a surname the detector missed after its full name
+// stays in clear instead of taking the same placeholder (#385). The
+// placeholder still reads PERSON, the label go-anon writes for PER.
+func personAsPER() goanon.EntityFilter {
+	return func(_ string, entities []goanon.Entity) []goanon.Entity {
+		for i := range entities {
+			if entities[i].Type == typePerson {
+				entities[i].Type = goanon.TypePER
+			}
+		}
+		return entities
+	}
 }
 
 // typeAliases returns t and the type naming the same thing for the other
