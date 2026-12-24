@@ -3,7 +3,7 @@ import { CompletionError, streamCompletion, type ChatMessage } from '../chat/com
 import type { Turn } from '../chat/history'
 import type { Conversation } from '../chat/useConversation'
 import type { NodeTypeDescriptor, PipelineGraph, PipelineModelOption } from '../types'
-import { compareGraphs, nodeHeight, placeNodes, scriptConfig, type GraphChanges } from './graph'
+import { compareGraphs, isUnchanged, nodeHeight, placeNodes, scriptConfig, type GraphChanges } from './graph'
 import { forget, runAgent, settle, type AgentTool } from './loop'
 import { systemPrompt } from './prompt'
 import { startShell, Workspace } from './workspace'
@@ -103,7 +103,7 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
         workspace.current.catch(() => (workspace.current = null))
       }
       const files = await workspace.current
-      const before = await canvas()
+      let before = await canvas()
       const replaced = await files.load(before)
       updateWork(w => ({ ...w, preparing: false }))
       signal.throwIfAborted()
@@ -155,6 +155,16 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
           const collected = await files.collect(signal)
           if ('problems' in collected) {
             return { output: `Not proposed: correct this first.\n${collected.problems}` }
+          }
+          const now = await canvas()
+          const meanwhile = compareGraphs(before, now)
+          before = now
+          if (!isUnchanged(meanwhile)) {
+            await files.beside(now)
+            return {
+              output:
+                'Not proposed: the member changed the canvas meanwhile. canvas.json holds it as it is now, scripts in the settings of their nodes. Bring these changes into graph.json, then propose again.',
+            }
           }
           // The canvas may give the new plugin nodes other IDs.
           const shown = apply(reply.id, placeNodes(collected.graph, before, n => nodeHeight(n, types)))

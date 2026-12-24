@@ -37,6 +37,10 @@ export function compareGraphs(before: PipelineGraph, after: PipelineGraph): Grap
   }
 }
 
+export function isUnchanged(changes: GraphChanges): boolean {
+  return changes.added.length + changes.removed.length + changes.modified.length + changes.links === 0
+}
+
 /** sorted orders the keys of a value, for two equal ones to print alike. */
 function sorted(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sorted)

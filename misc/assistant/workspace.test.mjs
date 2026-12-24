@@ -123,6 +123,8 @@ test("the example of a script given to the model runs", async () => {
   };
   assert.equal(await found("see AB123456"), "true\n");
   assert.equal(await found("nothing"), "false\n");
+  assert.deepEqual(Object.keys(await workspace.scriptsOf(`script-run "scripts/it's.tengo"`)), ["it's.tengo"]);
+  assert.deepEqual(Object.keys(await workspace.scriptsOf("script-run scripts/it\\'s.tengo")), ["it's.tengo"]);
   assert.deepEqual(await workspace.scriptsOf("cd scripts && script-run ex.tengo; cat no.tengo"), { "ex.tengo": `${SCRIPT_EXAMPLE}\n` });
 });
 

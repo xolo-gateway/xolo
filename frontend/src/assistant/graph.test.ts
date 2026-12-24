@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PipelineGraph, PipelineNode } from '../types.ts'
-import { compareGraphs, placeNodes, unknownModels } from './graph.ts'
+import { compareGraphs, isUnchanged, placeNodes, unknownModels } from './graph.ts'
 
 const node = (id: string, rest: Partial<PipelineNode> = {}): PipelineNode => ({ id, type: 'note', position: { x: 0, y: 0 }, ...rest })
 const edge = (source: string, target: string) => ({ id: `${source}-${target}`, source, sourcePort: 'o', target, targetPort: 'i' })
@@ -75,4 +75,11 @@ test('unknownModels names the models the pipeline cannot call', () => {
     'r: there is no model named "nope"; see models.json',
     'f: there is no model named "gone"; see models.json',
   ])
+})
+
+test('isUnchanged ignores a node that moved, not one that changed', () => {
+  const before: PipelineGraph = { nodes: [node('a')], edges: [] }
+  assert.ok(isUnchanged(compareGraphs(before, { nodes: [node('a', { position: { x: 9, y: 9 } })], edges: [] })))
+  assert.ok(!isUnchanged(compareGraphs(before, { nodes: [node('a', { data: { op: 'gt' } })], edges: [] })))
+  assert.ok(!isUnchanged(compareGraphs(before, { nodes: [node('a')], edges: [edge('a', 'a')] })))
 })

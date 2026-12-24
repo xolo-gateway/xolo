@@ -114,20 +114,26 @@ export class Workspace {
     }
     await this.shell.writeFile(`${HOME}/graph.json`, pretty({ ...graph, nodes }))
     this.loaded = JSON.stringify(graph)
+    this.warned = ''
   }
 
   /** scriptsOf returns the scripts a command names, by file name, as they are now. */
   async scriptsOf(command: string): Promise<Record<string, string>> {
+    // Whatever way the command quotes them.
+    const bare = (text: string) => text.replace(/[\\'"]/g, '')
+    const { stdout } = await this.shell.exec(`ls ${HOME}/scripts`)
     const scripts: Record<string, string> = {}
-    for (const [path] of command.matchAll(/[\w./-]+\.tengo/g)) {
-      const file = path.slice(path.lastIndexOf('/') + 1)
-      try {
+    for (const file of stdout.split('\n')) {
+      if (file.endsWith('.tengo') && bare(command).includes(bare(file))) {
         scripts[file] = await this.shell.readFile(`${HOME}/scripts/${file}`)
-      } catch {
-        // Not a script of the graph.
       }
     }
     return scripts
+  }
+
+  /** beside writes the canvas next to the graph of the agent, which it keeps. */
+  async beside(graph: PipelineGraph): Promise<void> {
+    await this.shell.writeFile(`${HOME}/canvas.json`, pretty(graph))
   }
 
   async run(command: string, signal: AbortSignal): Promise<ShellResult> {
