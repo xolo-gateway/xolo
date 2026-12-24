@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/d5/tengo/v2"
 	"github.com/d5/tengo/v2/stdlib"
@@ -190,18 +191,19 @@ const (
 	// maxScriptTimeout caps what an administrator may configure: a script is a
 	// small transformation on the request path, not a computation.
 	maxScriptTimeout = 10 * time.Second
-	// maxScriptLength bounds the script a node may hold, in bytes. Compiling
+	// maxScriptLength bounds the script a node may hold, in characters. Compiling
 	// cannot be interrupted, so the only way to bound it is to bound its
-	// input: 64 KiB compiles in a few milliseconds, far under the minimum
-	// limit.
+	// input: the schema's maxLength and the textarea's maxlength count
+	// characters too, so the editor never accepts a script the save refuses.
 	maxScriptLength = 64 << 10
 )
 
 // validateScript reports a script too large to be compiled within the bound.
-// The length is counted in bytes: that is what the parser reads.
+// It counts characters, the unit the schema and the textarea bound: a script
+// of accents or non-Latin text is measured as the editor measures it.
 func validateScript(script string) error {
-	if len(script) > maxScriptLength {
-		return fmt.Errorf("script-processor: script is %d bytes, at most %d are allowed", len(script), maxScriptLength)
+	if n := utf8.RuneCountInString(script); n > maxScriptLength {
+		return fmt.Errorf("script-processor: script is %d characters, at most %d are allowed", n, maxScriptLength)
 	}
 	return nil
 }
@@ -249,7 +251,7 @@ const configSchemaJSON = `{
       "type": "string",
       "title": "Script Tengo",
       "maxLength": 65536,
-      "description": "Script Tengo, module exportant func(ctx). 65536 octets au plus."
+      "description": "Script Tengo, module exportant func(ctx). 65536 caractères au plus."
     },
     "inputs": {
       "type": "array",

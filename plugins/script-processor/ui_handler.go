@@ -7,8 +7,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/a-h/templ"
+	"github.com/xolo-gateway/xolo/internal/i18n"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	"github.com/xolo-gateway/xolo/plugins/internal/uilocale"
 )
@@ -29,6 +31,7 @@ type uiPageData struct {
 	OrgID    string
 	Config   Config
 	Success  bool
+	Error    string
 }
 
 func loadPageData(r *http.Request) uiPageData {
@@ -82,8 +85,17 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		Outputs:   parsePortsFromForm(r, "output"),
 		TimeoutMs: parseTimeoutMs(r.FormValue("timeout_ms")),
 	}
+	// The page is re-rendered with the submitted configuration and the
+	// reason, rather than an error page that would lose the script.
 	if err := validateScript(cfg.Script); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		renderTempl(w, r, page(uiPageData{
+			BasePath: basePath(r),
+			OrgID:    orgID,
+			Config:   cfg,
+			Error:    i18n.T(ctx, "plugin.script_processor.script.too_long", utf8.RuneCountInString(cfg.Script), maxScriptLength),
+		}))
 		return
 	}
 

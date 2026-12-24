@@ -1831,6 +1831,7 @@
   "plugin.script_processor.script.help.return_after": "to change the LLM messages (reserved key).",
   "plugin.script_processor.script.help.return_before": "Return",
   "plugin.script_processor.script.label": "Tengo module exporting",
+  "plugin.script_processor.script.too_long": "The script is %d characters long; at most %d are allowed.",
   "plugin.script_processor.script.title": "Tengo script",
   "plugin.script_processor.timeout.help": "A script that runs past this limit fails the request. Empty = default (500 ms), maximum 10000 ms.",
   "plugin.script_processor.timeout.label": "Time limit (milliseconds)",

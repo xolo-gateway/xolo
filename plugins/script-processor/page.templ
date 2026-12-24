@@ -39,6 +39,11 @@ templ page(pd uiPageData) {
 					@alert.Description() { { i18n.T(ctx, "plugin.script_processor.saved") } }
 				}
 			}
+			if pd.Error != "" {
+				@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
+					@alert.Description() { { pd.Error } }
+				}
+			}
 
 			<form id="main-form" method="POST" action="api/config" class="space-y-6">
 				<!-- Inputs -->

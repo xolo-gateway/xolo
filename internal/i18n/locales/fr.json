@@ -1831,6 +1831,7 @@
   "plugin.script_processor.script.help.return_after": "pour modifier les messages LLM (clé réservée).",
   "plugin.script_processor.script.help.return_before": "Retourner",
   "plugin.script_processor.script.label": "Module Tengo exportant",
+  "plugin.script_processor.script.too_long": "Le script fait %d caractères ; %d au plus sont autorisés.",
   "plugin.script_processor.script.title": "Script Tengo",
   "plugin.script_processor.timeout.help": "Un script qui dépasse cette limite fait échouer la requête. Vide = défaut (500 ms), maximum 10000 ms.",
   "plugin.script_processor.timeout.label": "Délai maximal (millisecondes)",

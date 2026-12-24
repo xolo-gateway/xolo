@@ -59,6 +59,10 @@ func TestValidateScript(t *testing.T) {
 	if err := validateScript(strings.Repeat("a", maxScriptLength)); err != nil {
 		t.Errorf("a script at the bound was refused: %v", err)
 	}
+	// Multi-byte characters count as one each, like the schema's maxLength.
+	if err := validateScript(strings.Repeat("é", maxScriptLength)); err != nil {
+		t.Errorf("an accented script at the bound was refused: %v", err)
+	}
 	err := validateScript(strings.Repeat("a", maxScriptLength+1))
 	if err == nil {
 		t.Fatal("a script past the bound was accepted")
@@ -113,12 +117,40 @@ func saveConfigRequest(t *testing.T, script string) (*httptest.ResponseRecorder,
 }
 
 func TestHandleSaveConfig_RefusesOversizedScript(t *testing.T) {
-	rec, hc := saveConfigRequest(t, strings.Repeat("a", maxScriptLength+1))
+	script := strings.Repeat("a", maxScriptLength+1)
+	rec, hc := saveConfigRequest(t, script)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
 	}
 	if hc.saved != "" {
 		t.Errorf("configuration was saved despite the refusal: %q", hc.saved)
+	}
+	// The page is re-rendered with the submitted script, not an error page.
+	if body := rec.Body.String(); !strings.Contains(body, script) {
+		t.Error("the refusal lost the submitted script")
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "65536") {
+		t.Errorf("the refusal does not state the bound; body = %q", body)
+	}
+}
+
+// Characters, not bytes: the schema and the textarea count characters, so an
+// accented script at the bound is accepted by both.
+func TestHandleSaveConfig_MultiByteScriptAtTheBound(t *testing.T) {
+	script := strings.Repeat("é", maxScriptLength)
+	if len(script) <= maxScriptLength {
+		t.Fatalf("test script is %d bytes, want more than %d", len(script), maxScriptLength)
+	}
+	rec, hc := saveConfigRequest(t, script)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusFound)
+	}
+	var saved Config
+	if err := json.Unmarshal([]byte(hc.saved), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Script != script {
+		t.Errorf("saved script of %d characters, want %d", len([]rune(saved.Script)), maxScriptLength)
 	}
 }
 
