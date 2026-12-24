@@ -84,8 +84,8 @@ func (h *Handler) serveGetEntity(w http.ResponseWriter, r *http.Request, res pip
 }
 
 // rejectLocked answers 403 when err is a write refused because the resource
-// is locked — reserved to the control plane by the ownership policy, or
-// frozen by its deletion — and reports whether it did.
+// is locked — administered by the Provisionning API under the ownership
+// policy, or frozen by its deletion — and reports whether it did.
 func rejectLocked(w http.ResponseWriter, err error) bool {
 	if errors.Is(err, port.ErrOwnershipDenied) || errors.Is(err, port.ErrResourceDeleted) {
 		http.Error(w, err.Error(), http.StatusForbidden)

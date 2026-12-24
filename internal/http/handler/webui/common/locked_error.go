@@ -9,8 +9,8 @@ import (
 )
 
 // RejectLocked answers 403 when err is a write refused because the resource
-// is locked — reserved to the control plane by the ownership policy, or
-// frozen by its deletion — and reports whether it did. Full pages and htmx
+// is locked — administered by the Provisionning API under the ownership
+// policy, or frozen by its deletion — and reports whether it did. Full pages and htmx
 // fragments go through the same error page.
 func RejectLocked(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
