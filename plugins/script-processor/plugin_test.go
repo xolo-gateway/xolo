@@ -127,6 +127,30 @@ func TestPreRequest_BoundsTheRunOfALoop(t *testing.T) {
 	}
 }
 
+// A caller shorter than timeout_ms whose deadline fires before the run is the
+// caller's failure, not the script's limit: the script never got to spend its
+// budget.
+func TestPreRequest_CallerDeadlineBeforeTheRunIsNotTheScriptLimit(t *testing.T) {
+	config, err := json.Marshal(Config{Script: `export func(ctx) { return {} }`, TimeoutMs: 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	_, err = (&Plugin{}).PreRequest(ctx, &proto.PreRequestInput{
+		Ctx: &proto.RequestContext{ConfigJson: string(config)},
+	})
+	if err == nil {
+		t.Fatal("PreRequest: want an error, got nil")
+	}
+	if strings.Contains(err.Error(), "time limit") {
+		t.Errorf("error = %q, want no script-limit attribution", err)
+	}
+	if want := "script-processor: run:"; !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %q, want it to contain %q", err, want)
+	}
+}
+
 // A caller's deadline is not the script's own limit: the failure names it
 // as a run error, not as a script overrun.
 func TestPreRequest_CallerDeadlineIsNotTheScriptLimit(t *testing.T) {
@@ -230,6 +254,12 @@ func TestClassifyRunError_CompileConsumedTheLimit(t *testing.T) {
 	})
 	t.Run("budget intact at run start", func(t *testing.T) {
 		err := classifyRunError(spent, live, false, context.DeadlineExceeded)
+		if strings.Contains(err.Error(), "time limit") {
+			t.Errorf("error = %q, want no script-limit attribution", err)
+		}
+	})
+	t.Run("caller's deadline expired during the compile, budget intact", func(t *testing.T) {
+		err := classifyRunError(spent, spent, false, context.DeadlineExceeded)
 		if strings.Contains(err.Error(), "time limit") {
 			t.Errorf("error = %q, want no script-limit attribution", err)
 		}
