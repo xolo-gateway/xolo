@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChatPanel } from '../chat/ChatPanel'
+import { Markdown } from '../chat/Markdown'
 import { fetchChatModels, rememberedModel, rememberModel, type CallableModel } from '../chat/models'
 import { plural, t } from '../i18n'
 import { useAssistant, type AssistantOptions, type Proposal, type Work } from './useAssistant'
@@ -41,7 +42,8 @@ export function AssistantPanel({
     }
   }, [options.baseUrl])
 
-  // The agent works through tools, and charges the organization it works for.
+  // The agent works through tools, and charges the organization it works for. A
+  // personal model has none: any model the member may call does.
   const models = useMemo(
     () => (listed ?? []).filter(m => m.tools && (!orgSlug || m.id.startsWith(`${orgSlug}/`))),
     [listed, orgSlug]
@@ -113,7 +115,7 @@ function ProposalCard({ proposal, undoable, onUndo }: { proposal: Proposal; undo
   return (
     <section className="assistant__proposal" aria-label={t('assistant.proposal')}>
       <h3>{t('assistant.proposal')}</h3>
-      <p className="chat-panel__content">{proposal.summary}</p>
+      <Markdown text={proposal.summary} />
       <ul>
         {changes.map(
           ([label, nodes]) =>

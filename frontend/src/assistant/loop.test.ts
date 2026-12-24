@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ChatMessage, Completion, ToolCall } from '../chat/completion.ts'
-import { runAgent, settle, type AgentRun, type AgentTool } from './loop.ts'
+import { forget, runAgent, settle, type AgentRun, type AgentTool } from './loop.ts'
 
 const call = (id: string, name: string, args: string): ToolCall => ({ id, type: 'function', function: { name, arguments: args } })
 const reply = (rest: Partial<Completion>): Completion => ({
@@ -86,4 +86,19 @@ test('settle leaves a transcript that takes another message', () => {
   const midway: ChatMessage[] = [{ role: 'user', content: 'a' }, { role: 'tool', tool_call_id: '1', content: 'r' }]
   settle(midway, 'stopped')
   assert.deepEqual(midway[2], { role: 'assistant', content: 'stopped' })
+})
+
+test('forget leaves out the long outputs of a long transcript only', () => {
+  const transcript = (size: number): ChatMessage[] => [
+    { role: 'user', content: 'go' },
+    { role: 'tool', tool_call_id: '1', content: 'x'.repeat(size) },
+    { role: 'tool', tool_call_id: '2', content: 'ok' },
+  ]
+  const short = transcript(10_000)
+  forget(short)
+  assert.deepEqual(short, transcript(10_000))
+  const long = transcript(70_000)
+  forget(long)
+  assert.match(long[1].content as string, /run the command again/)
+  assert.deepEqual([long[0], long[2]], [transcript(0)[0], transcript(0)[2]])
 })

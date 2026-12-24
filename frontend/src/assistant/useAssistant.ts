@@ -3,8 +3,8 @@ import { CompletionError, streamCompletion, type ChatMessage } from '../chat/com
 import type { Turn } from '../chat/history'
 import type { Conversation } from '../chat/useConversation'
 import type { NodeTypeDescriptor, PipelineGraph, PipelineModelOption } from '../types'
-import { compareGraphs, placeNodes, scriptConfig, type GraphChanges } from './graph'
-import { runAgent, settle, type AgentTool } from './loop'
+import { compareGraphs, nodeHeight, placeNodes, scriptConfig, type GraphChanges } from './graph'
+import { forget, runAgent, settle, type AgentTool } from './loop'
 import { systemPrompt } from './prompt'
 import { startShell, Workspace } from './workspace'
 
@@ -16,6 +16,8 @@ export interface Step {
   command: string
   output: string
   exitCode: number
+  /** The scripts it ran, by file name, as they were then. */
+  scripts?: Record<string, string>
 }
 
 export interface Proposal {
@@ -24,7 +26,7 @@ export interface Proposal {
   changes: GraphChanges
   /** The scripts added or changed, by node ID. */
   scripts: Array<{ node: string; script: string }>
-  /** The runs of scripts that led to it. */
+  /** The runs of its scripts, as it holds them. */
   tests: Step[]
 }
 
@@ -94,7 +96,8 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
       if (!workspace.current) {
         updateWork(w => ({ ...w, preparing: true }))
         workspace.current = Promise.all([startShell(assetsUrl), fetchModels()]).then(([shell, models]) =>
-          Workspace.open(shell, types, models)
+          // A pipeline that calls itself never answers.
+          Workspace.open(shell, types, models.filter(m => m.kind === 'model' || !isEdited(m.proxyName, name)))
         )
         // A failed start is tried again with the next message.
         workspace.current.catch(() => (workspace.current = null))
@@ -106,11 +109,12 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
       signal.throwIfAborted()
 
       if (transcript.current.length === 0) {
-        transcript.current.push({ role: 'system', content: systemPrompt(kind, name, types) })
+        transcript.current.push({ role: 'system', content: systemPrompt(kind, name, types, files.models) })
       }
       const note = replaced
         ? '\n\n[The member changed the canvas meanwhile: graph.json and scripts/ hold it as it is now.]'
         : ''
+      forget(transcript.current)
       transcript.current.push({ role: 'user', content: text + note })
 
       const steps: Step[] = []
@@ -127,6 +131,7 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
           if (!command.trim()) return { output: 'error: command is empty' }
           const result = await files.run(command, signal)
           const step: Step = { command, output: (result.stdout + result.stderr).trimEnd(), exitCode: result.exit_code }
+          if (step.exitCode === 0 && /\bscript-run\b/.test(command)) step.scripts = await files.scriptsOf(command)
           steps.push(step)
           updateWork(w => ({ ...w, steps: [...w.steps, step] }))
           return { output: `${step.output || '(no output)'}\n[exit code ${step.exitCode}]` }
@@ -152,8 +157,14 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
             return { output: `Not proposed: correct this first.\n${collected.problems}` }
           }
           // The canvas may give the new plugin nodes other IDs.
-          const shown = apply(reply.id, placeNodes(collected.graph))
-          files.proposed(shown)
+          const shown = apply(reply.id, placeNodes(collected.graph, before, n => nodeHeight(n, types)))
+          await files.proposed(shown)
+          const proposed = new Map(collected.graph.nodes.map(n => [`${n.id}.tengo`, scriptConfig(n)?.script]))
+          // A script edited since was not run as proposed.
+          const ran = (step: Step) => {
+            const scripts = Object.entries(step.scripts ?? {})
+            return scripts.length > 0 && scripts.every(([file, script]) => proposed.get(file) === script)
+          }
           const scripts = shown.nodes.flatMap(n => {
             const script = scriptConfig(n)?.script
             const old = before.nodes.find(b => b.id === n.id)
@@ -166,11 +177,11 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
               summary: String(args.summary ?? ''),
               changes: compareGraphs(before, shown),
               scripts,
-              tests: steps.filter(s => /\bscript-run\b/.test(s.command) && s.exitCode === 0),
+              tests: steps.filter(ran),
             },
           }))
           ending = '[The graph was proposed.]'
-          return { output: 'The graph is on the canvas of the member, who has not saved it yet.', final: true }
+          return { output: 'The graph is on the canvas of the member, who has not saved it yet. graph.json holds it as shown there: new plugin nodes, and their scripts, have other IDs.', final: true }
         },
       }
 
@@ -200,7 +211,7 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
           return {
             ...t,
             error: err instanceof Error ? err.message : String(err),
-            charged: started || t.content !== '' || t.usage !== undefined,
+            charged: started || t.reasoning === true || t.content !== '' || t.usage !== undefined,
           }
         })
       })
@@ -228,4 +239,9 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
   }, [close])
 
   return { turns, busy, send, stop, reset, work }
+}
+
+/** isEdited tells whether a virtual model on offer is the one being edited. */
+function isEdited(proxyName: string, name: string): boolean {
+  return proxyName === name || proxyName === `~/${name}`
 }

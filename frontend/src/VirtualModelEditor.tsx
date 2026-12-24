@@ -530,6 +530,7 @@ export function VirtualModelEditor() {
                 nodesDraggable={!readonly}
                 nodesConnectable={!readonly}
                 fitView
+                minZoom={0.2}
               >
                 <Background />
                 <Controls />

@@ -104,3 +104,21 @@ export function settle(transcript: ChatMessage[], note: string): void {
   if (last?.role === 'user') transcript.pop()
   else if (last?.role === 'tool') transcript.push({ role: 'assistant', content: note })
 }
+
+/** What a transcript may hold before it is lightened, in characters. */
+const MAX_TRANSCRIPT = 60_000
+const FORGOTTEN = '[Output left out since: run the command again if you need it.]'
+
+/**
+ * forget leaves the long outputs of earlier messages out of a transcript that
+ * has grown: each request sends it whole, and the files may have changed since.
+ */
+export function forget(transcript: ChatMessage[]): void {
+  const size = transcript.reduce((sum, m) => sum + JSON.stringify(m).length, 0)
+  if (size <= MAX_TRANSCRIPT) return
+  transcript.forEach((message, i) => {
+    if (message.role === 'tool' && (message.content ?? '').length > 500) {
+      transcript[i] = { ...message, content: FORGOTTEN }
+    }
+  })
+}

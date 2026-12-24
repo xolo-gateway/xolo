@@ -103,6 +103,7 @@ Le bouton `Assistant` de l'éditeur ouvre une conversation où vous décrivez le
 - **Il travaille dans votre navigateur, en votre nom.** Ses commandes s'exécutent dans un bac à sable sans accès au réseau. Il ne voit ni les secrets des nœuds, ni un modèle ou un plugin que l'éditeur ne vous montre pas. Le graphe, scripts compris, est envoyé au modèle choisi.
 - **Ses requêtes sont facturées** à l'organisation comme les vôtres. Une demande en fait plusieurs, trente au plus.
 - Choisissez dans le panneau un modèle qui accepte les outils. Votre choix est gardé par le navigateur.
+- Avant de proposer, il calcule quel modèle répond selon la valeur de chaque condition du graphe, ce qui révèle une condition inversée. Un script ou une décision de plugin ne sont connus qu'à l'exécution. Relisez donc le résultat, surtout avec un petit modèle.
 - L'assistant n'exécute pas le pipeline lui-même : enregistrez-le, puis essayez-le avec `Tester`.
 
 Sa première ouverture télécharge environ 6 Mo. Le bouton n'apparaît pas sur un serveur construit sans ces fichiers.

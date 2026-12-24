@@ -1,5 +1,5 @@
 import type { NodeTypeDescriptor, PipelineGraph, PipelineModelOption } from '../types'
-import { nodeTypeFile, scriptConfig, unknownModels, withScript } from './graph.ts'
+import { nodeTypeFile, renameNodes, scriptConfig, unknownModels, withScript } from './graph.ts'
 
 /** What the workspace needs of a shell: HardnessWorker, or Hardness in tests. */
 export interface Shell {
@@ -47,9 +47,16 @@ export async function startShell(assetsUrl: string): Promise<Shell> {
  */
 export class Workspace {
   private readonly shell: Shell
-  private readonly models: PipelineModelOption[]
+  /** The models the pipeline can call. */
+  readonly models: PipelineModelOption[]
+  /** The warnings the agent was last told about. */
+  private warned = ''
   /** The canvas the files were last written from. */
   private loaded: string | null = null
+  /** The graph last read from the files. */
+  private collected: PipelineGraph | null = null
+  /** The IDs the canvas gave to the nodes proposed, by those they had. */
+  private readonly renamed = new Map<string, string>()
 
   private constructor(shell: Shell, models: PipelineModelOption[]) {
     this.shell = shell
@@ -73,8 +80,27 @@ export class Workspace {
    * it replaced files of an earlier canvas.
    */
   async load(graph: PipelineGraph): Promise<boolean> {
-    const canvas = JSON.stringify(graph)
-    if (canvas === this.loaded) return false
+    if (JSON.stringify(graph) === this.loaded) return false
+    const replaced = this.loaded !== null
+    this.renamed.clear()
+    await this.write(graph)
+    return replaced
+  }
+
+  /**
+   * proposed tells that the canvas shows graph, which came from the files. They
+   * are written again from it, as the canvas names new plugin nodes its own
+   * way. The nodes are in the order they were collected in.
+   */
+  async proposed(graph: PipelineGraph): Promise<void> {
+    this.collected?.nodes.forEach(({ id }, i) => {
+      const shown = graph.nodes[i]?.id
+      if (shown && shown !== id) this.renamed.set(id, shown)
+    })
+    await this.write(graph)
+  }
+
+  private async write(graph: PipelineGraph): Promise<void> {
     await this.shell.exec(`rm -rf ${HOME}/scripts && mkdir -p ${HOME}/scripts`)
     const nodes = []
     for (const node of graph.nodes) {
@@ -87,19 +113,28 @@ export class Workspace {
       nodes.push(withScript(node, undefined))
     }
     await this.shell.writeFile(`${HOME}/graph.json`, pretty({ ...graph, nodes }))
-    const replaced = this.loaded !== null
-    this.loaded = canvas
-    return replaced
+    this.loaded = JSON.stringify(graph)
   }
 
-  /** Tells that the canvas shows graph, which came from the files. */
-  proposed(graph: PipelineGraph): void {
-    this.loaded = JSON.stringify(graph)
+  /** scriptsOf returns the scripts a command names, by file name, as they are now. */
+  async scriptsOf(command: string): Promise<Record<string, string>> {
+    const scripts: Record<string, string> = {}
+    for (const [path] of command.matchAll(/[\w./-]+\.tengo/g)) {
+      const file = path.slice(path.lastIndexOf('/') + 1)
+      try {
+        scripts[file] = await this.shell.readFile(`${HOME}/scripts/${file}`)
+      } catch {
+        // Not a script of the graph.
+      }
+    }
+    return scripts
   }
 
   async run(command: string, signal: AbortSignal): Promise<ShellResult> {
     try {
-      const { stdout, stderr, exit_code, timed_out } = await this.shell.exec(command, { signal })
+      // Each command starts from the workspace: a model loses track of a
+      // directory it changed several commands ago.
+      const { stdout, stderr, exit_code, timed_out } = await this.shell.exec(`cd ${HOME}\n${command}`, { signal })
       return { stdout: clip(stdout), stderr: clip(stderr), exit_code, timed_out }
     } catch (err) {
       signal.throwIfAborted()
@@ -113,8 +148,18 @@ export class Workspace {
    * or tells what keeps it from running.
    */
   async collect(signal: AbortSignal): Promise<{ graph: PipelineGraph } | { problems: string }> {
-    const check = await this.run(`(cd ${HOME} && validate)`, signal)
+    await this.restoreNames(signal)
+    const check = await this.run('validate', signal)
     if (check.exit_code !== 0) return { problems: check.stdout + check.stderr }
+    // A warning may be wrong: it holds a graph back once.
+    const warnings = check.stdout
+      .split('\n')
+      .filter(line => line.startsWith('warning: '))
+      .join('\n')
+    if (warnings && warnings !== this.warned) {
+      this.warned = warnings
+      return { problems: `${warnings}\nIf these settings are meant to be so, propose again.` }
+    }
     const graph = JSON.parse(await this.shell.readFile(`${HOME}/graph.json`)) as PipelineGraph
     const unknown = unknownModels(graph, this.models)
     if (unknown.length > 0) return { problems: unknown.join('\n') }
@@ -125,10 +170,34 @@ export class Workspace {
         continue
       }
       const file = `scripts/${node.id}.tengo`
-      const exists = (await this.shell.exec(`test -f ${quote(`${HOME}/${file}`)}`)).exit_code === 0
+      const exists = (await this.shell.exec(`test -f ${quote(`${HOME}/${file}`)}`, { signal })).exit_code === 0
       nodes.push(exists ? withScript(node, await this.shell.readFile(`${HOME}/${file}`)) : node)
     }
-    return { graph: { nodes, edges: graph.edges ?? [] } }
+    this.collected = { nodes, edges: graph.edges ?? [] }
+    return { graph: this.collected }
+  }
+
+  /**
+   * restoreNames gives the nodes the names they have on the canvas. A model
+   * that writes the whole graph again goes by the names it first gave, and
+   * under another name a node is another one: its secrets would be lost.
+   */
+  private async restoreNames(signal: AbortSignal): Promise<void> {
+    if (this.renamed.size === 0) return
+    let graph: PipelineGraph
+    try {
+      graph = JSON.parse(await this.shell.readFile(`${HOME}/graph.json`)) as PipelineGraph
+      if (!Array.isArray(graph.nodes)) return
+    } catch {
+      return // validate tells what is wrong with it.
+    }
+    const { graph: named, names } = renameNodes(graph, this.renamed)
+    if (names.length === 0) return
+    for (const [from, to] of names) {
+      const file = (id: string) => quote(`${HOME}/scripts/${id}.tengo`)
+      await this.shell.exec(`if test -f ${file(from)}; then mv ${file(from)} ${file(to)}; fi`, { signal })
+    }
+    await this.shell.writeFile(`${HOME}/graph.json`, pretty(named))
   }
 
   close(): void {

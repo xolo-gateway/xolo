@@ -18,17 +18,47 @@ test('compareGraphs tells what a proposal changes, not what it moves', () => {
   assert.deepEqual(compareGraphs(before, after), { added: ['new'], removed: ['gone'], modified: ['b'], links: 2 })
 })
 
-test('placeNodes places the new nodes only, clear of the others', () => {
-  const bare = (id: string) => ({ id, type: 'note' }) as PipelineNode
-  const placed = placeNodes({
-    nodes: [node('gen', { position: { x: 80, y: 200 } }), node('sink', { position: { x: 360, y: 200 } }), bare('p'), bare('q'), bare('alone')],
-    edges: [edge('gen', 'p'), edge('p', 'q'), edge('q', 'p')],
-  }).nodes
-  assert.deepEqual(placed[0].position, { x: 80, y: 200 })
-  assert.deepEqual(placed[1].position, { x: 360, y: 200 })
-  const seen = new Set(placed.map(n => `${n.position.x},${n.position.y}`))
-  assert.equal(seen.size, placed.length, 'no two nodes at the same place')
-  assert.ok(placed[2].position.x > 80 || placed[3].position.x > 80, 'to the right of what feeds them')
+const height = () => 100
+const overlapping = (nodes: PipelineNode[]) =>
+  nodes.flatMap((a, i) =>
+    nodes
+      .slice(i + 1)
+      .filter(b => Math.abs(a.position.x - b.position.x) < 200 && Math.abs(a.position.y - b.position.y) < 100)
+      .map(b => `${a.id}/${b.id}`)
+  )
+
+test('placeNodes keeps the canvas and puts a few new nodes clear of it', () => {
+  const canvas: PipelineGraph = {
+    nodes: [
+      node('gen', { type: 'generator', position: { x: 80, y: 200 } }),
+      node('llm', { position: { x: 360, y: 200 } }),
+      node('sink', { position: { x: 640, y: 200 } }),
+    ],
+    edges: [],
+  }
+  // The places the agent gives do not count.
+  const added = [node('p', { position: { x: 361, y: 201 } }), { id: 'ref', type: 'model_ref' } as PipelineNode]
+  const { nodes } = placeNodes({ nodes: [...canvas.nodes, ...added], edges: [edge('gen', 'p'), edge('ref', 'llm')] }, canvas, height)
+  assert.deepEqual(nodes.slice(0, 3).map(n => n.position), canvas.nodes.map(n => n.position))
+  assert.deepEqual(nodes[3].position, { x: 360, y: 340 }, 'after what feeds it, below the node in the way')
+  assert.deepEqual(overlapping(nodes), [])
+})
+
+test('placeNodes lays a graph that is mostly new out in columns', () => {
+  const canvas: PipelineGraph = { nodes: [node('gen', { type: 'generator' }), node('sink')], edges: [] }
+  const names = ['a', 'b', 'c', 'llm']
+  const { nodes } = placeNodes(
+    {
+      nodes: [...canvas.nodes, ...names.map(id => node(id)), node('ref', { type: 'model_ref' })],
+      edges: [edge('gen', 'a'), edge('gen', 'b'), edge('a', 'c'), edge('b', 'c'), edge('c', 'llm'), edge('ref', 'llm'), edge('gen', 'llm'), edge('llm', 'sink')],
+    },
+    canvas,
+    height
+  )
+  const x = Object.fromEntries(nodes.map(n => [n.id, n.position.x]))
+  assert.ok(x.gen < x.a && x.a === x.b && x.b < x.c && x.c < x.llm && x.llm < x.sink)
+  assert.equal(x.ref, x.c, 'a node nothing feeds sits by what it feeds')
+  assert.deepEqual(overlapping(nodes), [])
 })
 
 test('unknownModels names the models the pipeline cannot call', () => {

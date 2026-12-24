@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { gunzipSync } from "node:zlib";
+import { SCRIPT_EXAMPLE } from "../../frontend/src/assistant/prompt.ts";
 import { COMMANDS, Workspace } from "../../frontend/src/assistant/workspace.ts";
 
 const dir = new URL("../../internal/http/handler/webui/pipeline/assets/assistant/", import.meta.url);
@@ -24,6 +25,7 @@ const types = [
     configSchema: '{"type":"object"}',
   },
   { type: "plugin", pluginName: "script-processor", label: "", description: "", inputPorts: [], outputPorts: [] },
+  { type: "plugin", pluginName: "tuned", label: "", description: "", inputPorts: [], outputPorts: [], configSchema: '{"properties":{"text":{"type":"string"}}}' },
 ];
 const models = [{ proxyName: "gpt", id: "1", kind: "model" }];
 const position = { x: 0, y: 0 };
@@ -53,7 +55,7 @@ test("the graph goes to the files and back unchanged", async () => {
   assert.equal(await workspace.load(graph), false);
   assert.equal(await run(`cat scripts/it\\'s.tengo`), script);
   assert.equal(await run("grep -c 'export func' graph.json"), "0\n", "the script is in its file only");
-  assert.equal(await run("jq -r .configSchema.type nodes/model.json; ls nodes"), "object\ngenerator.json\nmodel.json\nscript-processor.json\nsink.json\n");
+  assert.equal(await run("jq -r .configSchema.type nodes/model.json; ls nodes"), "object\ngenerator.json\nmodel.json\nscript-processor.json\nsink.json\ntuned.json\n");
   const back = await workspace.collect(signal);
   assert.deepEqual(back.graph.nodes.find(n => n.id === "it's").data.config, graph.nodes[3].data.config);
   assert.deepEqual(back.graph.edges, graph.edges);
@@ -79,6 +81,49 @@ test("a graph that would not run is not collected", async () => {
   await workspace.load(graph);
   await run(`cd ~; jq '(.nodes[] | select(.id == "llm") | .data.proxyName) = "claude"' graph.json > g && mv g graph.json`);
   assert.deepEqual(await workspace.collect(signal), { problems: 'llm: there is no model named "claude"; see models.json' });
+});
+
+test("a setting the node would ignore holds the graph back once", async () => {
+  const { workspace } = await open();
+  const tuned = { id: "t", type: "plugin", position, data: { pluginName: "tuned", config: { txt: "x" } } };
+  await workspace.load({ ...graph, nodes: [...graph.nodes, tuned] });
+  assert.match((await workspace.collect(signal)).problems, /^warning: t: unknown setting "txt"; it has text\n.*propose again/);
+  assert.ok("graph" in (await workspace.collect(signal)));
+});
+
+test("every command starts from the workspace", async () => {
+  const { run } = await open();
+  await run("cd /tmp");
+  assert.equal(await run("pwd"), "/home/user\n");
+});
+
+test("a next proposal starts from the names the canvas gave the nodes", async () => {
+  const { workspace, run } = await open();
+  await workspace.load(graph);
+  const { graph: collected } = await workspace.collect(signal);
+  const shown = { ...collected, nodes: collected.nodes.map(n => (n.id === "it's" ? { ...n, id: "mine-1x" } : n)) };
+  await workspace.proposed(shown);
+  assert.equal(await workspace.load(shown), false, "the member changed nothing");
+  assert.equal(await run("ls scripts"), "mine-1x.tengo\n");
+  assert.deepEqual((await workspace.collect(signal)).graph, shown);
+
+  // A model writes the graph again from memory, under the first names.
+  await run(`jq '(.nodes[] | select(.id == "mine-1x") | .id) = "it\\u0027s"' graph.json > g && mv g graph.json; mv scripts/mine-1x.tengo "scripts/it's.tengo"`);
+  assert.equal(await run("ls scripts"), "it's.tengo\n");
+  assert.deepEqual((await workspace.collect(signal)).graph, shown);
+});
+
+test("the example of a script given to the model runs", async () => {
+  const { workspace, run } = await open();
+  await workspace.load(graph);
+  await run(`cat > scripts/ex.tengo <<'EOF'\n${SCRIPT_EXAMPLE}\nEOF`);
+  const found = async content => {
+    await run(`cat > ctx.json <<'EOF'\n${JSON.stringify({ request: { messages: [{ role: "user", content }] } })}\nEOF`);
+    return run("script-run -ctx ctx.json scripts/ex.tengo | jq .outputs.found");
+  };
+  assert.equal(await found("see AB123456"), "true\n");
+  assert.equal(await found("nothing"), "false\n");
+  assert.deepEqual(await workspace.scriptsOf("cd scripts && script-run ex.tengo; cat no.tengo"), { "ex.tengo": `${SCRIPT_EXAMPLE}\n` });
 });
 
 test("a long output is cut in the middle", async () => {

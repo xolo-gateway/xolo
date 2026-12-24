@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent,
 import { t } from '../i18n'
 import type { CallableModel } from './models'
 import type { Turn } from './history'
+import { Markdown } from './Markdown'
 import type { Conversation } from './useConversation'
 
 /**
@@ -154,7 +155,12 @@ function Message({ turn, details }: { turn: Turn; details?: ReactNode }) {
       <div className="chat-panel__author">
         {turn.role === 'user' ? t('chat.role.user') : <span className="chat-panel__model">{turn.model}</span>}
       </div>
-      {turn.content && <div className="chat-panel__content">{turn.content}</div>}
+      {turn.content &&
+        (turn.role === 'user' ? (
+          <div className="chat-panel__content">{turn.content}</div>
+        ) : (
+          <Markdown text={turn.content} />
+        ))}
       {turn.pending && !turn.content && (
         <div className="chat-panel__meta">{t(turn.reasoning ? 'chat.reasoning' : 'chat.waiting')}</div>
       )}
