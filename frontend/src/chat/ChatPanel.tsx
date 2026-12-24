@@ -144,6 +144,7 @@ function Message({ turn }: { turn: Turn }) {
         <div className="chat-panel__meta">{t(turn.reasoning ? 'chat.reasoning' : 'chat.waiting')}</div>
       )}
       {turn.stopped && <div className="chat-panel__meta">{t('chat.stopped')}</div>}
+      {turn.truncated && <div className="chat-panel__error">{t('chat.truncated')}</div>}
       {turn.error && (
         <div className="chat-panel__error" role="alert">
           {t('chat.error', { message: turn.error })}

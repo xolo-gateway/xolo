@@ -193,8 +193,9 @@ export function VirtualModelEditor() {
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
-  // The graph as the server last had it, to tell whether a test would run it.
-  const [savedGraph, setSavedGraph] = useState('')
+  // The graph as the server last had it, to tell whether a test would run it:
+  // null until it is loaded.
+  const [savedGraph, setSavedGraph] = useState<string | null>(null)
 
   const descriptorsRef = useRef<NodeTypeDescriptor[]>([])
   descriptorsRef.current = descriptors
@@ -409,7 +410,7 @@ export function VirtualModelEditor() {
               <button
                 className="pipeline-editor__btn"
                 onClick={() => setTesting(open => !open)}
-                disabled={!id}
+                disabled={savedGraph === null}
                 aria-pressed={testing}
                 title={t('editor.test.title')}
               >
@@ -511,6 +512,7 @@ export function VirtualModelEditor() {
             <TestPanel
               baseUrl={baseUrl}
               edited={callableName(vmName)}
+              memoryKey={`test.${id}`}
               orgSlug={slug}
               dirty={dirty}
               onClose={() => setTesting(false)}

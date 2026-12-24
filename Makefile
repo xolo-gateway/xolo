@@ -126,10 +126,14 @@ docs-check:
 build-frontend:
 	cd frontend && npm ci && npm run build
 
+frontend/node_modules: frontend/package.json frontend/package-lock.json
+	cd frontend && npm ci
+	touch frontend/node_modules
+
 # Unit tests of the modules of the editor that need no browser (Node 22.18+,
 # which runs TypeScript as is).
 .PHONY: test-frontend
-test-frontend:
+test-frontend: frontend/node_modules
 	cd frontend && npm test
 
 generate: tools/templ/bin/templ node_modules

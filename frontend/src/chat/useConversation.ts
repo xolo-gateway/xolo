@@ -13,6 +13,8 @@ export interface Turn {
   reasoning?: boolean
   /** The member stopped the reply. */
   stopped?: boolean
+  /** The reply ended without the model saying it was done. */
+  truncated?: boolean
   /** Why the reply failed. */
   error?: string
   usage?: ChatUsage | null
@@ -62,7 +64,7 @@ export function useConversation(baseUrl: string, model: string): Conversation {
         onReasoning: () => update(t => (t.reasoning || t.content ? t : { ...t, reasoning: true })),
       })
         .then(
-          done => update(t => ({ ...t, usage: done.usage })),
+          done => update(t => ({ ...t, usage: done.usage, truncated: done.finishReason === null })),
           (err: unknown) =>
             update(t => (controller.signal.aborted ? { ...t, stopped: true } : { ...t, error: message(err) }))
         )

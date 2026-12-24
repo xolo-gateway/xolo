@@ -161,6 +161,7 @@
   "chat.waiting": "En attente de la réponse…",
   "chat.reasoning": "Le modèle raisonne…",
   "chat.stopped": "Réponse arrêtée.",
+  "chat.truncated": "La réponse a été interrompue avant la fin.",
   "chat.error": "La requête a échoué : {message}",
   "chat.usage": "{prompt} tokens en entrée, {completion} en sortie",
   "chat.usage.cached": "{count} depuis le cache"

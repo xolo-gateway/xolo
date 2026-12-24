@@ -11,6 +11,7 @@ import { t } from './i18n'
 export function TestPanel({
   baseUrl,
   edited,
+  memoryKey,
   orgSlug,
   dirty,
   onClose,
@@ -18,6 +19,8 @@ export function TestPanel({
   baseUrl: string
   /** The name the edited virtual model is called by, null for a middleware. */
   edited: string | null
+  /** What the model picked for a middleware is remembered under. */
+  memoryKey: string
   orgSlug: string
   /** The canvas holds changes that are not saved. */
   dirty: boolean
@@ -25,7 +28,7 @@ export function TestPanel({
 }) {
   const [listed, setListed] = useState<CallableModel[]>([])
   const [failed, setFailed] = useState(false)
-  const [model, setModel] = useState(edited ?? rememberedModel(`test.${orgSlug}`))
+  const [model, setModel] = useState(edited ?? rememberedModel(memoryKey))
 
   useEffect(() => {
     let live = true
@@ -57,7 +60,7 @@ export function TestPanel({
       models={models}
       onModelChange={id => {
         setModel(id)
-        if (!edited) rememberModel(`test.${orgSlug}`, id)
+        if (!edited) rememberModel(memoryKey, id)
       }}
       onClose={onClose}
       note={

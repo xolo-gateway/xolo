@@ -161,6 +161,7 @@
   "chat.waiting": "Waiting for the reply…",
   "chat.reasoning": "The model is reasoning…",
   "chat.stopped": "Reply stopped.",
+  "chat.truncated": "The reply was cut short.",
   "chat.error": "The request failed: {message}",
   "chat.usage": "{prompt} input tokens, {completion} output tokens",
   "chat.usage.cached": "{count} from the cache"
