@@ -266,26 +266,26 @@ func TestClassifyRunError_CompileConsumedTheLimit(t *testing.T) {
 			t.Errorf("error = %q, want no script-limit attribution", err)
 		}
 	})
+	t.Run("caller's deadline fired during the compile, script overran too", func(t *testing.T) {
+		err := classifyCompileOverrun(spent, spent, time.Now().Add(-time.Second))
+		if strings.Contains(err.Error(), "time limit") {
+			t.Errorf("error = %q, want no script-limit attribution", err)
+		}
+	})
 	t.Run("caller canceled while the compile overran", func(t *testing.T) {
-		err := classifyCompileOverrun(callerCanceled, time.Now().Add(-time.Second))
+		err := classifyCompileOverrun(callerCanceled, callerCanceled, time.Now().Add(-time.Second))
 		if strings.Contains(err.Error(), "time limit") {
 			t.Errorf("error = %q, want no script-limit attribution", err)
 		}
 	})
 	t.Run("compile overrun, caller live", func(t *testing.T) {
-		err := classifyCompileOverrun(spent, time.Now().Add(-time.Second))
+		err := classifyCompileOverrun(live, spent, time.Now().Add(-time.Second))
 		if !strings.Contains(err.Error(), "script exceeded its time limit") {
 			t.Errorf("error = %q, want a script time-limit failure", err)
 		}
 	})
 	t.Run("script overrun with the budget not spent", func(t *testing.T) {
-		err := classifyCompileOverrun(spent, time.Now().Add(time.Hour))
-		if strings.Contains(err.Error(), "time limit") {
-			t.Errorf("error = %q, want no script-limit attribution", err)
-		}
-	})
-	t.Run("caller deadline expired, budget still to come", func(t *testing.T) {
-		err := classifyCompileOverrun(spent, time.Now().Add(time.Millisecond))
+		err := classifyCompileOverrun(live, spent, time.Now().Add(time.Hour))
 		if strings.Contains(err.Error(), "time limit") {
 			t.Errorf("error = %q, want no script-limit attribution", err)
 		}
