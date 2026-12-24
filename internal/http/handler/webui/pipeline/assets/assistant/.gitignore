@@ -1,0 +1,4 @@
+# Built by `make assistant-assets`, embedded in the server. This file keeps the
+# directory in the tree, which go:embed requires.
+*
+!.gitignore

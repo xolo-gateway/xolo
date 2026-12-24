@@ -10,6 +10,9 @@
 //	validate [-types FILE] [GRAPH]
 //	script-check [SCRIPT]
 //	script-run [-ctx FILE] [-timeout MS] [SCRIPT]
+//	jq [OPTIONS] FILTER [FILE...]
+//
+// The last one is gojq, which the assistant edits the graph with.
 package main
 
 import (
@@ -22,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/itchyny/gojq/cli"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/pipelinecheck"
 	"github.com/xolo-gateway/xolo/internal/scriptrunner"
@@ -41,6 +45,7 @@ var commands = map[string]command{
 	"validate":     validate,
 	"script-check": scriptCheck,
 	"script-run":   scriptRun,
+	"jq":           jq,
 }
 
 func main() {
@@ -58,7 +63,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return cmd(args[2:], stdin, stdout, stderr)
 		}
 	}
-	fmt.Fprintln(stderr, "usage: pipeline-check validate|script-check|script-run [options] [file]")
+	fmt.Fprintln(stderr, "usage: pipeline-check validate|script-check|script-run|jq [options] [file]")
 	return exitUsage
 }
 
@@ -188,6 +193,12 @@ func scriptRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return failure(stderr, "script-run", err)
 	}
 	return exitOK
+}
+
+// jq runs gojq, which reads the arguments and the streams of the process.
+func jq(args []string, _ io.Reader, _, _ io.Writer) int {
+	os.Args = append([]string{"jq"}, args...)
+	return cli.Run()
 }
 
 func newFlags(name, usage string, stderr io.Writer) *flag.FlagSet {

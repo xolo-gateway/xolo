@@ -8,6 +8,8 @@ env:
 before:
   hooks:
     - go mod tidy
+    # The assistant of the pipeline editor, embedded in the server.
+    - misc/assistant/build.sh
 
 builds:
   - id: xolo-server
