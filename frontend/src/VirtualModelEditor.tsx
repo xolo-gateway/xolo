@@ -7,6 +7,7 @@ import {
   addEdge,
   useNodesState,
   useEdgesState,
+  useReactFlow,
   type Node,
   type Edge,
   type Connection,
@@ -24,9 +25,10 @@ import { PluginNode } from './nodes/PluginNode'
 import { NodePalette } from './components/NodePalette'
 import { NodeInspector, readPluginConfig } from './components/NodeInspector'
 import { TestPanel } from './TestPanel'
+import { AssistantPanel } from './assistant/AssistantPanel'
 import { PORT_COLOR } from './nodes/PortRow'
 import { validateGraph } from './validate'
-import { fetchVirtualModel, fetchNodeTypes, updateVirtualModel, vmId, orgSlug, isReadonly, backLink, callableName, pluginNodeConflict } from './api'
+import { assistantUrl, editedKind, fetchPipelineModels, fetchVirtualModel, fetchNodeTypes, updateVirtualModel, vmId, orgSlug, isReadonly, backLink, callableName, pluginNodeConflict } from './api'
 import type { NodeTypeDescriptor, PipelineGraph, PipelineNode, PipelineEdge, PipelineBundle, PluginNodeData } from './types'
 import { ReadonlyContext } from './ReadonlyContext'
 import { OverlayContext, overlayBack, overlayEdges, readOverlay } from './overlay'
@@ -135,14 +137,14 @@ function graphToFlow(graph: PipelineGraph | undefined, descriptors: NodeTypeDesc
  * it. A bundle carries no secret, so a renamed node loses nothing, while a node
  * of the pipeline itself keeps its ID and its secrets.
  */
-function ownPluginNodes(graph: PipelineGraph, current: Node[]): PipelineGraph {
+function ownPluginNodes(graph: PipelineGraph, current: Node[], newId: (id: string) => string = nextId): PipelineGraph {
   const placement = (type: string | undefined, data: unknown, id: string) =>
     type === 'plugin' ? `${(data as PluginNodeData | undefined)?.pluginName ?? ''}\u0000${id}` : null
   const held = new Set(current.map(n => placement(n.type, n.data, n.id)).filter(p => p !== null))
   const renamed = new Map<string, string>()
   for (const n of graph.nodes) {
     const p = placement(n.type, n.data, n.id)
-    if (p !== null && !held.has(p)) renamed.set(n.id, nextId())
+    if (p !== null && !held.has(p)) renamed.set(n.id, newId(n.id))
   }
   if (renamed.size === 0) return graph
   return {
@@ -192,15 +194,26 @@ export function VirtualModelEditor() {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [testing, setTesting] = useState(false)
+  // The panel on show. The assistant stays mounted once opened: its work lasts
+  // while the member tries the pipeline.
+  const [panel, setPanel] = useState<'test' | 'assistant' | null>(null)
+  const testing = panel === 'test'
+  const [assistantOpened, setAssistantOpened] = useState(false)
+  // The canvas a proposal replaced, and the proposal.
+  const [undo, setUndo] = useState<{ proposal: number; nodes: Node[]; edges: Edge[] } | null>(null)
   // The graph as the server last had it, to tell whether a test would run it:
   // null until it is loaded.
   const [savedGraph, setSavedGraph] = useState<string | null>(null)
+
+  const { fitView } = useReactFlow()
+  const canvasRef = useRef({ nodes, edges })
+  canvasRef.current = { nodes, edges }
 
   const descriptorsRef = useRef<NodeTypeDescriptor[]>([])
   descriptorsRef.current = descriptors
 
   const baseUrl = document.getElementById('pipeline-editor-root')?.dataset.apiBaseUrl ?? ''
+  const assistantAssets = readonly ? null : assistantUrl()
 
   useEffect(() => {
     async function load() {
@@ -287,6 +300,40 @@ export function VirtualModelEditor() {
     } finally {
       setSaving(false)
     }
+  }
+
+  /** currentGraph is the graph of the canvas, for the assistant to work on. */
+  async function currentGraph(): Promise<PipelineGraph> {
+    const flushed = await flushPluginConfigs(canvasRef.current.nodes)
+    if (flushed !== canvasRef.current.nodes) setNodes(flushed)
+    return flowToGraph(flushed, canvasRef.current.edges)
+  }
+
+  /**
+   * applyProposal shows a graph of the assistant in place of the canvas, which
+   * can be brought back. Like an import, its new plugin nodes get IDs of their
+   * own, as another pipeline may use those the agent chose, which still show.
+   */
+  function applyProposal(proposal: number, graph: PipelineGraph): PipelineGraph {
+    const before = canvasRef.current
+    const { nodes: n, edges: e } = graphToFlow(
+      ownPluginNodes(graph, before.nodes, id => `${id}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`),
+      descriptorsRef.current
+    )
+    setUndo({ proposal, ...before })
+    setNodes(n)
+    setEdges(e)
+    setSelectedId(null)
+    // Once the new nodes are drawn, and so have a size.
+    setTimeout(() => void fitView({ duration: 300 }), 100)
+    return flowToGraph(n, e)
+  }
+
+  function undoProposal() {
+    if (!undo) return
+    setNodes(undo.nodes)
+    setEdges(undo.edges)
+    setUndo(null)
   }
 
   function exportPipeline() {
@@ -406,10 +453,24 @@ export function VirtualModelEditor() {
                 </button>
               </>
             )}
+            {assistantAssets && (
+              <button
+                className="pipeline-editor__btn"
+                onClick={() => {
+                  setAssistantOpened(true)
+                  setPanel(open => (open === 'assistant' ? null : 'assistant'))
+                }}
+                disabled={savedGraph === null}
+                aria-pressed={panel === 'assistant'}
+                title={t('assistant.open.title')}
+              >
+                {t('assistant.title')}
+              </button>
+            )}
             {!overlay && (
               <button
                 className="pipeline-editor__btn"
-                onClick={() => setTesting(open => !open)}
+                onClick={() => setPanel(open => (open === 'test' ? null : 'test'))}
                 disabled={savedGraph === null}
                 aria-pressed={testing}
                 title={t('editor.test.title')}
@@ -508,6 +569,24 @@ export function VirtualModelEditor() {
             baseUrl={baseUrl}
           />
 
+          {assistantAssets && assistantOpened && (
+            <AssistantPanel
+              hidden={panel !== 'assistant'}
+              baseUrl={baseUrl}
+              assetsUrl={assistantAssets}
+              orgSlug={slug}
+              kind={editedKind()}
+              name={vmName}
+              types={descriptors}
+              fetchModels={fetchPipelineModels}
+              canvas={currentGraph}
+              apply={applyProposal}
+              undoable={undo?.proposal ?? null}
+              onUndo={undoProposal}
+              onClose={() => setPanel(null)}
+            />
+          )}
+
           {testing && (
             <TestPanel
               baseUrl={baseUrl}
@@ -516,7 +595,7 @@ export function VirtualModelEditor() {
               memoryKey={`test.${id}`}
               orgSlug={slug}
               dirty={dirty}
-              onClose={() => setTesting(false)}
+              onClose={() => setPanel(null)}
             />
           )}
         </div>

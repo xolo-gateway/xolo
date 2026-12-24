@@ -739,6 +739,9 @@
   border-left: 1px solid var(--border);
 }
 
+.chat-panel--wide { width: min(460px, 45vw); }
+.chat-panel[hidden] { display: none; }
+
 .chat-panel__header {
   display: flex;
   align-items: center;
@@ -815,3 +818,35 @@
   padding: 10px 12px;
   border-top: 1px solid var(--border);
 }
+
+/* ─── Assistant de conception ────────────────────────────────────────────── */
+
+.assistant__steps,
+.assistant__proposal { margin-top: 6px; font-size: var(--text-xs); }
+.assistant__steps > summary { color: var(--muted-foreground); }
+.assistant__steps summary,
+.assistant__proposal summary { cursor: pointer; }
+.assistant__step { margin: 4px 0 0 10px; }
+.assistant__step > summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.assistant__step--failed { color: var(--destructive); }
+
+.assistant__steps pre,
+.assistant__proposal pre {
+  margin: 4px 0;
+  padding: 6px 8px;
+  max-height: 260px;
+  overflow: auto;
+  background: var(--muted);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  white-space: pre;
+}
+
+.assistant__proposal {
+  padding: 10px 12px;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-md);
+}
+.assistant__proposal h3 { margin: 0 0 6px; font-size: var(--text-sm); font-weight: 600; }
+.assistant__proposal p { margin: 0 0 6px; }
+.assistant__proposal ul { margin: 0 0 6px; padding-left: 16px; list-style: disc; }

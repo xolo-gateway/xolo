@@ -4,10 +4,13 @@ export interface CallableModel {
   id: string
   /** Its name in its organization, without the organization nor the team. */
   localName: string
+  /** It can be given tools. */
+  tools: boolean
 }
 
 interface ListedModel {
   id: string
+  supported_parameters?: string[]
   xolo?: { kind?: string; source?: { org?: { slug?: string }; team?: { slug?: string } } }
 }
 
@@ -25,7 +28,7 @@ export async function fetchChatModels(baseUrl: string): Promise<CallableModel[]>
   const { data } = (await res.json()) as { data?: ListedModel[] }
   return (data ?? [])
     .filter(m => (m.xolo?.kind ?? 'completion') === 'completion')
-    .map(m => ({ id: m.id, localName: localName(m) }))
+    .map(m => ({ id: m.id, localName: localName(m), tools: m.supported_parameters?.includes('tools') ?? false }))
     .sort((a, b) => a.id.localeCompare(b.id))
 }
 

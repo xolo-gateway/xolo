@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChatPanel } from './chat/ChatPanel'
 import { fetchChatModels, rememberedModel, rememberModel, type CallableModel } from './chat/models'
+import { useConversation } from './chat/useConversation'
 import { fetchMiddlewareScope, fetchPipelineModels } from './api'
 import { t } from './i18n'
 import { targetNames } from './middlewareTargets'
@@ -78,7 +79,7 @@ export function TestPanel({
     const out = (listed ?? []).filter(
       m => (!orgSlug || m.id.startsWith(`${orgSlug}/`)) && (targets === null || targets.has(m.localName))
     )
-    return edited && !out.some(m => m.id === edited) ? [{ id: edited, localName: edited }, ...out] : out
+    return edited && !out.some(m => m.id === edited) ? [{ id: edited, localName: edited, tools: false }, ...out] : out
   }, [listed, orgSlug, edited, targets])
 
   // A remembered model may be gone, or withdrawn from the member.
@@ -89,10 +90,13 @@ export function TestPanel({
   const unreachable =
     middlewareId !== null && listed !== null && targets !== undefined && !untargeted && models.length === 0
 
+  const conversation = useConversation(baseUrl, current)
+
   return (
     <ChatPanel
       title={t('test.title')}
-      baseUrl={baseUrl}
+      empty={t('chat.empty')}
+      conversation={conversation}
       model={current}
       models={models}
       onModelChange={id => {
