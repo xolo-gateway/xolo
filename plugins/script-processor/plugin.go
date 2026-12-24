@@ -54,6 +54,11 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 	if err != nil || cfg.Script == "" {
 		return &proto.PreRequestOutput{Allowed: true}, nil
 	}
+	// A configuration saved before the bound existed, or seeded past the form,
+	// is refused here rather than compiled unbounded.
+	if err := validateScript(cfg.Script); err != nil {
+		return nil, err
+	}
 
 	// Build ctx.inputs from connected input port values.
 	inputsMap, err := pluginsdk.PreRequestInputs(in)
@@ -185,7 +190,21 @@ const (
 	// maxScriptTimeout caps what an administrator may configure: a script is a
 	// small transformation on the request path, not a computation.
 	maxScriptTimeout = 10 * time.Second
+	// maxScriptLength bounds the script a node may hold, in bytes. Compiling
+	// cannot be interrupted, so the only way to bound it is to bound its
+	// input: 64 KiB compiles in a few milliseconds, far under the minimum
+	// limit.
+	maxScriptLength = 64 << 10
 )
+
+// validateScript reports a script too large to be compiled within the bound.
+// The length is counted in bytes: that is what the parser reads.
+func validateScript(script string) error {
+	if len(script) > maxScriptLength {
+		return fmt.Errorf("script-processor: script is %d bytes, at most %d are allowed", len(script), maxScriptLength)
+	}
+	return nil
+}
 
 // scriptTimeout is the configured limit, the default when unset, capped at
 // maxScriptTimeout.
@@ -226,7 +245,12 @@ const configSchemaJSON = `{
   "type": "object",
   "required": ["script"],
   "properties": {
-    "script": { "type": "string", "title": "Script Tengo" },
+    "script": {
+      "type": "string",
+      "title": "Script Tengo",
+      "maxLength": 65536,
+      "description": "Script Tengo, module exportant func(ctx). 65536 octets au plus."
+    },
     "inputs": {
       "type": "array",
       "title": "Entrées",

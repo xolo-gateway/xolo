@@ -82,6 +82,10 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		Outputs:   parsePortsFromForm(r, "output"),
 		TimeoutMs: parseTimeoutMs(r.FormValue("timeout_ms")),
 	}
+	if err := validateScript(cfg.Script); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 
 	b, _ := json.Marshal(cfg)
 	if err := host.SaveConfig(ctx, orgID, pluginName, string(b)); err != nil {

@@ -181,13 +181,17 @@ func TestScriptRunError(t *testing.T) {
 // A compile that consumes the whole limit still fails: RunContext can return
 // before the VM notices its context is over.
 func TestPreRequest_LimitConsumedByCompile(t *testing.T) {
-	// A script big enough that compiling it takes far more than 1 ms.
+	// A script as large as the bound allows: compiling it takes far more
+	// than 1 ms, while still fitting in maxScriptLength.
 	var body strings.Builder
 	body.WriteString("export func(ctx) {\n")
-	for i := 0; i < 20000; i++ {
-		body.WriteString(fmt.Sprintf("\tx%d := 1 + 1\n", i))
+	for i := 0; body.Len()+32 < maxScriptLength; i++ {
+		fmt.Fprintf(&body, "\tx%d := 1 + 1\n", i)
 	}
 	body.WriteString("\treturn {}\n}")
+	if body.Len() > maxScriptLength {
+		t.Fatalf("test script is %d bytes, want at most %d", body.Len(), maxScriptLength)
+	}
 	config, err := json.Marshal(Config{Script: body.String(), TimeoutMs: 1})
 	if err != nil {
 		t.Fatal(err)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/alert"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
@@ -115,6 +116,7 @@ templ page(pd uiPageData) {
 								id="script"
 								name="script"
 								rows="16"
+								maxlength={ strconv.Itoa(maxScriptLength) }
 								class="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm font-mono shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 								placeholder={ scriptPlaceholder }
 							>{ pd.Config.Script }</textarea>

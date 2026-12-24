@@ -12,6 +12,8 @@ upgrading, or after, from the node's configuration form.
 
 - The limit bounds the script's execution. Compiling the script cannot be
   interrupted; a compile that alone outruns the limit still fails the node.
+  The script is bounded to 64 KiB (schema, form and runtime), so the compile
+  stays in a few milliseconds.
 - `times.sleep` stops at the limit; the rest of the `times` module is unchanged.
 - A caller's own deadline is reported as such, not as the script's limit.
 # Unreleased — times in the viewer's time zone
