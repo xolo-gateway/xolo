@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"runtime"
 	"strings"
@@ -145,6 +146,59 @@ func TestPreRequest_CallerDeadlineIsNotTheScriptLimit(t *testing.T) {
 	}
 	if want := "script-processor: run:"; !strings.Contains(err.Error(), want) {
 		t.Errorf("error = %q, want it to contain %q", err, want)
+	}
+}
+
+// A run whose budget is already spent when it ends fails as a time-limit
+// failure, even if RunContext returned before the VM noticed.
+func TestScriptRunError(t *testing.T) {
+	callerCanceled, cancelCaller := context.WithCancel(context.Background())
+	cancelCaller()
+	spent, cancelSpent := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelSpent()
+	live := context.Background()
+
+	for name, tc := range map[string]struct {
+		ctx, runCtx context.Context
+		err         error
+		want        string
+	}{
+		"script limit":             {live, spent, context.DeadlineExceeded, "script exceeded its time limit"},
+		"caller deadline first":    {spent, spent, context.DeadlineExceeded, "script-processor: run:"},
+		"caller canceled":          {callerCanceled, callerCanceled, context.Canceled, "script-processor: run:"},
+		"script failure, ctx live": {live, live, errors.New("boom"), "script-processor: run:"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := scriptRunError(tc.ctx, tc.runCtx, tc.err)
+			if !strings.Contains(got.Error(), tc.want) {
+				t.Errorf("error = %q, want it to contain %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A compile that consumes the whole limit still fails: RunContext can return
+// before the VM notices its context is over.
+func TestPreRequest_LimitConsumedByCompile(t *testing.T) {
+	// A script big enough that compiling it takes far more than 1 ms.
+	var body strings.Builder
+	body.WriteString("export func(ctx) {\n")
+	for i := 0; i < 20000; i++ {
+		body.WriteString(fmt.Sprintf("\tx%d := 1 + 1\n", i))
+	}
+	body.WriteString("\treturn {}\n}")
+	config, err := json.Marshal(Config{Script: body.String(), TimeoutMs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = (&Plugin{}).PreRequest(context.Background(), &proto.PreRequestInput{
+		Ctx: &proto.RequestContext{ConfigJson: string(config)},
+	})
+	if err == nil {
+		t.Fatal("PreRequest: want a time-limit error, got nil")
+	}
+	if !strings.Contains(err.Error(), "script exceeded its time limit") {
+		t.Errorf("error = %q, want a script time-limit failure", err)
 	}
 }
 

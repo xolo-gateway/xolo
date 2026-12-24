@@ -117,12 +117,12 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 		return nil, fmt.Errorf("script-processor: compile: %w", err)
 	}
 	if err := compiled.RunContext(runCtx); err != nil {
-		// The script's own limit only: when the caller's deadline has
-		// expired, the cutoff is not the script's fault.
-		if errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-			return nil, fmt.Errorf("script-processor: script exceeded its time limit: %w", err)
-		}
-		return nil, fmt.Errorf("script-processor: run: %w", err)
+		return nil, scriptRunError(ctx, runCtx, err)
+	}
+	if runCtx.Err() != nil && ctx.Err() == nil {
+		// Compiling consumed the whole limit: RunContext may have finished
+		// before the VM noticed its context was over.
+		return nil, scriptRunError(ctx, runCtx, runCtx.Err())
 	}
 
 	resultVal, ok := compiled.Get("result").Value().(map[string]interface{})
@@ -198,6 +198,17 @@ func (c Config) scriptTimeout() time.Duration {
 		return maxScriptTimeout
 	}
 	return time.Duration(c.TimeoutMs) * time.Millisecond
+}
+
+// scriptRunError tells the script's own time limit from a failure of the run
+// or the end of the caller's deadline.
+func scriptRunError(ctx, runCtx context.Context, err error) error {
+	// The script's own limit only: when the caller's deadline has expired,
+	// the cutoff is not the script's fault.
+	if errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+		return fmt.Errorf("script-processor: script exceeded its time limit: %w", err)
+	}
+	return fmt.Errorf("script-processor: run: %w", err)
 }
 
 func parseConfig(raw string) (Config, error) {
