@@ -4,15 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"math"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/d5/tengo/v2"
+	"github.com/xolo-gateway/xolo/internal/scriptrunner"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
 
@@ -174,47 +172,19 @@ func TestPreRequest_CallerDeadlineIsNotTheScriptLimit(t *testing.T) {
 	}
 }
 
-// A run whose budget is already spent when it ends fails as a time-limit
-// failure, even if RunContext returned before the VM noticed.
-func TestScriptRunError(t *testing.T) {
-	callerCanceled, cancelCaller := context.WithCancel(context.Background())
-	cancelCaller()
-	spent, cancelSpent := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-	defer cancelSpent()
-	live := context.Background()
-
-	for name, tc := range map[string]struct {
-		ctx, runCtx context.Context
-		err         error
-		want        string
-	}{
-		"script limit":             {live, spent, context.DeadlineExceeded, "script exceeded its time limit"},
-		"caller deadline first":    {spent, spent, context.DeadlineExceeded, "script-processor: run:"},
-		"caller canceled":          {callerCanceled, callerCanceled, context.Canceled, "script-processor: run:"},
-		"script failure, ctx live": {live, live, errors.New("boom"), "script-processor: run:"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			got := scriptRunError(tc.ctx, tc.runCtx, tc.err)
-			if !strings.Contains(got.Error(), tc.want) {
-				t.Errorf("error = %q, want it to contain %q", got, tc.want)
-			}
-		})
-	}
-}
-
 // A compile that consumes the whole limit still fails: RunContext can return
 // before the VM notices its context is over.
 func TestPreRequest_LimitConsumedByCompile(t *testing.T) {
 	// A script as large as the bound allows: compiling it takes far more
-	// than 1 ms, while still fitting in maxScriptLength.
+	// than 1 ms, while still fitting in scriptrunner.MaxScriptLength.
 	var body strings.Builder
 	body.WriteString("export func(ctx) {\n")
-	for i := 0; body.Len()+32 < maxScriptLength; i++ {
+	for i := 0; body.Len()+32 < scriptrunner.MaxScriptLength; i++ {
 		fmt.Fprintf(&body, "\tx%d := 1 + 1\n", i)
 	}
 	body.WriteString("\treturn {}\n}")
-	if body.Len() > maxScriptLength {
-		t.Fatalf("test script is %d bytes, want at most %d", body.Len(), maxScriptLength)
+	if body.Len() > scriptrunner.MaxScriptLength {
+		t.Fatalf("test script is %d bytes, want at most %d", body.Len(), scriptrunner.MaxScriptLength)
 	}
 	config, err := json.Marshal(Config{Script: body.String(), TimeoutMs: 1})
 	if err != nil {
@@ -230,92 +200,6 @@ func TestPreRequest_LimitConsumedByCompile(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "script exceeded its time limit") {
 		t.Errorf("error = %q, want a script time-limit failure", err)
-	}
-}
-
-// A run that starts with the budget spent by the compile is a time-limit
-// failure only while the caller is still live: an expiry of the caller's own
-// belongs to the caller, and both wording paths must agree on that.
-func TestClassifyRunError_CompileConsumedTheLimit(t *testing.T) {
-	spent, cancelSpent := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-	defer cancelSpent()
-	callerCanceled, cancelCaller := context.WithCancel(context.Background())
-	cancelCaller()
-	live := context.Background()
-
-	t.Run("script overrun, caller live", func(t *testing.T) {
-		err := classifyRunError(live, spent, true, context.DeadlineExceeded)
-		if !strings.Contains(err.Error(), "script exceeded its time limit") {
-			t.Errorf("error = %q, want a script time-limit failure", err)
-		}
-	})
-	t.Run("script overrun, caller stopped too", func(t *testing.T) {
-		err := classifyRunError(spent, spent, true, context.DeadlineExceeded)
-		if strings.Contains(err.Error(), "time limit") {
-			t.Errorf("error = %q, want no script-limit attribution", err)
-		}
-	})
-	t.Run("budget intact at run start", func(t *testing.T) {
-		err := classifyRunError(spent, live, false, context.DeadlineExceeded)
-		if strings.Contains(err.Error(), "time limit") {
-			t.Errorf("error = %q, want no script-limit attribution", err)
-		}
-	})
-	t.Run("caller's deadline expired during the compile, budget intact", func(t *testing.T) {
-		err := classifyRunError(spent, spent, false, context.DeadlineExceeded)
-		if strings.Contains(err.Error(), "time limit") {
-			t.Errorf("error = %q, want no script-limit attribution", err)
-		}
-	})
-	t.Run("caller's deadline fired during the compile, script overran too", func(t *testing.T) {
-		err := classifyCompileOverrun(spent, spent, time.Now().Add(-time.Second))
-		if strings.Contains(err.Error(), "time limit") {
-			t.Errorf("error = %q, want no script-limit attribution", err)
-		}
-	})
-	t.Run("caller canceled while the compile overran", func(t *testing.T) {
-		err := classifyCompileOverrun(callerCanceled, callerCanceled, time.Now().Add(-time.Second))
-		if strings.Contains(err.Error(), "time limit") {
-			t.Errorf("error = %q, want no script-limit attribution", err)
-		}
-	})
-	t.Run("compile overrun, caller live", func(t *testing.T) {
-		err := classifyCompileOverrun(live, spent, time.Now().Add(-time.Second))
-		if !strings.Contains(err.Error(), "script exceeded its time limit") {
-			t.Errorf("error = %q, want a script time-limit failure", err)
-		}
-	})
-	t.Run("script overrun with the budget not spent", func(t *testing.T) {
-		err := classifyCompileOverrun(live, spent, time.Now().Add(time.Hour))
-		if strings.Contains(err.Error(), "time limit") {
-			t.Errorf("error = %q, want no script-limit attribution", err)
-		}
-	})
-	t.Run("genuine script error during a compile overrun", func(t *testing.T) {
-		err := classifyRunError(spent, spent, true, errors.New("boom"))
-		if strings.Contains(err.Error(), "time limit") {
-			t.Errorf("error = %q, want no script-limit attribution", err)
-		}
-	})
-}
-
-// An empty limit keeps the default, and a configured limit is capped.
-func TestConfig_ScriptTimeout(t *testing.T) {
-	for name, tc := range map[string]struct {
-		ms   int
-		want time.Duration
-	}{
-		"unset uses the default":    {0, defaultScriptTimeout},
-		"negative uses the default": {-1, defaultScriptTimeout},
-		"configured":                {50, 50 * time.Millisecond},
-		"capped":                    {60_000, maxScriptTimeout},
-		"huge does not overflow":    {math.MaxInt, maxScriptTimeout},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := (Config{TimeoutMs: tc.ms}).scriptTimeout(); got != tc.want {
-				t.Errorf("scriptTimeout = %s, want %s", got, tc.want)
-			}
-		})
 	}
 }
 
@@ -363,38 +247,6 @@ func TestPreRequest_BoundsASleep(t *testing.T) {
 				t.Errorf("PreRequest: %v", err)
 			}
 		})
-	}
-}
-
-// The sleep replacement keeps the module's other members and its error
-// shapes.
-func TestSleepableTimes_KeepsTheRestOfTheModule(t *testing.T) {
-	attrs := sleepableTimes(context.Background())
-	for _, name := range []string{"sleep", "parse_duration", "since", "until", "nanosecond"} {
-		if _, ok := attrs[name]; !ok {
-			t.Errorf("times module lost %q", name)
-		}
-	}
-	sleep := attrs["sleep"]
-	if _, err := sleep.Call(); err == nil {
-		t.Error("sleep() with no argument: want an error")
-	}
-	if _, err := sleep.Call(&tengo.String{Value: "x"}); err == nil {
-		t.Error("sleep(\"x\"): want an error")
-	}
-	if _, err := sleep.Call(&tengo.Int{Value: -1}); err != nil {
-		t.Errorf("sleep(-1): %v", err)
-	}
-}
-
-// A sleep whose context is already over fails, so the VM records the
-// cancellation itself instead of finishing the script as a success.
-func TestSleepUntilCanceled_ReturnsTheContextError(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	attrs := sleepableTimes(ctx)
-	if _, err := attrs["sleep"].Call(&tengo.Int{Value: int64(time.Minute)}); !errors.Is(err, context.Canceled) {
-		t.Errorf("sleep on a cancelled context: error = %v, want context.Canceled", err)
 	}
 }
 
