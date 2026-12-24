@@ -17,6 +17,8 @@ import (
 type pipelineModelOption struct {
 	// ProxyName is the value a model_name port expects.
 	ProxyName string `json:"proxyName"`
+	// ID is the ID of the model, by which a middleware designates its targets.
+	ID string `json:"id"`
 	// Kind is "model", "virtual" or "personal".
 	Kind string `json:"kind"`
 	// Description helps the user tell models apart; may be empty.
@@ -103,6 +105,7 @@ func (h *Handler) handlePersonalPipelineModels(w http.ResponseWriter, r *http.Re
 		for _, vm := range pvms {
 			options = append(options, pipelineModelOption{
 				ProxyName:   "~/" + vm.Name(),
+				ID:          string(vm.ID()),
 				Kind:        "personal",
 				Description: vm.Description(),
 			})
@@ -198,6 +201,7 @@ func (h *Handler) orgModelOptionsWhere(r *http.Request, org model.Organization, 
 		}
 		options = append(options, pipelineModelOption{
 			ProxyName:   prefix + m.ProxyName(),
+			ID:          string(m.ID()),
 			Kind:        "model",
 			Description: m.RealModel(),
 			Group:       group,
@@ -217,6 +221,7 @@ func (h *Handler) orgModelOptionsWhere(r *http.Request, org model.Organization, 
 		}
 		options = append(options, pipelineModelOption{
 			ProxyName:   prefix + vm.Name(),
+			ID:          string(vm.ID()),
 			Kind:        "virtual",
 			Description: vm.Description(),
 			Group:       org.Name(),

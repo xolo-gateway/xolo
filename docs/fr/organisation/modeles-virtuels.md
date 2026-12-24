@@ -85,6 +85,15 @@ Le modèle virtuel est exposé aux utilisateurs sous la forme `nom-de-l'organisa
 
 Pour l'utilisateur final, ce modèle fonctionne comme n'importe quel autre modèle. Il ne voit pas les traitements du pipeline.
 
+## Tester un pipeline
+
+Le bouton `Tester` de l'éditeur ouvre une conversation avec le modèle virtuel. Les réponses s'affichent au fil de l'eau, avec les tokens consommés, et peuvent être interrompues. Le menu `Modèle` permet de comparer avec les autres modèles de l'organisation que vous pouvez appeler.
+
+- Le test passe par la version enregistrée : un avertissement signale les modifications qui ne le sont pas.
+- Les messages sont des requêtes ordinaires, faites en votre nom : ils suivent les budgets, apparaissent dans l'usage et sont facturés.
+- Pour un middleware, choisissez l'un des modèles auxquels il s'applique, les seuls proposés. Rattaché à des équipes, il ne s'exécute que si la requête est imputée à l'une d'elles.
+- La conversation reste dans la page et disparaît avec elle.
+
 ## Nœuds de plugin et secrets
 
 Les secrets d'un nœud de plugin, comme une clé d'API ou un jeton, sont enregistrés pour l'organisation, le plugin et l'identifiant du nœud. Les modèles virtuels et les middlewares d'une organisation ne peuvent donc pas contenir deux nœuds du même plugin portant le même identifiant : ils partageraient les mêmes secrets, et retirer le nœud de l'un les effacerait pour l'autre. Les modèles virtuels personnels d'un membre suivent la même règle entre eux.

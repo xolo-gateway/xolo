@@ -1,4 +1,4 @@
-import type { VirtualModel, NodeTypeDescriptor, PipelineGraph, PipelineBundle, PipelineModelOption } from './types'
+import type { MiddlewareScope, VirtualModel, NodeTypeDescriptor, PipelineGraph, PipelineBundle, PipelineModelOption } from './types'
 import { t } from './i18n'
 
 function getBase(): string {
@@ -70,6 +70,15 @@ export function backLink(): { href: string; label: string } {
 
 export { vmId, orgSlug }
 
+/**
+ * callableName is the name a request calls the edited pipeline by, null for a
+ * middleware: it applies to requests to other models and is no model itself.
+ */
+export function callableName(name: string): string | null {
+  if (isMiddlewareContext()) return null
+  return isPersonalContext() ? `~/${name}` : `${orgSlug()}/${name}`
+}
+
 /** ApiError is a refused request: its status and body let a caller word it. */
 export class ApiError extends Error {
   constructor(
@@ -115,6 +124,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function fetchVirtualModel(id: string): Promise<VirtualModel> {
   return request(`${entityBase()}/${id}`)
+}
+
+/** fetchMiddlewareScope gives what the edited middleware runs on, as saved. */
+export async function fetchMiddlewareScope(id: string): Promise<MiddlewareScope | undefined> {
+  const all = await request<MiddlewareScope[]>(entityBase())
+  return all.find(mw => mw.id === id)
 }
 
 export function updateVirtualModel(

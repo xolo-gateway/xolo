@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { t } from '../i18n'
+import type { CallableModel } from './models'
+import type { Turn } from './history'
+import { useConversation } from './useConversation'
+
+/**
+ * ChatPanel is a conversation with a model of the gateway: it shows the
+ * replies as they come and lets the member stop them. What the conversation
+ * is for is up to the caller, which chooses the models on offer and the note
+ * above them.
+ */
+export function ChatPanel({
+  title,
+  note,
+  baseUrl,
+  model,
+  models,
+  onModelChange,
+  onClose,
+}: {
+  title: string
+  note?: ReactNode
+  baseUrl: string
+  /** The model the messages are sent to, empty for none chosen. */
+  model: string
+  models: CallableModel[]
+  onModelChange: (id: string) => void
+  onClose: () => void
+}) {
+  const { turns, busy, send, stop, reset } = useConversation(baseUrl, model)
+  const [draft, setDraft] = useState('')
+  const input = useRef<HTMLTextAreaElement>(null)
+  const log = useRef<HTMLDivElement>(null)
+
+  useEffect(() => input.current?.focus(), [])
+
+  // Follow the reply, unless the member scrolled up to read.
+  const following = useRef(true)
+  useEffect(() => {
+    if (log.current && following.current) log.current.scrollTop = log.current.scrollHeight
+  }, [turns])
+
+  function submit(e?: FormEvent) {
+    e?.preventDefault()
+    const text = draft.trim()
+    if (!text || busy || !model) return
+    following.current = true
+    setDraft('')
+    send(text)
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    // Enter also validates a composed character: not a message then.
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e as unknown as FormEvent)
+  }
+
+  return (
+    <aside className="chat-panel" aria-label={title}>
+      <header className="chat-panel__header">
+        <span className="chat-panel__title">{title}</span>
+        <button type="button" className="pipeline-editor__btn" onClick={reset} disabled={turns.length === 0}>
+          {t('chat.reset')}
+        </button>
+        <button type="button" className="pipeline-editor__btn" onClick={onClose} aria-label={t('chat.close')} title={t('chat.close')}>
+          ✕
+        </button>
+      </header>
+
+      <div className="chat-panel__settings">
+        <label className="chat-panel__label" htmlFor="chat-model">
+          {t('chat.model')}
+        </label>
+        <select
+          id="chat-model"
+          className="chat-panel__select"
+          value={model}
+          disabled={busy}
+          onChange={e => onModelChange(e.target.value)}
+        >
+          {!model && <option value="">{t('chat.model.choose')}</option>}
+          {models.map(m => (
+            <option key={m.id} value={m.id}>
+              {m.id}
+            </option>
+          ))}
+        </select>
+        {note}
+      </div>
+
+      <div
+        ref={log}
+        className="chat-panel__log"
+        role="log"
+        aria-busy={busy}
+        onScroll={e => {
+          const el = e.currentTarget
+          following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+        }}
+      >
+        {turns.length === 0 && <p className="chat-panel__empty">{t('chat.empty')}</p>}
+        {turns.map(turn => (
+          <Message key={turn.id} turn={turn} />
+        ))}
+      </div>
+
+      <form className="chat-panel__form" onSubmit={submit}>
+        <textarea
+          ref={input}
+          className="chat-panel__input"
+          rows={3}
+          value={draft}
+          placeholder={t('chat.input.placeholder')}
+          aria-label={t('chat.input.label')}
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        {busy ? (
+          <button type="button" className="pipeline-editor__btn" onClick={stop}>
+            {t('chat.stop')}
+          </button>
+        ) : (
+          <button
+            type="submit"
+            className="pipeline-editor__btn pipeline-editor__btn--primary"
+            disabled={!model || draft.trim() === ''}
+          >
+            {t('chat.send')}
+          </button>
+        )}
+      </form>
+    </aside>
+  )
+}
+
+function Message({ turn }: { turn: Turn }) {
+  const cached = turn.usage?.prompt_tokens_details?.cached_tokens ?? 0
+  return (
+    <div className={`chat-panel__message chat-panel__message--${turn.role}`}>
+      <div className="chat-panel__author">
+        {turn.role === 'user' ? t('chat.role.user') : <span className="chat-panel__model">{turn.model}</span>}
+      </div>
+      {turn.content && <div className="chat-panel__content">{turn.content}</div>}
+      {turn.pending && !turn.content && (
+        <div className="chat-panel__meta">{t(turn.reasoning ? 'chat.reasoning' : 'chat.waiting')}</div>
+      )}
+      {turn.stopped && <div className="chat-panel__meta">{t('chat.stopped')}</div>}
+      {turn.truncated && <div className="chat-panel__error">{t('chat.truncated')}</div>}
+      {turn.error && (
+        <div className="chat-panel__error" role="alert">
+          {t('chat.error', { message: turn.error })}
+        </div>
+      )}
+      {turn.charged && <div className="chat-panel__meta">{t('chat.error.charged')}</div>}
+      {turn.usage && (
+        <div className="chat-panel__meta">
+          {t('chat.usage', { prompt: turn.usage.prompt_tokens, completion: turn.usage.completion_tokens })}
+          {cached > 0 && ` · ${t('chat.usage.cached', { count: cached })}`}
+        </div>
+      )}
+    </div>
+  )
+}
