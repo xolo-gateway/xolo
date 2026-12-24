@@ -238,6 +238,8 @@ func TestPreRequest_LimitConsumedByCompile(t *testing.T) {
 func TestClassifyRunError_CompileConsumedTheLimit(t *testing.T) {
 	spent, cancelSpent := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancelSpent()
+	callerCanceled, cancelCaller := context.WithCancel(context.Background())
+	cancelCaller()
 	live := context.Background()
 
 	t.Run("script overrun, caller live", func(t *testing.T) {
@@ -265,7 +267,25 @@ func TestClassifyRunError_CompileConsumedTheLimit(t *testing.T) {
 		}
 	})
 	t.Run("caller canceled while the compile overran", func(t *testing.T) {
-		err := classifyRunError(spent, spent, true, context.Canceled)
+		err := classifyCompileOverrun(callerCanceled, time.Now().Add(-time.Second))
+		if strings.Contains(err.Error(), "time limit") {
+			t.Errorf("error = %q, want no script-limit attribution", err)
+		}
+	})
+	t.Run("compile overrun, caller live", func(t *testing.T) {
+		err := classifyCompileOverrun(spent, time.Now().Add(-time.Second))
+		if !strings.Contains(err.Error(), "script exceeded its time limit") {
+			t.Errorf("error = %q, want a script time-limit failure", err)
+		}
+	})
+	t.Run("script overrun with the budget not spent", func(t *testing.T) {
+		err := classifyCompileOverrun(spent, time.Now().Add(time.Hour))
+		if strings.Contains(err.Error(), "time limit") {
+			t.Errorf("error = %q, want no script-limit attribution", err)
+		}
+	})
+	t.Run("caller deadline expired, budget still to come", func(t *testing.T) {
+		err := classifyCompileOverrun(spent, time.Now().Add(time.Millisecond))
 		if strings.Contains(err.Error(), "time limit") {
 			t.Errorf("error = %q, want no script-limit attribution", err)
 		}

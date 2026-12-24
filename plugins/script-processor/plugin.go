@@ -132,12 +132,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 	if expiredBeforeRun && runCtx.Err() != nil {
 		// Compiling consumed the whole limit: RunContext may have finished
 		// before the VM noticed its context was over.
-		if !time.Now().Before(budgetEnd) && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			return nil, scriptLimitExceeded(runCtx.Err())
-		}
-		// The caller's deadline or cancellation was the one that fired
-		// during the compile: it is the caller's, not the script's limit.
-		return nil, fmt.Errorf("script-processor: run: %w", runCtx.Err())
+		return nil, classifyCompileOverrun(runCtx, budgetEnd)
 	}
 
 	resultVal, ok := compiled.Get("result").Value().(map[string]interface{})
@@ -235,6 +230,17 @@ func (c Config) scriptTimeout() time.Duration {
 // wrapped error for the caller.
 func scriptLimitExceeded(err error) error {
 	return fmt.Errorf("script-processor: script exceeded its time limit: %w", err)
+}
+
+// classifyCompileOverrun words a failure of a run that started with its
+// context already expired. The script's own limit is named only when that
+// budget has ended and the expiry is a deadline: a cancellation, or an expiry
+// before the budget's end, was the caller's and keeps the generic wording.
+func classifyCompileOverrun(runCtx context.Context, budgetEnd time.Time) error {
+	if !time.Now().Before(budgetEnd) && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+		return scriptLimitExceeded(runCtx.Err())
+	}
+	return fmt.Errorf("script-processor: run: %w", runCtx.Err())
 }
 
 // classifyRunError words an error returned by RunContext. A run that started
