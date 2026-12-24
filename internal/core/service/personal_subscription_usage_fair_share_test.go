@@ -1,17 +1,15 @@
-package webui
+package service
 
 import (
 	"context"
 	"testing"
 	"time"
 
-	"github.com/xolo-gateway/xolo/internal/core/model"
-	"github.com/xolo-gateway/xolo/internal/core/service"
-	orgcomponent "github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 	"github.com/pkg/errors"
+	"github.com/xolo-gateway/xolo/internal/core/model"
 )
 
-// stubPlanUsageReader implements service.PlanUsageReader for the wiring tests.
+// stubPlanUsageReader implements PlanUsageReader for the wiring tests.
 type stubPlanUsageReader struct {
 	planTokens       int64
 	userTokens       int64
@@ -52,9 +50,9 @@ func TestApplyFairShare_ReplacesTheDenominatorAndReportsTheBasis(t *testing.T) {
 	// promising room the enforcer refuses is worse than no gauge at all.
 	reader := &stubPlanUsageReader{planTokens: 300, userTokens: 100, otherActiveUsers: 2}
 	c := planConstraint(1000)
-	cu := orgcomponent.SubscriptionConstraintUsage{Constraint: fairShareConstraint(c, 20)}
+	cu := model.SubscriptionConstraintUsage{Constraint: fairShareConstraint(c, 20)}
 
-	if !applyFairShare(context.Background(), service.NewFairShareService(reader), &cu, c, model.PlanUsageScope{OrgID: "org-1", ProviderID: "prov-1"}, "user-1", 20, time.Now(), nil, nil) {
+	if !applyFairShare(context.Background(), NewFairShareService(reader), &cu, c, model.PlanUsageScope{OrgID: "org-1", ProviderID: "prov-1"}, "user-1", 20, time.Now(), nil, nil) {
 		t.Fatal("applyFairShare reported failure, want success")
 	}
 
@@ -83,9 +81,9 @@ func TestApplyFairShare_KeepsTheStaticShareWhenTheAllocationFails(t *testing.T) 
 	// no badge, rather than showing a figure the enforcer does not apply.
 	reader := &stubPlanUsageReader{sumErr: errors.New("boom")}
 	c := planConstraint(1000)
-	cu := orgcomponent.SubscriptionConstraintUsage{Constraint: fairShareConstraint(c, 20)}
+	cu := model.SubscriptionConstraintUsage{Constraint: fairShareConstraint(c, 20)}
 
-	if applyFairShare(context.Background(), service.NewFairShareService(reader), &cu, c, model.PlanUsageScope{OrgID: "org-1", ProviderID: "prov-1"}, "user-1", 20, time.Now(), nil, nil) {
+	if applyFairShare(context.Background(), NewFairShareService(reader), &cu, c, model.PlanUsageScope{OrgID: "org-1", ProviderID: "prov-1"}, "user-1", 20, time.Now(), nil, nil) {
 		t.Fatal("applyFairShare reported success, want failure")
 	}
 	if cu.Constraint.TokenBudget == nil || *cu.Constraint.TokenBudget != 50 {
@@ -98,14 +96,14 @@ func TestApplyFairShare_KeepsTheStaticShareWhenTheAllocationFails(t *testing.T) 
 
 func TestApplyFairShare_SkippedWithoutTheBasisToAllocateOn(t *testing.T) {
 	reader := &stubPlanUsageReader{planTokens: 300, userTokens: 100, otherActiveUsers: 2}
-	svc := service.NewFairShareService(reader)
+	svc := NewFairShareService(reader)
 	c := planConstraint(1000)
 
 	cases := []struct {
 		name        string
 		userID      model.UserID
 		memberCount int64
-		service     *service.FairShareService
+		service     *FairShareService
 		constraint  model.PlanConstraint
 	}{
 		{"no service", "user-1", 20, nil, c},
@@ -116,7 +114,7 @@ func TestApplyFairShare_SkippedWithoutTheBasisToAllocateOn(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cu := orgcomponent.SubscriptionConstraintUsage{Constraint: tc.constraint}
+			cu := model.SubscriptionConstraintUsage{Constraint: tc.constraint}
 			if applyFairShare(context.Background(), tc.service, &cu, tc.constraint, model.PlanUsageScope{OrgID: "org-1", ProviderID: "prov-1"}, tc.userID, tc.memberCount, time.Now(), nil, nil) {
 				t.Error("applyFairShare reported success, want it skipped")
 			}
@@ -132,10 +130,10 @@ func TestApplyFairShare_UsesThePreReadPlanTotals(t *testing.T) {
 	// as the proxy hot path does; the allocation must not sum the window again.
 	reader := &countingReader{stubPlanUsageReader: stubPlanUsageReader{userTokens: 100, otherActiveUsers: 2}}
 	c := planConstraint(1000)
-	cu := orgcomponent.SubscriptionConstraintUsage{Constraint: c}
+	cu := model.SubscriptionConstraintUsage{Constraint: c}
 
-	ok := applyFairShare(context.Background(), service.NewFairShareService(reader), &cu, c,
-		model.PlanUsageScope{OrgID: "org-1", ProviderID: "prov-1"}, "user-1", 20, time.Now(), &service.PlanUsage{Tokens: 300}, nil)
+	ok := applyFairShare(context.Background(), NewFairShareService(reader), &cu, c,
+		model.PlanUsageScope{OrgID: "org-1", ProviderID: "prov-1"}, "user-1", 20, time.Now(), &PlanUsage{Tokens: 300}, nil)
 	if !ok {
 		t.Fatal("applyFairShare reported failure, want success")
 	}
@@ -167,7 +165,7 @@ func TestZeroBudgetStaysAStrictCapOnTheDashboard(t *testing.T) {
 	if *c.TokenBudget != 0 || *c.ValueBudget != 0 {
 		t.Errorf("budgets = %d tokens, %d value, want both kept at 0", *c.TokenBudget, *c.ValueBudget)
 	}
-	if fill := gaugeFill(orgcomponent.SubscriptionConstraintUsage{Constraint: c}); fill != 1 {
+	if fill := gaugeFill(model.SubscriptionConstraintUsage{Constraint: c}); fill != 1 {
 		t.Errorf("fill = %v, want 1: every request is refused", fill)
 	}
 }

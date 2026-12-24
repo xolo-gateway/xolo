@@ -20,6 +20,10 @@ type HTTP struct {
 	Authn           Authn         `envPrefix:"AUTHN_"`
 	Session         Session       `envPrefix:"SESSION_"`
 	RateLimit       HTTPRateLimit `envPrefix:"RATE_LIMIT_"`
+	// APIDocs serves the OpenAPI description of the API at
+	// /api/openapi.json and a page to browse it at /api/docs, to anyone: they
+	// describe the same routes for every caller and hold no data.
+	APIDocs bool `env:"API_DOCS_ENABLED" envDefault:"true"`
 }
 type Authn struct {
 	Providers       AuthProviders `envPrefix:"PROVIDERS_"`

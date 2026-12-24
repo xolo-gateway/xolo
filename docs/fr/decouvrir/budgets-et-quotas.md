@@ -93,7 +93,20 @@ La réponse porte sur le niveau de l'utilisateur, c'est-à-dire le budget compar
 
 Le champ `out_of_team` décrit de la même façon son budget hors équipe, comparé à ses seules dépenses hors équipe : son budget hors équipe s'il en a un (`"personal"`), sinon sa part du reliquat si l'organisation réserve les enveloppes de ses équipes et partage son budget (`"shared"`), sinon aucun (`"none"`).
 
-Les budgets de l'organisation, des équipes et des membres d'équipe ont leurs propres compteurs et ne sont pas renvoyés. Ils peuvent donc bloquer une requête avant le budget de l'utilisateur.
+Le champ `teams` liste les équipes dont il est membre actif dans l'organisation. Pour un jeton rattaché à une équipe, seule cette équipe apparaît. Chaque entrée donne deux budgets, comparés chacun à son propre compteur :
+
+- `team` : le budget de l'équipe, comparé aux dépenses de toute l'équipe ;
+- `member` : son budget dans l'équipe, comparé à ses seules dépenses dans l'équipe. C'est son budget de membre s'il en a un (`"member_source": "personal"`), sinon sa part du budget de l'équipe si celle-ci le partage équitablement (`"shared"`), sinon aucun (`"none"`).
+
+Le champ `subscriptions` donne, pour chaque fournisseur facturé par abonnement, sa part de chaque contrainte du forfait. Ce sont les valeurs qu'applique la passerelle, les mêmes que les jauges du [tableau de bord](../utilisation/tableau-de-bord.md) :
+
+- pour une fenêtre glissante ou fixe (`"kind": "rolling_window"`) : sa durée (`window_seconds`), sa consommation et sa part en tokens (`tokens`) et en valeur (`value`, en millionièmes de la devise du fournisseur), ce qu'il lui reste, la règle qui a produit sa part (`mode`), le nombre d'utilisateurs actifs et de membres sur lequel elle est calculée (`allocation`), et quand elle se libère : `resets_at` pour une fenêtre fixe, `frees_up_from` pour une fenêtre glissante ;
+- pour une limite de concurrence (`"kind": "concurrency"`) : ses requêtes en cours et sa part des requêtes simultanées ;
+- `exhausted` quand le fournisseur a refusé le forfait pour le moment.
+
+Quand les utilisateurs actifs n'ont pas pu être comptés, `allocation.degraded` vaut `true` : la passerelle partage alors entre tous les membres, ce qui donne la part la plus étroite, et c'est celle-ci qui est renvoyée. Ces chiffres sont réutilisés pendant au plus 15 secondes, car les calculer lit la consommation de chaque contrainte. Si une de ces lectures échoue ou dure plus de 10 secondes, `subscriptions_complete` vaut `false` : `subscriptions` ne contient alors que ce qui a pu être lu, parfois rien, ce qui ne veut pas dire que l'organisation n'a pas d'abonnement.
+
+Le budget de l'organisation a son propre compteur et n'est pas renvoyé : il peut donc bloquer une requête avant ceux de l'utilisateur.
 
 Quand le budget de l'organisation est inférieur à celui de l'utilisateur, les requêtes s'arrêtent au montant de l'organisation. `remaining` n'est alors qu'une borne supérieure. Le refus peut être signalé au niveau de l'utilisateur (`User daily budget exceeded`, par exemple), car son compteur est comparé au plus petit des deux.
 
@@ -128,7 +141,9 @@ L'organisation est choisie dans cet ordre :
 
 Un utilisateur membre d'aucune organisation reçoit `400`. Si ses organisations n'ont pas pu être lues, la passerelle ne facture aucune organisation, et l'appel sans paramètre reçoit aussi `400` : il faut alors passer `organization`. Une organisation dont il n'est pas membre actif, ou différente de celle du jeton, donne `404`. Un jeton d'application reçoit `403`, car son budget est celui de l'application. Aucune permission n'est requise, car chacun ne lit que son propre budget.
 
-Comme `GET /api/v1/models`, cette route échappe à la limite de débit par adresse IP. Les applications l'appellent souvent depuis une seule adresse pour tous leurs utilisateurs.
+`GET /api/v1/me/usage` renvoie la même réponse pour chacune de ses organisations actives, dans un tableau `organizations`. Un jeton rattaché à une organisation n'y voit que celle-ci, et rien si l'utilisateur n'en est plus membre. Un jeton d'application reçoit `403`.
+
+Comme `GET /api/v1/models`, ces deux routes échappent à la limite de débit par adresse IP. Les applications les appellent souvent depuis une seule adresse pour tous leurs utilisateurs. Leur description complète est dans la [description OpenAPI de l'API](../reference/api.md).
 
 ## Permissions associées
 

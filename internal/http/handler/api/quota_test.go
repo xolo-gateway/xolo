@@ -19,9 +19,30 @@ import (
 type fakeUserQuotas struct {
 	quota     *model.UserQuota
 	outOfTeam *model.UserQuota
-	err       error
-	gotOrg    model.OrgID
+	// teams are the team budgets, members the user's budgets inside them.
+	teams   map[model.TeamID]model.Quota
+	members map[model.TeamID]*model.UserQuota
+	err     error
+	gotOrg  model.OrgID
 }
+
+func (f *fakeUserQuotas) ResolveTeamUserQuotas(_ context.Context, teamID model.TeamID, _ model.UserID) (model.Quota, *model.UserQuota, error) {
+	member := f.members[teamID]
+	if member == nil {
+		member = &model.UserQuota{Source: model.UserQuotaNone}
+	}
+	return f.teams[teamID], member, f.err
+}
+
+// stubOrg is an organization of a given ID.
+type stubOrg struct {
+	model.Organization
+	id model.OrgID
+}
+
+func (o stubOrg) ID() model.OrgID { return o.id }
+func (o stubOrg) Slug() string    { return "slug-" + string(o.id) }
+func (o stubOrg) Name() string    { return "Name " + string(o.id) }
 
 func (f *fakeUserQuotas) ResolveMemberOutOfTeamQuota(context.Context, model.UserID, model.OrgID) (*model.UserQuota, error) {
 	if f.outOfTeam == nil {
@@ -56,46 +77,90 @@ func (f *fakeQuotaSpend) SumQuotaCostSince(_ context.Context, scope model.QuotaS
 type quotaTestCase struct {
 	user        model.User
 	tokenOrgID  string
+	tokenTeamID string
 	memberships []model.OrgID
 	// contextMemberships, when set, are stored in the request context as the
 	// memberships middleware does.
 	contextMemberships []model.OrgID
 	query              string
+	// path defaults to /api/v1/quota.
+	path string
+	// session authenticates the user by a web session: no API identity.
+	session bool
+	// teams and subscriptions, when set, are given to the handler.
+	teams         *fakeQuotaTeams
+	subscriptions *fakeSubscriptionUsage
 }
 
 func serveQuota(t *testing.T, tc quotaTestCase, quotas *fakeUserQuotas, spend *fakeQuotaSpend, now time.Time) *httptest.ResponseRecorder {
 	t.Helper()
+	return serveQuotaHandler(t, tc, quotas, spend, now)()
+}
+
+// serveQuotaHandler returns a function serving the request of tc, on the
+// same handler each time.
+func serveQuotaHandler(t *testing.T, tc quotaTestCase, quotas *fakeUserQuotas, spend *fakeQuotaSpend, now time.Time) func() *httptest.ResponseRecorder {
+	t.Helper()
 	memberships := map[string][]model.Membership{}
+	newMembership := func(orgID model.OrgID) model.Membership {
+		m := model.NewMembership(tc.user.ID(), orgID)
+		if tc.teams != nil {
+			tc.teams.membershipOrgs[m.ID()] = orgID
+		}
+		return m
+	}
 	if tc.user != nil {
 		for _, orgID := range tc.memberships {
-			memberships[string(tc.user.ID())] = append(memberships[string(tc.user.ID())], model.NewMembership(tc.user.ID(), orgID))
+			memberships[string(tc.user.ID())] = append(memberships[string(tc.user.ID())], newMembership(orgID))
 		}
 	}
-	orgStore := &fakeOrgStoreForModels{memberships: memberships}
+	orgs := map[string]model.Organization{}
+	for _, ids := range [][]model.OrgID{tc.memberships, tc.contextMemberships, {model.OrgID(tc.tokenOrgID)}} {
+		for _, id := range ids {
+			orgs[string(id)] = stubOrg{id: id}
+		}
+	}
+	orgStore := &fakeOrgStoreForModels{orgsByID: orgs, memberships: memberships}
 	h := api.NewHandler(nil, orgStore, nil, nil, nil, nil, nil, nil).
 		WithUserQuota(quotas, spend, func() time.Time { return now })
+	if tc.teams != nil {
+		h = h.WithTeams(tc.teams)
+	}
+	if tc.subscriptions != nil {
+		h = h.WithSubscriptionUsage(tc.subscriptions)
+	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/quota"+tc.query, nil)
+	path := tc.path
+	if path == "" {
+		path = "/api/v1/quota"
+	}
+	req := httptest.NewRequest(http.MethodGet, path+tc.query, nil)
 	if tc.user != nil {
-		ctx := authn.SetContextUser(req.Context(), &authn.User{
-			Provider: tc.user.Provider(),
-			Subject:  tc.user.Subject(),
-			OrgID:    tc.tokenOrgID,
-			TenantID: string(testTenantID),
-		})
+		ctx := req.Context()
+		if !tc.session {
+			ctx = authn.SetContextUser(ctx, &authn.User{
+				Provider: tc.user.Provider(),
+				Subject:  tc.user.Subject(),
+				OrgID:    tc.tokenOrgID,
+				TeamID:   tc.tokenTeamID,
+				TenantID: string(testTenantID),
+			})
+		}
 		ctx = httpCtx.SetUser(ctx, tc.user)
 		if tc.contextMemberships != nil {
 			fromContext := []model.Membership{}
 			for _, orgID := range tc.contextMemberships {
-				fromContext = append(fromContext, model.NewMembership(tc.user.ID(), orgID))
+				fromContext = append(fromContext, newMembership(orgID))
 			}
 			ctx = httpCtx.SetMemberships(ctx, fromContext)
 		}
 		req = req.WithContext(ctx)
 	}
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	return rec
+	return func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
 }
 
 func quotaUser() model.User {

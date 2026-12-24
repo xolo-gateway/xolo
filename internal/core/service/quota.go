@@ -54,6 +54,23 @@ func NewQuotaService(quotaStore port.QuotaStore, orgStore OrgProvider, opts ...Q
 // Each level is checked against its own counter: these budgets are not merged
 // with the user and organization ones, which keep their own checks.
 func (s *QuotaService) ResolveTeamQuotas(ctx context.Context, teamID model.TeamID, userID model.UserID) (model.Quota, *model.EffectiveQuota, error) {
+	teamQuota, member, err := s.ResolveTeamUserQuotas(ctx, teamID, userID)
+	if err != nil || member == nil || member.Source == model.UserQuotaNone {
+		return teamQuota, nil, err
+	}
+	return teamQuota, &model.EffectiveQuota{
+		Currency:      member.Currency,
+		DailyBudget:   member.DailyBudget,
+		MonthlyBudget: member.MonthlyBudget,
+		YearlyBudget:  member.YearlyBudget,
+	}, nil
+}
+
+// ResolveTeamUserQuotas is ResolveTeamQuotas, the member budget telling where
+// it comes from: UserQuotaPersonal for the member's own budget,
+// UserQuotaShared for their equal share of the team's, UserQuotaNone when no
+// member budget applies. It is nil for an empty userID.
+func (s *QuotaService) ResolveTeamUserQuotas(ctx context.Context, teamID model.TeamID, userID model.UserID) (model.Quota, *model.UserQuota, error) {
 	if s.teamStore == nil {
 		return nil, nil, errors.New("quota service: team budgets requested without a team store")
 	}
@@ -64,12 +81,14 @@ func (s *QuotaService) ResolveTeamQuotas(ctx context.Context, teamID model.TeamI
 	if userID == "" {
 		return teamQuota, nil, nil
 	}
+	none := &model.UserQuota{Source: model.UserQuotaNone}
 	memberQuota, err := s.optionalQuota(ctx, model.QuotaScopeTeamMember, model.TeamMemberScopeID(teamID, userID))
 	if err != nil {
 		return nil, nil, err
 	}
 	if memberQuota != nil {
-		return teamQuota, &model.EffectiveQuota{
+		return teamQuota, &model.UserQuota{
+			Source:        model.UserQuotaPersonal,
 			Currency:      memberQuota.Currency(),
 			DailyBudget:   memberQuota.DailyBudget(),
 			MonthlyBudget: memberQuota.MonthlyBudget(),
@@ -77,14 +96,14 @@ func (s *QuotaService) ResolveTeamQuotas(ctx context.Context, teamID model.TeamI
 		}, nil
 	}
 	if teamQuota == nil {
-		return nil, nil, nil
+		return nil, none, nil
 	}
 	team, err := s.teamStore.GetTeamByID(ctx, teamID)
 	if err != nil {
 		return nil, nil, errors.WithStack(err)
 	}
 	if !team.ShareQuotaEqually() {
-		return teamQuota, nil, nil
+		return teamQuota, none, nil
 	}
 	members, err := s.teamStore.ListTeamMembers(ctx, teamID)
 	if err != nil {
@@ -100,9 +119,10 @@ func (s *QuotaService) ResolveTeamQuotas(ctx context.Context, teamID model.TeamI
 	if n == 0 {
 		// A request charged to a team without members (a member removed since
 		// its token was minted) has no share: the undivided envelope bounds it.
-		return teamQuota, nil, nil
+		return teamQuota, none, nil
 	}
-	return teamQuota, &model.EffectiveQuota{
+	return teamQuota, &model.UserQuota{
+		Source:        model.UserQuotaShared,
 		Currency:      teamQuota.Currency(),
 		DailyBudget:   divPtr(teamQuota.DailyBudget(), n),
 		MonthlyBudget: divPtr(teamQuota.MonthlyBudget(), n),

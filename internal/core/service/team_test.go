@@ -328,6 +328,35 @@ func TestResolveTeamQuotas(t *testing.T) {
 	require.Error(t, err, "team budgets are never skipped silently")
 }
 
+// The member budget tells where it comes from, for the personal usage API.
+func TestResolveTeamUserQuotas_TellsTheSourceOfTheMemberBudget(t *testing.T) {
+	ctx := context.Background()
+	w := newTeamWorld()
+	legal := w.team("legal", "u1", "u2", "u3", "u4")
+	svc := service.NewQuotaService(w, nil, service.WithQuotaTeams(w))
+
+	_, member, err := svc.ResolveTeamUserQuotas(ctx, legal.ID(), "u1")
+	require.NoError(t, err)
+	require.Equal(t, model.UserQuotaNone, member.Source, "no budget at all")
+
+	w.set(model.QuotaScopeTeam, string(legal.ID()), model.QuotaCascadeFree, nil, amount(400))
+	_, member, err = svc.ResolveTeamUserQuotas(ctx, legal.ID(), "u1")
+	require.NoError(t, err)
+	require.Equal(t, model.UserQuotaNone, member.Source, "a team budget not shared")
+
+	legal.SetShareQuotaEqually(true)
+	_, member, err = svc.ResolveTeamUserQuotas(ctx, legal.ID(), "u1")
+	require.NoError(t, err)
+	require.Equal(t, model.UserQuotaShared, member.Source)
+	require.Equal(t, int64(100), *member.MonthlyBudget)
+
+	w.set(model.QuotaScopeTeamMember, model.TeamMemberScopeID(legal.ID(), "u1"), model.QuotaCascadeFree, nil, amount(10))
+	_, member, err = svc.ResolveTeamUserQuotas(ctx, legal.ID(), "u1")
+	require.NoError(t, err)
+	require.Equal(t, model.UserQuotaPersonal, member.Source)
+	require.Equal(t, int64(10), *member.MonthlyBudget)
+}
+
 func TestListedModelNames(t *testing.T) {
 	legal := rbac.TeamAccess{TeamID: "t-legal", Slug: "legal", Grants: []rbac.ModelGrant{{ModelID: "m1", Kind: rbac.ModelKindLLM}}}
 	rd := rbac.TeamAccess{TeamID: "t-rd", Slug: "rd", Grants: []rbac.ModelGrant{{ModelID: "m1", Kind: rbac.ModelKindLLM}}}

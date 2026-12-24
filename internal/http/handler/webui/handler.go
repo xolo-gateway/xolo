@@ -8,6 +8,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/catalog"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/service"
+	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/admin"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/join"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org"
@@ -44,6 +45,8 @@ type Handler struct {
 	fairShare           *service.FairShareService
 	orgHandler          *org.Handler
 	profileHandler      *profile.Handler
+	// apiDocs tells whether the API's description is served, see WithAPIDocs.
+	apiDocs bool
 	adminHandler        *admin.Handler
 }
 
@@ -73,6 +76,14 @@ func (h *Handler) WithOwnership(policy model.OwnershipPolicy) *Handler {
 
 // WithTenantSettings lets the platform console edit the settings of the
 // current tenant.
+// WithAPIDocs has the pages link, in the sidebar footer, to the page that
+// browses the OpenAPI description of the API, served at /api/docs when
+// enabled.
+func (h *Handler) WithAPIDocs(enabled bool) *Handler {
+	h.apiDocs = enabled
+	return h
+}
+
 func (h *Handler) WithTenantSettings(store port.TenantSettingsStore) *Handler {
 	h.adminHandler.WithTenantSettings(store)
 	return h
@@ -108,6 +119,9 @@ func (h *Handler) WithThroughputChecks(checks port.ThroughputCheckStore) *Handle
 
 // ServeHTTP implements http.Handler.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.apiDocs {
+		r = r.WithContext(httpCtx.SetAPIDocs(r.Context(), true))
+	}
 	h.mux.ServeHTTP(w, r)
 }
 

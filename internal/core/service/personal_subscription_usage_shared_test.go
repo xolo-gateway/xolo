@@ -1,4 +1,4 @@
-package webui
+package service
 
 import (
 	"context"
@@ -7,8 +7,6 @@ import (
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
-	"github.com/xolo-gateway/xolo/internal/core/service"
-	orgcomponent "github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 )
 
 // sharedPlanUsageStore answers the per-model sums of a shared constraint, for
@@ -75,10 +73,10 @@ func TestFillDashboardRollingWindowUsage_SharedConstraintWeighsTheViewer(t *test
 		"alice": {glm.ID(): 60_000_000},
 		"bob":   {kimi.ID(): 15_000_000},
 	}}
-	h := &Handler{usageStore: store, fairShare: service.NewFairShareService(store)}
+	h := &PersonalSubscriptionUsage{usage: store, fairShare: NewFairShareService(store)}
 
-	cu := orgcomponent.SubscriptionConstraintUsage{Constraint: c}
-	h.fillDashboardRollingWindowUsage(context.Background(), &cu, c, model.PlanUsageScope{OrgID: "org-1", ProviderID: "prov-1"},
+	cu := model.SubscriptionConstraintUsage{Constraint: c}
+	h.fillRollingWindowUsage(context.Background(), &cu, c, model.PlanUsageScope{OrgID: "org-1", ProviderID: "prov-1"},
 		[]model.LLMModel{glm, kimi}, "alice", 2, time.Now())
 
 	// Alice's 60$ of glm weigh 20$, against an allowance decided on the

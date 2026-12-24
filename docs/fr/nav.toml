@@ -50,6 +50,7 @@ nav = [
     { "Vue d'ensemble" = "reference/index.md" },
     { "Nœuds de pipeline" = "reference/noeuds/index.md" },
     { "Nœuds intégrés" = "reference/noeuds/noeuds-integres.md" },
+    { "API HTTP" = "reference/api.md" },
     { "Plugins livrés" = [
       { "budget-pressure" = "reference/noeuds/plugins/budget-pressure.md" },
       { "complexity-scorer" = "reference/noeuds/plugins/complexity-scorer.md" },

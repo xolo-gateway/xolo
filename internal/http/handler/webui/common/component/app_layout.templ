@@ -13,7 +13,6 @@ import (
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/popover"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/selectbox"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/sidebar"
-	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/tooltip"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
 
@@ -127,6 +126,18 @@ templ AppLayout(vmodel AppLayoutVModel, funcs ...PageOptionFunc) {
 							@icon.ArrowLeft(icon.Props{Class: "size-4"})
 							<span class={ collapsedHidden }>{ i18n.T(ctx, "layout.back_to_platform") }</span>
 						}
+					}
+					if httpCtx.APIDocs(ctx) {
+						<a
+							href={ BaseURL(ctx, WithPath("/api/docs")) }
+							target="_blank"
+							rel="noopener"
+							title={ i18n.T(ctx, "layout.api_docs") }
+							class="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground group-data-[tui-sidebar-state=collapsed]:group-data-[tui-sidebar-collapsible=icon]:justify-center"
+						>
+							@icon.Braces(icon.Props{Class: "size-4 shrink-0"})
+							<span class={ collapsedHidden }>{ i18n.T(ctx, "layout.api_docs") }</span>
+						</a>
 					}
 					@userCard(vmodel)
 				}
@@ -429,24 +440,6 @@ templ headerActions(vmodel AppLayoutVModel) {
 		}
 		if status, shown := headerProxyStatus(ctx, vmodel); shown {
 			@proxyStatusDot(vmodel, status)
-		}
-		if vmodel.APIDocURL != "" {
-			@tooltip.Tooltip() {
-				@tooltip.Trigger(tooltip.TriggerProps{For: "header-docs"}) {
-					@button.Button(button.Props{
-						Variant:    button.VariantGhost,
-						Size:       button.SizeIcon,
-						Href:       vmodel.APIDocURL,
-						Target:     "_blank",
-						Attributes: templ.Attributes{"hx-boost": "false", "rel": "noreferrer"},
-					}) {
-						@icon.BookOpen(icon.Props{Class: "size-4"})
-					}
-				}
-				@tooltip.Content(tooltip.ContentProps{ID: "header-docs", Position: tooltip.PositionBottom}) {
-					{ i18n.T(ctx, "layout.api_docs") }
-				}
-			}
 		}
 	</div>
 }

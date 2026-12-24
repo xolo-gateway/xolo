@@ -40,6 +40,7 @@ nav = [
   ] },
   { "Reference" = [
     "reference/eventql.md",
+    "reference/api.md",
     "developpement/plugins.md",
   ] },
 ]
