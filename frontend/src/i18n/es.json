@@ -165,6 +165,7 @@
   "chat.stopped": "Respuesta detenida. Lo que el modelo ya leyó y escribió se factura.",
   "chat.truncated": "La respuesta se cortó antes de terminar.",
   "chat.error": "La solicitud falló: {message}",
+  "chat.error.charged": "Lo que el modelo ya leyó y escribió se factura.",
   "chat.usage": "{prompt} tokens de entrada, {completion} de salida",
   "chat.usage.cached": "{count} desde la caché"
 }

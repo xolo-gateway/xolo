@@ -165,6 +165,7 @@
   "chat.stopped": "Reply stopped. What the model had already read and written is charged.",
   "chat.truncated": "The reply was cut short.",
   "chat.error": "The request failed: {message}",
+  "chat.error.charged": "What the model had already read and written is charged.",
   "chat.usage": "{prompt} input tokens, {completion} output tokens",
   "chat.usage.cached": "{count} from the cache"
 }

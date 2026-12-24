@@ -165,6 +165,7 @@
   "chat.stopped": "Réponse arrêtée. Ce que le modèle a déjà lu et écrit reste facturé.",
   "chat.truncated": "La réponse a été interrompue avant la fin.",
   "chat.error": "La requête a échoué : {message}",
+  "chat.error.charged": "Ce que le modèle a déjà lu et écrit reste facturé.",
   "chat.usage": "{prompt} tokens en entrée, {completion} en sortie",
   "chat.usage.cached": "{count} depuis le cache"
 }

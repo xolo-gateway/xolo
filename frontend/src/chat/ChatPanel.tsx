@@ -149,6 +149,7 @@ function Message({ turn }: { turn: Turn }) {
       {turn.error && (
         <div className="chat-panel__error" role="alert">
           {t('chat.error', { message: turn.error })}
+          {turn.content && ` ${t('chat.error.charged')}`}
         </div>
       )}
       {turn.usage && (

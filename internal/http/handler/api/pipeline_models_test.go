@@ -111,13 +111,21 @@ func TestPersonalPipelineModelsFollowTheChargedTeam(t *testing.T) {
 			}
 			var options []struct {
 				ProxyName string `json:"proxyName"`
+				ID        string `json:"id"`
 				Kind      string `json:"kind"`
 			}
 			if err := json.Unmarshal(rec.Body.Bytes(), &options); err != nil {
 				t.Fatalf("decode response: %v", err)
 			}
+			ids := map[string]string{"~/" + vm.Name(): string(vm.ID())}
+			for _, m := range []model.LLMModel{granted, ungranted} {
+				ids["acme/"+m.ProxyName()] = string(m.ID())
+			}
 			got := []string{}
 			for _, o := range options {
+				if want, ok := ids[o.ProxyName]; o.ID == "" || ok && o.ID != want {
+					t.Errorf("option %s has the ID %q, want %q", o.ProxyName, o.ID, want)
+				}
 				if o.Kind == "model" {
 					got = append(got, o.ProxyName)
 				}
