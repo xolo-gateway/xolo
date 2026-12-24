@@ -11,6 +11,7 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/xolo-gateway/xolo/internal/i18n"
+	"github.com/xolo-gateway/xolo/internal/scriptrunner"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	"github.com/xolo-gateway/xolo/plugins/internal/uilocale"
 )
@@ -87,14 +88,14 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	// The page is re-rendered with the submitted configuration and the
 	// reason, rather than an error page that would lose the script.
-	if err := validateScript(cfg.Script); err != nil {
+	if err := scriptrunner.Validate(cfg.Script); err != nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusBadRequest)
 		renderTempl(w, r, page(uiPageData{
 			BasePath: basePath(r),
 			OrgID:    orgID,
 			Config:   cfg,
-			Error:    i18n.T(ctx, "plugin.script_processor.script.too_long", utf8.RuneCountInString(cfg.Script), maxScriptLength),
+			Error:    i18n.T(ctx, "plugin.script_processor.script.too_long", utf8.RuneCountInString(cfg.Script), scriptrunner.MaxScriptLength),
 		}))
 		return
 	}
@@ -179,8 +180,8 @@ func parseTimeoutMs(raw string) int {
 	if n <= 0 {
 		return 0
 	}
-	if n > int(maxScriptTimeout/time.Millisecond) {
-		return int(maxScriptTimeout / time.Millisecond)
+	if n > int(scriptrunner.MaxTimeout/time.Millisecond) {
+		return int(scriptrunner.MaxTimeout / time.Millisecond)
 	}
 	return n
 }

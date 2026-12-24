@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/xolo-gateway/xolo/internal/scriptrunner"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
@@ -50,20 +51,20 @@ func TestConfigSchema_ScriptMaxLength(t *testing.T) {
 	if err := json.Unmarshal([]byte(configSchemaJSON), &schema); err != nil {
 		t.Fatal(err)
 	}
-	if got := schema.Properties["script"].MaxLength; got != maxScriptLength {
-		t.Errorf("schema maxLength %d, want %d", got, maxScriptLength)
+	if got := schema.Properties["script"].MaxLength; got != scriptrunner.MaxScriptLength {
+		t.Errorf("schema maxLength %d, want %d", got, scriptrunner.MaxScriptLength)
 	}
 }
 
 func TestValidateScript(t *testing.T) {
-	if err := validateScript(strings.Repeat("a", maxScriptLength)); err != nil {
+	if err := scriptrunner.Validate(strings.Repeat("a", scriptrunner.MaxScriptLength)); err != nil {
 		t.Errorf("a script at the bound was refused: %v", err)
 	}
 	// Multi-byte characters count as one each, like the schema's maxLength.
-	if err := validateScript(strings.Repeat("é", maxScriptLength)); err != nil {
+	if err := scriptrunner.Validate(strings.Repeat("é", scriptrunner.MaxScriptLength)); err != nil {
 		t.Errorf("an accented script at the bound was refused: %v", err)
 	}
-	err := validateScript(strings.Repeat("a", maxScriptLength+1))
+	err := scriptrunner.Validate(strings.Repeat("a", scriptrunner.MaxScriptLength+1))
 	if err == nil {
 		t.Fatal("a script past the bound was accepted")
 	}
@@ -117,7 +118,7 @@ func saveConfigRequest(t *testing.T, script string) (*httptest.ResponseRecorder,
 }
 
 func TestHandleSaveConfig_RefusesOversizedScript(t *testing.T) {
-	script := strings.Repeat("a", maxScriptLength+1)
+	script := strings.Repeat("a", scriptrunner.MaxScriptLength+1)
 	rec, hc := saveConfigRequest(t, script)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
@@ -137,9 +138,9 @@ func TestHandleSaveConfig_RefusesOversizedScript(t *testing.T) {
 // Characters, not bytes: the schema and the textarea count characters, so an
 // accented script at the bound is accepted by both.
 func TestHandleSaveConfig_MultiByteScriptAtTheBound(t *testing.T) {
-	script := strings.Repeat("é", maxScriptLength)
-	if len(script) <= maxScriptLength {
-		t.Fatalf("test script is %d bytes, want more than %d", len(script), maxScriptLength)
+	script := strings.Repeat("é", scriptrunner.MaxScriptLength)
+	if len(script) <= scriptrunner.MaxScriptLength {
+		t.Fatalf("test script is %d bytes, want more than %d", len(script), scriptrunner.MaxScriptLength)
 	}
 	rec, hc := saveConfigRequest(t, script)
 	if rec.Code != http.StatusFound {
@@ -150,12 +151,12 @@ func TestHandleSaveConfig_MultiByteScriptAtTheBound(t *testing.T) {
 		t.Fatal(err)
 	}
 	if saved.Script != script {
-		t.Errorf("saved script of %d characters, want %d", len([]rune(saved.Script)), maxScriptLength)
+		t.Errorf("saved script of %d characters, want %d", len([]rune(saved.Script)), scriptrunner.MaxScriptLength)
 	}
 }
 
 func TestHandleSaveConfig_KeepsScriptAtTheBound(t *testing.T) {
-	script := strings.Repeat("a", maxScriptLength)
+	script := strings.Repeat("a", scriptrunner.MaxScriptLength)
 	rec, hc := saveConfigRequest(t, script)
 	if rec.Code != http.StatusFound {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusFound)
