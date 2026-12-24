@@ -300,6 +300,30 @@ func TestHandleQuota_ReusesTheSubscriptionSharesForAWhile(t *testing.T) {
 	}
 }
 
+func TestHandleQuota_TellsWhetherTheSubscriptionSharesAreComplete(t *testing.T) {
+	for _, failing := range []bool{false, true} {
+		usage := &fakeSubscriptionUsage{failing: failing}
+		quotas := &fakeUserQuotas{quota: &model.UserQuota{Source: model.UserQuotaNone, Currency: "EUR"}}
+		tc := quotaTestCase{user: quotaUser(), memberships: []model.OrgID{"org-a"}, query: "?organization=org-a", subscriptions: usage}
+		rec := serveQuota(t, tc, quotas, &fakeQuotaSpend{}, time.Now())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Complete *bool `json:"subscriptions_complete"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Complete == nil {
+			t.Fatalf("failing %v: no subscriptions_complete", failing)
+		}
+		if *body.Complete == failing {
+			t.Errorf("failing %v: subscriptions_complete %v", failing, *body.Complete)
+		}
+	}
+}
+
 func TestHandleMyUsage_ListsEveryOrganizationOfTheCaller(t *testing.T) {
 	user := quotaUser()
 	app := model.NewUser(testTenantID, model.ApplicationProvider, "app-1", "", "CI", true, "user")

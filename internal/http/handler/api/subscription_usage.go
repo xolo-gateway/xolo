@@ -68,11 +68,12 @@ type cachedSubscriptionUsage struct {
 // stop when the request that started it goes away, but it stops after the
 // timeout, its pending reads failed. A measurement one of
 // whose reads failed is answered, the figures it could read, but not
-// reused: the next request measures again.
-func (c *cachedSubscriptionUsage) Usage(ctx context.Context, orgID model.OrgID, userID model.UserID) []service.PersonalProviderUsage {
+// reused: the next request measures again. Usage tells whether the
+// gauges answered are complete.
+func (c *cachedSubscriptionUsage) Usage(ctx context.Context, orgID model.OrgID, userID model.UserID) ([]service.PersonalProviderUsage, bool) {
 	key := subscriptionUsageKey{orgID, userID}
 	if usage, ok := c.cache.Get(key); ok {
-		return usage
+		return usage, true
 	}
 	measured, _, _ := c.measures.Do(string(orgID)+"\x00"+string(userID), func() (any, error) {
 		measureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.timeout)
@@ -81,10 +82,16 @@ func (c *cachedSubscriptionUsage) Usage(ctx context.Context, orgID model.OrgID, 
 		if complete {
 			c.cache.Add(key, usage)
 		}
-		return usage, nil
+		return measurement{usage, complete}, nil
 	})
-	usage, _ := measured.([]service.PersonalProviderUsage)
-	return usage
+	m, _ := measured.(measurement)
+	return m.usage, m.complete
+}
+
+// measurement is what a shared measurement answers its waiters.
+type measurement struct {
+	usage    []service.PersonalProviderUsage
+	complete bool
 }
 
 // subscriptionQuota is the user's consumption of the plan of one
@@ -167,13 +174,15 @@ type subscriptionConcurrency struct {
 }
 
 // subscriptionQuotas reads the user's subscription gauges in the
-// organization: none without WithSubscriptionUsage.
-func (h *Handler) subscriptionQuotas(ctx context.Context, orgID model.OrgID, userID model.UserID) []subscriptionQuota {
+// organization, and whether they are complete: none, complete, without
+// WithSubscriptionUsage.
+func (h *Handler) subscriptionQuotas(ctx context.Context, orgID model.OrgID, userID model.UserID) ([]subscriptionQuota, bool) {
 	quotas := []subscriptionQuota{}
 	if h.subscriptionUsage == nil {
-		return quotas
+		return quotas, true
 	}
-	for _, pu := range h.subscriptionUsage.Usage(ctx, orgID, userID) {
+	usage, complete := h.subscriptionUsage.Usage(ctx, orgID, userID)
+	for _, pu := range usage {
 		q := subscriptionQuota{
 			ProviderID:   string(pu.Provider.ID()),
 			ProviderName: pu.Provider.Name(),
@@ -186,7 +195,7 @@ func (h *Handler) subscriptionQuotas(ctx context.Context, orgID model.OrgID, use
 		}
 		quotas = append(quotas, q)
 	}
-	return quotas
+	return quotas, complete
 }
 
 func newSubscriptionConstraint(cu model.SubscriptionConstraintUsage) subscriptionConstraint {

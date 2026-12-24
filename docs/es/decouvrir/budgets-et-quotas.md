@@ -104,7 +104,7 @@ El campo `subscriptions` da, para cada proveedor facturado por suscripción, su 
 - para un límite de concurrencia (`"kind": "concurrency"`): sus solicitudes en curso y su parte de las solicitudes simultáneas;
 - `exhausted` cuando el proveedor ha rechazado el plan por el momento.
 
-Cuando no se pudo contar a los usuarios activos, `allocation.degraded` vale `true`: la pasarela reparte entonces entre todos los miembros, lo que da la parte más estrecha, y es esa la que se devuelve. Estas cifras se reutilizan durante 15 segundos como máximo, ya que calcularlas lee el consumo de cada restricción.
+Cuando no se pudo contar a los usuarios activos, `allocation.degraded` vale `true`: la pasarela reparte entonces entre todos los miembros, lo que da la parte más estrecha, y es esa la que se devuelve. Estas cifras se reutilizan durante 15 segundos como máximo, ya que calcularlas lee el consumo de cada restricción. Si una de esas lecturas falla o dura más de 10 segundos, `subscriptions_complete` vale `false`: `subscriptions` solo contiene entonces lo que se pudo leer, a veces nada, lo que no significa que la organización no tenga suscripción.
 
 El presupuesto de la organización tiene su propio contador y no se devuelve: puede por tanto bloquear una solicitud antes que los del usuario.
 

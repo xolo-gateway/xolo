@@ -63,6 +63,10 @@ type quotaResponse struct {
 	// Subscriptions are the user's shares of the subscription plans of the
 	// organization's providers.
 	Subscriptions []subscriptionQuota `json:"subscriptions"`
+	// SubscriptionsComplete is false when a read of the subscription gauges
+	// failed or took too long: Subscriptions then holds only what could be
+	// read, possibly nothing, and no subscription is not to be inferred.
+	SubscriptionsComplete bool `json:"subscriptions_complete"`
 }
 
 type outOfTeamQuota struct {
@@ -221,7 +225,7 @@ func (h *Handler) orgUsage(ctx context.Context, userID model.UserID, membership 
 	if response.Teams, err = h.teamQuotas(ctx, userID, membership, team, now); err != nil {
 		return quotaResponse{}, err
 	}
-	response.Subscriptions = h.subscriptionQuotas(ctx, orgID, userID)
+	response.Subscriptions, response.SubscriptionsComplete = h.subscriptionQuotas(ctx, orgID, userID)
 	return response, nil
 }
 

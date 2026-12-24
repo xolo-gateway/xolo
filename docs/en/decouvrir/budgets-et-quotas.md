@@ -104,7 +104,7 @@ The `subscriptions` field gives, for each provider billed by subscription, the u
 - for a concurrency limit (`"kind": "concurrency"`): the user's requests in flight and their share of simultaneous requests;
 - `exhausted` when the provider has refused the plan for the time being.
 
-When active users could not be counted, `allocation.degraded` is `true`: the gateway then shares among all members, which gives the narrowest share, and that is the one returned. These figures are reused for at most 15 seconds, since computing them reads the consumption of every constraint.
+When active users could not be counted, `allocation.degraded` is `true`: the gateway then shares among all members, which gives the narrowest share, and that is the one returned. These figures are reused for at most 15 seconds, since computing them reads the consumption of every constraint. When one of these reads fails or takes more than 10 seconds, `subscriptions_complete` is `false`: `subscriptions` then holds only what could be read, sometimes nothing, which does not mean that the organization has no subscription.
 
 The organization budget has its own counter and is not returned: it may therefore block a request before the user's budgets do.
 

@@ -44,8 +44,9 @@ func TestCachedSubscriptionUsage_DoesNotReuseAnIncompleteMeasurement(t *testing.
 	m := &measuring{failing: true}
 	c := newCache(m)
 	for range 3 {
-		if got := c.Usage(context.Background(), "org-a", "user-1"); len(got) != 1 {
-			t.Fatalf("the figures read are answered, got %d providers", len(got))
+		got, complete := c.Usage(context.Background(), "org-a", "user-1")
+		if len(got) != 1 || complete {
+			t.Fatalf("got %d providers, complete %v: want the figures read, told incomplete", len(got), complete)
 		}
 	}
 	if n := m.reads.Load(); n != 3 {
@@ -69,7 +70,9 @@ func TestCachedSubscriptionUsage_MeasuresBeyondTheRequestThatStartedIt(t *testin
 	if m.cancelled.Load() {
 		t.Fatal("the measurement saw the request's cancellation")
 	}
-	c.Usage(context.Background(), "org-a", "user-1")
+	if _, complete := c.Usage(context.Background(), "org-a", "user-1"); !complete {
+		t.Fatal("a reused measurement is complete")
+	}
 	if n := m.reads.Load(); n != 1 {
 		t.Fatalf("%d measurements, want the first one reused", n)
 	}

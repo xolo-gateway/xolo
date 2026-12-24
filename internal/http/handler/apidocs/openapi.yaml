@@ -2634,7 +2634,7 @@ components:
     QuotaResponse:
       type: object
       description: The caller's budgets in one organization.
-      required: [organization_id, organization_slug, organization_name, source, currency, periods, out_of_team, teams, subscriptions]
+      required: [organization_id, organization_slug, organization_name, source, currency, periods, out_of_team, teams, subscriptions, subscriptions_complete]
       properties:
         organization_id:
           type: string
@@ -2666,6 +2666,13 @@ components:
             seconds.
           items:
             $ref: "#/components/schemas/SubscriptionQuota"
+        subscriptions_complete:
+          type: boolean
+          description: |
+            False when a read of the subscription figures failed or took too
+            long (10 seconds): `subscriptions` then holds only what could be
+            read, possibly nothing, and must not be taken to mean that the
+            organization has no subscription. Such figures are not reused.
 
     OutOfTeamQuota:
       type: object

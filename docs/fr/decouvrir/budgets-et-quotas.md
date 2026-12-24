@@ -104,7 +104,7 @@ Le champ `subscriptions` donne, pour chaque fournisseur facturé par abonnement,
 - pour une limite de concurrence (`"kind": "concurrency"`) : ses requêtes en cours et sa part des requêtes simultanées ;
 - `exhausted` quand le fournisseur a refusé le forfait pour le moment.
 
-Quand les utilisateurs actifs n'ont pas pu être comptés, `allocation.degraded` vaut `true` : la passerelle partage alors entre tous les membres, ce qui donne la part la plus étroite, et c'est celle-ci qui est renvoyée. Ces chiffres sont réutilisés pendant au plus 15 secondes, car les calculer lit la consommation de chaque contrainte.
+Quand les utilisateurs actifs n'ont pas pu être comptés, `allocation.degraded` vaut `true` : la passerelle partage alors entre tous les membres, ce qui donne la part la plus étroite, et c'est celle-ci qui est renvoyée. Ces chiffres sont réutilisés pendant au plus 15 secondes, car les calculer lit la consommation de chaque contrainte. Si une de ces lectures échoue ou dure plus de 10 secondes, `subscriptions_complete` vaut `false` : `subscriptions` ne contient alors que ce qui a pu être lu, parfois rien, ce qui ne veut pas dire que l'organisation n'a pas d'abonnement.
 
 Le budget de l'organisation a son propre compteur et n'est pas renvoyé : il peut donc bloquer une requête avant ceux de l'utilisateur.
 
