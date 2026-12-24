@@ -57,6 +57,12 @@ build-%: generate
 			-asmflags "$(ASMFLAGS)" \
 			-o ./bin/$* ./cmd/$*
 
+# The checks of the pipeline editor's design assistant, as a WebAssembly module
+# for the browser (see cmd/pipeline-check).
+.PHONY: wasm-pipeline-check
+wasm-pipeline-check:
+	GOOS=wasip1 GOARCH=wasm go build -trimpath -ldflags "-s -w" -o bin/pipeline-check.wasm ./cmd/pipeline-check
+
 purge:
 	rm -rf *.sqlite* index.bleve
 

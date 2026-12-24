@@ -339,13 +339,15 @@ func (h *Handler) handlePipelineNodeTypes(w http.ResponseWriter, r *http.Request
 		nodeTypeDescriptor{
 			Type:        model.NodeTypeContext,
 			Label:       "Contexte",
-			Description: "Expose ce que la passerelle sait de la requête : utilisateur, organisation, jeton, modèle demandé, heure et jour.",
+			Description: "Expose ce que la passerelle sait de la requête : utilisateur, organisation, équipe, jeton, modèle demandé, heure et jour.",
 			InputPorts:  []*proto.PortDescriptor{},
 			OutputPorts: []*proto.PortDescriptor{
 				{Name: "user_id", PortType: string(model.PortTypeString)},
 				{Name: "org_id", PortType: string(model.PortTypeString)},
 				{Name: "token_id", PortType: string(model.PortTypeString)},
 				{Name: "display_name", PortType: string(model.PortTypeString)},
+				{Name: "team_id", PortType: string(model.PortTypeString)},
+				{Name: "team_slug", PortType: string(model.PortTypeString)},
 				{Name: "requested_model", PortType: string(model.PortTypeString)},
 				{Name: "hour", PortType: string(model.PortTypeNumber)},
 				{Name: "weekday", PortType: string(model.PortTypeString)},
