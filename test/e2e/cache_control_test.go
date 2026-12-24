@@ -347,6 +347,79 @@ func TestCacheControl_CachedTokensAreRecorded(t *testing.T) {
 	}
 }
 
+// The cache reads the upstream reports must also reach a client of the
+// OpenAI route, streamed or not, as usage.prompt_tokens_details.cached_tokens,
+// prompt_tokens including them (#387): without them the client sees a cold
+// cache and overestimates the cost.
+func TestCacheControl_CachedTokensReachTheOpenAIClient(t *testing.T) {
+	type usage struct {
+		PromptTokens        int64 `json:"prompt_tokens"`
+		PromptTokensDetails *struct {
+			CachedTokens int64 `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
+	}
+	check := func(t *testing.T, got *usage, raw string) {
+		t.Helper()
+		if got == nil {
+			t.Fatalf("no usage in %s", raw)
+		}
+		wantPrompt := int64(fakeMessagesInputTokens + fakeMessagesCacheReadTokens + fakeMessagesCacheCreationTokens)
+		if got.PromptTokens != wantPrompt {
+			t.Errorf("prompt_tokens = %d, want %d (input + cache reads + cache writes)", got.PromptTokens, wantPrompt)
+		}
+		if got.PromptTokensDetails == nil || got.PromptTokensDetails.CachedTokens != fakeMessagesCacheReadTokens {
+			t.Errorf("prompt_tokens_details = %+v, want cached_tokens %d: %s", got.PromptTokensDetails, fakeMessagesCacheReadTokens, raw)
+		}
+	}
+	body := func(stream bool) map[string]any {
+		b := map[string]any{
+			"model":    modelClaude,
+			"messages": []map[string]any{{"role": "user", "content": "Compte jusqu'à quatre."}},
+		}
+		if stream {
+			b["stream"] = true
+			b["stream_options"] = map[string]any{"include_usage": true}
+		}
+		return b
+	}
+
+	t.Run("response", func(t *testing.T) {
+		res := postRoute(t, routeChat, body(false))
+		if res.Status != http.StatusOK {
+			t.Fatalf("status %d: %s", res.Status, res.Body)
+		}
+		var parsed struct {
+			Usage *usage `json:"usage"`
+		}
+		if err := json.Unmarshal([]byte(res.Body), &parsed); err != nil {
+			t.Fatalf("decode %s: %v", res.Body, err)
+		}
+		check(t, parsed.Usage, res.Body)
+	})
+
+	t.Run("stream", func(t *testing.T) {
+		res := postRoute(t, routeChat, body(true))
+		if res.Status != http.StatusOK {
+			t.Fatalf("status %d: %s", res.Status, res.Body)
+		}
+		// The usage is serialised once, on the terminal chunk.
+		var last *usage
+		for _, line := range strings.Split(res.Body, "\n") {
+			data, ok := strings.CutPrefix(line, "data: ")
+			if !ok || data == "[DONE]" {
+				continue
+			}
+			var chunk struct {
+				Usage *usage `json:"usage"`
+			}
+			if json.Unmarshal([]byte(data), &chunk) == nil && chunk.Usage != nil {
+				last = chunk.Usage
+			}
+		}
+		check(t, last, res.Body)
+	})
+}
+
 // A model without a cached-prompt tariff bills cache reads at the full
 // prompt rate, never for free.
 func TestCacheControl_MissingCachedTariffFallsBackToFullRate(t *testing.T) {

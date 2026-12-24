@@ -28,7 +28,10 @@ type ModelCard struct {
 	// the price is unknown, whatever the costs.
 	PromptCost     int64
 	CompletionCost int64
-	Currency       string
+	// CachedPromptCost is the price of the prompt tokens the provider serves
+	// from its cache: the prompt price when the model sets none.
+	CachedPromptCost int64
+	Currency         string
 	// Declared is false when nothing tells the capabilities: Capabilities
 	// then only holds zero values, not absent capabilities.
 	Declared bool
@@ -43,13 +46,14 @@ func ModelCardOf(m model.LLMModel, currency string) ModelCard {
 		OutputWindow:   m.OutputWindow(),
 		Capabilities:   m.Capabilities(),
 		Kind:           m.Kind(),
-		PromptCost:     m.PromptCostPer1KTokens(),
-		CompletionCost: m.CompletionCostPer1KTokens(),
-		Currency:       currency,
-		Declared:       true,
+		PromptCost:       m.PromptCostPer1KTokens(),
+		CompletionCost:   m.CompletionCostPer1KTokens(),
+		CachedPromptCost: m.CachedPromptCostPer1KTokens(),
+		Currency:         currency,
+		Declared:         true,
 	}
 	if currency == "" {
-		t.PromptCost, t.CompletionCost = 0, 0
+		t.PromptCost, t.CompletionCost, t.CachedPromptCost = 0, 0, 0
 	}
 	if tlc := m.TokenLimitConfig(); tlc != nil && tlc.MaxTokens > 0 {
 		t.PromptLimit = int64(tlc.MaxTokens)
@@ -93,13 +97,14 @@ func combineTraits(candidates []ModelCard) ModelCard {
 		}
 		out.PromptCost = max(out.PromptCost, c.PromptCost)
 		out.CompletionCost = max(out.CompletionCost, c.CompletionCost)
+		out.CachedPromptCost = max(out.CachedPromptCost, c.CachedPromptCost)
 		if out.Currency != c.Currency {
 			out.Currency = ""
 		}
 		out.Declared = out.Declared && c.Declared
 	}
 	if out.Currency == "" {
-		out.PromptCost, out.CompletionCost = 0, 0
+		out.PromptCost, out.CompletionCost, out.CachedPromptCost = 0, 0, 0
 	}
 	out.Kind = model.ModelKindCompletion
 	return out
@@ -308,8 +313,8 @@ func (r *ModelCardResolver) PersonalModelCard(pvm model.PersonalVirtualModel) Mo
 	// The proxy bills one organization, so a price that differs between the
 	// ones tried would show a figure that may not be the one charged.
 	for _, d := range derived[min(1, len(derived)):] {
-		if d.PromptCost != derived[0].PromptCost || d.CompletionCost != derived[0].CompletionCost {
-			t.PromptCost, t.CompletionCost, t.Currency = 0, 0, ""
+		if d.PromptCost != derived[0].PromptCost || d.CompletionCost != derived[0].CompletionCost || d.CachedPromptCost != derived[0].CachedPromptCost {
+			t.PromptCost, t.CompletionCost, t.CachedPromptCost, t.Currency = 0, 0, 0, ""
 			break
 		}
 	}

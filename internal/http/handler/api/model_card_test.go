@@ -60,8 +60,9 @@ type cardEntry struct {
 		OutputModalities []string `json:"output_modalities"`
 	} `json:"architecture"`
 	Pricing struct {
-		Prompt     float64 `json:"prompt"`
-		Completion float64 `json:"completion"`
+		Prompt         float64 `json:"prompt"`
+		Completion     float64 `json:"completion"`
+		InputCacheRead float64 `json:"input_cache_read"`
 	} `json:"pricing"`
 	SupportedParameters []string `json:"supported_parameters"`
 	Xolo                struct {
@@ -254,6 +255,7 @@ func modelNodeGraph(t *testing.T, proxyName string) *model.PipelineGraph {
 func TestVirtualModelCard_SingleModelNode(t *testing.T) {
 	org := model.NewOrganization(testTenantID, "acme", "ACME", "")
 	vision := realModel(org, "vision", 128_000, model.ModelCapabilities{Tools: true, Vision: true}, 3000, 15000)
+	vision.SetCachedPromptCostPer1KTokens(300)
 	vm := vmWithGraph(org, "auto", modelNodeGraph(t, "vision"))
 
 	got := callModels(t, org, []model.LLMModel{vision}, []model.VirtualModel{vm}, "")["acme/auto"]
@@ -267,7 +269,7 @@ func TestVirtualModelCard_SingleModelNode(t *testing.T) {
 	if !slices.Contains(got.SupportedParameters, "tools") {
 		t.Errorf("supported_parameters = %v, want tools", got.SupportedParameters)
 	}
-	if got.Pricing.Prompt != 0.003 || got.Pricing.Completion != 0.015 {
+	if got.Pricing.Prompt != 0.003 || got.Pricing.Completion != 0.015 || got.Pricing.InputCacheRead != 0.0003 {
 		t.Errorf("pricing = %+v, want the real model's", got.Pricing)
 	}
 }
@@ -276,6 +278,7 @@ func TestVirtualModelCard_FallbackTakesTheConservativeCandidate(t *testing.T) {
 	org := model.NewOrganization(testTenantID, "acme", "ACME", "")
 	big := realModel(org, "big", 200_000, model.ModelCapabilities{Tools: true, Vision: true}, 1000, 2000)
 	small := realModel(org, "small", 32_000, model.ModelCapabilities{Vision: true}, 5000, 1000)
+	small.SetCachedPromptCostPer1KTokens(500)
 	vm := vmWithGraph(org, "safe", &model.PipelineGraph{Nodes: []model.PipelineNode{
 		{ID: "f", Type: model.NodeTypeModelFallback, Data: nodeData(t, model.ModelFallbackNodeData{Models: []string{"big", "small"}})},
 	}})
@@ -291,7 +294,9 @@ func TestVirtualModelCard_FallbackTakesTheConservativeCandidate(t *testing.T) {
 	if !slices.Contains(got.Architecture.InputModalities, "image") {
 		t.Errorf("both candidates see images, got %v", got.Architecture.InputModalities)
 	}
-	if got.Pricing.Prompt != 0.005 || got.Pricing.Completion != 0.002 {
+	// big sets no cached price, so its cached tokens cost its prompt price,
+	// above small's cached price.
+	if got.Pricing.Prompt != 0.005 || got.Pricing.Completion != 0.002 || got.Pricing.InputCacheRead != 0.001 {
 		t.Errorf("pricing = %+v, want the highest of each", got.Pricing)
 	}
 }
@@ -600,7 +605,7 @@ func TestPersonalVirtualModelCard_SessionWithDivergingOrgs(t *testing.T) {
 	if !slices.Contains(got.SupportedParameters, "tools") || slices.Contains(got.Architecture.InputModalities, "image") {
 		t.Errorf("capabilities should be the intersection, got %+v", got)
 	}
-	if got.Pricing.Prompt != 0 || got.Pricing.Completion != 0 {
+	if got.Pricing.Prompt != 0 || got.Pricing.Completion != 0 || got.Pricing.InputCacheRead != 0 {
 		t.Errorf("pricing = %+v, want none when the orgs disagree", got.Pricing)
 	}
 }

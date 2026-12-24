@@ -2517,7 +2517,7 @@ components:
         The price, in units of `xolo.currency` per 1 000 tokens (not per
         token as on OpenRouter). Zero when unknown: then `xolo.currency` is
         absent.
-      required: [prompt, completion]
+      required: [prompt, completion, input_cache_read]
       properties:
         prompt:
           type: number
@@ -2525,6 +2525,14 @@ components:
         completion:
           type: number
           description: Price of 1 000 output tokens.
+        input_cache_read:
+          type: number
+          description: |
+            Price of 1 000 input tokens the provider serves from its cache
+            (`usage.prompt_tokens_details.cached_tokens` of a completion,
+            which `prompt_tokens` includes). The input price when the model
+            sets no cached price. For a virtual model, the highest among the
+            models it may call, like the other prices.
 
     PerRequestLimits:
       type: object
@@ -3407,10 +3415,24 @@ components:
       properties:
         prompt_tokens:
           type: integer
+          description: Input tokens, those served from the provider's cache included.
         completion_tokens:
           type: integer
         total_tokens:
           type: integer
+        prompt_tokens_details:
+          type: object
+          description: |
+            Present when the provider reported prompt tokens served from its
+            cache, on a full response and on the last chunk of a stream.
+          required: [cached_tokens]
+          properties:
+            cached_tokens:
+              type: integer
+              description: |
+                Input tokens served from the provider's cache, which
+                `prompt_tokens` includes. They are billed at the model's
+                `pricing.input_cache_read`.
 
     ChatCompletionChunk:
       type: object

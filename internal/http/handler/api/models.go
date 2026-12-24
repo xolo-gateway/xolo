@@ -98,6 +98,10 @@ type modelArchitecture struct {
 type modelPricing struct {
 	Prompt     float64 `json:"prompt"`
 	Completion float64 `json:"completion"`
+	// InputCacheRead is the price of the prompt tokens the provider serves
+	// from its cache, under OpenRouter's name: the prompt price when the
+	// model sets none.
+	InputCacheRead float64 `json:"input_cache_read"`
 }
 
 type perRequestLimits struct {
@@ -503,8 +507,9 @@ func modelCard(t service.ModelCard) openRouterModel {
 		},
 		DefaultParameters: nil,
 		Pricing: modelPricing{
-			Prompt:     float64(t.PromptCost) / 1_000_000,
-			Completion: float64(t.CompletionCost) / 1_000_000,
+			Prompt:         float64(t.PromptCost) / 1_000_000,
+			Completion:     float64(t.CompletionCost) / 1_000_000,
+			InputCacheRead: float64(t.CachedPromptCost) / 1_000_000,
 		},
 		PerRequestLimits: perLimits,
 		TopProvider:      top,
