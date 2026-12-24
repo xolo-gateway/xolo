@@ -42,10 +42,10 @@ type ModelCard struct {
 // unit would be read in the client's own currency.
 func ModelCardOf(m model.LLMModel, currency string) ModelCard {
 	t := ModelCard{
-		ContextLength:  m.ContextWindow(),
-		OutputWindow:   m.OutputWindow(),
-		Capabilities:   m.Capabilities(),
-		Kind:           m.Kind(),
+		ContextLength:    m.ContextWindow(),
+		OutputWindow:     m.OutputWindow(),
+		Capabilities:     m.Capabilities(),
+		Kind:             m.Kind(),
 		PromptCost:       m.PromptCostPer1KTokens(),
 		CompletionCost:   m.CompletionCostPer1KTokens(),
 		CachedPromptCost: m.CachedPromptCostPer1KTokens(),
