@@ -23,9 +23,10 @@ import { ValueNode } from './nodes/ValueNode'
 import { PluginNode } from './nodes/PluginNode'
 import { NodePalette } from './components/NodePalette'
 import { NodeInspector, readPluginConfig } from './components/NodeInspector'
+import { TestPanel } from './TestPanel'
 import { PORT_COLOR } from './nodes/PortRow'
 import { validateGraph } from './validate'
-import { fetchVirtualModel, fetchNodeTypes, updateVirtualModel, vmId, orgSlug, isReadonly, backLink, pluginNodeConflict } from './api'
+import { fetchVirtualModel, fetchNodeTypes, updateVirtualModel, vmId, orgSlug, isReadonly, backLink, callableName, pluginNodeConflict } from './api'
 import type { NodeTypeDescriptor, PipelineGraph, PipelineNode, PipelineEdge, PipelineBundle, PluginNodeData } from './types'
 import { ReadonlyContext } from './ReadonlyContext'
 import { OverlayContext, overlayBack, overlayEdges, readOverlay } from './overlay'
@@ -191,6 +192,9 @@ export function VirtualModelEditor() {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [testing, setTesting] = useState(false)
+  // The graph as the server last had it, to tell whether a test would run it.
+  const [savedGraph, setSavedGraph] = useState('')
 
   const descriptorsRef = useRef<NodeTypeDescriptor[]>([])
   descriptorsRef.current = descriptors
@@ -209,6 +213,7 @@ export function VirtualModelEditor() {
           setVmDescription(vm.description ?? '')
           const { nodes: n, edges: e } = graphToFlow(vm.graph, nts)
           setNodes(n)
+          setSavedGraph(JSON.stringify(flowToGraph(n, e)))
           const sinks = new Set(n.filter(node => node.type === 'sink').map(node => node.id))
           setEdges(overlay ? overlayEdges(e, overlay, sinks) : e)
         }
@@ -272,7 +277,9 @@ export function VirtualModelEditor() {
     try {
       const flushed = await flushPluginConfigs(nodes)
       if (flushed !== nodes) setNodes(flushed)
-      await updateVirtualModel(id, { graph: flowToGraph(flushed, edges) })
+      const graph = flowToGraph(flushed, edges)
+      await updateVirtualModel(id, { graph })
+      setSavedGraph(JSON.stringify(graph))
     } catch (err) {
       const conflict = pluginNodeConflict(err)
       setError(conflict ? t('editor.save.pluginNodeConflict', { ...conflict }) : String(err))
@@ -337,6 +344,11 @@ export function VirtualModelEditor() {
     [nodes, edges, descriptors]
   )
 
+  const dirty = useMemo(
+    () => testing && !readonly && JSON.stringify(flowToGraph(nodes, edges)) !== savedGraph,
+    [testing, readonly, nodes, edges, savedGraph]
+  )
+
   // The qualified name is the one callers use in their requests; showing the
   // bare name would not be the identifier that matters.
   const qualifiedName = slug ? `${slug}/${vmName}` : vmName
@@ -385,19 +397,24 @@ export function VirtualModelEditor() {
                 </button>
                 {/*
                   TODO(rework-ux): la maquette propose « Aligner » (mise en page
-                  automatique du graphe) et « Tester » (exécution à blanc du
-                  pipeline contre une requête d'exemple). Ni l'un ni l'autre
-                  n'existe : le premier demande un moteur de layout, le second une
-                  route d'exécution à blanc côté proxy. Les contrôles sont visibles
-                  et inertes (cf. lot 7 du plan).
+                  automatique du graphe), qui demande un moteur de layout. Le
+                  contrôle est visible et inerte (cf. lot 7 du plan).
                 */}
                 <button className="pipeline-editor__btn" disabled title={t('editor.comingSoon')}>
                   {t('editor.align')}
                 </button>
-                <button className="pipeline-editor__btn" disabled title={t('editor.comingSoon')}>
-                  {t('editor.test')}
-                </button>
               </>
+            )}
+            {!overlay && (
+              <button
+                className="pipeline-editor__btn"
+                onClick={() => setTesting(open => !open)}
+                disabled={!id}
+                aria-pressed={testing}
+                title={t('editor.test.title')}
+              >
+                {t('editor.test')}
+              </button>
             )}
             <button
               className="pipeline-editor__btn"
@@ -489,6 +506,16 @@ export function VirtualModelEditor() {
             readonly={readonly}
             baseUrl={baseUrl}
           />
+
+          {testing && (
+            <TestPanel
+              baseUrl={baseUrl}
+              edited={callableName(vmName)}
+              orgSlug={slug}
+              dirty={dirty}
+              onClose={() => setTesting(false)}
+            />
+          )}
         </div>
       </div>
      </OverlayContext.Provider>

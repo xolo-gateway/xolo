@@ -70,6 +70,15 @@ export function backLink(): { href: string; label: string } {
 
 export { vmId, orgSlug }
 
+/**
+ * callableName is the name a request calls the edited pipeline by, null for a
+ * middleware: it applies to requests to other models and is no model itself.
+ */
+export function callableName(name: string): string | null {
+  if (isMiddlewareContext()) return null
+  return isPersonalContext() ? `~/${name}` : `${orgSlug()}/${name}`
+}
+
 /** ApiError is a refused request: its status and body let a caller word it. */
 export class ApiError extends Error {
   constructor(

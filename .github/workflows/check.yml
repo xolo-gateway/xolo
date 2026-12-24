@@ -223,6 +223,9 @@ jobs:
       - name: Rebuild the pipeline editor bundle
         run: make build-frontend
 
+      - name: Test the pipeline editor
+        run: make test-frontend
+
       - name: Check for stale generated files
         run: |
           if ! git diff --exit-code; then

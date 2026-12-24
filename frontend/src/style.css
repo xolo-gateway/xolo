@@ -90,6 +90,7 @@
 /* Les contrôles de la maquette encore sans implémentation (lot 7) restent
    visibles et inertes : les masquer changerait l'architecture de la barre. */
 .pipeline-editor__btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.pipeline-editor__btn[aria-pressed='true'] { background: var(--accent); border-color: var(--primary); }
 
 .pipeline-editor__btn--primary {
   background: var(--primary);
@@ -724,3 +725,93 @@
 
 .react-flow__edge.pipeline-edge--idle .react-flow__edge-path { opacity: 0.2; }
 .react-flow__edge.pipeline-edge--taken .react-flow__edge-path { stroke: var(--primary); stroke-width: 2; }
+
+/* ─── Panneau de conversation ────────────────────────────────────────────── */
+
+.chat-panel {
+  width: 360px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--card);
+  color: var(--foreground);
+  border-left: 1px solid var(--border);
+}
+
+.chat-panel__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.chat-panel__title { flex: 1; font-weight: 600; }
+
+.chat-panel__settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.chat-panel__label { font-size: var(--text-xs); color: var(--muted-foreground); }
+.chat-panel__select,
+.chat-panel__input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
+}
+.chat-panel__select { font-family: var(--font-mono); }
+.chat-panel__input { font-family: inherit; font-size: var(--text-sm); resize: vertical; }
+.chat-panel__select:focus-visible,
+.chat-panel__input:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+.chat-panel__note { margin: 0; font-size: var(--text-xs); color: var(--muted-foreground); }
+.chat-panel__note--warn {
+  color: var(--foreground);
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--chart-4, orange) 18%, transparent);
+}
+
+.chat-panel__log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.chat-panel__empty { margin: auto; max-width: 28ch; text-align: center; color: var(--muted-foreground); }
+
+.chat-panel__author { font-size: var(--text-xs); color: var(--muted-foreground); margin-bottom: 3px; }
+.chat-panel__model { font-family: var(--font-mono); }
+.chat-panel__content { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.chat-panel__message--user .chat-panel__content {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--muted);
+}
+.chat-panel__meta { margin-top: 4px; font-size: var(--text-xs); color: var(--muted-foreground); }
+.chat-panel__error {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--destructive);
+  overflow-wrap: anywhere;
+}
+
+.chat-panel__form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+}

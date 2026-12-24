@@ -126,6 +126,12 @@ docs-check:
 build-frontend:
 	cd frontend && npm ci && npm run build
 
+# Unit tests of the modules of the editor that need no browser (Node 22.18+,
+# which runs TypeScript as is).
+.PHONY: test-frontend
+test-frontend:
+	cd frontend && npm test
+
 generate: tools/templ/bin/templ node_modules
 	tools/templ/bin/templ generate
 	npx @tailwindcss/cli@$(TAILWIND_VERSION) -i misc/tailwind/templui.css -o internal/http/handler/webui/common/assets/templui.css
