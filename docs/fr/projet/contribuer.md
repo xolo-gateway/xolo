@@ -33,6 +33,7 @@ make generate       # templ + tailwind ; requis après édition de fichiers .tem
 make watch          # serveur de dev avec rechargement à chaud (utilise .env)
 
 go test ./...       # tests unitaires, SQLite seul, pas besoin de Docker
+make lint           # golangci-lint, les linters de la CI (golangci-lint dans le PATH)
 make test-integration  # suite des stores sur SQLite ET PostgreSQL (Docker requis)
 ```
 

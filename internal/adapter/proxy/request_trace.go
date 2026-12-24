@@ -123,16 +123,6 @@ func (t *requestTrace) add(span model.TraceSpan, start, end time.Time) {
 	t.spans = append(t.spans, tracedSpan{span: span, start: start, end: end})
 }
 
-// len returns the number of spans recorded.
-func (t *requestTrace) len() int {
-	if t == nil {
-		return 0
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return len(t.spans)
-}
-
 // usageTrace builds the trace kept with the usage record, its offsets taken
 // from origin, the moment the request was received. An origin left zero takes
 // the start of the first span.

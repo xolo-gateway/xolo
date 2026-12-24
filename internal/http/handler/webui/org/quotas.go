@@ -406,10 +406,6 @@ func (h *Handler) getApplicationQuotaPage(w http.ResponseWriter, r *http.Request
 		loadError = i18n.T(ctx, "org.flash.quotas.budget_unavailable")
 	}
 
-	orgCurrency := org.Currency()
-	if orgCurrency == "" {
-		orgCurrency = model.DefaultCurrency
-	}
 	now := time.Now()
 	dailyCost, dailyErr := applicationSpend(ctx, h.usageStore, model.ApplicationID(appID), org.ID(), model.StartOfDay(now))
 	monthlyCost, monthlyErr := applicationSpend(ctx, h.usageStore, model.ApplicationID(appID), org.ID(), model.StartOfMonth(now))

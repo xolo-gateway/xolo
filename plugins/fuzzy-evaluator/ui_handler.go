@@ -142,18 +142,23 @@ func handleDeleteOutput(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleValidateDSL(w http.ResponseWriter, r *http.Request) {
+	writeJSON := func(v any) {
+		if err := json.NewEncoder(w).Encode(v); err != nil {
+			slog.ErrorContext(r.Context(), "could not write JSON response", slog.Any("error", err))
+		}
+	}
 	if err := r.ParseForm(); err != nil {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"valid": false, "error": err.Error()})
+		writeJSON(map[string]any{"valid": false, "error": err.Error()})
 		return
 	}
 	dslText := r.FormValue("rules_dsl")
 	w.Header().Set("Content-Type", "application/json")
 	if _, err := dsl.ParseRulesAndVariables(dslText); err != nil {
-		json.NewEncoder(w).Encode(map[string]any{"valid": false, "error": err.Error()})
+		writeJSON(map[string]any{"valid": false, "error": err.Error()})
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]any{"valid": true})
+	writeJSON(map[string]any{"valid": true})
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

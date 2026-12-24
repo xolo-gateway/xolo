@@ -12,14 +12,6 @@ type scopeKey struct {
 	providerID model.ProviderID
 }
 
-// SubscriptionState holds in-memory per-scope state for subscription enforcement.
-// State is not shared across replicas; the upstream resync on 429 acts as a safety net.
-type SubscriptionState struct {
-	mu          sync.Mutex
-	inFlight    map[scopeKey]int
-	exhaustedAt map[scopeKey]time.Time // per-constraint label
-}
-
 // constraintKey identifies one constraint's cooldown. upstreamModel is set for
 // a per-model constraint, whose models are exhausted one by one, and empty for
 // a provider-wide one. key is the API key of the provider the cooldown applies

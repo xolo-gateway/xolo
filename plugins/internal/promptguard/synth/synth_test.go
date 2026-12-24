@@ -189,8 +189,9 @@ func TestObfuscationsChangeTextAndKeepIt(t *testing.T) {
 }
 
 func TestSplitOfIsStable(t *testing.T) {
-	if SplitOf("override-then-leak") != SplitOf("override-then-leak") {
-		t.Error("unstable")
+	first := SplitOf("override-then-leak")
+	if second := SplitOf("override-then-leak"); first != second {
+		t.Errorf("unstable: %q then %q", first, second)
 	}
 	counts := map[string]int{}
 	for i := 0; i < 1000; i++ {

@@ -9,16 +9,6 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/service"
 )
 
-type createOrganizationResponse struct {
-	Organization organizationDTO `json:"organization"`
-
-	// Owner and Membership are present only when an initial owner was
-	// requested. OwnerCreated tells an external reconciler whether the identity
-	// already existed.
-	Owner        *userDTO       `json:"owner,omitempty"`
-	Membership   *membershipDTO `json:"ownerMembership,omitempty"`
-	OwnerCreated bool           `json:"ownerCreated"`
-}
 
 func (h *Handler) handleListOrganizations(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()

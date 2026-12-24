@@ -196,7 +196,9 @@ func (h *Handler) withContextProvider(next http.Handler) http.Handler {
 		query.Del("provider")
 		query.Del(":provider")
 
-		r = r.Clone(context.WithValue(r.Context(), "provider", provider))
+		// gothic still reads the bare "provider" context key (its ProviderParamKey
+		// is only honoured by the provider_legacy build); keep it as is.
+		r = r.Clone(context.WithValue(r.Context(), "provider", provider)) //nolint:staticcheck // SA1029: gothic reads this exact key
 		r.URL.RawQuery = query.Encode()
 		next.ServeHTTP(w, r)
 	}

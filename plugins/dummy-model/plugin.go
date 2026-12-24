@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"strings"
 
@@ -95,7 +94,7 @@ func extractLastUserMessage(messagesJSON string) string {
 			return v
 		default:
 			if b, err := json.Marshal(v); err == nil {
-				return fmt.Sprintf("%s", b)
+				return string(b)
 			}
 		}
 	}

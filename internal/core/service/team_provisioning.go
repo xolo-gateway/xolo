@@ -198,7 +198,7 @@ func (s *ProvisioningService) PutTeamSettings(ctx context.Context, tenantID mode
 			if err := tx.checkModelGrant(ctx, orgID, grant); err != nil {
 				return err
 			}
-			grants = append(grants, model.ModelGrant{ModelID: grant.ModelID, Kind: grant.Kind})
+			grants = append(grants, model.ModelGrant(grant))
 		}
 		middlewares := make([]model.MiddlewareID, 0, len(v.MiddlewareIDs))
 		for _, id := range v.MiddlewareIDs {
@@ -274,14 +274,14 @@ func normalizeTeamSettings(v *model.TeamSettings) error {
 	}
 	grants := make([]model.ModelGrant, 0, len(v.ModelGrants))
 	for _, g := range v.ModelGrants {
-		grants = append(grants, model.ModelGrant{ModelID: g.ModelID, Kind: g.Kind})
+		grants = append(grants, model.ModelGrant(g))
 	}
 	if err := validateModelGrants(grants); err != nil {
 		return err
 	}
 	v.ModelGrants = make([]model.ModelGrantSettings, 0, len(grants))
 	for _, g := range model.NormalizeModelGrants(grants) {
-		v.ModelGrants = append(v.ModelGrants, model.ModelGrantSettings{ModelID: g.ModelID, Kind: g.Kind})
+		v.ModelGrants = append(v.ModelGrants, model.ModelGrantSettings(g))
 	}
 	v.MiddlewareIDs = sortedUnique(v.MiddlewareIDs)
 	members := make([]model.TeamMemberSettings, 0, len(v.MemberRoles))

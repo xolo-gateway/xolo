@@ -54,13 +54,6 @@ func eachBackend(t *testing.T, fn func(t *testing.T, store *xologorm.Store)) {
 	}
 }
 
-// newTestStore returns a SQLite-backed store. Prefer eachBackend; this stays
-// for the few tests that assert on SQLite-specific behaviour.
-func newTestStore(t *testing.T) *xologorm.Store {
-	t.Helper()
-	return sqliteBackend().newStore(t)
-}
-
 func sqliteBackend() backend {
 	newDB := func(t *testing.T) *gormpkg.DB {
 		t.Helper()

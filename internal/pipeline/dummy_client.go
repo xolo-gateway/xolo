@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/bornholm/genai/llm"
 	"github.com/pkg/errors"
@@ -34,7 +33,7 @@ func (c *dummyClient) ChatCompletionStream(_ context.Context, _ ...llm.ChatCompl
 }
 
 func (c *dummyClient) Embeddings(_ context.Context, _ []string, _ ...llm.EmbeddingsOptionFunc) (llm.EmbeddingsResponse, error) {
-	return nil, errors.New(fmt.Sprintf("dummy client: embeddings not supported"))
+	return nil, errors.New("dummy client: embeddings not supported")
 }
 
 func (c *dummyClient) Transcription(_ context.Context, _ []byte, _ ...llm.TranscriptionOptionFunc) (llm.TranscriptionResponse, error) {

@@ -15,12 +15,6 @@ import (
 const PluginName = "text-classifier"
 const PluginVersion = "0.2.0"
 
-// Categories the classifier can answer, in the order they are documented.
-var categories = []string{
-	"analysis", "code", "conversation", "creative", "factual",
-	"instruction", "math", "rewriting", "summarization", "translation",
-}
-
 // Plugin classifies the request into a thematic category without calling any
 // model. It works in two layers. Lexical rules first: a request that says
 // "traduis" or carries a code block is settled there with high confidence.

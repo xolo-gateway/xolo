@@ -121,8 +121,3 @@ func (h *Handler) hasOrgMembership(orgSlug string) authz.AssertFunc {
 func (h *Handler) orgFromSlug(ctx context.Context, orgSlug string) (model.Organization, error) {
 	return h.orgStore.GetOrgBySlug(ctx, httpCtx.TenantID(ctx), orgSlug)
 }
-
-// currentUser retrieves the current user from context.
-func currentUser(ctx context.Context) model.User {
-	return httpCtx.User(ctx)
-}
