@@ -250,6 +250,21 @@ func TestPreRequest_BoundsASleep(t *testing.T) {
 	}
 }
 
+// A script saved before the bound existed, or seeded past the form, is
+// refused when a request reaches the node.
+func TestPreRequest_RefusesAnOversizedScript(t *testing.T) {
+	config, err := json.Marshal(Config{Script: strings.Repeat("a", scriptrunner.MaxScriptLength+1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = (&Plugin{}).PreRequest(context.Background(), &proto.PreRequestInput{
+		Ctx: &proto.RequestContext{ConfigJson: string(config)},
+	})
+	if err == nil || !strings.Contains(err.Error(), "characters, at most") {
+		t.Errorf("error = %v, want the script to be refused for its length", err)
+	}
+}
+
 // vmGoroutines reports whether a goroutine running tengo's VM is alive.
 func vmGoroutines() bool {
 	buf := make([]byte, 1<<20)

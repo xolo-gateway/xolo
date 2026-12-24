@@ -57,6 +57,12 @@ func TestRun(t *testing.T) {
 	if _, err := Run(context.Background(), `export func(ctx) { return {outputs: {n: len(ctx.inputs) + len(ctx.request) + len(ctx.headers)}} }`, Input{}, MaxTimeout); err != nil {
 		t.Errorf("empty input: %v", err)
 	}
+	// No limit given is the default one, not a budget already spent.
+	for _, timeout := range []time.Duration{0, -time.Second} {
+		if _, err := Run(context.Background(), `export func(ctx) { return {} }`, Input{}, timeout); err != nil {
+			t.Errorf("timeout %s: %v", timeout, err)
+		}
+	}
 	if _, err := Run(context.Background(), `export func(ctx) { return 1 }`, Input{}, MaxTimeout); err == nil || !strings.Contains(err.Error(), "must return a map") {
 		t.Errorf("error = %v, want a map to be required", err)
 	}

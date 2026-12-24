@@ -24,7 +24,7 @@ const (
 	// MaxScriptLength bounds the script a node may hold, in characters. Compiling
 	// cannot be interrupted, so the only way to bound it is to bound its
 	// input. The schema's maxLength and the textarea's maxlength are counted
-	// in UTF-16 units, at most one per character: the editor is at least as
+	// in UTF-16 units, at least one per character: the editor is at least as
 	// strict as this count, so it never accepts a script the save refuses.
 	MaxScriptLength = 64 << 10
 	// maxAllocs caps the objects a run allocates.
@@ -83,10 +83,13 @@ func Check(script string) error {
 // before the bound existed, or seeded past the form.
 //
 // timeout bounds the compile and the run, time.sleep included, whatever the
-// deadline of ctx. It needs a runtime with several threads: under WebAssembly
+// deadline of ctx; zero or less means DefaultTimeout. It needs a runtime with several threads: under WebAssembly
 // nothing wakes the timer while the script runs, and the host has to
 // interrupt the module itself.
 func Run(ctx context.Context, script string, input Input, timeout time.Duration) (map[string]interface{}, error) {
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
 	// The script's own deadline bounds the run, including time.sleep. Record
 	// the moment it ends so a failure can tell it from the caller's deadline
 	// or cancellation: only a budget that has actually run out is the limit.
