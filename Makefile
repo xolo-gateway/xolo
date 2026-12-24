@@ -29,7 +29,7 @@ watch: .env tools/modd/bin/modd
 run-with-env: .env
 	( set -o allexport && source .env && set +o allexport && $(value CMD))
 
-build: build-server build-migrate build-adoption build-frontend all-plugins
+build: assistant-assets build-server build-migrate build-adoption build-frontend all-plugins
 
 all-plugins: cleanup-plugins $(foreach plugin,$(shell find ./plugins/ -mindepth 1 -maxdepth 1 -type d -not -name internal -printf '%f\n'), plugin-$(plugin))
 
@@ -57,11 +57,17 @@ build-%: generate
 			-asmflags "$(ASMFLAGS)" \
 			-o ./bin/$* ./cmd/$*
 
-# The checks of the pipeline editor's design assistant, as a WebAssembly module
-# for the browser (see cmd/pipeline-check).
-.PHONY: wasm-pipeline-check
-wasm-pipeline-check:
-	GOOS=wasip1 GOARCH=wasm go build -trimpath -ldflags "-s -w" -o bin/pipeline-check.wasm ./cmd/pipeline-check
+# What the design assistant of the pipeline editor runs in the browser: a shell
+# and the commands of cmd/pipeline-check, as WebAssembly modules. A server built
+# without them works, and offers no assistant.
+.PHONY: assistant-assets
+assistant-assets:
+	misc/assistant/build.sh
+
+# Runs these commands in that shell, under Node.
+.PHONY: test-assistant
+test-assistant: assistant-assets
+	node --test misc/assistant/
 
 purge:
 	rm -rf *.sqlite* index.bleve
