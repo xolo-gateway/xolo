@@ -396,6 +396,7 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		proxy.WithDrainTimeout(conf.Proxy.DrainTimeout),
 		proxy.WithAuthExtractor(proxyAdapter.XoloAuthExtractor()),
 		proxy.WithHook(proxyAdapter.NewXoloMetricsHook()),
+		proxy.WithHook(proxyAdapter.NewOrgScopeHook(orgStore)),
 		proxy.WithHook(&proxyAdapter.SessionIDHook{}),
 		proxy.WithHook(proxyAdapter.NewTeamScopeHook(orgStore, teamStore, providerStore, virtualModelStore, personalVMStore)),
 		proxy.WithHook(pipelineHookAdapter),

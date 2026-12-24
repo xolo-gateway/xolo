@@ -1526,8 +1526,9 @@ paths:
       summary: Create a chat completion (OpenAI compatible)
       description: |
         OpenAI-compatible chat completion. The request is attributed to an
-        organization (the token's, else the caller's oldest active
-        membership) and to at most one team, goes through the organization's
+        organization (the token's; without one, as with a session of the web
+        UI, the one `model` names when the caller is a member of it, else
+        the caller's oldest active membership) and to at most one team, goes through the organization's
         middlewares and, for a virtual model, its pipeline, is checked
         against the budgets and the subscription plans, then forwarded to the
         provider.
