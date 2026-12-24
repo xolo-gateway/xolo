@@ -10,7 +10,8 @@ has no `timeout_ms` key, so they get the default: a script that used to run
 longer than half a second will now fail. Set `timeout_ms` on those nodes before
 upgrading, or after, from the node's configuration form.
 
-- The limit covers compilation and execution of the script.
+- The limit bounds the script's execution. Compiling the script cannot be
+  interrupted; a compile that alone outruns the limit still fails the node.
 - `times.sleep` stops at the limit; the rest of the `times` module is unchanged.
 - A caller's own deadline is reported as such, not as the script's limit.
 # Unreleased — times in the viewer's time zone

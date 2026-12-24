@@ -237,11 +237,11 @@ func TestPreRequest_BoundsASleep(t *testing.T) {
 			limit:  50,
 		},
 		"sleep within the limit": {
-			// 200 ms of budget: compiling the runner and the module takes a
-			// slice of it on a loaded runner.
+			// Generous budget: the limit starts before the compile, so a loaded
+			// runner must not turn a valid run into a failure.
 			script: `export func(ctx) { times := import("times"); times.sleep(1000000); return {outputs: {ok: true}} }`,
-			bound:  300 * time.Millisecond,
-			limit:  200,
+			bound:  1200 * time.Millisecond,
+			limit:  1000,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

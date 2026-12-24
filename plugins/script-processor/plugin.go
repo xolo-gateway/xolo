@@ -201,11 +201,13 @@ func (c Config) scriptTimeout() time.Duration {
 }
 
 // scriptRunError tells the script's own time limit from a failure of the run
-// or the end of the caller's deadline.
+// or the end of the caller's deadline. A genuine script error that happens to
+// coincide with the expiry keeps its own message: only an error that is the
+// context's own is attributed to the limit.
 func scriptRunError(ctx, runCtx context.Context, err error) error {
 	// The script's own limit only: when the caller's deadline has expired,
 	// the cutoff is not the script's fault.
-	if errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+	if errors.Is(err, context.DeadlineExceeded) && errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 		return fmt.Errorf("script-processor: script exceeded its time limit: %w", err)
 	}
 	return fmt.Errorf("script-processor: run: %w", err)
