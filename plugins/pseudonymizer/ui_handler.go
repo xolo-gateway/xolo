@@ -256,8 +256,8 @@ func (ui *pluginUI) handleSaveHashKey(w http.ResponseWriter, r *http.Request) {
 }
 
 // hashKeyError answers a write of the HMAC key the host did not make: it
-// refuses one when the control plane owns the pipeline that places the node,
-// or when the value is out of the bounds of a node secret.
+// refuses one when the control plane owns the pipeline that places the node
+// or the member may not edit it, or when the value is out of the bounds of a node secret.
 func hashKeyError(w http.ResponseWriter, r *http.Request, err error) {
 	switch status.Code(err) {
 	case codes.PermissionDenied:

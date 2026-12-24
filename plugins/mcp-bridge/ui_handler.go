@@ -155,7 +155,7 @@ func handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	// never persisted alongside the visible config JSON. Empty input leaves
 	// the previously stored value untouched. It is written first: the host
 	// may refuse it (PermissionDenied, when the control plane owns the
-	// pipeline), and the config must not be saved without its credential.
+	// pipeline or the member may not edit it), and the config must not be saved without its credential.
 	// For the same reason a credential sent without a node saves nothing.
 	// The two writes are not atomic in either order: should SaveConfig fail
 	// after it, the new credential stays with the previous configuration,

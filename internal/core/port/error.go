@@ -49,6 +49,10 @@ var (
 	// reserves to another write authority.
 	ErrOwnershipDenied = fmt.Errorf("family owned by another write authority: %w", ErrNotAllowed)
 
+	// ErrPermissionDenied refuses a write the member's permissions in the
+	// organization do not cover, where the caller did not check them itself.
+	ErrPermissionDenied = fmt.Errorf("permission denied: %w", ErrNotAllowed)
+
 	// ErrInvalidCursor refuses a cursor that was altered, issued for another
 	// collection, limit or feed, or that points past the feed.
 	ErrInvalidCursor = errors.New("invalid cursor")

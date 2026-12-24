@@ -73,6 +73,35 @@ func (h *Handler) hasAnyPermission(orgSlug string, perms ...rbac.Permission) aut
 	}
 }
 
+// pluginUIFamilies returns the pipeline families whose editor the user may
+// use in orgID, among those whose write permission opens a plugin UI
+// (rbac.PluginUIPermissions): the node secrets the UI writes in the scope of
+// the organization are held to them. A global admin and an owner hold both.
+func pluginUIFamilies(ctx context.Context, user model.User, orgID model.OrgID) ([]string, error) {
+	editors := []struct {
+		perm   rbac.Permission
+		family string
+	}{
+		{rbac.PermVirtualModelsWrite, model.FamilyVirtualModel},
+		{rbac.PermMiddlewaresWrite, model.FamilyMiddleware},
+	}
+	var set rbac.PermissionSet
+	admin := isGlobalAdmin(user)
+	if !admin {
+		var err error
+		if set, err = httpCtx.ResolvePermissions(ctx, orgID); err != nil {
+			return nil, errors.WithStack(err)
+		}
+	}
+	var families []string
+	for _, editor := range editors {
+		if admin || set.IsOwner() || set.Has(editor.perm) {
+			families = append(families, editor.family)
+		}
+	}
+	return families, nil
+}
+
 // isGlobalAdmin reports whether the principal holds the platform admin role.
 // The shadow user backing an application is excluded: its platform-level roles
 // are an artefact of token authentication, never an operator grant.

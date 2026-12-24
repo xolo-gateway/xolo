@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -31,12 +32,21 @@ import (
 // keep that secret: the two transactions conflict, and the one replayed
 // finds the node placed, or the secret to drop.
 //
-// orgID is trusted: the caller resolved the organization, as the host service
-// does from the capability it issued for the UI request.
+// families are the pipeline families the member may edit, those whose write
+// permission they hold in orgID: the UI of a plugin opens with either, and
+// does not know which pipeline it serves. A node placed by a pipeline of
+// another family is refused (port.ErrPermissionDenied), and a node no pipeline
+// places yet needs a family the member may edit and the local authority may
+// write. The member's permission is checked before the write authority:
+// a member who may not edit the pipeline is not told who owns it.
+//
+// orgID and families are trusted: the caller resolved the organization and
+// the member's permissions, as the host service does from the capability it
+// issued for the UI request.
 //
 // The secrets a plugin writes while it serves a pipeline call do not come
 // here: they are runtime state, outside the ownership policy and the audit.
-func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, pluginName, nodeID, key string, value *string) error {
+func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, families []string, pluginName, nodeID, key string, value *string) error {
 	if err := port.ValidateSecretKey(string(orgID), pluginName, nodeID, key); err != nil {
 		return errors.WithStack(err)
 	}
@@ -53,14 +63,8 @@ func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID mod
 		if err != nil {
 			return err
 		}
-		policy, authority := tx.OwnershipPolicy(), model.WriteAuthority(ctx)
-		if len(holders) == 0 && !policy.Allows(model.FamilyVirtualModel, authority) && !policy.Allows(model.FamilyMiddleware, authority) {
-			return errors.Wrapf(port.ErrOwnershipDenied, "%s, %s", model.FamilyVirtualModel, model.FamilyMiddleware)
-		}
-		for _, holder := range holders {
-			if !policy.Allows(holder.family, authority) {
-				return errors.Wrapf(port.ErrOwnershipDenied, "%s", holder.family)
-			}
+		if err := tx.checkNodeSecretAuthority(ctx, families, holders); err != nil {
+			return err
 		}
 		writes, err := tx.nodeSecretWrites(ctx, string(orgID), []model.PluginPlacement{placement}, map[string]*string{key: value})
 		if err != nil || len(writes) == 0 {
@@ -108,6 +112,39 @@ func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID mod
 		}
 		return write(ctx)
 	})
+}
+
+// checkNodeSecretAuthority refuses a secret write to a node the holders place
+// unless the member may edit, and the local authority may write, the family
+// of each of them; for a node no pipeline places, one family that both
+// allow, among those that could come to place it.
+func (tx *ProvisioningService) checkNodeSecretAuthority(ctx context.Context, families []string, holders []pluginNodeHolder) error {
+	policy, authority := tx.OwnershipPolicy(), model.WriteAuthority(ctx)
+	if len(holders) == 0 {
+		editable := slices.DeleteFunc([]string{model.FamilyVirtualModel, model.FamilyMiddleware}, func(family string) bool {
+			return !slices.Contains(families, family)
+		})
+		if len(editable) == 0 {
+			return errors.Wrap(port.ErrPermissionDenied, "the member may edit no pipeline family")
+		}
+		for _, family := range editable {
+			if policy.Allows(family, authority) {
+				return nil
+			}
+		}
+		return errors.Wrapf(port.ErrOwnershipDenied, "%s", strings.Join(editable, ", "))
+	}
+	for _, holder := range holders {
+		if !slices.Contains(families, holder.family) {
+			return errors.Wrapf(port.ErrPermissionDenied, "the member may not edit the %s that places the node", holder.family)
+		}
+	}
+	for _, holder := range holders {
+		if !policy.Allows(holder.family, authority) {
+			return errors.Wrapf(port.ErrOwnershipDenied, "%s", holder.family)
+		}
+	}
+	return nil
 }
 
 // pluginNodeHolder designates a pipeline by its family and key.
