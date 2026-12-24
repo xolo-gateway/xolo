@@ -13,6 +13,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/secretcleanup"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/profile/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
@@ -164,6 +165,9 @@ func (h *Handler) createPersonalModel(w http.ResponseWriter, r *http.Request) {
 	vm.SetTeamID(team.TeamID)
 	vm.SetCatalogOverrides(overrides)
 	if err := h.personalVMStore.CreatePersonalVirtualModel(ctx, vm); err != nil {
+		if webcommon.RejectLocked(w, r, err) {
+			return
+		}
 		if errors.Is(err, port.ErrAlreadyExists) {
 			// Mirror of updatePersonalModel: a concurrent create slipped past
 			// the pre-check and the idx_pvm_user_name unique index caught it.
@@ -331,6 +335,9 @@ func (h *Handler) updatePersonalModel(w http.ResponseWriter, r *http.Request) {
 	m.SetUpdatedAt(time.Now())
 
 	if err := h.personalVMStore.SavePersonalVirtualModel(ctx, vm); err != nil {
+		if webcommon.RejectLocked(w, r, err) {
+			return
+		}
 		if errors.Is(err, port.ErrAlreadyExists) {
 			// Mirror of updateVirtualModel — concurrent rename caught by the
 			// idx_pvm_user_name unique index after the pre-check passed.
@@ -371,6 +378,9 @@ func (h *Handler) deletePersonalModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.personalVMStore.DeletePersonalVirtualModel(ctx, model.PersonalVirtualModelID(vmID)); err != nil {
+		if webcommon.RejectLocked(w, r, err) {
+			return
+		}
 		slog.ErrorContext(ctx, "could not delete personal virtual model", slogx.Error(err))
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
