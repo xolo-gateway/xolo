@@ -41,7 +41,7 @@ func (h *Handler) getProxyHealthPage(w http.ResponseWriter, r *http.Request) {
 			IsAdmin:      true,
 			SelectedItem: "health",
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: "/admin/"},
+				{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: common.LocalURL(ctx, "/admin/")},
 				{Label: i18n.T(ctx, "admin.breadcrumb.health"), Href: ""},
 			},
 			Context: common.ContextPlatform,

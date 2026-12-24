@@ -38,7 +38,7 @@ func (h *Handler) getSettingsPage(w http.ResponseWriter, r *http.Request) {
 			IsAdmin:      slices.Contains(user.Roles(), authz.RoleAdmin),
 			SelectedItem: "settings",
 			Breadcrumbs: []commonComp.BreadcrumbItem{
-				{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: "/admin/"},
+				{Label: i18n.T(ctx, "admin.breadcrumb.platform"), Href: commonComp.LocalURL(ctx, "/admin/")},
 				{Label: i18n.T(ctx, "admin.breadcrumb.settings"), Href: ""},
 			},
 			Context: commonComp.ContextPlatform,

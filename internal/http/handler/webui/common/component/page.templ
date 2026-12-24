@@ -78,6 +78,12 @@ func asset(ctx context.Context, path string) string {
 	return string(BaseURL(ctx, WithPath(path))) + "?v=" + utils.ScriptVersion
 }
 
+// The templui components load their scripts through utils.ScriptURL: they
+// come from the assets of the base URL too.
+func init() {
+	utils.ScriptURL = asset
+}
+
 func WithScripts(scripts ...Script) PageOptionFunc {
 	return func(opts *PageOptions) {
 		opts.Scripts = append(opts.Scripts, scripts...)

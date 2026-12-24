@@ -31,7 +31,11 @@ var getCatalogFollowerFromConfig = createFromConfigOnce(func(ctx context.Context
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	follower := service.NewCatalogFollower(providerStore, origins, rates)
+	var opts []service.CatalogFollowerOption
+	if conf.Catalog.FollowRemove {
+		opts = append(opts, service.WithCatalogRemoval(conf.Catalog.FollowRemoveAfter, service.NewModelReferences(origins)))
+	}
+	follower := service.NewCatalogFollower(providerStore, origins, rates, opts...)
 	// It stops with the server.
 	go follower.Run(ctx, source, conf.Catalog.RefreshInterval)
 	return follower, nil

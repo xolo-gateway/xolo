@@ -62,12 +62,10 @@ func (w *uiWrapper) Initialize(_ context.Context, req *proto.InitializeRequest) 
 		setter.SetHostClient(hostClient)
 	}
 
-	// Inject HostClient, plugin name and the host's capability into every
-	// request context.
+	// Inject HostClient, plugin name, base path and the host's capability
+	// into every request context.
 	wrapped := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		ctx := contextWithHostClient(withRequestCapability(r), hostClient)
-		ctx = contextWithPluginName(ctx, w.pluginName)
-		w.uiHandler.ServeHTTP(rw, r.WithContext(ctx))
+		w.uiHandler.ServeHTTP(rw, r.WithContext(uiRequestContext(r, hostClient, w.pluginName)))
 	})
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -84,4 +82,12 @@ func (w *uiWrapper) Initialize(_ context.Context, req *proto.InitializeRequest) 
 
 	port := uint32(ln.Addr().(*net.TCPAddr).Port)
 	return &proto.InitializeResponse{HttpUiPort: port}, nil
+}
+
+// uiRequestContext is the context of a plugin UI request: the host client,
+// the plugin name, the base path of the plugin UI and the host's capability.
+func uiRequestContext(r *http.Request, hostClient HostClient, pluginName string) context.Context {
+	ctx := contextWithHostClient(withRequestCapability(r), hostClient)
+	ctx = contextWithPluginName(ctx, pluginName)
+	return contextWithPluginBasePath(ctx, r.Header.Get(PluginBasePathHeader))
 }

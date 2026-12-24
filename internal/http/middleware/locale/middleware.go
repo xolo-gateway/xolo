@@ -24,6 +24,7 @@ import (
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	httpURL "github.com/xolo-gateway/xolo/internal/http/url"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
 
@@ -131,7 +132,13 @@ func Handler(bundle *i18n.Bundle, secure bool, store Store, signedIn func(http.H
 		w.Header().Del("Content-Language")
 		withdrawVary(w.Header(), strings.Join(resolvedFrom, ", "))
 		http.SetCookie(w, &http.Cookie{Name: CookieName, Value: tag.String(), Path: "/", MaxAge: cookieMaxAge, HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
-		http.Redirect(w, r, LocalPath(r.PostFormValue("return_to")), http.StatusSeeOther)
+		target := LocalPath(r.PostFormValue("return_to"))
+		// return_to is the path the server handled: the browser reaches it
+		// under the path of the base URL.
+		if base, ok := httpCtx.LookupBaseURL(r.Context()); ok {
+			target = httpURL.Local(base, target)
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
 	})
 	if signedIn != nil {
 		handler = signedIn(handler)

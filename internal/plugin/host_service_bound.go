@@ -91,20 +91,41 @@ func (s *pluginBoundHostService) GetSecret(ctx context.Context, req *proto.GetSe
 	return s.XoloHostService.GetSecret(ctx, req)
 }
 
+// SetSecret writes a secret of the plugin. From the UI of the plugin and in
+// the scope of the organization, it is the write of an administrator to the
+// pipeline that places the node: it obeys the write authority of that
+// pipeline and is audited (see AdministratorSecrets). Anywhere else it is
+// runtime state of the plugin, written as is.
 func (s *pluginBoundHostService) SetSecret(ctx context.Context, req *proto.SetSecretRequest) (*proto.SetSecretResponse, error) {
-	if _, err := s.authorize(ctx, "SetSecret", req.GetPluginName(), func(g ScopeGrant) bool {
+	grant, err := s.authorize(ctx, "SetSecret", req.GetPluginName(), func(g ScopeGrant) bool {
 		return g.allowsSecretScope(req.GetScopeId())
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, err
+	}
+	if grant.administers(req.GetScopeId()) {
+		value := req.GetValue()
+		if err := s.writeSecretAsAdministrator(ctx, "set", grant, req.GetPluginName(), req.GetNodeId(), req.GetKey(), &value); err != nil {
+			return nil, err
+		}
+		return &proto.SetSecretResponse{}, nil
 	}
 	return s.XoloHostService.SetSecret(ctx, req)
 }
 
+// DeleteSecret removes a secret of the plugin, under the rule of SetSecret.
 func (s *pluginBoundHostService) DeleteSecret(ctx context.Context, req *proto.DeleteSecretRequest) (*proto.DeleteSecretResponse, error) {
-	if _, err := s.authorize(ctx, "DeleteSecret", req.GetPluginName(), func(g ScopeGrant) bool {
+	grant, err := s.authorize(ctx, "DeleteSecret", req.GetPluginName(), func(g ScopeGrant) bool {
 		return g.allowsSecretScope(req.GetScopeId())
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, err
+	}
+	if grant.administers(req.GetScopeId()) {
+		if err := s.writeSecretAsAdministrator(ctx, "delete", grant, req.GetPluginName(), req.GetNodeId(), req.GetKey(), nil); err != nil {
+			return nil, err
+		}
+		return &proto.DeleteSecretResponse{}, nil
 	}
 	return s.XoloHostService.DeleteSecret(ctx, req)
 }

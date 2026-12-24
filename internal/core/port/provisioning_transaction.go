@@ -92,6 +92,11 @@ type ProvisioningBusinessStore interface {
 	// the caller. ListSecretKeys never returns a value.
 	SecretStore
 	ListSecretKeys(ctx context.Context, scopeID, pluginName, nodeID string) ([]string, error)
+	// AuditUnplacedNodeSecret runs write, which sets or deletes one secret
+	// of a plugin node no pipeline of the organization places, and audits
+	// the change by a fingerprint, never the value: no pipeline carries it
+	// to the audit. A write that changes nothing audits nothing.
+	AuditUnplacedNodeSecret(ctx context.Context, scopeID, pluginName, nodeID, key string, write func(context.Context) error) error
 	CreateTeam(ctx context.Context, team model.Team) error
 	SaveTeam(ctx context.Context, team model.Team) error
 	GetTeamByID(ctx context.Context, id model.TeamID) (model.Team, error)

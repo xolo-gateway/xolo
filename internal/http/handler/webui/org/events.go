@@ -51,7 +51,7 @@ const (
 func (h *Handler) eventsLayout(ctx context.Context, org model.Organization, user model.User, personal bool, nav string, tailCrumbs []common.BreadcrumbItem) common.AppLayoutVModel {
 	if !personal {
 		crumbs := append([]common.BreadcrumbItem{
-			{Label: org.Name(), Href: "/orgs/" + org.Slug() + "/usage"},
+			{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+org.Slug()+"/usage")},
 		}, tailCrumbs...)
 		return common.AppLayoutVModel{
 			User:         user,
@@ -65,7 +65,7 @@ func (h *Handler) eventsLayout(ctx context.Context, org model.Organization, user
 	}
 
 	crumbs := append([]common.BreadcrumbItem{
-		{Label: i18n.T(ctx, "org.nav.personal_space"), Href: "/usage"},
+		{Label: i18n.T(ctx, "org.nav.personal_space"), Href: common.LocalURL(ctx, "/usage")},
 	}, tailCrumbs...)
 	return common.AppLayoutVModel{
 		User:         user,

@@ -233,7 +233,7 @@ func (h *Handler) serveRequestGraph(w http.ResponseWriter, r *http.Request, org 
 		return
 	}
 
-	usageHref := "/orgs/" + org.Slug() + "/usage"
+	usageHref := common.LocalURL(ctx, "/orgs/"+org.Slug()+"/usage")
 	vmodel := component.PipelineEditorVModel{
 		OrgSlug:     org.Slug(),
 		EntityID:    entity.id,
@@ -242,7 +242,7 @@ func (h *Handler) serveRequestGraph(w http.ResponseWriter, r *http.Request, org 
 		ContextType: entity.contextType,
 		Readonly:    true,
 		Overlay:     string(overlay),
-		OverlayBack: common.BaseURLString(ctx, common.WithPath(usageHref)),
+		OverlayBack: usageHref,
 		AppLayoutVModel: common.AppLayoutVModel{
 			User:         httpCtx.User(ctx),
 			SelectedItem: "org-" + org.Slug() + "-usage",

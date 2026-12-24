@@ -125,7 +125,7 @@ func (h *Handler) getApplicationsPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/admin/"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/")},
 				{Label: i18n.T(ctx, "org.nav.applications"), Href: ""},
 			},
 		},
@@ -186,8 +186,8 @@ func (h *Handler) getNewApplicationPage(w http.ResponseWriter, r *http.Request) 
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/admin/"},
-				{Label: i18n.T(ctx, "org.nav.applications"), Href: "/orgs/" + orgSlug + "/admin/applications"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/")},
+				{Label: i18n.T(ctx, "org.nav.applications"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/applications")},
 				{Label: i18n.T(ctx, "org.nav.applications_new"), Href: ""},
 			},
 		},
@@ -255,7 +255,7 @@ func (h *Handler) createApplication(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/applications?success=created", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/applications?success=created"), http.StatusSeeOther)
 }
 
 // selectedOrgRoleIDs keeps only the submitted role IDs that actually belong to
@@ -374,8 +374,8 @@ func (h *Handler) renderEditApplicationPage(w http.ResponseWriter, r *http.Reque
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/admin/"},
-				{Label: i18n.T(ctx, "org.nav.applications"), Href: "/orgs/" + orgSlug + "/admin/applications"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/")},
+				{Label: i18n.T(ctx, "org.nav.applications"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/applications")},
 				{Label: app.Name(), Href: ""},
 			},
 		},
@@ -506,7 +506,7 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/applications?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/applications?success=saved"), http.StatusSeeOther)
 }
 
 func (h *Handler) deleteApplication(w http.ResponseWriter, r *http.Request) {
@@ -528,7 +528,7 @@ func (h *Handler) deleteApplication(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/applications?success=deleted", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/applications?success=deleted"), http.StatusSeeOther)
 }
 
 func (h *Handler) createApplicationToken(w http.ResponseWriter, r *http.Request) {
@@ -613,7 +613,7 @@ func (h *Handler) deleteApplicationToken(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/applications/"+appID+"/edit?success=token-deleted", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/applications/"+appID+"/edit?success=token-deleted"), http.StatusSeeOther)
 }
 
 func generateTokenValue() string {

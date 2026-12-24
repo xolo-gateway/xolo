@@ -97,8 +97,8 @@ func (h *Handler) renderOrgQuotaPage(w http.ResponseWriter, r *http.Request, org
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.budget"), Href: "/orgs/" + orgSlug + "/admin/quota"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.budget"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/quota")},
 			},
 		},
 	}
@@ -165,7 +165,7 @@ func (h *Handler) saveOrgQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/quota?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/quota?success=saved"), http.StatusSeeOther)
 }
 
 func (h *Handler) getMemberQuotaPage(w http.ResponseWriter, r *http.Request) {
@@ -222,7 +222,7 @@ func (h *Handler) saveMemberQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/members/"+membershipID+"/quota?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/members/"+membershipID+"/quota?success=saved"), http.StatusSeeOther)
 }
 
 // getMemberOutOfTeamQuotaPage renders the out-of-team budget of a member: the
@@ -286,7 +286,7 @@ func (h *Handler) saveMemberOutOfTeamQuota(w http.ResponseWriter, r *http.Reques
 	if !h.saveQuotaChecked(w, r, quota, func(msg string) { h.renderMemberQuotaPage(w, r, org, membership, model.QuotaScopeOrgMember, msg) }) {
 		return
 	}
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/members/"+membershipID+"/quota/out-of-team?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/members/"+membershipID+"/quota/out-of-team?success=saved"), http.StatusSeeOther)
 }
 
 // renderMemberQuotaPage renders the personal (user) or out-of-team
@@ -344,8 +344,8 @@ func (h *Handler) renderMemberQuotaPage(w http.ResponseWriter, r *http.Request, 
 
 func memberQuotaBreadcrumbs(ctx context.Context, org model.Organization, membership model.Membership) []common.BreadcrumbItem {
 	return []common.BreadcrumbItem{
-		{Label: org.Name(), Href: "/orgs/" + org.Slug() + "/usage"},
-		{Label: i18n.T(ctx, "org.nav.members"), Href: "/orgs/" + org.Slug() + "/admin/members"},
+		{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+org.Slug()+"/usage")},
+		{Label: i18n.T(ctx, "org.nav.members"), Href: common.LocalURL(ctx, "/orgs/"+org.Slug()+"/admin/members")},
 		{Label: membership.User().DisplayName(), Href: ""},
 		{Label: i18n.T(ctx, "org.nav.budget"), Href: ""},
 	}
@@ -454,9 +454,9 @@ func (h *Handler) getApplicationQuotaPage(w http.ResponseWriter, r *http.Request
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.applications"), Href: "/orgs/" + orgSlug + "/admin/applications"},
-				{Label: app.Name(), Href: "/orgs/" + orgSlug + "/admin/applications/" + string(appID) + "/edit"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.applications"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/applications")},
+				{Label: app.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/applications/"+string(appID)+"/edit")},
 				{Label: i18n.T(ctx, "org.nav.budget"), Href: ""},
 			},
 		},
@@ -524,7 +524,7 @@ func (h *Handler) saveApplicationQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/applications/"+appID+"/quota?success=saved", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/applications/"+appID+"/quota?success=saved"), http.StatusSeeOther)
 }
 
 // parseQuotaBudgetFields runs parseBudgetField over the three budget
@@ -787,8 +787,8 @@ func (h *Handler) renderOrgQuotaFormError(w http.ResponseWriter, r *http.Request
 			return h.loadOrgScopeSpend(ctx, org, currency)
 		},
 		Breadcrumbs: []common.BreadcrumbItem{
-			{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-			{Label: i18n.T(ctx, "org.nav.budget"), Href: "/orgs/" + orgSlug + "/admin/quota"},
+			{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+			{Label: i18n.T(ctx, "org.nav.budget"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/quota")},
 		},
 		Existing: existing,
 	}, fieldErrors)
@@ -810,8 +810,8 @@ func (h *Handler) renderMemberQuotaFormError(w http.ResponseWriter, r *http.Requ
 			return h.loadMemberScopeSpend(ctx, org, membership, currency)
 		},
 		Breadcrumbs: []common.BreadcrumbItem{
-			{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-			{Label: i18n.T(ctx, "org.nav.members"), Href: "/orgs/" + orgSlug + "/admin/members"},
+			{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+			{Label: i18n.T(ctx, "org.nav.members"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/members")},
 			{Label: membership.User().DisplayName(), Href: ""},
 			{Label: i18n.T(ctx, "org.nav.budget"), Href: ""},
 		},
@@ -840,9 +840,9 @@ func (h *Handler) renderApplicationQuotaFormError(w http.ResponseWriter, r *http
 func applicationQuotaBreadcrumbs(ctx context.Context, org model.Organization, app model.Application) []common.BreadcrumbItem {
 	orgSlug, appID := org.Slug(), string(app.ID())
 	return []common.BreadcrumbItem{
-		{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-		{Label: i18n.T(ctx, "org.nav.applications"), Href: "/orgs/" + orgSlug + "/admin/applications"},
-		{Label: app.Name(), Href: "/orgs/" + orgSlug + "/admin/applications/" + appID + "/edit"},
+		{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+		{Label: i18n.T(ctx, "org.nav.applications"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/applications")},
+		{Label: app.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/applications/"+appID+"/edit")},
 		{Label: i18n.T(ctx, "org.nav.budget"), Href: ""},
 	}
 }

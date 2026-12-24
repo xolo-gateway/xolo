@@ -751,5 +751,5 @@ templ Separator(props ...SeparatorProps) {
 }
 
 templ Script() {
-	<script defer nonce={ templ.GetNonce(ctx) } src={ utils.ScriptURL("/assets/js/sidebar.min.js") }></script>
+	<script defer nonce={ templ.GetNonce(ctx) } src={ utils.ScriptURL(ctx, "/assets/js/sidebar.min.js") }></script>
 }

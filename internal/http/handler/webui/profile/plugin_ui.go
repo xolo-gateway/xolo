@@ -50,7 +50,9 @@ func (h *Handler) servePersonalPluginUI(w http.ResponseWriter, r *http.Request) 
 	target, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", uiPort))
 	proxy := httputil.NewSingleHostReverseProxy(target)
 
-	pluginBasePath := fmt.Sprintf("/profile/plugins/%s/ui", pluginName)
+	// The path the browser sees: the plugin builds its links from it and its
+	// redirections are put under it.
+	pluginBasePath := strings.TrimSuffix(httpCtx.BaseURL(r.Context()).Path, "/") + fmt.Sprintf("/profile/plugins/%s/ui", pluginName)
 
 	nodeID := r.URL.Query().Get("nodeId")
 

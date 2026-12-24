@@ -418,7 +418,7 @@ func (h *Handler) getUsagePage(w http.ResponseWriter, r *http.Request) {
 			dailyCost, monthlyCost, yearlyCost = spend[0], spend[1], spend[2]
 		}
 		budgetTitle = i18n.T(ctx, "org.nav.usage_budget_team", scope.team.Name())
-		budgetHref = teamURL(org, scope.team)
+		budgetHref = teamURL(ctx, org, scope.team)
 	} else {
 		if q, err := h.quotaStore.GetQuota(ctx, model.QuotaScopeOrg, string(orgID)); err == nil && q != nil {
 			orgQuota = q
@@ -490,7 +490,7 @@ func (h *Handler) getUsagePage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
 				{Label: i18n.T(ctx, "org.nav.dashboard"), Href: ""},
 			},
 		},

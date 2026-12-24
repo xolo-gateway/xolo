@@ -244,7 +244,6 @@ type AppLayoutVModel struct {
 	SelectedItem string
 	Breadcrumbs  []BreadcrumbItem
 	Version      string
-	APIDocURL    string
 
 	// Context and its companions describe the space the page belongs to. Handlers
 	// only set Context (plus name/slug/ID for an organisation); everything else is

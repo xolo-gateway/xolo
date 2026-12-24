@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/alert"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/badge"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
@@ -24,7 +25,7 @@ templ page(pd uiPageData) {
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<base href={ pd.BasePath }/>
-			<link rel="stylesheet" href="/assets/templui.css"/>
+			<link rel="stylesheet" href={ pluginsdk.HostPath(pd.BasePath, "/assets/templui.css") }/>
 		</head>
 		<body class="bg-background text-foreground min-h-screen">
 			<form id="config-form" method="POST" action="api/config" class="group/form space-y-4 p-4">
@@ -240,8 +241,8 @@ templ page(pd uiPageData) {
 			<!-- The HMAC key is a secret of the node, saved apart from the
 			     configuration: its fields sit in the strategy card but belong
 			     to these forms. -->
-			<form id="hash-key-form" method="POST" action="/api/secrets/hash_key"></form>
-			<form id="hash-key-delete-form" method="POST" action="/api/secrets/hash_key/delete"></form>
+			<form id="hash-key-form" method="POST" action="api/secrets/hash_key"></form>
+			<form id="hash-key-delete-form" method="POST" action="api/secrets/hash_key/delete"></form>
 		</body>
 	</html>
 }

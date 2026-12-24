@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	goanon "github.com/bornholm/go-anon"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // fakeUIHost implémente pluginsdk.HostClient avec un store en mémoire.
@@ -468,6 +471,49 @@ func TestConfigFromForm_AbsentBiasKeepsTheNodes(t *testing.T) {
 		}
 		if got := configFromForm(r, base).Bias; got != tt.want {
 			t.Errorf("%s: bias %v, want %v", tt.form, got, tt.want)
+		}
+	}
+}
+
+// refusingUIHost refuses every secret write with code, the way the host
+// does when the control plane owns the pipeline that places the node
+// (PermissionDenied) or when the value is out of bounds (InvalidArgument).
+type refusingUIHost struct {
+	*fakeUIHost
+	code codes.Code
+}
+
+func (h refusingUIHost) refusal() error {
+	return fmt.Errorf("SetSecret gRPC: %w", status.Error(h.code, "refused by the host"))
+}
+
+func (h refusingUIHost) SetSecret(context.Context, string, string, string, string, string) error {
+	return h.refusal()
+}
+func (h refusingUIHost) DeleteSecret(context.Context, string, string, string, string) error {
+	return h.refusal()
+}
+
+// A key the host refuses is answered as a refusal the member can read, not
+// as an internal error.
+func TestHandleHashKey_RefusedByTheHost(t *testing.T) {
+	handler := newUIHandler(&Plugin{})
+	for _, c := range []struct {
+		target, body string
+		code         codes.Code
+		want         int
+	}{
+		{"/api/secrets/hash_key", "hash_key=" + uiHexKey, codes.PermissionDenied, http.StatusForbidden},
+		{"/api/secrets/hash_key/delete", "", codes.PermissionDenied, http.StatusForbidden},
+		{"/api/secrets/hash_key", "hash_key=" + uiHexKey, codes.InvalidArgument, http.StatusBadRequest},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, uiRequest(http.MethodPost, c.target, c.body, "org-1", "node-1", refusingUIHost{newFakeUIHost(), c.code}))
+		if rec.Code != c.want {
+			t.Fatalf("%s, %s: expected %d, got %d (%s)", c.target, c.code, c.want, rec.Code, rec.Body.String())
+		}
+		if body := rec.Body.String(); strings.Contains(body, "gRPC") || strings.Contains(body, "plugin.pseudonymizer") {
+			t.Errorf("%s, %s: expected a translated message, got %q", c.target, c.code, body)
 		}
 	}
 }

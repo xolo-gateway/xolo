@@ -133,7 +133,12 @@ The business families (custom roles, team settings, applications, quotas,
 alerts, providers, LLM models, virtual models, middlewares, personal virtual
 models) go through it too; their runtime writes (alert evaluation state, quota
 usage, tokens) deliberately do not, and their columns stay out of
-`mutationColumns`: never put a secret or a hot-path write there. LLM models
+`mutationColumns`: never put a secret or a hot-path write there. Plugin node
+secrets follow the same split: one set from a plugin UI in the scope of an
+organization is an administrator write, routed by the host service to
+`ProvisioningService.SetPluginNodeSecret` (write authority and audit of the
+pipeline placing the node); one a plugin writes while serving a pipeline
+call, or a personal one, is runtime state written as is. LLM models
 and personal virtual models are read-only families (`model.IsReadOnlyFamily`):
 written by the web UI only, published like the others, outside
 `XOLO_OWNERSHIP`; only the columns that designate an LLM model (provider,
@@ -170,6 +175,27 @@ See `internal/provisionning/README.md`.
 - Never write UI copy in templates, handlers or the React frontend: add a key to `internal/i18n/locales/en.json` (English is the source), translate it in `fr.json` and `es.json`, and render it with `i18n.T(ctx, key)`; the frontend has its own catalogs in `frontend/src/i18n/`. The language is resolved per request by `internal/http/middleware/locale` (the signed-in member's `locale` when a supported language is close to it, then the cookie, then `Accept-Language`, then `XOLO_DEFAULT_LOCALE`, French by default); a context without one renders French. The language switch also stores a signed-in member's choice as their `locale`, the one member field written locally even under `member=control_plane` (see `internal/provisionning/README.md`). `internal/i18n` tests fail on a missing or unused key or a changed formatting verb.
 
 **IMPORTANT — composants UI :** toute nouvelle interface doit **obligatoirement** utiliser les composants templui disponibles sous `internal/http/handler/webui/templui/component/` (input, button, checkbox, label, card, badge, alert, etc.). Ne jamais utiliser de balises HTML brutes (`<input>`, `<button>`, `<select>`) là où un composant templui équivalent existe.
+
+### HTTP API and its OpenAPI description
+
+`internal/http/handler/apidocs/openapi.yaml` is the hand-written OpenAPI 3.1
+description of the public API, served at `GET /api/openapi.json` and browsed
+at `/api/docs`. Keep it up to date in the same change as the code: any route
+added, removed or renamed in `internal/http/handler/api/` (registered with
+`h.handle`, which `Routes()` lists and the server exposes) or in the proxy
+routes (`proxyRoutes` in `internal/setup/http_server.go`), and any change of a
+request or response body, parameter, status code, error or authentication,
+must be reflected there. Describe fields from the JSON tags of the Go structs,
+never from memory; nullable fields use `type: [..., "null"]`.
+
+The tests enforce part of it: `TestTheOpenAPIDescriptionCoversEveryRouteOfTheAPI`
+(`internal/setup`) compares routes and documented operations in both
+directions, `TestTheDocumentIsAValidOpenAPI31Document` validates the document,
+and `TestTheQuotaResponsesMatchTheOpenAPIDescription` checks real responses
+against their schemas. They do not see a field added to a response: check the
+schema by hand, and extend the response test when a handler gains a body worth
+guarding. The provisioning API is out of scope (see
+`internal/provisionning/README.md`).
 
 ### Adding a new proxy hook
 

@@ -260,7 +260,7 @@ func (h *Handler) importProviderBundle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !result.Refused() && result.Wrote() {
-		http.Redirect(w, r, "/orgs/"+org.Slug()+"/admin/providers/"+string(result.Provider.ID())+"/models?success=imported", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+org.Slug()+"/admin/providers/"+string(result.Provider.ID())+"/models?success=imported"), http.StatusSeeOther)
 		return
 	}
 
@@ -471,11 +471,11 @@ func (h *Handler) renderProviderBundleErrorStatus(w http.ResponseWriter, r *http
 func (h *Handler) providerBundleImportVModel(ctx context.Context, org model.Organization, p model.Provider) component.ProviderBundleImportVModel {
 	orgSlug := org.Slug()
 	breadcrumbs := []common.BreadcrumbItem{
-		{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-		{Label: i18n.T(ctx, "org.nav.providers"), Href: "/orgs/" + orgSlug + "/admin/providers"},
+		{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+		{Label: i18n.T(ctx, "org.nav.providers"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers")},
 	}
 	if p != nil {
-		breadcrumbs = append(breadcrumbs, common.BreadcrumbItem{Label: p.Name(), Href: "/orgs/" + orgSlug + "/admin/providers/" + string(p.ID()) + "/models"})
+		breadcrumbs = append(breadcrumbs, common.BreadcrumbItem{Label: p.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/providers/"+string(p.ID())+"/models")})
 	}
 	breadcrumbs = append(breadcrumbs, common.BreadcrumbItem{Label: i18n.T(ctx, "org.nav.import"), Href: ""})
 	return component.ProviderBundleImportVModel{

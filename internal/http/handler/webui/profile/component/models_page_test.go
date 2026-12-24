@@ -41,8 +41,16 @@ func TestModelsPageVirtualModelCapabilities(t *testing.T) {
 	}
 	html := out.String()
 
-	if !strings.Contains(html, `&#34;reasoning&#34;: true`) {
+	if !regexp.MustCompile(`&#34;reasoning&#34;: \{\s*&#34;supported&#34;: true`).MatchString(html) {
 		t.Errorf("the derived reasoning capability must reach the OpenCode configuration, got:\n%s", html)
+	}
+	// OpenCode 2 ignores config.json, and the legacy provider key.
+	if !strings.Contains(html, "~/.config/opencode/opencode.json") || strings.Contains(html, "&#34;provider&#34;:") {
+		t.Errorf("the OpenCode example must target opencode.json in the OpenCode 2 format, got:\n%s", html)
+	}
+	// Without the key in its background service, OpenCode gets HTTP 401.
+	if !strings.Contains(html, "XOLO_API_KEY") || !strings.Contains(html, "HTTP 401") {
+		t.Errorf("the OpenCode example must say where XOLO_API_KEY is needed, got:\n%s", html)
 	}
 	if got := strings.Count(html, "capacités non déterminées"); got != 1 {
 		t.Errorf("only the undetermined model must carry the badge, got %d", got)

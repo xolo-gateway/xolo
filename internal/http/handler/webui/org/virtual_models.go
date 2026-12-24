@@ -79,7 +79,7 @@ func (h *Handler) getVirtualModelsPage(w http.ResponseWriter, r *http.Request) {
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
 				{Label: i18n.T(ctx, "org.nav.virtual_models"), Href: ""},
 			},
 		},
@@ -128,8 +128,8 @@ func (h *Handler) getNewVirtualModelPage(w http.ResponseWriter, r *http.Request)
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.virtual_models"), Href: "/orgs/" + orgSlug + "/admin/virtual-models"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.virtual_models"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/virtual-models")},
 				{Label: i18n.T(ctx, "org.nav.new"), Href: ""},
 			},
 		},
@@ -161,7 +161,7 @@ func (h *Handler) createVirtualModel(w http.ResponseWriter, r *http.Request) {
 	// as the update path and the personal create path). The flash code
 	// `?error=name_required` is mapped in common/flash.templ.
 	if name == "" {
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?error=name_required", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?error=name_required"), http.StatusSeeOther)
 		return
 	}
 
@@ -173,29 +173,29 @@ func (h *Handler) createVirtualModel(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		if existing != nil {
-			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?error=exists", http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?error=exists"), http.StatusSeeOther)
 			return
 		}
 	case errors.Is(err, port.ErrNotFound):
 		// No collision, proceed.
 	default:
 		slog.ErrorContext(ctx, "could not check virtual model name uniqueness", slog.Any("error", err))
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?error=create_failed", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?error=create_failed"), http.StatusSeeOther)
 		return
 	}
 
 	if msg, err := h.teamNameConflict(ctx, org.ID(), name); err != nil {
 		slog.ErrorContext(ctx, "could not check team slugs", slog.Any("error", err))
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?error=create_failed", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?error=create_failed"), http.StatusSeeOther)
 		return
 	} else if msg != "" {
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?error=team_conflict", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?error=team_conflict"), http.StatusSeeOther)
 		return
 	}
 
 	overrides, err := common.ParseCatalogOverrides(r)
 	if err != nil {
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?error=invalid_overrides", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?error=invalid_overrides"), http.StatusSeeOther)
 		return
 	}
 
@@ -210,15 +210,15 @@ func (h *Handler) createVirtualModel(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, port.ErrAlreadyExists) {
 			// Mirror of updateVirtualModel: a concurrent create slipped past
 			// the pre-check and the idx_org_name unique index caught it.
-			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?error=exists", http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?error=exists"), http.StatusSeeOther)
 			return
 		}
 		slog.ErrorContext(ctx, "could not create virtual model", slog.Any("error", err))
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?error=create_failed", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?error=create_failed"), http.StatusSeeOther)
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?success=created", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?success=created"), http.StatusSeeOther)
 }
 
 func (h *Handler) getEditVirtualModelPage(w http.ResponseWriter, r *http.Request) {
@@ -249,8 +249,8 @@ func (h *Handler) getEditVirtualModelPage(w http.ResponseWriter, r *http.Request
 			ContextSlug:  org.Slug(),
 			ContextOrgID: org.ID(),
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.virtual_models"), Href: "/orgs/" + orgSlug + "/admin/virtual-models"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.virtual_models"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/virtual-models")},
 				{Label: vm.Name(), Href: ""},
 			},
 		},
@@ -279,7 +279,7 @@ func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
 	description := r.FormValue("description")
 
 	if name == "" {
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=name_required", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=name_required"), http.StatusSeeOther)
 		return
 	}
 
@@ -291,7 +291,7 @@ func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
 			// the returned row to be the current one: GetVirtualModelByName
 			// matches on (org_id, name), so a hit is by definition another row.
 			if existing != nil {
-				http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=exists", http.StatusSeeOther)
+				http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=exists"), http.StatusSeeOther)
 				return
 			}
 		case errors.Is(err, port.ErrNotFound):
@@ -302,22 +302,22 @@ func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
 			// rename that slips past the pre-check will still be caught at
 			// SaveVirtualModel (mapped to ErrAlreadyExists in the store).
 			slog.ErrorContext(ctx, "could not check virtual model name uniqueness", slog.Any("error", err))
-			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=update_failed", http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=update_failed"), http.StatusSeeOther)
 			return
 		}
 		if msg, err := h.teamNameConflict(ctx, org.ID(), name); err != nil {
 			slog.ErrorContext(ctx, "could not check team slugs", slog.Any("error", err))
-			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=update_failed", http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=update_failed"), http.StatusSeeOther)
 			return
 		} else if msg != "" {
-			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=team_conflict", http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=team_conflict"), http.StatusSeeOther)
 			return
 		}
 	}
 
 	overrides, err := common.ParseCatalogOverrides(r)
 	if err != nil {
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=invalid_overrides", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=invalid_overrides"), http.StatusSeeOther)
 		return
 	}
 
@@ -348,20 +348,20 @@ func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
 			// A concurrent rename slipped past the pre-check and the
 			// idx_org_name unique index caught it. Surface the same
 			// user-facing error the pre-check would have produced.
-			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=exists", http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=exists"), http.StatusSeeOther)
 			return
 		}
 		// Deleted since the form was rendered.
 		if errors.Is(err, port.ErrNotFound) {
-			http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?error=virtual_model_gone", http.StatusSeeOther)
+			http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?error=virtual_model_gone"), http.StatusSeeOther)
 			return
 		}
 		slog.ErrorContext(ctx, "could not save virtual model", slog.Any("error", err))
-		http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=update_failed", http.StatusSeeOther)
+		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=update_failed"), http.StatusSeeOther)
 		return
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?success=updated", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?success=updated"), http.StatusSeeOther)
 }
 
 func (h *Handler) deleteVirtualModel(w http.ResponseWriter, r *http.Request) {
@@ -392,7 +392,7 @@ func (h *Handler) deleteVirtualModel(w http.ResponseWriter, r *http.Request) {
 		slog.ErrorContext(ctx, "could not prune secrets for deleted virtual model", slog.Any("error", err))
 	}
 
-	http.Redirect(w, r, "/orgs/"+orgSlug+"/admin/virtual-models?success=deleted", http.StatusSeeOther)
+	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?success=deleted"), http.StatusSeeOther)
 }
 
 func (h *Handler) getPipelineEditorPage(w http.ResponseWriter, r *http.Request) {
@@ -425,8 +425,8 @@ func (h *Handler) getPipelineEditorPage(w http.ResponseWriter, r *http.Request) 
 			ContextOrgID: org.ID(),
 			FullBleed:    true,
 			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: org.Name(), Href: "/orgs/" + orgSlug + "/usage"},
-				{Label: i18n.T(ctx, "org.nav.virtual_models"), Href: "/orgs/" + orgSlug + "/admin/virtual-models"},
+				{Label: org.Name(), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/usage")},
+				{Label: i18n.T(ctx, "org.nav.virtual_models"), Href: common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/virtual-models")},
 				{Label: vm.Name(), Href: ""},
 			},
 		},

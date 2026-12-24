@@ -55,6 +55,6 @@ templ Script() {
 	// Only the light theme is served — the product is light-only — and its
 	// stylesheet is linked from the page head, before ours, so the corrections
 	// this project makes to it win.
-	<script defer nonce={ templ.GetNonce(ctx) } src={ utils.ScriptURL("/assets/vendor/highlight.min.js") }></script>
-	<script defer nonce={ templ.GetNonce(ctx) } src={ utils.ScriptURL("/assets/js/code.min.js") }></script>
+	<script defer nonce={ templ.GetNonce(ctx) } src={ utils.ScriptURL(ctx, "/assets/vendor/highlight.min.js") }></script>
+	<script defer nonce={ templ.GetNonce(ctx) } src={ utils.ScriptURL(ctx, "/assets/js/code.min.js") }></script>
 }

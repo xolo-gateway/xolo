@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	pkgerrors "github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 	"google.golang.org/grpc/codes"
@@ -165,4 +167,103 @@ func TestSecretRPCFailuresAreLogged(t *testing.T) {
 			require.NotContains(t, logged, ciphertext)
 		})
 	}
+}
+
+// administratorSecretsRecorder stands in for the provisioning service.
+type administratorSecretsRecorder struct {
+	writes []string
+	err    error
+}
+
+func (r *administratorSecretsRecorder) SetPluginNodeSecret(_ context.Context, orgID model.OrgID, userID model.UserID, pluginName, nodeID, key string, value *string) error {
+	write := strings.Join([]string{string(orgID), string(userID), pluginName, nodeID, key}, "/")
+	if value == nil {
+		write += " deleted"
+	} else {
+		write += "=" + *value
+	}
+	r.writes = append(r.writes, write)
+	return r.err
+}
+
+// TestSecretWritesOfAnAdministrator routes the secrets written from a plugin
+// UI, in the scope of the organization, to the audited writer that checks
+// the write authority of the pipeline (#315), and nothing else.
+func TestSecretWritesOfAnAdministrator(t *testing.T) {
+	f := newBoundFixture(t)
+	admin := &administratorSecretsRecorder{}
+	f.host.UseAdministratorSecrets(admin)
+	grant := ScopeGrant{OrgID: "org-a", UserID: "user-1", SecretScopes: []string{"org-a", "~:user-1"}, UI: true}
+	token, release := f.caps.issue(grant)
+	defer release()
+	ui := withCapability(t.Context(), token)
+	set := func(ctx context.Context, scope string) error {
+		_, err := f.bound.SetSecret(ctx, &proto.SetSecretRequest{ScopeId: scope, PluginName: "mcp-bridge", NodeId: "n", Key: "k", Value: "v"})
+		return err
+	}
+	del := func(ctx context.Context, scope string) error {
+		_, err := f.bound.DeleteSecret(ctx, &proto.DeleteSecretRequest{ScopeId: scope, PluginName: "mcp-bridge", NodeId: "n", Key: "k"})
+		return err
+	}
+
+	// From the UI, in the scope of the organization: the member's write.
+	require.NoError(t, set(ui, "org-a"))
+	require.NoError(t, del(ui, "org-a"))
+	require.Equal(t, []string{"org-a/user-1/mcp-bridge/n/k=v", "org-a/user-1/mcp-bridge/n/k deleted"}, admin.writes)
+	require.Empty(t, f.store.values, "the secret store is not written past the writer")
+
+	// Refused by the write authority: the plugin is told, nothing is written.
+	admin.err = pkgerrors.Wrap(port.ErrOwnershipDenied, "virtual_model")
+	require.Equal(t, codes.PermissionDenied, status.Code(set(ui, "org-a")))
+	require.Equal(t, codes.PermissionDenied, status.Code(del(ui, "org-a")))
+	admin.err = pkgerrors.Wrap(port.ErrInvalid, "secret is too long")
+	require.Equal(t, codes.InvalidArgument, status.Code(set(ui, "org-a")))
+	admin.err = port.ErrResourceDeleted
+	require.Equal(t, codes.FailedPrecondition, status.Code(set(ui, "org-a")))
+	admin.err = pkgerrors.Wrap(port.ErrNotFound, "organization org-a")
+	require.Equal(t, codes.FailedPrecondition, status.Code(set(ui, "org-a")))
+	admin.err = errors.New("driver: connection refused")
+	err := set(ui, "org-a")
+	require.Equal(t, codes.Internal, status.Code(err))
+	require.NotContains(t, err.Error(), "connection refused")
+	require.Empty(t, f.store.values)
+	admin.err = nil
+
+	// The personal secrets of the member, and what the plugin writes while
+	// it serves a pipeline call, are its runtime state: written as is.
+	written := len(admin.writes)
+	require.NoError(t, set(ui, "~:user-1"))
+	require.NoError(t, set(f.ctx, "org-a"))
+	require.Len(t, admin.writes, written)
+	require.Contains(t, f.store.values, [4]string{"~:user-1", "mcp-bridge", "n", "k"})
+	require.Contains(t, f.store.values, [4]string{"org-a", "mcp-bridge", "n", "k"})
+	require.NoError(t, del(f.ctx, "org-a"))
+	require.NotContains(t, f.store.values, [4]string{"org-a", "mcp-bridge", "n", "k"})
+
+	// Without a writer the write is refused, never made past the authority.
+	f.host.UseAdministratorSecrets(nil)
+	require.Equal(t, codes.Unavailable, status.Code(set(ui, "org-a")))
+	require.Equal(t, codes.Unavailable, status.Code(del(ui, "org-a")))
+	require.NotContains(t, f.store.values, [4]string{"org-a", "mcp-bridge", "n", "k"})
+}
+
+// TestOnlyAUIGrantAdministers: the manager marks the grants of the requests
+// it relays to a plugin UI, and a pipeline call never carries the mark.
+func TestOnlyAUIGrantAdministers(t *testing.T) {
+	caps := newCapabilities()
+	m := &Manager{plugins: []*PluginEntry{{Descriptor: &proto.PluginDescriptor{Name: "mcp-bridge"}, HTTPPort: 4242, capabilities: caps}}}
+	_, token, release := m.GrantUI("mcp-bridge", ScopeGrant{OrgID: "org-a", UserID: "user-1", SecretScopes: []string{"org-a", "~:user-1"}})
+	defer release()
+	grant, ok := caps.lookup(token)
+	require.True(t, ok)
+	require.True(t, grant.administers("org-a"))
+	require.False(t, grant.administers("~:user-1"), "personal secrets belong to the member")
+
+	_, token, release = m.GrantUI("mcp-bridge", ScopeGrant{UserID: "user-1", SecretScopes: []string{"~:user-1"}})
+	defer release()
+	grant, _ = caps.lookup(token)
+	require.False(t, grant.administers("~:user-1"), "a personal UI has no organization")
+	require.False(t, grant.administers(""))
+
+	require.False(t, requestGrant(&proto.RequestContext{OrgId: "org-a", UserId: "user-1", SecretScopeId: "org-a"}).administers("org-a"))
 }

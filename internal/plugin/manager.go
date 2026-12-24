@@ -268,6 +268,7 @@ func (m *Manager) GrantUI(pluginName string, grant ScopeGrant) (uint32, string, 
 	defer m.mu.RUnlock()
 	for _, e := range m.plugins {
 		if e.Descriptor.Name == pluginName && e.HTTPPort != 0 && e.capabilities != nil {
+			grant.UI = true
 			token, release := e.capabilities.issue(grant)
 			return e.HTTPPort, token, release
 		}
