@@ -3,6 +3,7 @@ package org
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/stretchr/testify/require"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
@@ -164,6 +165,27 @@ func TestPluginUIRouteAcceptsEitherPipelineEditor(t *testing.T) {
 			require.Equal(t, tc.families, grants[granted].PipelineFamilies)
 		})
 	}
+
+	// Permissions that cannot be resolved answer 500, never a grant with
+	// fewer families. The route guard resolves them first: the resolver
+	// fails on its second call, the one that fills the grant.
+	t.Run("permission lookup failure", func(t *testing.T) {
+		granted, calls := len(grants), 0
+		req := httptest.NewRequest(http.MethodGet, "/org/plugins/pseudonymizer/ui/config", nil)
+		ctx := httpCtx.SetBaseURL(httpCtx.SetUser(httpCtx.SetTenant(req.Context(), tenant), user), "https://tenant.example.test")
+		ctx = httpCtx.SetPermissionResolver(ctx, func(context.Context, model.OrgID) (rbac.PermissionSet, error) {
+			calls++
+			if calls > 1 {
+				return rbac.PermissionSet{}, errors.New("store down")
+			}
+			return rbac.NewPermissionSet([]string{string(rbac.PermMiddlewaresWrite)}, nil), nil
+		})
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req.WithContext(ctx))
+		require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+		require.Equal(t, 2, calls)
+		require.Len(t, grants, granted, "no grant when the permissions are unknown")
+	})
 
 	// An unknown organization answers 404, as the other organization routes.
 	t.Run("unknown organization", func(t *testing.T) {

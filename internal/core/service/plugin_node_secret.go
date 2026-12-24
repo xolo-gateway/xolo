@@ -56,9 +56,10 @@ func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID mod
 	ctx = model.WithActor(ctx, model.Actor{UserID: userID, RequestID: model.NewRequestID()})
 	placement := model.PluginPlacement{Plugin: pluginName, Node: nodeID}
 	return s.transaction(ctx, func(tx *ProvisioningService) error {
-		// The authority is checked first, as for a node PUT: a value equal
-		// to the stored one would otherwise be told apart from another by
-		// its answer, on a pipeline the member may not write.
+		// The member's permission, then the authority, are checked before
+		// the value is compared, as for a node PUT: a value equal to the
+		// stored one would otherwise be told apart from another by its
+		// answer, on a pipeline the member may not write.
 		holders, err := tx.pluginNodeHolders(ctx, orgID, placement)
 		if err != nil {
 			return err
