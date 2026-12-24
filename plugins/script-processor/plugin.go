@@ -116,10 +116,11 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 	if err != nil {
 		return nil, fmt.Errorf("script-processor: compile: %w", err)
 	}
+	expiredBeforeRun := runCtx.Err() != nil
 	if err := compiled.RunContext(runCtx); err != nil {
 		return nil, scriptRunError(ctx, runCtx, err)
 	}
-	if runCtx.Err() != nil && ctx.Err() == nil {
+	if expiredBeforeRun && runCtx.Err() != nil && ctx.Err() == nil {
 		// Compiling consumed the whole limit: RunContext may have finished
 		// before the VM noticed its context was over.
 		return nil, scriptRunError(ctx, runCtx, runCtx.Err())

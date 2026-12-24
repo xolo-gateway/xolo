@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -95,7 +96,6 @@ func TestPreRequest_BoundsTheRunOfALoop(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			before := runtime.NumGoroutine()
 			config, err := json.Marshal(tc.config)
 			if err != nil {
 				t.Fatal(err)
@@ -113,14 +113,15 @@ func TestPreRequest_BoundsTheRunOfALoop(t *testing.T) {
 			if want := "script-processor: script exceeded its time limit"; !strings.Contains(err.Error(), want) {
 				t.Errorf("error = %q, want it to contain %q", err, want)
 			}
-			// RunContext waits for the VM's goroutine before returning: a
-			// runner that left it spinning would show up here.
+			// Uncounted goroutines named after the VM show up here; others
+			// (timers of the runtime, other tests) are ignored.
+			// RunContext waits for the VM's goroutine before returning.
 			deadline := time.Now().Add(time.Second)
-			for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
+			for vmGoroutines() && time.Now().Before(deadline) {
 				time.Sleep(10 * time.Millisecond)
 			}
-			if got := runtime.NumGoroutine(); got > before {
-				t.Errorf("goroutines after PreRequest = %d, want at most %d: the script's goroutine outlived it", got, before)
+			if vmGoroutines() {
+				t.Error("the script's VM goroutine outlived PreRequest")
 			}
 		})
 	}
@@ -299,4 +300,11 @@ func TestSleepUntilCanceled_ReturnsTheContextError(t *testing.T) {
 	if _, err := attrs["sleep"].Call(&tengo.Int{Value: int64(time.Minute)}); !errors.Is(err, context.Canceled) {
 		t.Errorf("sleep on a cancelled context: error = %v, want context.Canceled", err)
 	}
+}
+
+// vmGoroutines reports whether a goroutine running tengo's VM is alive.
+func vmGoroutines() bool {
+	buf := make([]byte, 1<<20)
+	n := runtime.Stack(buf, true)
+	return bytes.Contains(buf[:n], []byte("github.com/d5/tengo/v2.(*VM)."))
 }
