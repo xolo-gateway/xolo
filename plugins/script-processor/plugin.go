@@ -92,8 +92,13 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 		"headers": headersMap,
 	}
 
+	// The script's own deadline bounds the run, including time.sleep.
+	runCtx, cancel := context.WithTimeout(ctx, cfg.scriptTimeout())
+	defer cancel()
+
 	// Register user script as a source module named "process".
 	mods := stdlib.GetModuleMap("json", "math", "text", "rand", "times")
+	mods.AddBuiltinModule("times", sleepableTimes(runCtx))
 	mods.AddSourceModule("process", []byte(cfg.Script))
 
 	s := tengo.NewScript([]byte(runnerScript))
@@ -111,8 +116,6 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (*pr
 	if err != nil {
 		return nil, fmt.Errorf("script-processor: compile: %w", err)
 	}
-	runCtx, cancel := context.WithTimeout(ctx, cfg.scriptTimeout())
-	defer cancel()
 	if err := compiled.RunContext(runCtx); err != nil {
 		// The script's own limit only: when the caller's deadline has
 		// expired, the cutoff is not the script's fault.

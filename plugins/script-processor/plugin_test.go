@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/d5/tengo/v2"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
 
@@ -163,5 +164,68 @@ func TestConfig_ScriptTimeout(t *testing.T) {
 				t.Errorf("scriptTimeout = %s, want %s", got, tc.want)
 			}
 		})
+	}
+}
+
+// A script that sleeps past its time limit stops at the limit: the stock
+// times.sleep would sleep on, uninterruptible, and outlive the deadline.
+func TestPreRequest_BoundsASleep(t *testing.T) {
+	for name, tc := range map[string]struct {
+		script string
+		bound  time.Duration
+	}{
+		"sleep longer than the limit": {
+			// Ten minutes, far past the 50 ms configured limit.
+			script: `export func(ctx) { times := import("times"); times.sleep(600000000000); return {} }`,
+			bound:  300 * time.Millisecond,
+		},
+		"sleep within the limit": {
+			script: `export func(ctx) { times := import("times"); times.sleep(1000000); return {outputs: {ok: true}} }`,
+			bound:  300 * time.Millisecond,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			config, err := json.Marshal(Config{Script: tc.script, TimeoutMs: 50})
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			_, err = (&Plugin{}).PreRequest(context.Background(), &proto.PreRequestInput{
+				Ctx: &proto.RequestContext{ConfigJson: string(config)},
+			})
+			if elapsed := time.Since(start); elapsed > tc.bound {
+				t.Errorf("PreRequest returned after %s, want less than %s", elapsed, tc.bound)
+			}
+			if name == "sleep longer than the limit" {
+				if err == nil || !strings.Contains(err.Error(), "script exceeded its time limit") {
+					t.Errorf("error = %v, want a script time-limit failure", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Errorf("PreRequest: %v", err)
+			}
+		})
+	}
+}
+
+// The sleep replacement keeps the module's other members and its error
+// shapes.
+func TestSleepableTimes_KeepsTheRestOfTheModule(t *testing.T) {
+	attrs := sleepableTimes(context.Background())
+	for _, name := range []string{"sleep", "parse_duration", "since", "until", "nanosecond"} {
+		if _, ok := attrs[name]; !ok {
+			t.Errorf("times module lost %q", name)
+		}
+	}
+	sleep := attrs["sleep"]
+	if _, err := sleep.Call(); err == nil {
+		t.Error("sleep() with no argument: want an error")
+	}
+	if _, err := sleep.Call(&tengo.String{Value: "x"}); err == nil {
+		t.Error("sleep(\"x\"): want an error")
+	}
+	if _, err := sleep.Call(&tengo.Int{Value: -1}); err != nil {
+		t.Errorf("sleep(-1): %v", err)
 	}
 }
