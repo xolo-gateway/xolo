@@ -246,11 +246,14 @@ func classifyCompileOverrun(ctx, runCtx context.Context, budgetEnd time.Time) er
 
 // classifyRunError words an error returned by RunContext. A run that started
 // with the script's own budget already spent by the compile is a time-limit
-// failure, whoever else has given up: the limit ran out before the script ran.
-// When the earlier expiry was the caller's instead, the error keeps the
-// generic run wording.
+// failure, provided the caller is still live: the limit ran out before the
+// script ran, whoever else has given up. When the caller's own deadline or
+// cancellation is the one that expired, the error keeps the generic wording.
+//
+// Repeated in classifyCompileOverrun, which words the same failure when
+// RunContext returned no error: both paths must attribute alike.
 func classifyRunError(ctx, runCtx context.Context, budgetSpent bool, err error) error {
-	if budgetSpent && errors.Is(err, context.DeadlineExceeded) {
+	if budgetSpent && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return scriptLimitExceeded(err)
 	}
 	return scriptRunError(ctx, runCtx, err)

@@ -234,7 +234,8 @@ func TestPreRequest_LimitConsumedByCompile(t *testing.T) {
 }
 
 // A run that starts with the budget spent by the compile is a time-limit
-// failure, including when the caller has stopped too.
+// failure only while the caller is still live: an expiry of the caller's own
+// belongs to the caller, and both wording paths must agree on that.
 func TestClassifyRunError_CompileConsumedTheLimit(t *testing.T) {
 	spent, cancelSpent := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancelSpent()
@@ -250,8 +251,8 @@ func TestClassifyRunError_CompileConsumedTheLimit(t *testing.T) {
 	})
 	t.Run("script overrun, caller stopped too", func(t *testing.T) {
 		err := classifyRunError(spent, spent, true, context.DeadlineExceeded)
-		if !strings.Contains(err.Error(), "script exceeded its time limit") {
-			t.Errorf("error = %q, want a script time-limit failure", err)
+		if strings.Contains(err.Error(), "time limit") {
+			t.Errorf("error = %q, want no script-limit attribution", err)
 		}
 	})
 	t.Run("budget intact at run start", func(t *testing.T) {
