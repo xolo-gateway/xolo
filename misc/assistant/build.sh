@@ -35,8 +35,8 @@ done
 # The notices of what the modules are made of go with them. The Go runtime and
 # standard library are under the licence of golang.org/x/text.
 {
-	echo "github.com/bornholm/hardness"
-	GOOS=wasip1 GOARCH=wasm go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}}{{end}}{{end}}' ./cmd/pipeline-check
+	GOOS=wasip1 GOARCH=wasm go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}}{{end}}{{end}}' \
+		./cmd/pipeline-check github.com/bornholm/hardness/cmd/hardness-wasm
 } | sort -u >"$tmp/modules"
 while read -r module; do
 	dir=$(go list -m -f '{{.Dir}}' "$module")
@@ -47,6 +47,8 @@ while read -r module; do
 		echo
 	done
 done <"$tmp/modules" >"$out/LICENSES.txt"
+# The licence of the modified mvdan.cc/sh is a condition of its distribution.
+grep -q '^==== github.com/bornholm/hardness/third_party/mvdan-sh/LICENSE$' "$out/LICENSES.txt"
 chmod 644 "$out"/*
 
 ls -l "$out" | awk 'NR > 1 { print $5, $9 }'

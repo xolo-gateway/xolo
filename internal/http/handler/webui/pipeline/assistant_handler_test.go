@@ -74,3 +74,21 @@ func TestAssistantPathWithoutTheFiles(t *testing.T) {
 		t.Errorf("path %q, want none", got)
 	}
 }
+
+func TestAcceptsGzip(t *testing.T) {
+	for header, want := range map[string]bool{
+		"":                      false,
+		"br":                    false,
+		"gzip":                  true,
+		"br;q=1.0, GZIP ; q=.5": true,
+		"gzip;q=0":              false,
+		"gzip; q=0.000":         false,
+		"gzip;Q=0.0, br":        false,
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept-Encoding", header)
+		if got := acceptsGzip(req); got != want {
+			t.Errorf("acceptsGzip(%q) = %t, want %t", header, got, want)
+		}
+	}
+}

@@ -31,6 +31,11 @@ run-with-env: .env
 
 build: assistant-assets build-server build-migrate build-adoption build-frontend all-plugins
 
+# The server embeds these files: they have to be there first, with make -j too.
+ifneq ($(filter build,$(MAKECMDGOALS)),)
+build-server: | assistant-assets
+endif
+
 all-plugins: cleanup-plugins $(foreach plugin,$(shell find ./plugins/ -mindepth 1 -maxdepth 1 -type d -not -name internal -printf '%f\n'), plugin-$(plugin))
 
 cleanup-plugins:
@@ -67,7 +72,7 @@ assistant-assets:
 # Runs these commands in that shell, under Node.
 .PHONY: test-assistant
 test-assistant: assistant-assets
-	node --test misc/assistant/
+	node --test misc/assistant/*.test.mjs
 
 purge:
 	rm -rf *.sqlite* index.bleve
