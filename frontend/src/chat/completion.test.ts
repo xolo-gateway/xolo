@@ -70,6 +70,14 @@ test('streamCompletion reports a refusal, and an error in the middle of the repl
   await assert.rejects(streamCompletion(request), (err: CompletionError) => err.status === 0 && err.message === 'upstream lost')
 })
 
+test('streamCompletion tells a reply that ends without a finish reason', async () => {
+  for (const end of ['', 'data: [DONE]\n\n']) {
+    globalThis.fetch = (async () => new Response(body('data: {"choices":[{"delta":{"content":"Bon"}}]}\n\n', end))) as typeof fetch
+    const result = await streamCompletion({ baseUrl: '', model: 'm', messages: [] })
+    assert.deepEqual(result, { content: 'Bon', finishReason: null, usage: null })
+  }
+})
+
 test('errorText reads every shape of error body', () => {
   assert.equal(errorText('{"error":"plain"}'), 'plain')
   assert.equal(errorText('{"error":{"message":"m"}}'), 'm')

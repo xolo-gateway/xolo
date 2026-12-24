@@ -160,7 +160,7 @@
   "chat.role.user": "Vous",
   "chat.waiting": "En attente de la réponse…",
   "chat.reasoning": "Le modèle raisonne…",
-  "chat.stopped": "Réponse arrêtée.",
+  "chat.stopped": "Réponse arrêtée. Ce que le modèle a déjà lu et écrit reste facturé.",
   "chat.truncated": "La réponse a été interrompue avant la fin.",
   "chat.error": "La requête a échoué : {message}",
   "chat.usage": "{prompt} tokens en entrée, {completion} en sortie",

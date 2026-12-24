@@ -123,8 +123,8 @@ docs-check:
 		XOLO_SOURCE="$(CURDIR)" \
 		XOLO_REF="$(shell git rev-parse HEAD)"
 
-build-frontend:
-	cd frontend && npm ci && npm run build
+build-frontend: frontend/node_modules
+	cd frontend && npm run build
 
 frontend/node_modules: frontend/package.json frontend/package-lock.json
 	cd frontend && npm ci

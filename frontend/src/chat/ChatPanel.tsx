@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { t } from '../i18n'
 import type { CallableModel } from './models'
-import { useConversation, type Turn } from './useConversation'
+import type { Turn } from './history'
+import { useConversation } from './useConversation'
 
 /**
  * ChatPanel is a conversation with a model of the gateway: it shows the
