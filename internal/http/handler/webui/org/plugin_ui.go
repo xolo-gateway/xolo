@@ -64,14 +64,26 @@ func (h *Handler) servePluginUI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	families, err := pluginUIFamilies(ctx, user, org.ID())
+	if err != nil {
+		slog.ErrorContext(ctx, "plugin_ui_proxy: permission lookup failed",
+			slog.String("org_id", string(org.ID())),
+			slog.Any("error", err),
+		)
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+
 	// The plugin UI reaches the host for this organization and this user
 	// only: the config handed over by the editor, the node secrets of the
-	// organization and the user's personal secrets (MCP OAuth tokens).
+	// organization, held to the pipeline families the user may edit, and
+	// the user's personal secrets (MCP OAuth tokens).
 	uiPort, capability, release := h.pluginManager.GrantUI(pluginName, plugin.ScopeGrant{
-		OrgID:        string(org.ID()),
-		UserID:       string(user.ID()),
-		SecretScopes: []string{string(org.ID()), plugin.PersonalScope(string(user.ID()))},
-		ConfigScopes: []string{string(org.ID())},
+		OrgID:            string(org.ID()),
+		UserID:           string(user.ID()),
+		SecretScopes:     []string{string(org.ID()), plugin.PersonalScope(string(user.ID()))},
+		ConfigScopes:     []string{string(org.ID())},
+		PipelineFamilies: families,
 	})
 	defer release()
 	if uiPort == 0 {

@@ -800,20 +800,26 @@ capability of the call, which it issues itself:
 
 | Written | Scope | Write authority | Audit |
 |---|---|---|---|
-| from the UI of the plugin, opened by a member | organization | the family of the pipeline placing the node (`XOLO_OWNERSHIP`) | on that pipeline, the member as actor |
+| from the UI of the plugin, opened by a member | organization | the member's write permission on the family of the pipeline placing the node, then that family's write authority (`XOLO_OWNERSHIP`) | on that pipeline, the member as actor |
 | while the plugin serves a pipeline call | organization | not checked | none |
 | either way | personal (`~:<user id>`) | not checked | none |
 
 - **From the UI**, the secret is a local write to the virtual model or the
   middleware that places the node, like an edit in the web UI: refused when
   the control plane owns the family, the plugin receiving `PermissionDenied`.
+  The UI of a plugin opens with the write permission of either pipeline
+  editor, so the grant it receives carries the families the member may edit:
+  a member who may only edit middlewares is refused the secrets of a node a
+  virtual model places, and the reverse, with `PermissionDenied` too. That
+  permission is checked first, so a member who may not edit the pipeline is
+  not told who owns it.
   A value equal to the stored one writes nothing, and still obeys the write
   authority. It moves no `ETag` and publishes no event; the audit records
   the fingerprint, as for a node `PUT`.
 - **A node no pipeline places yet.** The editor opens the UI of a plugin on a
-  node before its graph is saved. Its secrets are accepted while the local
-  authority may write virtual models or middlewares, refused when the control
-  plane owns both. No pipeline carries that write to the audit, so it gets a
+  node before its graph is saved. Its secrets are accepted when the member
+  may edit a pipeline family that the local authority may write, refused
+  otherwise. No pipeline carries that write to the audit, so it gets a
   row of its own: resource `plugin_node_secret`, key `<plugin>/<node>/<key>`,
   the member as actor, a fingerprint and never the value. A node the
   Provisionning API adds later drops them.

@@ -54,11 +54,13 @@ func (s *XoloHostService) UseConfigStore(store port.PluginUIConfigStore) {
 
 // AdministratorSecrets writes the secret of a plugin node of an organization
 // for the member who set it in the UI of the plugin, nil to delete it. The
-// write obeys the write authority of the pipeline that places the node
-// (port.ErrOwnershipDenied otherwise) and is audited; value is in clear.
+// write is held to the pipeline families the member may edit
+// (port.ErrPermissionDenied otherwise), obeys the write authority of the
+// pipeline that places the node (port.ErrOwnershipDenied otherwise) and is
+// audited; value is in clear.
 // It is implemented by service.ProvisioningService.
 type AdministratorSecrets interface {
-	SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, pluginName, nodeID, key string, value *string) error
+	SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, families []string, pluginName, nodeID, key string, value *string) error
 }
 
 // UseAdministratorSecrets sets the writer of the node secrets a plugin UI
@@ -84,10 +86,12 @@ func (s *XoloHostService) writeSecretAsAdministrator(ctx context.Context, operat
 	if writer == nil {
 		return status.Error(codes.Unavailable, "secret store not configured")
 	}
-	err := writer.SetPluginNodeSecret(ctx, model.OrgID(grant.OrgID), model.UserID(grant.UserID), pluginName, nodeID, key, value)
+	err := writer.SetPluginNodeSecret(ctx, model.OrgID(grant.OrgID), model.UserID(grant.UserID), grant.PipelineFamilies, pluginName, nodeID, key, value)
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, port.ErrPermissionDenied):
+		return status.Error(codes.PermissionDenied, "the member may not edit the pipeline that places this node")
 	case errors.Is(err, port.ErrOwnershipDenied):
 		return status.Error(codes.PermissionDenied, "the secrets of this pipeline are managed by the control plane")
 	case errors.Is(err, port.ErrInvalid):

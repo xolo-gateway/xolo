@@ -175,8 +175,8 @@ type administratorSecretsRecorder struct {
 	err    error
 }
 
-func (r *administratorSecretsRecorder) SetPluginNodeSecret(_ context.Context, orgID model.OrgID, userID model.UserID, pluginName, nodeID, key string, value *string) error {
-	write := strings.Join([]string{string(orgID), string(userID), pluginName, nodeID, key}, "/")
+func (r *administratorSecretsRecorder) SetPluginNodeSecret(_ context.Context, orgID model.OrgID, userID model.UserID, families []string, pluginName, nodeID, key string, value *string) error {
+	write := strings.Join([]string{string(orgID), string(userID), strings.Join(families, "+"), pluginName, nodeID, key}, "/")
 	if value == nil {
 		write += " deleted"
 	} else {
@@ -193,7 +193,7 @@ func TestSecretWritesOfAnAdministrator(t *testing.T) {
 	f := newBoundFixture(t)
 	admin := &administratorSecretsRecorder{}
 	f.host.UseAdministratorSecrets(admin)
-	grant := ScopeGrant{OrgID: "org-a", UserID: "user-1", SecretScopes: []string{"org-a", "~:user-1"}, UI: true}
+	grant := ScopeGrant{OrgID: "org-a", UserID: "user-1", SecretScopes: []string{"org-a", "~:user-1"}, UI: true, PipelineFamilies: []string{model.FamilyMiddleware}}
 	token, release := f.caps.issue(grant)
 	defer release()
 	ui := withCapability(t.Context(), token)
@@ -209,12 +209,18 @@ func TestSecretWritesOfAnAdministrator(t *testing.T) {
 	// From the UI, in the scope of the organization: the member's write.
 	require.NoError(t, set(ui, "org-a"))
 	require.NoError(t, del(ui, "org-a"))
-	require.Equal(t, []string{"org-a/user-1/mcp-bridge/n/k=v", "org-a/user-1/mcp-bridge/n/k deleted"}, admin.writes)
+	require.Equal(t, []string{"org-a/user-1/middleware/mcp-bridge/n/k=v", "org-a/user-1/middleware/mcp-bridge/n/k deleted"}, admin.writes)
 	require.Empty(t, f.store.values, "the secret store is not written past the writer")
 
 	// Refused by the write authority: the plugin is told, nothing is written.
 	admin.err = pkgerrors.Wrap(port.ErrOwnershipDenied, "virtual_model")
 	require.Equal(t, codes.PermissionDenied, status.Code(set(ui, "org-a")))
+	require.Equal(t, codes.PermissionDenied, status.Code(del(ui, "org-a")))
+	// Refused by the member's permissions: told apart from the authority.
+	admin.err = pkgerrors.Wrap(port.ErrPermissionDenied, "virtual_model")
+	err := set(ui, "org-a")
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	require.Contains(t, err.Error(), "may not edit")
 	require.Equal(t, codes.PermissionDenied, status.Code(del(ui, "org-a")))
 	admin.err = pkgerrors.Wrap(port.ErrInvalid, "secret is too long")
 	require.Equal(t, codes.InvalidArgument, status.Code(set(ui, "org-a")))
@@ -223,7 +229,7 @@ func TestSecretWritesOfAnAdministrator(t *testing.T) {
 	admin.err = pkgerrors.Wrap(port.ErrNotFound, "organization org-a")
 	require.Equal(t, codes.FailedPrecondition, status.Code(set(ui, "org-a")))
 	admin.err = errors.New("driver: connection refused")
-	err := set(ui, "org-a")
+	err = set(ui, "org-a")
 	require.Equal(t, codes.Internal, status.Code(err))
 	require.NotContains(t, err.Error(), "connection refused")
 	require.Empty(t, f.store.values)
