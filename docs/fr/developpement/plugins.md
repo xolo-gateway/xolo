@@ -613,6 +613,17 @@ désigne les périmètres que le plugin peut atteindre :
 | Interface d'organisation | l'organisation et `~:<userID>` | l'organisation | l'organisation | l'utilisateur connecté |
 | Interface personnelle | `~:<userID>` | `~:<userID>` | aucune | l'utilisateur connecté |
 
+Un secret écrit depuis l'interface d'organisation, dans le périmètre de
+l'organisation, est l'écriture d'un administrateur sur le pipeline qui place le
+nœud. Lorsque la famille de ce pipeline appartient au plan de contrôle
+(`XOLO_OWNERSHIP`), `SetSecret` et `DeleteSecret` répondent `PermissionDenied` :
+l'interface doit afficher ce refus plutôt qu'une erreur interne. Ils répondent
+`InvalidArgument` pour une clé de plus de 200 caractères ou entourée d'espaces,
+une valeur de plus de 16384 octets, ou une nouvelle clé sur un nœud qui en
+détient déjà 50. Une valeur égale à celle enregistrée n'écrit rien. Les secrets
+écrits pendant un appel de pipeline et les secrets personnels (`~:<userID>`) ne
+sont pas concernés.
+
 Un `user_id` vide passé à `ChatCompletion` ou `EmitEvent` prend l'utilisateur de
 l'appel, et un `org_id` vide passé à `EmitEvent` prend son organisation : un plugin
 ne peut pas effacer l'attribution de ce qu'il dépense ou signale. Un événement

@@ -45,6 +45,14 @@ func getPluginManagerFromConfig(ctx context.Context, conf *config.Config) (*plug
 			return
 		}
 		mgr.HostService().UseConfigStore(uiConfigStore)
+		// A secret set from a plugin UI is a write to a pipeline: it goes
+		// through the audited transactions of the provisioning service.
+		provisioning, err := getProvisioningServiceFromConfig(ctx, conf)
+		if err != nil {
+			pluginManagerErr = err
+			return
+		}
+		mgr.HostService().UseAdministratorSecrets(provisioning)
 		if err := mgr.Start(ctx); err != nil {
 			pluginManagerErr = err
 			return
