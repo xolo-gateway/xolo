@@ -11,13 +11,16 @@ trap 'rm -rf "$tmp"' EXIT
 
 find "$out" -mindepth 1 ! -name .gitignore -delete
 
+# A module has no directory until it is downloaded.
+go mod download github.com/bornholm/hardness
 hardness=$(go list -m -f '{{.Dir}}' github.com/bornholm/hardness)
+[ -d "$hardness/web" ]
 
 # The flags of hardness's own build: a reactor, whose memory is capped.
-GOOS=wasip1 GOARCH=wasm GOFLAGS= CGO_ENABLED=0 go build -buildmode=c-shared -trimpath -ldflags="-s -w" \
+GOOS=wasip1 GOARCH=wasm GOFLAGS= CGO_ENABLED=0 go build -buildvcs=false -buildmode=c-shared -trimpath -ldflags="-s -w" \
 	-o "$tmp/hardness.wasm" github.com/bornholm/hardness/cmd/hardness-wasm
 go run github.com/bornholm/hardness/scripts/wasm-max-memory -max 512MiB "$tmp/hardness.wasm"
-GOOS=wasip1 GOARCH=wasm GOFLAGS= CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
+GOOS=wasip1 GOARCH=wasm GOFLAGS= CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags="-s -w" \
 	-o "$tmp/pipeline-check.wasm" ./cmd/pipeline-check
 
 # Kept compressed in the binary, and served as is. -n leaves the date out, so
