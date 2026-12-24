@@ -179,7 +179,9 @@ func (c *oauthClient) discover(ctx context.Context, endpoint string) (*oauthex.A
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	if res, err := c.http.Do(req); err == nil {
-		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
+		// The body is only drained so the connection can be reused: nothing
+		// reads its content, so a read error is irrelevant here.
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
 		res.Body.Close()
 		if challenges, err := oauthex.ParseWWWAuthenticate(res.Header.Values("WWW-Authenticate")); err == nil {
 			for _, ch := range challenges {

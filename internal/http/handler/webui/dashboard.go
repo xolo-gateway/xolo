@@ -496,9 +496,14 @@ func (h *Handler) serveUserUsageCSV(w http.ResponseWriter, r *http.Request, user
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"usage-%s.csv\"", time.Now().Format("2006-01-02")))
 
 	writer := csv.NewWriter(w)
-	defer writer.Flush()
+	defer func() {
+		writer.Flush()
+		if err := writer.Error(); err != nil {
+			slog.ErrorContext(ctx, "could not write usage CSV", slogx.Error(err))
+		}
+	}()
 
-	writer.Write([]string{
+	if err := writer.Write([]string{
 		i18n.T(ctx, "dashboard.csv.organization"),
 		i18n.T(ctx, "dashboard.csv.model"),
 		i18n.T(ctx, "dashboard.csv.prompt_tokens"),
@@ -508,7 +513,10 @@ func (h *Handler) serveUserUsageCSV(w http.ResponseWriter, r *http.Request, user
 		i18n.T(ctx, "dashboard.csv.energy"),
 		i18n.T(ctx, "dashboard.csv.co2"),
 		i18n.T(ctx, "dashboard.csv.date"),
-	})
+	}); err != nil {
+		slog.ErrorContext(ctx, "could not write usage CSV header", slogx.Error(err))
+		return
+	}
 
 	for _, rec := range records {
 		orgName := string(rec.OrgID())
@@ -542,7 +550,7 @@ func (h *Handler) serveUserUsageCSV(w http.ResponseWriter, r *http.Request, user
 
 		cost := float64(rec.Cost()) / 1_000_000
 
-		writer.Write([]string{
+		if err := writer.Write([]string{
 			orgName,
 			modelName,
 			strconv.Itoa(rec.PromptTokens()),
@@ -552,6 +560,9 @@ func (h *Handler) serveUserUsageCSV(w http.ResponseWriter, r *http.Request, user
 			fmt.Sprintf("%.6f", energyWh),
 			fmt.Sprintf("%.6f", co2Grams),
 			rec.CreatedAt().Local().Format(time.RFC3339),
-		})
+		}); err != nil {
+			slog.ErrorContext(ctx, "could not write usage CSV row", slogx.Error(err))
+			return
+		}
 	}
 }

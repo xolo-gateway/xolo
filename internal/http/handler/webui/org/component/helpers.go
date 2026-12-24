@@ -35,12 +35,6 @@ func displayRequestOwner(users map[model.UserID]model.User, apps map[model.Appli
 	return string(uid)
 }
 
-// formatCostRate formats a pricing rate stored as microcents per 1K tokens,
-// displaying it as dollars per million tokens (industry standard).
-func formatCostRate(v int64, currency string) string {
-	return fmt.Sprintf("%.4f%s/1M", float64(v)/1_000, common.CurrencySymbol(currency))
-}
-
 // formatCostRateBare formats the same rate as formatCostRate without the
 // unit suffix, for a table whose header already states "par million de tokens,
 // en USD" once — repeating it in every cell is what makes a dense table

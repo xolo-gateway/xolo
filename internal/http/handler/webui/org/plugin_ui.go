@@ -92,14 +92,15 @@ func (h *Handler) servePluginUI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	target, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", uiPort))
-	proxy := httputil.NewSingleHostReverseProxy(target)
+	// The proxy is built with Rewrite only: NewSingleHostReverseProxy would
+	// set the deprecated Director, which we replace entirely.
+	proxy := &httputil.ReverseProxy{}
 
 	// The path the browser sees: the plugin builds its links from it and its
 	// redirections are put under it.
 	pluginBasePath := strings.TrimSuffix(httpCtx.BaseURL(ctx).Path, "/") + fmt.Sprintf("/orgs/%s/plugins/%s/ui", orgSlug, pluginName)
 	nodeID := r.URL.Query().Get("nodeId")
 
-	proxy.Director = nil
 	proxy.Rewrite = func(pr *httputil.ProxyRequest) {
 		pr.SetURL(target)
 		req := pr.Out

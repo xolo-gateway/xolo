@@ -48,7 +48,9 @@ func (h *Handler) servePersonalPluginUI(w http.ResponseWriter, r *http.Request) 
 	}
 
 	target, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", uiPort))
-	proxy := httputil.NewSingleHostReverseProxy(target)
+	// The proxy is built with Rewrite only: NewSingleHostReverseProxy would
+	// set the deprecated Director, which we replace entirely.
+	proxy := &httputil.ReverseProxy{}
 
 	// The path the browser sees: the plugin builds its links from it and its
 	// redirections are put under it.
@@ -56,7 +58,6 @@ func (h *Handler) servePersonalPluginUI(w http.ResponseWriter, r *http.Request) 
 
 	nodeID := r.URL.Query().Get("nodeId")
 
-	proxy.Director = nil
 	proxy.Rewrite = func(pr *httputil.ProxyRequest) {
 		pr.SetURL(target)
 		req := pr.Out

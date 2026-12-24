@@ -43,6 +43,40 @@ jobs:
             ~/go/pkg/mod
           key: ${{ steps.go.outputs.cache-key }}
 
+  # Runs golangci-lint with the configuration at the root of the tree: the
+  # default "standard" linters (errcheck, govet, ineffassign, staticcheck,
+  # unused) minus the editor quickfixes, see .golangci.yml. A pull request
+  # reports only the issues it introduces, so an older finding cannot block an
+  # unrelated change; a push to main checks the whole tree. pkg/pluginsdk is a
+  # nested module and gets its own run.
+  lint:
+    env:
+      CGO_ENABLED: 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - id: go
+        uses: ./.github/actions/setup-go
+        with:
+          cache-name: lint
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@v10.0.0
+        with:
+          version: v2.16.0
+          only-new-issues: ${{ github.event_name == 'pull_request' }}
+
+      - name: Lint plugin SDK
+        uses: golangci/golangci-lint-action@v10.0.0
+        with:
+          version: v2.16.0
+          working-directory: pkg/pluginsdk
+          only-new-issues: ${{ github.event_name == 'pull_request' }}
+
+      - *save-go-cache
+
   # Builds the release artefacts as a snapshot and installs the RPM and Debian
   # packages on RHEL 10, RHEL 9, Debian 13 and Debian 12, under systemd, and
   # checks the service there (see misc/packaging/README.md). Runs beside the

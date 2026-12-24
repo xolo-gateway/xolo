@@ -13,7 +13,8 @@ func TestAssetsVersionFollowsTheContent(t *testing.T) {
 	if a == b || len(a) != 12 {
 		t.Errorf("digests %q and %q", a, b)
 	}
-	if AssetsVersion() == "" || AssetsVersion() != AssetsVersion() {
+	version := AssetsVersion()
+	if version == "" || version != AssetsVersion() {
 		t.Error("the version of the embedded bundle is not stable")
 	}
 }

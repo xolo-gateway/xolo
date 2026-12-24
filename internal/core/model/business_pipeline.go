@@ -81,10 +81,10 @@ func PipelineGraphSettingsOf(graph *PipelineGraph) PipelineGraphSettings {
 		return out
 	}
 	for _, n := range graph.Nodes {
-		out.Nodes = append(out.Nodes, PipelineNodeSettings{ID: n.ID, Type: n.Type, Position: n.Position, Data: n.Data})
+		out.Nodes = append(out.Nodes, PipelineNodeSettings(n))
 	}
 	for _, e := range graph.Edges {
-		out.Edges = append(out.Edges, PipelineEdgeSettings{ID: e.ID, Source: e.Source, SourcePort: e.SourcePort, Target: e.Target, TargetPort: e.TargetPort})
+		out.Edges = append(out.Edges, PipelineEdgeSettings(e))
 	}
 	return out.Normalize()
 }
@@ -122,10 +122,10 @@ func (g PipelineGraphSettings) Graph() *PipelineGraph {
 	}
 	out := &PipelineGraph{Nodes: make([]PipelineNode, 0, len(g.Nodes)), Edges: make([]PipelineEdge, 0, len(g.Edges))}
 	for _, n := range g.Nodes {
-		out.Nodes = append(out.Nodes, PipelineNode{ID: n.ID, Type: n.Type, Position: n.Position, Data: n.Data})
+		out.Nodes = append(out.Nodes, PipelineNode(n))
 	}
 	for _, e := range g.Edges {
-		out.Edges = append(out.Edges, PipelineEdge{ID: e.ID, Source: e.Source, SourcePort: e.SourcePort, Target: e.Target, TargetPort: e.TargetPort})
+		out.Edges = append(out.Edges, PipelineEdge(e))
 	}
 	return out
 }

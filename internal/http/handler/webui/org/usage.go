@@ -728,9 +728,17 @@ func (h *Handler) serveOrgUsageCSV(w http.ResponseWriter, r *http.Request, org m
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s-usage-%s.csv\"", org.Slug(), time.Now().Format("2006-01-02")))
 
 	writer := csv.NewWriter(w)
-	defer writer.Flush()
+	defer func() {
+		writer.Flush()
+		if err := writer.Error(); err != nil {
+			slog.ErrorContext(ctx, "could not write usage CSV", slogx.Error(err))
+		}
+	}()
 
-	writer.Write([]string{"Utilisateur", "Type", "Modèle", "Fournisseur", "Tokens prompt", "Tokens cache", "Tokens completion", "Coût", "Devise", "Énergie (Wh)", "CO₂ (g)", "Date"})
+	if err := writer.Write([]string{"Utilisateur", "Type", "Modèle", "Fournisseur", "Tokens prompt", "Tokens cache", "Tokens completion", "Coût", "Devise", "Énergie (Wh)", "CO₂ (g)", "Date"}); err != nil {
+		slog.ErrorContext(ctx, "could not write usage CSV header", slogx.Error(err))
+		return
+	}
 
 	for _, rec := range records {
 		var ownerName string
@@ -782,7 +790,7 @@ func (h *Handler) serveOrgUsageCSV(w http.ResponseWriter, r *http.Request, org m
 
 		cost := float64(rec.Cost()) / 1_000_000
 
-		writer.Write([]string{
+		if err := writer.Write([]string{
 			ownerName,
 			ownerType,
 			modelName,
@@ -795,7 +803,10 @@ func (h *Handler) serveOrgUsageCSV(w http.ResponseWriter, r *http.Request, org m
 			fmt.Sprintf("%.6f", energyWh),
 			fmt.Sprintf("%.6f", co2Grams),
 			rec.CreatedAt().Local().Format(time.RFC3339),
-		})
+		}); err != nil {
+			slog.ErrorContext(ctx, "could not write usage CSV row", slogx.Error(err))
+			return
+		}
 	}
 }
 

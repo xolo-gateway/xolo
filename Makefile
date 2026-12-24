@@ -65,6 +65,13 @@ test:
 	go test ./...
 	cd pkg/pluginsdk && go test ./...
 
+# Lints both Go modules with golangci-lint, the linters CI runs (see
+# .golangci.yml). Needs golangci-lint in the PATH.
+.PHONY: lint
+lint:
+	golangci-lint run ./...
+	cd pkg/pluginsdk && golangci-lint run ./...
+
 # Runs the store suite against both backends. PostgreSQL is provided by a
 # throwaway testcontainers instance, so a running Docker daemon is required.
 # Set XOLO_TEST_POSTGRES_DSN to target an existing server instead.

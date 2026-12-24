@@ -13,13 +13,6 @@ import (
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
 
-type OrgDashboardVModel struct {
-	common.AppLayoutVModel
-	Org       model.Organization
-	Members   []model.Membership
-	Providers []model.Provider
-}
-
 type MembersPageVModel struct {
 	common.AppLayoutVModel
 	Org          model.Organization

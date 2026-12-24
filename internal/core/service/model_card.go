@@ -221,7 +221,7 @@ func (r *ModelCardResolver) virtualModel(owner model.OrgID, name string) (model.
 	vm, err := r.s.virtualModelStore.GetVirtualModelByName(r.ctx, owner, name)
 	switch {
 	case errors.Is(err, port.ErrNotFound):
-		vm, err = nil, nil
+		vm = nil
 	case err != nil:
 		return nil, err
 	}
