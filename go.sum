@@ -34,8 +34,8 @@ github.com/bornholm/go-fuzzy v0.0.0-20250815131223-76b121e8632d h1:IUrWuFur+t1DK
 github.com/bornholm/go-fuzzy v0.0.0-20250815131223-76b121e8632d/go.mod h1:0qK9yh4PmCaXwWNvIYDJ9GGIZv/72b90QaSBti6ZZUs=
 github.com/bornholm/go-x v0.0.0-20260127104343-c6737ea35324 h1:urrNBFQGXI3uvAivANnjEBdZVMDfmWn/okKIwDDqJ/w=
 github.com/bornholm/go-x v0.0.0-20260127104343-c6737ea35324/go.mod h1:LrDsNbXXqkdlQ/tlcbWKUF/FoFA/WjUEtNDRa/Xl19c=
-github.com/bornholm/hardness v0.14.1 h1:2bDqAYv1uWN0B+CkyNnEOcc9aTgkmtswVMevKT+kh/o=
-github.com/bornholm/hardness v0.14.1/go.mod h1:lmTt1ikbTHigvtyApYEny5Ry0ZKTi/QsWsBk44H7dH4=
+github.com/bornholm/hardness v0.14.2 h1:gZ/b0ADe+V9AcCWBGJtFdBJ+7BAsCejo1tuqPRQJIQ4=
+github.com/bornholm/hardness v0.14.2/go.mod h1:lmTt1ikbTHigvtyApYEny5Ry0ZKTi/QsWsBk44H7dH4=
 github.com/bornholm/indecis v0.11.0 h1:L6HJf3xjztVVerskLNv22YRqNA7CUNx/d2ItjcXhTAo=
 github.com/bornholm/indecis v0.11.0/go.mod h1:nNkoX8XEWjrabPBAQQBdwkaZBPcaFSjYQWMD4FMTf/I=
 github.com/bornholm/indecis-ner v0.4.0 h1:LtoSJxMRGnvWAx5syKk1uox8OYBjB/McBNqODfjxcVo=

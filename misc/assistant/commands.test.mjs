@@ -57,6 +57,11 @@ test("a script is checked, then run on a context", () => {
   assert.match(bad.stdout, /unresolved reference 'nope'\n\tat process:1:27/);
 });
 
+test("a file whose name needs a backslash is written where it is read", () => {
+  assert.deepEqual(run(String.raw`echo ok > scripts/it\'s.tengo && cat "scripts/it's.tengo"`), { stdout: "ok\n", stderr: "", exit_code: 0 });
+  assert.equal(run(String.raw`name=a\ b; echo "$name"`).stdout, "a b\n");
+});
+
 test("the shell reaches nothing else", () => {
   assert.equal(run("curl http://localhost/").exit_code, 127);
 });
