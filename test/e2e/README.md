@@ -99,6 +99,14 @@ par les guides sont compilées et confrontées aux événements réels.
 | `TestPseudonymizer_MessagesStreamRestoresToolCallArguments` | `acme/gpt-4o-mini` | route Messages en flux vers un fournisseur `openai` : le placeholder que le modèle recopie d'un `tool_result` dans les arguments d'un appel d'outil, découpé entre deux fragments, revient restitué dans l'`input` du `tool_use` |
 | `TestPseudonymizer_MessagesRelayDoesNotRestoreAnEarlierPlaceholderToSomeoneElse` | `acme/e2e-claude` | relais vers un fournisseur `anthropic` : un placeholder d'un tour précédent, relu dans un bloc de raisonnement, n'est restitué ni à la personne de la requête en cours ni tel quel |
 
+### Format de sortie sur `/v1/messages` (`messages_format_test.go`)
+
+| Test | Modèle | Attendu |
+|---|---|---|
+| `TestMessagesRoute_OutputFormatReachesTheProvider` | `acme/e2e-fast`, `acme/e2e-claude-direct` | le schéma de `output_config.format`, ou de l'ancien `output_format`, atteint le fournisseur dans les termes de son API ; `output_config.format` l'emporte quand les deux sont présents, un autre type que `json_schema` est ignoré |
+| `TestMessagesRoute_RelayedStreamKeepsAnUnknownOutputFormat` | `acme/e2e-claude-direct` | flux relayé : un type inconnu de Xolo arrive tel quel au fournisseur |
+| `TestMessagesRoute_OutputFormatWithoutSchemaIsRefused` | `acme/e2e-fast`, `acme/e2e-claude-direct` | `json_schema` sans schéma objet : 400 `invalid_request_error` sans appel amont, requête relayée en flux comprise |
+
 ### Cache de prompt Anthropic (`cache_control_test.go`)
 
 | Test | Modèle | Attendu |
