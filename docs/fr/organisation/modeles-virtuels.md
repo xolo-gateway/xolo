@@ -94,6 +94,20 @@ Le bouton `Tester` de l'éditeur ouvre une conversation avec le modèle virtuel.
 - Pour un middleware, choisissez l'un des modèles auxquels il s'applique, les seuls proposés. Rattaché à des équipes, il ne s'exécute que si la requête est imputée à l'une d'elles.
 - La conversation reste dans la page et disparaît avec elle.
 
+## Concevoir un pipeline avec l'assistant
+
+Le bouton `Assistant` de l'éditeur ouvre une conversation où vous décrivez le pipeline voulu, ou ce qu'il faut changer dans celui-ci. L'assistant construit le graphe, le vérifie, corrige ses erreurs, puis l'affiche sur le canevas avec un résumé de ce qui change.
+
+- **Rien n'est enregistré sans vous.** Relisez le graphe, puis cliquez sur `Enregistrer`. `Annuler` rétablit celui d'avant, sans les modifications faites depuis.
+- **Il peut écrire des scripts** `script-processor` quand aucun autre nœud ne convient. Le code est affiché dans la proposition, avec les essais qu'il a passés. Lisez-le avant d'enregistrer : il s'exécutera sur chaque requête qui traverse le nœud.
+- **Il travaille dans votre navigateur, en votre nom.** Ses commandes s'exécutent dans un bac à sable sans accès au réseau. Il ne voit ni les secrets des nœuds, ni un modèle ou un plugin que l'éditeur ne vous montre pas. Le graphe, scripts compris, est envoyé au modèle choisi.
+- **Ses requêtes sont facturées** à l'organisation comme les vôtres. Une demande en fait plusieurs, trente au plus.
+- Choisissez dans le panneau un modèle qui accepte les outils. Votre choix est gardé par le navigateur.
+- Avant de proposer, il calcule quel modèle répond selon la valeur de chaque condition du graphe, ce qui révèle une condition inversée. Un script ou une décision de plugin ne sont connus qu'à l'exécution. Relisez donc le résultat, surtout avec un petit modèle.
+- L'assistant n'exécute pas le pipeline lui-même : enregistrez-le, puis essayez-le avec `Tester`.
+
+Sa première ouverture télécharge environ 6 Mo. Le bouton n'apparaît pas sur un serveur construit sans ces fichiers.
+
 ## Nœuds de plugin et secrets
 
 Les secrets d'un nœud de plugin, comme une clé d'API ou un jeton, sont enregistrés pour l'organisation, le plugin et l'identifiant du nœud. Les modèles virtuels et les middlewares d'une organisation ne peuvent donc pas contenir deux nœuds du même plugin portant le même identifiant : ils partageraient les mêmes secrets, et retirer le nœud de l'un les effacerait pour l'autre. Les modèles virtuels personnels d'un membre suivent la même règle entre eux.

@@ -14,7 +14,7 @@ const (
 		{"type":"generator","outputPorts":[{"name":"request","port_type":"request"}]},
 		{"type":"sink","inputPorts":[{"name":"response","port_type":"response","required":true}]},
 		{"type":"model","inputPorts":[{"name":"request","port_type":"request","required":true}],"outputPorts":[{"name":"response","port_type":"response"}]},
-		{"type":"plugin","pluginName":"script-processor"}]`
+		{"type":"plugin","pluginName":"script-processor","configSchema":"{\"required\":[\"script\"],\"properties\":{\"script\":{\"type\":\"string\"}}}"}]`
 	testGraph = `{"nodes":[
 		{"id":"gen","type":"generator"},
 		{"id":"llm","type":"model","data":{"proxyName":"m"}},
@@ -45,6 +45,10 @@ func TestRun(t *testing.T) {
 			args: []string{"validate"}, code: exitProblems, out: "n1: script-processor: compile: Parse Error: expected 'IDENT', found 'EOF'\n\tat process:1:13\n"},
 		"script file of an ID with a slash": {files: map[string]string{"graph.json": strings.Replace(testGraph, `"id":"n1"`, `"id":"a/n1"`, 1), "scripts/a/n1.tengo": "export func(ctx) { return nope }"},
 			args: []string{"validate"}, code: exitProblems, out: "a/n1: script-processor: compile: Compile Error: unresolved reference 'nope'\n\tat process:1:27\n"},
+		"script in its file only": {files: map[string]string{"graph.json": strings.Replace(testGraph, `"config":{"script":"export func(ctx) { return {} }"}`, `"config":{}`, 1), "scripts/n1.tengo": "export func(ctx) { return {} }"},
+			args: []string{"validate"}, out: "ok\n"},
+		"warning": {files: map[string]string{"graph.json": strings.Replace(testGraph, `"config":{`, `"config":{"scrpt":"",`, 1)},
+			args: []string{"validate"}, out: "warning: n1: unknown setting \"scrpt\"; it has script\nok\n"},
 		"missing graph":   {args: []string{"validate", "other.json"}, code: exitUsage, err: "other.json"},
 		"broken graph":    {files: map[string]string{"graph.json": "{"}, args: []string{"validate"}, code: exitUsage, err: "graph.json: unexpected end of JSON input"},
 		"script compiles": {args: []string{"script-check"}, stdin: "export func(ctx) { return {} }", out: "ok\n"},

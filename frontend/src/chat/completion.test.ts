@@ -53,10 +53,35 @@ test('streamCompletion gives the text as it comes, then the usage', async () => 
   })
   assert.deepEqual(deltas, ['Bon', 'jour'])
   assert.equal(reasoned, 1)
-  assert.deepEqual(result, { content: 'Bonjour', finishReason: 'stop', usage: { prompt_tokens: 3, completion_tokens: 2 } })
+  assert.deepEqual(result, { content: 'Bonjour', toolCalls: [], finishReason: 'stop', usage: { prompt_tokens: 3, completion_tokens: 2 } })
   assert.equal(sent?.url, '/xolo/api/v1/chat/completions')
   assert.equal(sent?.body.stream, true)
   assert.equal(sent?.body.model, 'acme/m')
+})
+
+test('streamCompletion joins the pieces of tool calls', async () => {
+  let sent: Record<string, unknown> = {}
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    sent = JSON.parse(init.body as string)
+    return new Response(
+      body(
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"shell","arguments":"{\\"command\\":"}}]}}]}\n\n',
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"ls\\"}"}},{"index":1,"id":"b","function":{"name":"propose","arguments":"{}"}}]}}]}\n\n',
+        'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n'
+      )
+    )
+  }) as typeof fetch
+  const result = await streamCompletion({
+    baseUrl: '',
+    model: 'm',
+    messages: [],
+    tools: [{ name: 'shell', description: 'd', parameters: {} }],
+  })
+  assert.deepEqual(result.toolCalls, [
+    { id: 'a', type: 'function', function: { name: 'shell', arguments: '{"command":"ls"}' } },
+    { id: 'b', type: 'function', function: { name: 'propose', arguments: '{}' } },
+  ])
+  assert.deepEqual(sent.tools, [{ type: 'function', function: { name: 'shell', description: 'd', parameters: {} } }])
 })
 
 test('streamCompletion reports a refusal, and an error in the middle of the reply', async () => {
@@ -74,7 +99,7 @@ test('streamCompletion tells a reply that ends without a finish reason', async (
   for (const end of ['', 'data: [DONE]\n\n']) {
     globalThis.fetch = (async () => new Response(body('data: {"choices":[{"delta":{"content":"Bon"}}]}\n\n', end))) as typeof fetch
     const result = await streamCompletion({ baseUrl: '', model: 'm', messages: [] })
-    assert.deepEqual(result, { content: 'Bon', finishReason: null, usage: null })
+    assert.deepEqual(result, { content: 'Bon', toolCalls: [], finishReason: null, usage: null })
   }
 })
 

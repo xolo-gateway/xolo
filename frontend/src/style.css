@@ -739,6 +739,9 @@
   border-left: 1px solid var(--border);
 }
 
+.chat-panel--wide { width: min(460px, 45vw); }
+.chat-panel[hidden] { display: none; }
+
 .chat-panel__header {
   display: flex;
   align-items: center;
@@ -815,3 +818,65 @@
   padding: 10px 12px;
   border-top: 1px solid var(--border);
 }
+
+/* ─── Assistant de conception ────────────────────────────────────────────── */
+
+.assistant__steps,
+.assistant__proposal { margin-top: 6px; font-size: var(--text-xs); }
+.assistant__steps > summary { color: var(--muted-foreground); }
+.assistant__steps summary,
+.assistant__proposal summary { cursor: pointer; }
+.assistant__step { margin: 4px 0 0 10px; }
+.assistant__step > summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.assistant__step--failed { color: var(--destructive); }
+
+.assistant__steps pre,
+.assistant__proposal pre {
+  margin: 4px 0;
+  padding: 6px 8px;
+  max-height: 260px;
+  overflow: auto;
+  background: var(--muted);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  white-space: pre;
+}
+
+.assistant__proposal {
+  padding: 10px 12px;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-md);
+}
+.assistant__proposal h3 { margin: 0 0 6px; font-size: var(--text-sm); font-weight: 600; }
+.assistant__proposal p { margin: 0 0 6px; }
+.assistant__proposal ul { margin: 0 0 6px; padding-left: 16px; list-style: disc; }
+
+/* ─── Texte des modèles ──────────────────────────────────────────────────── */
+
+/* Le preflight de Tailwind retire la mise en forme par défaut de ces balises. */
+.chat-markdown { line-height: 1.5; overflow-wrap: anywhere; }
+.chat-markdown > :first-child { margin-top: 0; }
+.chat-markdown > :last-child { margin-bottom: 0; }
+.chat-markdown :is(p, ul, ol, pre, blockquote, .chat-markdown__table) { margin: 0 0 8px; }
+.chat-markdown :is(h1, h2, h3, h4, h5, h6) { margin: 12px 0 6px; font-size: var(--text-sm); font-weight: 600; }
+.chat-markdown h1 { font-size: 1.05rem; }
+.chat-markdown ul { padding-left: 18px; list-style: disc; }
+.chat-markdown ol { padding-left: 22px; list-style: decimal; }
+.chat-markdown li > :is(ul, ol) { margin: 2px 0 0; }
+.chat-markdown li.task-list-item { list-style: none; margin-left: -18px; }
+.chat-markdown a { color: var(--primary); text-decoration: underline; }
+.chat-markdown code { font-family: var(--font-mono); font-size: 0.92em; }
+.chat-markdown :not(pre) > code { padding: 1px 4px; border-radius: 4px; background: var(--muted); }
+.chat-markdown pre {
+  padding: 8px 10px;
+  overflow-x: auto;
+  background: var(--muted);
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
+}
+.chat-markdown blockquote { padding-left: 10px; border-left: 3px solid var(--border); color: var(--muted-foreground); }
+.chat-markdown hr { margin: 10px 0; border: 0; border-top: 1px solid var(--border); }
+.chat-markdown__table { overflow-x: auto; }
+.chat-markdown table { border-collapse: collapse; font-size: var(--text-xs); overflow-wrap: normal; }
+.chat-markdown :is(th, td) { padding: 4px 8px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+.chat-markdown th { background: var(--muted); font-weight: 600; }

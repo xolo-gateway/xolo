@@ -126,6 +126,20 @@ export function fetchVirtualModel(id: string): Promise<VirtualModel> {
   return request(`${entityBase()}/${id}`)
 }
 
+/**
+ * assistantUrl is where the server serves the files of the design assistant,
+ * null when it was built without them.
+ */
+export function assistantUrl(): string | null {
+  return document.getElementById('pipeline-editor-root')?.dataset.assistantUrl || null
+}
+
+/** editedKind tells what the edited pipeline belongs to. */
+export function editedKind(): 'virtual model' | 'personal virtual model' | 'middleware' {
+  if (isMiddlewareContext()) return 'middleware'
+  return isPersonalContext() ? 'personal virtual model' : 'virtual model'
+}
+
 /** fetchMiddlewareScope gives what the edited middleware runs on, as saved. */
 export async function fetchMiddlewareScope(id: string): Promise<MiddlewareScope | undefined> {
   const all = await request<MiddlewareScope[]>(entityBase())

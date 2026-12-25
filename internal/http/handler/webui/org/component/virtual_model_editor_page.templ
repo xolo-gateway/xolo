@@ -32,6 +32,9 @@ templ PipelineEditorPage(vmodel PipelineEditorVModel) {
 			data-org-slug={ vmodel.OrgSlug }
 			data-vm-id={ vmodel.EntityID }
 			data-api-base-url={ vmodel.APIBase }
+			if path := pipelineassets.AssistantPath(); path != "" {
+				data-assistant-url={ common.BaseURLString(ctx, common.WithPath("/assets/pipeline-assistant/"+path)) }
+			}
 			if vmodel.ContextType != "" {
 				data-context-type={ vmodel.ContextType }
 			}

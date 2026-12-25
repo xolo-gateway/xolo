@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { PipelineGraph, PipelineNode } from '../types.ts'
+import { compareGraphs, isUnchanged, placeNodes, unknownModels } from './graph.ts'
+
+const node = (id: string, rest: Partial<PipelineNode> = {}): PipelineNode => ({ id, type: 'note', position: { x: 0, y: 0 }, ...rest })
+const edge = (source: string, target: string) => ({ id: `${source}-${target}`, source, sourcePort: 'o', target, targetPort: 'i' })
+
+test('compareGraphs tells what a proposal changes, not what it moves', () => {
+  const before: PipelineGraph = {
+    nodes: [node('a', { data: { x: 1, y: { b: 1, c: 2 } } }), node('b', { data: { x: 1 } }), node('gone')],
+    edges: [edge('a', 'b'), edge('b', 'gone')],
+  }
+  const after: PipelineGraph = {
+    nodes: [node('a', { position: { x: 9, y: 9 }, data: { y: { c: 2, b: 1 }, x: 1 } }), node('b', { data: { x: 2 } }), node('new')],
+    edges: [{ ...edge('a', 'b'), id: 'other' }, edge('b', 'new')],
+  }
+  assert.deepEqual(compareGraphs(before, after), { added: ['new'], removed: ['gone'], modified: ['b'], links: 2 })
+})
+
+const height = () => 100
+const overlapping = (nodes: PipelineNode[]) =>
+  nodes.flatMap((a, i) =>
+    nodes
+      .slice(i + 1)
+      .filter(b => Math.abs(a.position.x - b.position.x) < 200 && Math.abs(a.position.y - b.position.y) < 100)
+      .map(b => `${a.id}/${b.id}`)
+  )
+
+test('placeNodes keeps the canvas and puts a few new nodes clear of it', () => {
+  const canvas: PipelineGraph = {
+    nodes: [
+      node('gen', { type: 'generator', position: { x: 80, y: 200 } }),
+      node('llm', { position: { x: 360, y: 200 } }),
+      node('sink', { position: { x: 640, y: 200 } }),
+    ],
+    edges: [],
+  }
+  // The places the agent gives do not count.
+  const added = [node('p', { position: { x: 361, y: 201 } }), { id: 'ref', type: 'model_ref' } as PipelineNode]
+  const { nodes } = placeNodes({ nodes: [...canvas.nodes, ...added], edges: [edge('gen', 'p'), edge('ref', 'llm')] }, canvas, height)
+  assert.deepEqual(nodes.slice(0, 3).map(n => n.position), canvas.nodes.map(n => n.position))
+  assert.deepEqual(nodes[3].position, { x: 360, y: 340 }, 'after what feeds it, below the node in the way')
+  assert.deepEqual(overlapping(nodes), [])
+})
+
+test('placeNodes lays a graph that is mostly new out in columns', () => {
+  const canvas: PipelineGraph = { nodes: [node('gen', { type: 'generator' }), node('sink')], edges: [] }
+  const names = ['a', 'b', 'c', 'llm']
+  const { nodes } = placeNodes(
+    {
+      nodes: [...canvas.nodes, ...names.map(id => node(id)), node('ref', { type: 'model_ref' })],
+      edges: [edge('gen', 'a'), edge('gen', 'b'), edge('a', 'c'), edge('b', 'c'), edge('c', 'llm'), edge('ref', 'llm'), edge('gen', 'llm'), edge('llm', 'sink')],
+    },
+    canvas,
+    height
+  )
+  const x = Object.fromEntries(nodes.map(n => [n.id, n.position.x]))
+  assert.ok(x.gen < x.a && x.a === x.b && x.b < x.c && x.c < x.llm && x.llm < x.sink)
+  assert.equal(x.ref, x.c, 'a node nothing feeds sits by what it feeds')
+  assert.deepEqual(overlapping(nodes), [])
+})
+
+test('unknownModels names the models the pipeline cannot call', () => {
+  const graph: PipelineGraph = {
+    nodes: [
+      node('m', { type: 'model', data: { proxyName: 'gpt' } }),
+      node('p', { type: 'model', data: { passthrough: true, proxyName: 'x' } }),
+      node('r', { type: 'model_ref', data: { proxyName: 'nope' } }),
+      node('f', { type: 'model_fallback', data: { models: ['gpt', 'gone', ''] } }),
+    ],
+    edges: [],
+  }
+  assert.deepEqual(unknownModels(graph, [{ proxyName: 'gpt', id: '1', kind: 'model' }]), [
+    'r: there is no model named "nope"; see models.json',
+    'f: there is no model named "gone"; see models.json',
+  ])
+})
+
+test('isUnchanged ignores a node that moved, not one that changed', () => {
+  const before: PipelineGraph = { nodes: [node('a')], edges: [] }
+  assert.ok(isUnchanged(compareGraphs(before, { nodes: [node('a', { position: { x: 9, y: 9 } })], edges: [] })))
+  assert.ok(!isUnchanged(compareGraphs(before, { nodes: [node('a', { data: { op: 'gt' } })], edges: [] })))
+  assert.ok(!isUnchanged(compareGraphs(before, { nodes: [node('a')], edges: [edge('a', 'a')] })))
+})

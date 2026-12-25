@@ -70,7 +70,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // validate prints the problems of a graph, one per line. The script of a
 // script-processor node is compiled too: the file scripts/<node id>.tengo next
 // to the graph when there is one, the one in the settings of the node
-// otherwise.
+// otherwise. Warnings alone leave the graph valid. For a valid graph, it then
+// tells which model answers for each combination of conditions.
 func validate(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags("validate", "[-types FILE] [GRAPH]", stderr)
 	typesFile := flags.String("types", "node-types.json", "catalogue of the node types")
@@ -91,8 +92,8 @@ func validate(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return failure(stderr, "validate", err)
 	}
 
-	problems := pipelinecheck.Check(&graph, types)
-	for _, node := range graph.Nodes {
+	var scriptProblems []pipelinecheck.Problem
+	for i, node := range graph.Nodes {
 		script, err := nodeScript(node, filepath.Dir(graphFile))
 		if err != nil {
 			return failure(stderr, "validate", err)
@@ -100,18 +101,47 @@ func validate(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		if script == "" {
 			continue
 		}
+		graph.Nodes[i] = withScript(node, script)
 		if err := scriptrunner.Check(script); err != nil {
-			problems = append(problems, pipelinecheck.Problem{Node: node.ID, Message: err.Error()})
+			scriptProblems = append(scriptProblems, pipelinecheck.Problem{Node: node.ID, Message: err.Error()})
 		}
 	}
-	if len(problems) == 0 {
-		fmt.Fprintln(stdout, "ok")
-		return exitOK
-	}
+	problems := append(pipelinecheck.Check(&graph, types), scriptProblems...)
+	code := exitOK
 	for _, problem := range problems {
 		fmt.Fprintln(stdout, problem)
+		if !problem.Warning {
+			code = exitProblems
+		}
 	}
-	return exitProblems
+	if code == exitOK {
+		fmt.Fprintln(stdout, "ok")
+		if routes := pipelinecheck.Routes(&graph, types); len(routes) > 0 {
+			fmt.Fprintln(stdout, "\nWhere requests go, by the value of the conditions:")
+			for _, route := range routes {
+				fmt.Fprintln(stdout, "- "+route.String())
+			}
+		}
+	}
+	return code
+}
+
+// withScript puts the script of a node, read from its file, in its settings.
+func withScript(node model.PipelineNode, script string) model.PipelineNode {
+	var data map[string]any
+	if json.Unmarshal(node.Data, &data) != nil {
+		return node
+	}
+	config, _ := data["config"].(map[string]any)
+	if config == nil {
+		config = map[string]any{}
+	}
+	config["script"] = script
+	data["config"] = config
+	if raw, err := json.Marshal(data); err == nil {
+		node.Data = raw
+	}
+	return node
 }
 
 // nodeScript returns the script of a script-processor node, empty for any

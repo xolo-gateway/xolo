@@ -30,7 +30,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:         PluginName,
 		Version:      PluginVersion,
-		Description:  "Évalue la complexité de la demande courante (score entre 0 et 1 : contraintes, structure, code, vocabulaire) et mesure séparément la taille du contexte.",
+		Description:  "Évalue la complexité de la demande courante (score entre 0 et 1 : contraintes, structure, code, vocabulaire) et mesure séparément la taille du contexte. level vaut trivial (score sous 0,2), simple, moderate (à partir de 0,4), complex (à partir de 0,6) ou very_complex (à partir de 0,8).",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST},
 		InputPorts: []*proto.PortDescriptor{
 			{Name: "request", PortType: "request", Required: true},

@@ -23,6 +23,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST},
 		InputPorts:   []*proto.PortDescriptor{{Name: "request", PortType: "request"}},
 		OutputPorts:  []*proto.PortDescriptor{{Name: "request", PortType: "request"}},
+		ConfigSchema: configSchemaJSON,
 	}, nil
 }
 

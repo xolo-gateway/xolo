@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { t } from '../i18n'
 import type { CallableModel } from './models'
 import type { Turn } from './history'
-import { useConversation } from './useConversation'
+import { Markdown } from './Markdown'
+import type { Conversation } from './useConversation'
 
 /**
  * ChatPanel is a conversation with a model of the gateway: it shows the
@@ -13,7 +14,11 @@ import { useConversation } from './useConversation'
 export function ChatPanel({
   title,
   note,
-  baseUrl,
+  empty,
+  conversation: { turns, busy, send, stop, reset },
+  details,
+  hidden,
+  wide,
   model,
   models,
   onModelChange,
@@ -21,19 +26,29 @@ export function ChatPanel({
 }: {
   title: string
   note?: ReactNode
-  baseUrl: string
+  /** What the member reads before their first message. */
+  empty: string
+  conversation: Conversation
+  /** What the caller shows of a reply below its text. */
+  details?: (turn: Turn) => ReactNode
+  /** Keeps the conversation out of sight without ending it. */
+  hidden?: boolean
+  /** Gives more room to what the replies hold, such as code. */
+  wide?: boolean
   /** The model the messages are sent to, empty for none chosen. */
   model: string
   models: CallableModel[]
   onModelChange: (id: string) => void
   onClose: () => void
 }) {
-  const { turns, busy, send, stop, reset } = useConversation(baseUrl, model)
+  const modelId = useId()
   const [draft, setDraft] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   const log = useRef<HTMLDivElement>(null)
 
-  useEffect(() => input.current?.focus(), [])
+  useEffect(() => {
+    if (!hidden) input.current?.focus()
+  }, [hidden])
 
   // Follow the reply, unless the member scrolled up to read.
   const following = useRef(true)
@@ -56,7 +71,7 @@ export function ChatPanel({
   }
 
   return (
-    <aside className="chat-panel" aria-label={title}>
+    <aside className={`chat-panel${wide ? ' chat-panel--wide' : ''}`} aria-label={title} hidden={hidden}>
       <header className="chat-panel__header">
         <span className="chat-panel__title">{title}</span>
         <button type="button" className="pipeline-editor__btn" onClick={reset} disabled={turns.length === 0}>
@@ -68,11 +83,11 @@ export function ChatPanel({
       </header>
 
       <div className="chat-panel__settings">
-        <label className="chat-panel__label" htmlFor="chat-model">
+        <label className="chat-panel__label" htmlFor={modelId}>
           {t('chat.model')}
         </label>
         <select
-          id="chat-model"
+          id={modelId}
           className="chat-panel__select"
           value={model}
           disabled={busy}
@@ -98,9 +113,9 @@ export function ChatPanel({
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
         }}
       >
-        {turns.length === 0 && <p className="chat-panel__empty">{t('chat.empty')}</p>}
+        {turns.length === 0 && <p className="chat-panel__empty">{empty}</p>}
         {turns.map(turn => (
-          <Message key={turn.id} turn={turn} />
+          <Message key={turn.id} turn={turn} details={details?.(turn)} />
         ))}
       </div>
 
@@ -133,17 +148,23 @@ export function ChatPanel({
   )
 }
 
-function Message({ turn }: { turn: Turn }) {
+function Message({ turn, details }: { turn: Turn; details?: ReactNode }) {
   const cached = turn.usage?.prompt_tokens_details?.cached_tokens ?? 0
   return (
     <div className={`chat-panel__message chat-panel__message--${turn.role}`}>
       <div className="chat-panel__author">
         {turn.role === 'user' ? t('chat.role.user') : <span className="chat-panel__model">{turn.model}</span>}
       </div>
-      {turn.content && <div className="chat-panel__content">{turn.content}</div>}
+      {turn.content &&
+        (turn.role === 'user' ? (
+          <div className="chat-panel__content">{turn.content}</div>
+        ) : (
+          <Markdown text={turn.content} />
+        ))}
       {turn.pending && !turn.content && (
         <div className="chat-panel__meta">{t(turn.reasoning ? 'chat.reasoning' : 'chat.waiting')}</div>
       )}
+      {details}
       {turn.stopped && <div className="chat-panel__meta">{t('chat.stopped')}</div>}
       {turn.truncated && <div className="chat-panel__error">{t('chat.truncated')}</div>}
       {turn.error && (
@@ -151,7 +172,7 @@ function Message({ turn }: { turn: Turn }) {
           {t('chat.error', { message: turn.error })}
         </div>
       )}
-      {turn.charged && <div className="chat-panel__meta">{t('chat.error.charged')}</div>}
+      {(turn.charged || turn.truncated) && <div className="chat-panel__meta">{t('chat.error.charged')}</div>}
       {turn.usage && (
         <div className="chat-panel__meta">
           {t('chat.usage', { prompt: turn.usage.prompt_tokens, completion: turn.usage.completion_tokens })}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"testing"
 
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
@@ -97,5 +98,25 @@ func TestParseConfig(t *testing.T) {
 	}
 	if c := parseConfig(`{"min_confidence":7}`); c.MinConfidence != 0.05 {
 		t.Errorf("out-of-range values fall back: %+v", c)
+	}
+}
+
+// The description is all someone wiring the plugin has to know the values its
+// category takes: it lists those of the embedded model and of the rules.
+func TestTheDescriptionListsEveryCategory(t *testing.T) {
+	p := &Plugin{}
+	classifyText(t, p, "{}", "bonjour")
+	descriptor, err := p.Describe(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	categories := append([]string{"unknown", "conversation"}, p.model.Classes...)
+	for _, category := range categories {
+		if !regexp.MustCompile(`\b` + category + `\b`).MatchString(descriptor.Description) {
+			t.Errorf("the description does not list the category %q", category)
+		}
+	}
+	if len(p.model.Classes) == 0 {
+		t.Error("the embedded model was not loaded")
 	}
 }

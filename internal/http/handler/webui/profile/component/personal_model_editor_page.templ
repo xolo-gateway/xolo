@@ -13,6 +13,9 @@ templ PersonalModelEditorPage(vmodel PersonalModelEditorVModel) {
 			data-locale={ i18n.Language(ctx).String() }
 			data-vm-id={ string(vmodel.VM.ID()) }
 			data-api-base-url={ vmodel.APIBase }
+			if path := pipelineassets.AssistantPath(); path != "" {
+				data-assistant-url={ common.BaseURLString(ctx, common.WithPath("/assets/pipeline-assistant/"+path)) }
+			}
 			data-context-type="personal"
 			if vmodel.Overlay != "" {
 				data-readonly="true"

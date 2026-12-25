@@ -6,9 +6,23 @@
  * This module knows neither React nor the pipeline editor.
  */
 
-export interface ChatMessage {
-  role: 'system' | 'user' | 'assistant'
-  content: string
+export type ChatMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string; tool_calls?: ToolCall[] }
+  | { role: 'tool'; tool_call_id: string; content: string }
+
+/** A tool the model asks to run, its arguments being JSON it wrote. */
+export interface ToolCall {
+  id: string
+  type: 'function'
+  function: { name: string; arguments: string }
+}
+
+/** A tool on offer, its parameters being a JSON schema. */
+export interface ToolDefinition {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
 }
 
 export interface ChatUsage {
@@ -22,6 +36,7 @@ export interface CompletionRequest {
   baseUrl: string
   model: string
   messages: ChatMessage[]
+  tools?: ToolDefinition[]
   signal?: AbortSignal
   /** Receives the text of the reply as it comes. */
   onText?: (delta: string) => void
@@ -31,6 +46,7 @@ export interface CompletionRequest {
 
 export interface Completion {
   content: string
+  toolCalls: ToolCall[]
   finishReason: string | null
   usage: ChatUsage | null
 }
@@ -47,7 +63,14 @@ export class CompletionError extends Error {
 }
 
 interface Chunk {
-  choices?: Array<{ delta?: { content?: string | null; reasoning_content?: string | null }; finish_reason?: string | null }>
+  choices?: Array<{
+    delta?: {
+      content?: string | null
+      reasoning_content?: string | null
+      tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>
+    }
+    finish_reason?: string | null
+  }>
   usage?: ChatUsage | null
   error?: { message?: string } | string
 }
@@ -61,12 +84,13 @@ export async function streamCompletion(req: CompletionRequest): Promise<Completi
       messages: req.messages,
       stream: true,
       stream_options: { include_usage: true },
+      ...(req.tools?.length ? { tools: req.tools.map(tool => ({ type: 'function', function: tool })) } : {}),
     }),
     signal: req.signal,
   })
   if (!res.ok || !res.body) throw new CompletionError(errorText(await res.text()) || res.statusText, res.status)
 
-  const out: Completion = { content: '', finishReason: null, usage: null }
+  const out: Completion = { content: '', toolCalls: [], finishReason: null, usage: null }
   for await (const data of sseData(res.body)) {
     if (data === '[DONE]') break
     const chunk = JSON.parse(data) as Chunk
@@ -76,11 +100,20 @@ export async function streamCompletion(req: CompletionRequest): Promise<Completi
     if (!choice) continue
     if (choice.finish_reason) out.finishReason = choice.finish_reason
     if (choice.delta?.reasoning_content) req.onReasoning?.()
+    // A tool call comes in pieces, told apart by their index.
+    for (const piece of choice.delta?.tool_calls ?? []) {
+      const index = piece.index ?? 0
+      const call = (out.toolCalls[index] ??= { id: '', type: 'function', function: { name: '', arguments: '' } })
+      if (piece.id) call.id = piece.id
+      if (piece.function?.name) call.function.name = piece.function.name
+      call.function.arguments += piece.function?.arguments ?? ''
+    }
     if (choice.delta?.content) {
       out.content += choice.delta.content
       req.onText?.(choice.delta.content)
     }
   }
+  out.toolCalls = out.toolCalls.filter(Boolean)
   return out
 }
 
