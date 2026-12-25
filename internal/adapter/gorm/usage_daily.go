@@ -435,7 +435,7 @@ func usageSources(filter port.UsageFilter, now time.Time) []usageSource {
 
 	sources := make([]usageSource, 0, 3)
 	if partialFirstDay {
-		sources = append(sources, usageSource{quarterDays: true, filter: filter, bound: func(q *gorm.DB) *gorm.DB { return q.Where("created_at < ?", firstDay) }})
+		sources = append(sources, usageSource{quarterDays: true, filter: filter, bound: func(q *gorm.DB) *gorm.DB { return q.Where("created_at < ?", startBound(q, firstDay)) }})
 	}
 	return append(sources,
 		usageSource{daily: true, filter: wholeDays, bound: func(q *gorm.DB) *gorm.DB { return q.Where("day >= ? AND day < ?", fromDay, toDay) }},

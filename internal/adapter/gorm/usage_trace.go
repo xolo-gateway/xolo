@@ -183,7 +183,7 @@ func (s *Store) PurgeUsageTraces(ctx context.Context, before time.Time) (int64, 
 		var removed int64
 		err := s.withRetry(ctx, false, func(ctx context.Context, db *gorm.DB) error {
 			batch := db.Model(&UsageTrace{}).Select("usage_record_id").
-				Where("created_at < ?", before).
+				Where("created_at < ?", startBound(db, before)).
 				Where(notFrozen("usage_traces", "usage_traces")).
 				Limit(purgeBatchSize)
 			result := db.Where("usage_record_id IN (?)", batch).Delete(&UsageTrace{})

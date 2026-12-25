@@ -234,10 +234,10 @@ func applyEventFilterSQL(query *gorm.DB, filter port.EventFilter) *gorm.DB {
 	}
 
 	if filter.Since != nil {
-		query = query.Where("created_at >= ?", *filter.Since)
+		query = query.Where("created_at >= ?", startBound(query, *filter.Since))
 	}
 	if filter.Until != nil {
-		query = query.Where("created_at <= ?", *filter.Until)
+		query = createdUntil(query, *filter.Until)
 	}
 
 	// Push down indexed label equality/inequality matchers (regex handled in memory).

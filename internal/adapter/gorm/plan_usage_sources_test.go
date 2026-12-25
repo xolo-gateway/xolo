@@ -34,6 +34,10 @@ func renderPlanUsageSources(t *testing.T, scope model.PlanUsageScope, since, now
 			case time.Time:
 				r.times = append(r.times, v)
 			case string:
+				// The bounds of the records, see startBound.
+				if at, err := time.ParseInLocation(startBoundLayout, v, time.Local); err == nil {
+					r.times = append(r.times, at)
+				}
 				if len(v) == len(usageMinuteLayout) || len(v) == len(usageHourLayout) {
 					if _, err := time.Parse(usageMinuteLayout, v); err == nil {
 						r.periods = append(r.periods, v)

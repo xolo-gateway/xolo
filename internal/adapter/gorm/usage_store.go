@@ -213,7 +213,7 @@ func (s *Store) SumCostSince(ctx context.Context, userID model.UserID, orgID mod
 		var result struct{ Total int64 }
 		err := db.Model(&UsageRecord{}).
 			Select("COALESCE(SUM(cost), 0) as total").
-			Where("user_id = ? AND org_id = ? AND created_at >= ? AND plan_covered = 0", string(userID), string(orgID), since).
+			Where("user_id = ? AND org_id = ? AND created_at >= ? AND plan_covered = 0", string(userID), string(orgID), startBound(db, since)).
 			Scan(&result).Error
 		total = result.Total
 		return errors.WithStack(err)
@@ -301,10 +301,10 @@ func applyUsageFilter(query *gorm.DB, filter port.UsageFilter) *gorm.DB {
 		query = query.Where("proxy_model_name = ?", *filter.ProxyModelName)
 	}
 	if filter.Since != nil {
-		query = query.Where("created_at >= ?", *filter.Since)
+		query = query.Where("created_at >= ?", startBound(query, *filter.Since))
 	}
 	if filter.Until != nil {
-		query = query.Where("created_at <= ?", *filter.Until)
+		query = createdUntil(query, *filter.Until)
 	}
 	return query
 }
@@ -350,7 +350,7 @@ func (s *Store) SumCostSinceByCurrency(ctx context.Context, userIDs []model.User
 func planUsageQuery(db *gorm.DB, scope model.PlanUsageScope, since time.Time) *gorm.DB {
 	query := db.Model(&UsageRecord{}).
 		Where("org_id = ? AND provider_id = ? AND plan_covered = 1 AND created_at >= ?",
-			string(scope.OrgID), string(scope.ProviderID), scope.Since(since))
+			string(scope.OrgID), string(scope.ProviderID), startBound(db, scope.Since(since)))
 	if len(scope.KeyWindows) > 0 {
 		// The range above starts at the earliest window, so the indexes keep
 		// bounding it; each key is then held to its own start.
@@ -359,9 +359,9 @@ func planUsageQuery(db *gorm.DB, scope model.PlanUsageScope, since time.Time) *g
 		for i, key := range keys {
 			ids[i] = string(key)
 		}
-		windows := db.Where("provider_key_id NOT IN ? AND created_at >= ?", ids, since)
+		windows := db.Where("provider_key_id NOT IN ? AND created_at >= ?", ids, startBound(db, since))
 		for _, key := range keys {
-			windows = windows.Or("provider_key_id = ? AND created_at >= ?", string(key), scope.KeyWindows[key])
+			windows = windows.Or("provider_key_id = ? AND created_at >= ?", string(key), startBound(db, scope.KeyWindows[key]))
 		}
 		query = query.Where(windows)
 	}
