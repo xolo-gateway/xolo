@@ -104,6 +104,7 @@ par les guides sont compilées et confrontées aux événements réels.
 | Test | Modèle | Attendu |
 |---|---|---|
 | `TestMessagesRoute_OutputFormatReachesTheProvider` | `acme/e2e-fast`, `acme/e2e-claude-direct` | le schéma de `output_config.format`, ou de l'ancien `output_format`, atteint le fournisseur dans les termes de son API ; `output_config.format` l'emporte quand les deux sont présents, un autre type que `json_schema` est ignoré |
+| `TestMessagesRoute_RelayedStreamKeepsAnUnknownOutputFormat` | `acme/e2e-claude-direct` | flux relayé : un type inconnu de Xolo arrive tel quel au fournisseur |
 | `TestMessagesRoute_OutputFormatWithoutSchemaIsRefused` | `acme/e2e-fast`, `acme/e2e-claude-direct` | `json_schema` sans schéma objet : 400 `invalid_request_error` sans appel amont, requête relayée en flux comprise |
 
 ### Cache de prompt Anthropic (`cache_control_test.go`)

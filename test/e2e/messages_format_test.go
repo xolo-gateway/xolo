@@ -42,7 +42,7 @@ func TestMessagesRoute_OutputFormatReachesTheProvider(t *testing.T) {
 		name   string
 		fields map[string]any
 		// want is the property of the schema the provider must receive, empty
-		// for none.
+		// when it must receive no format at all.
 		want string
 	}{
 		{"output_config.format", map[string]any{"output_config": map[string]any{"format": jsonSchemaFormat("current")}}, "current"},
@@ -55,10 +55,10 @@ func TestMessagesRoute_OutputFormatReachesTheProvider(t *testing.T) {
 	}
 	providers := []struct {
 		name, model string
-		schema      func(t *testing.T, raw string) map[string]any
+		schema      func(t *testing.T, raw string) any
 	}{
-		{"openai", modelFast, openAIResponseSchema},
-		{"anthropic", modelClaudeDirect, anthropicOutputSchema},
+		{"openai", modelFast, openAISchema},
+		{"anthropic", modelClaudeDirect, anthropicSchema},
 	}
 
 	for _, p := range providers {
@@ -74,7 +74,7 @@ func TestMessagesRoute_OutputFormatReachesTheProvider(t *testing.T) {
 					t.Fatalf("upstream calls = %d, want 1", len(upstream))
 				}
 
-				var want map[string]any
+				var want any
 				if f.want != "" {
 					want = answerSchema(f.want)
 				}
@@ -86,25 +86,48 @@ func TestMessagesRoute_OutputFormatReachesTheProvider(t *testing.T) {
 	}
 }
 
+// A type the gateway does not know is left to a provider that speaks the
+// Messages API, when it relays the stream as is.
+func TestMessagesRoute_RelayedStreamKeepsAnUnknownOutputFormat(t *testing.T) {
+	before := len(env.provider.Requests())
+	config := map[string]any{"format": map[string]any{"type": "xml"}}
+	res := postMessages(t, tokenAlice, messagesWithFormat(modelClaudeDirect, map[string]any{"output_config": config, "stream": true}))
+	if res.Status != 200 {
+		t.Fatalf("status = %d, body = %s", res.Status, res.Body)
+	}
+	upstream := env.provider.RequestsSince(before)
+	if len(upstream) != 1 {
+		t.Fatalf("upstream calls = %d, want 1", len(upstream))
+	}
+	var sent struct {
+		OutputConfig map[string]any `json:"output_config"`
+	}
+	if err := json.Unmarshal([]byte(upstream[0].Raw), &sent); err != nil {
+		t.Fatalf("decode the upstream request: %v", err)
+	}
+	if !reflect.DeepEqual(sent.OutputConfig, config) {
+		t.Errorf("output_config sent to the provider = %v, want %v", sent.OutputConfig, config)
+	}
+}
+
 // A json_schema format without an object schema is refused before any call to
 // the provider, streamed and relayed requests included.
 func TestMessagesRoute_OutputFormatWithoutSchemaIsRefused(t *testing.T) {
+	noSchema := map[string]any{"type": "json_schema"}
 	for _, tc := range []struct {
 		name   string
 		model  string
-		format map[string]any
-		stream bool
+		fields map[string]any
 	}{
-		{"no schema", modelFast, map[string]any{"type": "json_schema"}, false},
-		{"schema is not an object", modelFast, map[string]any{"type": "json_schema", "schema": "object"}, false},
-		{"relayed stream", modelClaudeDirect, map[string]any{"type": "json_schema"}, true},
+		{"no schema", modelFast, map[string]any{"output_config": map[string]any{"format": noSchema}}},
+		{"schema is not an object", modelFast, map[string]any{"output_config": map[string]any{"format": map[string]any{"type": "json_schema", "schema": "object"}}}},
+		{"output_format of the beta", modelFast, map[string]any{"output_format": noSchema}},
+		{"anthropic", modelClaudeDirect, map[string]any{"output_config": map[string]any{"format": noSchema}}},
+		{"relayed stream", modelClaudeDirect, map[string]any{"output_config": map[string]any{"format": noSchema}, "stream": true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := len(env.provider.Requests())
-			res := postMessages(t, tokenAlice, messagesWithFormat(tc.model, map[string]any{
-				"output_config": map[string]any{"format": tc.format},
-				"stream":        tc.stream,
-			}))
+			res := postMessages(t, tokenAlice, messagesWithFormat(tc.model, tc.fields))
 			if res.Status != 400 {
 				t.Fatalf("status = %d, want 400, body = %s", res.Status, res.Body)
 			}
@@ -128,36 +151,48 @@ func TestMessagesRoute_OutputFormatWithoutSchemaIsRefused(t *testing.T) {
 	}
 }
 
-// openAIResponseSchema returns the schema of the response_format of an
-// upstream chat completion request, nil when it has none.
-func openAIResponseSchema(t *testing.T, raw string) map[string]any {
+// openAISchema returns the schema of the response_format of an upstream chat
+// completion request, nil when it has no response_format.
+func openAISchema(t *testing.T, raw string) any {
 	t.Helper()
 	var body struct {
-		ResponseFormat struct {
-			JSONSchema struct {
-				Schema map[string]any `json:"schema"`
-			} `json:"json_schema"`
-		} `json:"response_format"`
+		ResponseFormat map[string]any `json:"response_format"`
 	}
 	if err := json.Unmarshal([]byte(raw), &body); err != nil {
 		t.Fatalf("decode the upstream request: %v", err)
 	}
-	return body.ResponseFormat.JSONSchema.Schema
+	if body.ResponseFormat == nil {
+		return nil
+	}
+	named, _ := body.ResponseFormat["json_schema"].(map[string]any)
+	if body.ResponseFormat["type"] != "json_schema" || named["name"] == nil || named["schema"] == nil {
+		t.Fatalf("not a json_schema response_format: %v", body.ResponseFormat)
+	}
+	return named["schema"]
 }
 
-// anthropicOutputSchema returns the schema of the output_config.format of an
-// upstream Messages request, nil when it has none.
-func anthropicOutputSchema(t *testing.T, raw string) map[string]any {
+// anthropicSchema returns the schema of the output_config.format of an
+// upstream Messages request, nil when it has no format. The field of the beta
+// must never be left next to it.
+func anthropicSchema(t *testing.T, raw string) any {
 	t.Helper()
 	var body struct {
 		OutputConfig struct {
-			Format struct {
-				Schema map[string]any `json:"schema"`
-			} `json:"format"`
+			Format map[string]any `json:"format"`
 		} `json:"output_config"`
+		OutputFormat any `json:"output_format"`
 	}
 	if err := json.Unmarshal([]byte(raw), &body); err != nil {
 		t.Fatalf("decode the upstream request: %v", err)
 	}
-	return body.OutputConfig.Format.Schema
+	if body.OutputFormat != nil {
+		t.Errorf("output_format was sent to the provider: %v", body.OutputFormat)
+	}
+	if body.OutputConfig.Format == nil {
+		return nil
+	}
+	if body.OutputConfig.Format["type"] != "json_schema" || body.OutputConfig.Format["schema"] == nil {
+		t.Fatalf("not a json_schema format: %v", body.OutputConfig.Format)
+	}
+	return body.OutputConfig.Format["schema"]
 }
