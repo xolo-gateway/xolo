@@ -138,10 +138,10 @@ func (s *Store) QueryRequestFailures(ctx context.Context, filter port.RequestFai
 			query = query.Where("user_id = ?", string(*filter.UserID))
 		}
 		if filter.Since != nil {
-			query = query.Where("created_at >= ?", *filter.Since)
+			query = query.Where("created_at >= ?", startBound(query, *filter.Since))
 		}
 		if filter.Until != nil {
-			query = query.Where("created_at < ?", *filter.Until)
+			query = query.Where("created_at < ?", startBound(query, *filter.Until))
 		}
 		if filter.Limit != nil {
 			query = query.Limit(*filter.Limit)
@@ -176,7 +176,7 @@ func (s *Store) PurgeRequestFailures(ctx context.Context, before time.Time) (int
 		var removed int64
 		err := s.withRetry(ctx, false, func(ctx context.Context, db *gorm.DB) error {
 			batch := db.Model(&RequestFailure{}).Select("id").
-				Where("created_at < ?", before).
+				Where("created_at < ?", startBound(db, before)).
 				Where(notFrozen("request_failures", "request_failures")).
 				Limit(purgeBatchSize)
 			result := db.Where("id IN (?)", batch).Delete(&RequestFailure{})

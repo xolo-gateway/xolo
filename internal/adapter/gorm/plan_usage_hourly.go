@@ -349,7 +349,7 @@ func planUsageSources(scope model.PlanUsageScope, since, now time.Time) []planUs
 		sources = append(sources, func(db *gorm.DB) *gorm.DB {
 			query := db.Model(&UsageRecord{}).
 				Where("org_id = ? AND provider_id = ? AND plan_covered = 1 AND created_at >= ? AND created_at < ?",
-					string(scope.OrgID), string(scope.ProviderID), p.from, p.to)
+					string(scope.OrgID), string(scope.ProviderID), startBound(db, p.from), startBound(db, p.to))
 			return filter(p.w.narrow(query))
 		})
 	}
