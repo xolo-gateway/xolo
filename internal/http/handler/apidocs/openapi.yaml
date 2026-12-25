@@ -3630,6 +3630,36 @@ components:
             effort:
               type: string
               enum: [low, medium, high, xhigh, max]
+            format:
+              $ref: "#/components/schemas/MessagesOutputFormat"
+        output_format:
+          deprecated: true
+          description: |
+            The field of the structured outputs beta, replaced by
+            `output_config.format`, which wins when both are given.
+          allOf:
+            - $ref: "#/components/schemas/MessagesOutputFormat"
+
+    MessagesOutputFormat:
+      type: object
+      required: [type]
+      additionalProperties: true
+      description: |
+        The format of a structured output. With `json_schema`, the model is
+        asked for a JSON answer that follows `schema`, whatever the API of
+        its provider; `POST /api/v1/messages` refuses `400` a `json_schema`
+        without an object `schema`. Another type is ignored, unless the
+        request is streamed and relayed as is to a provider that speaks the
+        Messages API.
+      properties:
+        type:
+          type: string
+          description: "`json_schema` is the only type the gateway reads."
+          examples: [json_schema]
+        schema:
+          type: object
+          additionalProperties: true
+          description: A JSON schema, required when `type` is `json_schema`.
 
     MessagesResponse:
       type: object
