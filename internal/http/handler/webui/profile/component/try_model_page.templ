@@ -1,0 +1,31 @@
+package component
+
+import (
+	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
+	pipelineassets "github.com/xolo-gateway/xolo/internal/http/handler/webui/pipeline"
+	"github.com/xolo-gateway/xolo/internal/i18n"
+)
+
+type TryModelPageVModel struct {
+	AppLayoutVModel common.AppLayoutVModel
+	// APIBase is the base URL the page calls the gateway under.
+	APIBase string
+	// Model is the name of the model to talk to, empty to let the user choose.
+	Model string
+}
+
+// TryModelPage is a conversation with a model of the user. The page only
+// mounts it: the conversation of the pipeline editor, from the same bundle.
+templ TryModelPage(vmodel TryModelPageVModel) {
+	@common.AppLayout(vmodel.AppLayoutVModel, common.WithTitle(i18n.T(ctx, "profile.models.try.page_title"))) {
+		<div
+			id="model-chat-root"
+			data-locale={ i18n.Language(ctx).String() }
+			data-api-base-url={ vmodel.APIBase }
+			data-model={ vmodel.Model }
+			class="flex min-h-0 w-full flex-1 flex-col"
+		></div>
+		<link rel="stylesheet" href={ pipelineassets.AssetsURL(common.BaseURLString(ctx, common.WithPath("/assets/pipeline/pipeline-editor.css"))) }/>
+		<script src={ pipelineassets.AssetsURL(common.BaseURLString(ctx, common.WithPath("/assets/pipeline/pipeline-editor.js"))) } defer></script>
+	}
+}

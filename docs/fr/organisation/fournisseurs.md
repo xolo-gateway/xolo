@@ -643,6 +643,14 @@ Un bundle tarifé dans une autre devise que le fournisseur cible est converti au
 
 Cochez les modèles et les champs à appliquer, puis cliquez sur **Appliquer les changements sélectionnés**. Xolo relit l'état de l'organisation à ce moment-là et n'applique que ce qui diffère encore. Importer deux fois le même bundle ne change donc rien la seconde fois. Si l'import s'interrompt en cours de route, relancez-le : il reprend ce qui reste à appliquer.
 
+### Essayer un modèle
+
+Le bouton **Essayer** ouvre une conversation avec le modèle. Il figure dans la liste des modèles d'un fournisseur, sur la page d'édition d'un modèle et, pour tous les membres, dans la liste des modèles qu'ils peuvent appeler. La conversation permet ensuite de changer de modèle pour comparer les réponses.
+
+Les messages sont des requêtes ordinaires, faites en votre nom : droits, budgets, middlewares et usage s'appliquent. La conversation n'est pas conservée. Depuis la page d'édition, enregistrez vos modifications d'abord : la conversation utilise le modèle tel qu'il est enregistré.
+
+Dans l'administration, le bouton est grisé quand vous ne pouvez pas appeler le modèle : il est désactivé, hors API, ou vos rôles ne le permettent pas. Le survoler en donne la raison. Seuls les modèles de complétion ont ce bouton.
+
 ### Activer ou désactiver un modèle
 
 Lors de l'édition d'un modèle, utilisez le commutateur **Activé** pour rendre le modèle accessible ou indisponible sans le supprimer.

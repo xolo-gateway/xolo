@@ -192,8 +192,12 @@ templ ModelsPage(vmodel ModelsPageVModel) {
 										</div>
 									}
 									@table.Cell(table.CellProps{Class: "text-right"}) {
-										if common.HasPermission(ctx, vmodel.Org.ID(), rbac.PermProvidersWrite) {
-											<div class="inline-flex gap-1">
+										<div class="inline-flex items-center gap-1">
+											if trial, ok := modelTrial(ctx, vmodel.Org, m); ok {
+												{{ trial.Variant = button.VariantGhost }}
+												@common.TryModelButton(trial)
+											}
+											if common.HasPermission(ctx, vmodel.Org.ID(), rbac.PermProvidersWrite) {
 												@button.Button(button.Props{
 													Href:       common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/admin/providers/", string(vmodel.Provider.ID()), "/models/", string(m.ID()), "/edit")),
 													Variant:    button.VariantGhost,
@@ -203,8 +207,8 @@ templ ModelsPage(vmodel ModelsPageVModel) {
 												}) {
 													@icon.Pencil(icon.Props{Class: "size-3.5"})
 												}
-											</div>
-										}
+											}
+										</div>
 									}
 								}
 							}

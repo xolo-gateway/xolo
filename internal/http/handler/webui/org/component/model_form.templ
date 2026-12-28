@@ -31,6 +31,12 @@ templ ModelForm(vmodel ModelFormVModel) {
 					Title: title,
 				})
 				<div class="flex items-center gap-6">
+					if !vmodel.IsNew && vmodel.Model != nil {
+						if trial, ok := modelTrial(ctx, vmodel.Org, vmodel.Model); ok {
+							{{ trial.Variant = button.VariantOutline }}
+							@common.TryModelButton(trial)
+						}
+					}
 					// Off the API, the model is reached through the
 					// organization's virtual models only. A tenant exposing
 					// only its virtual models takes every LLM model off it:

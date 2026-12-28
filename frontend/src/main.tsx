@@ -1,21 +1,25 @@
-import { StrictMode } from 'react'
+import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ReactFlowProvider } from '@xyflow/react'
+import { ModelChat } from './ModelChat'
 import { VirtualModelEditor } from './VirtualModelEditor'
 import './style.css'
 
-const container = document.getElementById('pipeline-editor-root')
-if (container) {
-  const root = createRoot(container)
-  root.render(
-    <StrictMode>
-      <ReactFlowProvider>
-        <VirtualModelEditor />
-      </ReactFlowProvider>
-    </StrictMode>
-  )
+mount('pipeline-editor-root', () => (
+  <ReactFlowProvider>
+    <VirtualModelEditor />
+  </ReactFlowProvider>
+))
+mount('model-chat-root', ({ apiBaseUrl = '', model = '' }) => <ModelChat baseUrl={apiBaseUrl} initial={model} />)
 
-  // L'éditeur vit dans #content, la seule région qu'échange hx-boost, et son
+/** mount renders a screen of the bundle in the page that holds its container. */
+function mount(id: string, screen: (data: DOMStringMap) => ReactNode) {
+  const container = document.getElementById(id)
+  if (!container) return
+  const root = createRoot(container)
+  root.render(<StrictMode>{screen(container.dataset)}</StrictMode>)
+
+  // L'écran vit dans #content, la seule région qu'échange hx-boost, et son
   // <script> est écrit là aussi. Quitter l'écran arrache donc le conteneur sans
   // que React ne l'apprenne : la racine reste montée, avec les écouteurs que
   // React Flow pose sur la fenêtre. Le bundle est un IIFE, réexécuté à chaque

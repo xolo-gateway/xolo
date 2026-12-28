@@ -4,7 +4,7 @@ import fr from './fr.json'
 import es from './es.json'
 
 /**
- * The editor is localized by the server: the page writes the request language
+ * The bundle is localized by the server: the page writes the request language
  * on the mount element (data-locale), and the bundle reads it once. en.json is
  * the source catalog; its keys type every lookup, and fr/es must hold exactly
  * the same keys (enforced by `exact` below).
@@ -30,7 +30,7 @@ const catalogs: Record<Locale, Catalog> = { en, fr: exact(fr), es: exact(es) }
 const DEFAULT_LOCALE: Locale = 'fr'
 
 function readLocale(): Locale {
-  const value = document.getElementById('pipeline-editor-root')?.dataset.locale
+  const value = document.querySelector<HTMLElement>('#pipeline-editor-root, #model-chat-root')?.dataset.locale
   return value === 'en' || value === 'fr' || value === 'es' ? value : DEFAULT_LOCALE
 }
 

@@ -1,0 +1,42 @@
+package component
+
+import (
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/icon"
+	"github.com/xolo-gateway/xolo/internal/i18n"
+)
+
+type TryModelButtonProps struct {
+	// Name is the name the model is called by.
+	Name string
+	// Blocked tells why the user cannot call the model: the button is then
+	// disabled, and shows it.
+	Blocked string
+	Variant button.Variant
+}
+
+// TryModelButton opens a conversation with a model.
+templ TryModelButton(props TryModelButtonProps) {
+	if props.Blocked != "" {
+		<!-- Un bouton désactivé ne reçoit pas le survol : l'infobulle est sur
+		son conteneur. -->
+		<span title={ props.Blocked } class="inline-flex cursor-not-allowed">
+			@tryModelButton(props)
+		</span>
+	} else {
+		@tryModelButton(props)
+	}
+}
+
+templ tryModelButton(props TryModelButtonProps) {
+	@button.Button(button.Props{
+		Href:     BaseURLString(ctx, WithPath("/models/try"), WithValues("model", props.Name)),
+		Variant:  props.Variant,
+		Size:     button.SizeSm,
+		Class:    "gap-1.5",
+		Disabled: props.Blocked != "",
+	}) {
+		@icon.MessageSquare(icon.Props{Class: "size-3.5"})
+		{ i18n.T(ctx, "common.try_model") }
+	}
+}

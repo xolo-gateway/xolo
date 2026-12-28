@@ -151,6 +151,8 @@
   "test.noCallable": "Vous ne pouvez appeler aucun des modèles auxquels ce middleware s'applique.",
   "test.noTarget": "Ce middleware ne s'applique encore à aucun modèle. Choisissez-en dans ses réglages.",
   "test.modelsFailed": "Les modèles n'ont pas pu être listés.",
+  "try.title": "Conversation",
+  "try.note": "Les messages passent par la passerelle et sont imputés comme vos autres requêtes.",
   "chat.model": "Modèle",
   "chat.model.choose": "Choisir un modèle…",
   "chat.reset": "Effacer",

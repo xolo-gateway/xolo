@@ -443,6 +443,9 @@ templ modelsResults(vmodel ModelsPageVModel) {
 							@table.Head() {
 								{ i18n.T(ctx, "profile.models.col.capabilities") }
 							}
+							@table.Head() {
+								<span class="sr-only">{ i18n.T(ctx, "common.try_model") }</span>
+							}
 						}
 						@table.Body() {
 							for _, m := range vmodel.Models {
@@ -536,6 +539,11 @@ templ modelRow(m CatalogModel, showOrg bool) {
 					}
 				}
 			</div>
+		}
+		@table.Cell(table.CellProps{Class: "text-right"}) {
+			if m.Model.Kind() == model.ModelKindCompletion {
+				@common.TryModelButton(common.TryModelButtonProps{Name: ModelNames(m)[0], Variant: button.VariantOutline})
+			}
 		}
 	}
 }

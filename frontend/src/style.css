@@ -740,6 +740,14 @@
 }
 
 .chat-panel--wide { width: min(460px, 45vw); }
+.chat-panel--page {
+  flex: 1;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  border-right: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
 .chat-panel[hidden] { display: none; }
 
 .chat-panel__header {
