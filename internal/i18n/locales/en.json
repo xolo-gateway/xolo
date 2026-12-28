@@ -1346,6 +1346,7 @@
   "org.errors.providers.invalid_header": "a header name or value is invalid, or the header is reserved (authentication, transport)",
   "org.errors.providers.positive_integer_field": "field %q must be a strictly positive integer",
   "org.errors.providers.proxy_name_taken": "A model with proxy name \"%s\" already exists in this organisation.",
+  "org.errors.providers.proxy_name_taken_disabled": "A disabled model with proxy name \"%s\" already exists in this organisation.",
   "org.errors.providers.cost": "%s: %s",
   "org.errors.providers.cost_invalid": "invalid value %q: expected a price of zero or more",
   "org.errors.providers.model_field": "%s: %s",
