@@ -110,7 +110,9 @@ func (s *ProviderStore) GetLLMModelByProxyName(ctx context.Context, orgID model.
 	// Captured before the read: an invalidation, local or from another
 	// instance, landing while it runs keeps its result out of the cache.
 	generation := s.modelCache.Generation()
-	if m, exists := s.modelCache.Get(getLLMModelProxyNameCacheKey(orgID, proxyName)); exists {
+	// A read by ID caches disabled models too, which this one must not find: the
+	// backend answers for them.
+	if m, exists := s.modelCache.Get(getLLMModelProxyNameCacheKey(orgID, proxyName)); exists && m.Enabled() {
 		return m, nil
 	}
 	m, err := s.backend.GetLLMModelByProxyName(ctx, orgID, proxyName)
