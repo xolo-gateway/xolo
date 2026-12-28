@@ -134,3 +134,41 @@ func TestDescriptionSummary(t *testing.T) {
 		}
 	}
 }
+
+// Every model holding a conversation can be tried by its name, but those of a
+// disabled provider, which the gateway refuses.
+func TestTryModelButtons(t *testing.T) {
+	ctx := httpCtx.SetBaseURL(context.Background(), "http://xolo.test")
+	provider := func(active bool) model.Provider {
+		p := model.NewProvider("org", "Example", "openai", "https://api.example.com/v1", "key", "EUR")
+		p.SetActive(active)
+		return p
+	}
+	embeddings := model.NewLLMModel("", "org", "embed", "", "", 0, 0)
+	embeddings.SetKind(model.ModelKindEmbeddings)
+	plain := model.NewLLMModel("", "org", "large", "", "", 0, 0)
+	tests := []struct {
+		name            string
+		model           CatalogModel
+		tried, disabled bool
+	}{
+		{"direct", CatalogModel{Model: plain, Provider: provider(true), Names: []string{"acme/analysts/large"}}, true, false},
+		{"without a provider", CatalogModel{Model: plain, Names: []string{"acme/analysts/large"}}, true, false},
+		{"disabled provider", CatalogModel{Model: plain, Provider: provider(false), Names: []string{"acme/analysts/large"}}, false, true},
+		{"embeddings", CatalogModel{Model: embeddings, Provider: provider(true), Names: []string{"acme/embed"}}, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var b strings.Builder
+			if err := modelRow(tt.model, false).Render(ctx, &b); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(b.String(), `data-try-model="acme/analysts/large"`); got != tt.tried {
+				t.Errorf("tried = %t, want %t", got, tt.tried)
+			}
+			if got := strings.Contains(b.String(), "Le fournisseur de ce modèle est désactivé"); got != tt.disabled {
+				t.Errorf("disabled = %t, want %t", got, tt.disabled)
+			}
+		})
+	}
+}
