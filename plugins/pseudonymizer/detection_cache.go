@@ -14,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -40,6 +41,43 @@ type cachedEntity struct {
 	typ        ner.EntityType
 	start, end int
 	confidence float64
+	// words locates the words of a surface form that is not the text between
+	// start and end. Nil when it is.
+	words []span
+}
+
+// span is a part of a text, in bytes.
+type span struct {
+	start, end int
+}
+
+// surface returns the surface form of e, found in text.
+func (e cachedEntity) surface(text string) string {
+	if e.words == nil {
+		return text[e.start:e.end]
+	}
+	words := make([]string, len(e.words))
+	for i, w := range e.words {
+		words[i] = text[w.start:w.end]
+	}
+	return strings.Join(words, " ")
+}
+
+// locateWords returns where the words of surface are in text[start:end], in
+// order. The crf engine joins the tokens of an entity with a space, whatever
+// separates them in the text: "a/b" comes back as "a / b". It reports false
+// for a surface form that its words do not give back.
+func locateWords(text string, start, end int, surface string) ([]span, bool) {
+	var words []span
+	for word := range strings.SplitSeq(surface, " ") {
+		i := strings.Index(text[start:end], word)
+		if word == "" || i < 0 {
+			return nil, false
+		}
+		words = append(words, span{start: start + i, end: start + i + len(word)})
+		start += i + len(word)
+	}
+	return words, true
 }
 
 type detectionEntry struct {
@@ -128,23 +166,32 @@ func (c *detectionCache) get(key detectionKey, text string) ([]ner.Entity, bool)
 
 	entities := make([]ner.Entity, len(cached))
 	for i, e := range cached {
-		entities[i] = ner.Entity{Text: text[e.start:e.end], Type: e.typ, Start: e.start, End: e.end, Confidence: e.confidence}
+		entities[i] = ner.Entity{Text: e.surface(text), Type: e.typ, Start: e.start, End: e.end, Confidence: e.confidence}
 	}
 	return entities, true
 }
 
 // put keeps the entities found in text under key. A result the cache could not
-// give back as it is, an entity whose surface form is not the text at its
-// offsets, is not kept.
+// give back as it is, an entity whose surface form cannot be cut again from
+// the text, is not kept.
 func (c *detectionCache) put(key detectionKey, text string, entities []ner.Entity) {
 	cached := make([]cachedEntity, len(entities))
+	size := detectionEntryOverhead + len(cached)*int(unsafe.Sizeof(cachedEntity{}))
 	for i, e := range entities {
-		if e.Start < 0 || e.End < e.Start || e.End > len(text) || text[e.Start:e.End] != e.Text {
+		if e.Start < 0 || e.End < e.Start || e.End > len(text) {
 			return
 		}
 		cached[i] = cachedEntity{typ: e.Type, start: e.Start, end: e.End, confidence: e.Confidence}
+		if text[e.Start:e.End] == e.Text {
+			continue
+		}
+		words, ok := locateWords(text, e.Start, e.End, e.Text)
+		if !ok {
+			return
+		}
+		cached[i].words = words
+		size += cap(words) * int(unsafe.Sizeof(span{}))
 	}
-	size := detectionEntryOverhead + len(cached)*int(unsafe.Sizeof(cachedEntity{}))
 	if size > c.maxBytes {
 		return
 	}

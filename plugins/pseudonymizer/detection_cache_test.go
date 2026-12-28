@@ -115,6 +115,48 @@ func TestCachingRecognizer_SharesNothing(t *testing.T) {
 	}
 }
 
+// The crf engine joins the tokens of an entity with a space, whatever separates
+// them in the text.
+func TestCachingRecognizer_KeepsSurfaceFormsJoinedAgain(t *testing.T) {
+	tests := []struct{ name, text, surface string }{
+		{"tokens glued in the text", "Voir Alice/Bob-Bob ici", "Alice / Bob - Bob"},
+		{"tokens split by a tab", "Voir Alice\tBob-Bob ici", "Alice Bob-Bob"},
+		{"a token left out", "Voir Alice (Bob-Bob ici", "Alice Bob-Bob"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := &fixedRecognizer{entities: []ner.Entity{{
+				Text: tt.surface, Type: goanon.TypePER, Start: len("Voir "), End: len(tt.text) - len(" ici"), Confidence: 0.9,
+			}}}
+			cache := newDetectionCache(1<<20, time.Hour)
+			cached := cachingRecognizer{rec: rec, cache: cache, identity: "a"}
+			ctx := withDetectionScope(context.Background(), "org", "user")
+			for range 2 {
+				if got := mustRecognize(t, cached, ctx, tt.text); !slices.Equal(got, rec.entities) {
+					t.Errorf("entities = %+v, want %+v", got, rec.entities)
+				}
+			}
+			if rec.reads != 1 {
+				t.Errorf("%d reads, want 1", rec.reads)
+			}
+			if plain := detectionEntryOverhead + int(unsafe.Sizeof(cachedEntity{})); cache.bytes <= plain {
+				t.Errorf("%d bytes counted: the words are left out", cache.bytes)
+			}
+		})
+	}
+}
+
+// fixedRecognizer finds the same entities in every text.
+type fixedRecognizer struct {
+	entities []ner.Entity
+	reads    int
+}
+
+func (r *fixedRecognizer) Recognize(context.Context, string) ([]ner.Entity, error) {
+	r.reads++
+	return slices.Clone(r.entities), nil
+}
+
 func TestCachingRecognizer_LeavesOutWhatItCannotKeep(t *testing.T) {
 	user := withDetectionScope(context.Background(), "org", "user")
 	tests := []struct {
@@ -125,7 +167,9 @@ func TestCachingRecognizer_LeavesOutWhatItCannotKeep(t *testing.T) {
 		{"no scope", context.Background(), &countingRecognizer{}},
 		{"no user", withDetectionScope(context.Background(), "org", ""), &countingRecognizer{}},
 		{"an error", user, &countingRecognizer{err: errModelBusy}},
-		{"a surface form that is not in the text", user, &countingRecognizer{surface: "Al ice"}},
+		{"a surface form that is not in the text", user, &countingRecognizer{surface: "Bob"}},
+		{"a surface form with its words in another order", user, &countingRecognizer{surface: "ice Al"}},
+		{"a surface form with a space too many", user, &countingRecognizer{surface: "Al  ice"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
