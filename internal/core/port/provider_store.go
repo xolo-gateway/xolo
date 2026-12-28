@@ -17,6 +17,8 @@ type ProviderStore interface {
 	// LLM Models
 	CreateLLMModel(ctx context.Context, m model.LLMModel) error
 	GetLLMModelByID(ctx context.Context, id model.LLMModelID) (model.LLMModel, error)
+	// GetLLMModelByProxyName returns the enabled model of that name, and
+	// ErrNotFound for a disabled one.
 	GetLLMModelByProxyName(ctx context.Context, orgID model.OrgID, proxyName string) (model.LLMModel, error)
 	ListLLMModels(ctx context.Context, orgID model.OrgID) ([]model.LLMModel, error)
 	ListEnabledLLMModels(ctx context.Context, orgID model.OrgID) ([]model.LLMModel, error)
