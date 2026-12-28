@@ -3,6 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,10 +49,50 @@ func TestPreRequest_ConcurrentNodesKeepTheirSettings(t *testing.T) {
 						t.Errorf("PreRequest: %v", err)
 						return
 					}
-					// A request left as it is comes back without messages.
-					masked := out.ModifiedMessagesJson != "" && !strings.Contains(out.ModifiedMessagesJson, "marie.martin@example.com")
+					if !out.Allowed || out.ModifiedMessagesJson == "" {
+						t.Errorf("node %q: the request was not read: %+v", node.id, out)
+						return
+					}
+					masked := !strings.Contains(out.ModifiedMessagesJson, "marie.martin@example.com")
 					if masked != node.masks {
 						t.Errorf("node %q: address masked = %v, want %v", node.id, masked, node.masks)
+					}
+				}
+			})
+		}
+	}
+	wg.Wait()
+}
+
+// The languages the detector chooses among follow the same rule: those of the
+// models the node's own store publishes.
+func TestGetDetector_ConcurrentNodesKeepTheirLanguages(t *testing.T) {
+	p := newPlugin()
+	var wg sync.WaitGroup
+	for _, lang := range []string{"fr", "en"} {
+		cfg := defaultConfig()
+		cfg.Offline = true
+		cfg.CacheDir = t.TempDir()
+		for name, content := range map[string]string{
+			".manifest.json": fmt.Sprintf(`{"schema_version":1,"version":"1","published_at":"2026-01-01T00:00:00Z",
+				"models":{%q:{"url":"https://example.com/model","sha256":"00","size_bytes":1}}}`, lang),
+			".manifest-meta.json": `{}`,
+		} {
+			if err := os.WriteFile(filepath.Join(cfg.CacheDir, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 4 {
+			wg.Go(func() {
+				for range 200 {
+					_, candidates, err := p.getDetector(context.Background(), cfg)
+					if err != nil {
+						t.Errorf("getDetector: %v", err)
+						return
+					}
+					if !slices.Equal(candidates, []string{lang}) {
+						t.Errorf("node reading %q was given the languages %v", lang, candidates)
+						return
 					}
 				}
 			})
