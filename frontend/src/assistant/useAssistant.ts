@@ -167,7 +167,10 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
             }
           }
           // The canvas may give the new plugin nodes other IDs.
-          const shown = apply(reply.id, placeNodes(collected.graph, before, n => nodeHeight(n, types)))
+          const shown = apply(
+            reply.id,
+            files.laidOut ? collected.graph : placeNodes(collected.graph, before, n => nodeHeight(n, types))
+          )
           await files.proposed(shown)
           const proposed = new Map(collected.graph.nodes.map(n => [`${n.id}.tengo`, scriptConfig(n)?.script]))
           // A script edited since was not run as proposed.
@@ -195,9 +198,20 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
         },
       }
 
+      const layout: AgentTool = {
+        name: 'layout',
+        description:
+          'Places the nodes of graph.json in columns after their links, clear of each other. The places are kept when you propose: use it when the member asks for a tidier canvas, not to change the graph.',
+        parameters: { type: 'object', properties: {} },
+        run: async () => {
+          const count = await files.layOut(n => nodeHeight(n, types))
+          return { output: `Laid out ${count} nodes in graph.json.` }
+        },
+      }
+
       const outcome = await runAgent({
         transcript: transcript.current,
-        tools: [shell, propose],
+        tools: [shell, propose, layout],
         complete: req => streamCompletion({ ...req, baseUrl, model }),
         signal,
         maxTurns: MAX_TURNS,

@@ -1,5 +1,5 @@
-import type { NodeTypeDescriptor, PipelineGraph, PipelineModelOption } from '../types'
-import { compareGraphs, isUnchanged, nodeTypeFile, renameNodes, scriptConfig, unknownModels, withScript } from './graph.ts'
+import type { NodeTypeDescriptor, PipelineGraph, PipelineModelOption, PipelineNode } from '../types'
+import { compareGraphs, isUnchanged, layoutGraph, nodeTypeFile, renameNodes, scriptConfig, unknownModels, withScript } from './graph.ts'
 
 /** What the workspace needs of a shell: HardnessWorker, or Hardness in tests. */
 export interface Shell {
@@ -57,6 +57,8 @@ export class Workspace {
   private collected: PipelineGraph | null = null
   /** The IDs the canvas gave to the nodes proposed, by those they had. */
   private readonly renamed = new Map<string, string>()
+  /** The files hold a graph the agent laid out: its places are worth keeping. */
+  laidOut = false
 
   private constructor(shell: Shell, models: PipelineModelOption[]) {
     this.shell = shell
@@ -116,7 +118,20 @@ export class Workspace {
     }
     await this.shell.writeFile(`${HOME}/graph.json`, pretty({ ...graph, nodes }))
     this.loaded = graph
+    this.laidOut = false
     this.warned = ''
+  }
+
+  /**
+   * layOut places the nodes of graph.json in columns after their links, and
+   * keeps the places for the next proposal.
+   */
+  async layOut(height: (node: PipelineNode) => number): Promise<number> {
+    const graph = JSON.parse(await this.shell.readFile(`${HOME}/graph.json`)) as PipelineGraph
+    const laid = layoutGraph(graph, height)
+    await this.shell.writeFile(`${HOME}/graph.json`, pretty(laid))
+    this.laidOut = true
+    return laid.nodes.length
   }
 
   /** scriptsOf returns the scripts a command names, by file name, as they are now. */

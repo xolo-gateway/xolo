@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PipelineGraph, PipelineNode } from '../types.ts'
-import { compareGraphs, isUnchanged, placeNodes, unknownModels } from './graph.ts'
+import { compareGraphs, isUnchanged, layoutGraph, placeNodes, unknownModels } from './graph.ts'
 
 const node = (id: string, rest: Partial<PipelineNode> = {}): PipelineNode => ({ id, type: 'note', position: { x: 0, y: 0 }, ...rest })
 const edge = (source: string, target: string) => ({ id: `${source}-${target}`, source, sourcePort: 'o', target, targetPort: 'i' })
@@ -59,6 +59,60 @@ test('placeNodes lays a graph that is mostly new out in columns', () => {
   assert.ok(x.gen < x.a && x.a === x.b && x.b < x.c && x.c < x.llm && x.llm < x.sink)
   assert.equal(x.ref, x.c, 'a node nothing feeds sits by what it feeds')
   assert.deepEqual(overlapping(nodes), [])
+})
+
+test('layoutGraph puts each node after what feeds it, clear of the others', () => {
+  const graph: PipelineGraph = {
+    nodes: [
+      node('sink', { position: { x: 9, y: 9 } }),
+      node('a'),
+      node('b'),
+      node('c'),
+      node('ref', { type: 'model_ref' }),
+      node('gen', { type: 'generator' }),
+    ],
+    edges: [edge('gen', 'a'), edge('gen', 'b'), edge('a', 'c'), edge('b', 'c'), edge('c', 'ref'), edge('ref', 'sink')],
+  }
+  const laid = layoutGraph(graph, height)
+  const x = Object.fromEntries(laid.nodes.map(n => [n.id, n.position.x]))
+  assert.ok(x.gen < x.a && x.a === x.b && x.b < x.c && x.c < x.ref && x.ref < x.sink)
+  assert.deepEqual(overlapping(laid.nodes), [])
+  assert.equal(laid.nodes.length, graph.nodes.length, 'no node is lost or added')
+  for (const before of graph.nodes) {
+    const after = laid.nodes.find(n => n.id === before.id)!
+    assert.equal(after.type, before.type)
+    assert.deepEqual(after.data, before.data)
+  }
+  assert.deepEqual(laid.edges, graph.edges)
+})
+
+test('layoutGraph gives the room a node takes, and leaves it alone when it already fits', () => {
+  const graph: PipelineGraph = {
+    nodes: [node('a'), node('b'), node('c')],
+    edges: [edge('a', 'c'), edge('b', 'c')],
+  }
+  const tall = (n: PipelineNode) => (n.id === 'a' ? 300 : 100)
+  const laid = layoutGraph(graph, tall)
+  const y = Object.fromEntries(laid.nodes.map(n => [n.id, n.position.y]))
+  assert.ok(y.b >= y.a + 300, 'b clears the taller node above it')
+  assert.deepEqual(overlapping(laid.nodes), [])
+  assert.deepEqual(layoutGraph(laid, tall).nodes.map(n => n.position), laid.nodes.map(n => n.position))
+})
+
+test('layoutGraph spreads the branches of a node around it', () => {
+  const graph: PipelineGraph = {
+    nodes: [node('gen', { type: 'generator' }), node('a'), node('b'), node('c'), node('join'), node('sink')],
+    edges: [
+      edge('gen', 'a'), edge('gen', 'b'), edge('gen', 'c'),
+      edge('a', 'join'), edge('b', 'join'), edge('c', 'join'),
+      edge('join', 'sink'),
+    ],
+  }
+  const laid = layoutGraph(graph, height)
+  const y = Object.fromEntries(laid.nodes.map(n => [n.id, n.position.y]))
+  assert.ok(y.a < y.b && y.b < y.c, 'the three branches keep an order and do not stack on one row')
+  assert.ok(y.gen >= y.a && y.gen <= y.c && y.sink >= y.a && y.sink <= y.c)
+  assert.deepEqual(overlapping(laid.nodes), [])
 })
 
 test('unknownModels names the models the pipeline cannot call', () => {

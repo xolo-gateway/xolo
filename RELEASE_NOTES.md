@@ -1,3 +1,11 @@
+# Unreleased — a pipeline graph is laid out in columns
+
+The pipeline editor's layout button is now live: `Réorganiser` places every
+node in a column after what feeds it, keeping the links from crossing and the
+cards from overlapping, and `Annuler la disposition` brings the places back.
+The assistant gets a `layout` tool to arrange the graph before proposing it,
+and edges are drawn as smooth steps.
+
 # Unreleased — a script node's run is bounded in time
 
 A script node had no time limit: an infinite loop kept a CPU busy until the

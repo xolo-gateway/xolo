@@ -8,6 +8,7 @@ import {
   useNodesState,
   useEdgesState,
   useReactFlow,
+  ConnectionLineType,
   type Node,
   type Edge,
   type Connection,
@@ -33,6 +34,9 @@ import type { NodeTypeDescriptor, PipelineGraph, PipelineNode, PipelineEdge, Pip
 import { ReadonlyContext } from './ReadonlyContext'
 import { OverlayContext, overlayBack, overlayEdges, readOverlay } from './overlay'
 import { locale, plural, t } from './i18n'
+import { layoutGraph, nodeHeight } from './assistant/graph'
+
+const SMOOTH = { type: 'smoothstep' } as const
 
 const nodeTypes = {
   generator: GeneratorNode,
@@ -123,6 +127,7 @@ function graphToFlow(graph: PipelineGraph | undefined, descriptors: NodeTypeDesc
     sourceHandle: e.sourcePort,
     target: e.target,
     targetHandle: e.targetPort,
+    type: 'smoothstep',
   }))
 
   return { nodes, edges }
@@ -206,6 +211,8 @@ export function VirtualModelEditor() {
   const [savedGraph, setSavedGraph] = useState<string | null>(null)
 
   const { fitView } = useReactFlow()
+  // The canvas a layout replaced, to bring it back.
+  const [arrangeUndo, setArrangeUndo] = useState<{ nodes: Node[]; edges: Edge[] } | null>(null)
   const canvasRef = useRef({ nodes, edges })
   canvasRef.current = { nodes, edges }
 
@@ -336,6 +343,35 @@ export function VirtualModelEditor() {
     setUndo(null)
   }
 
+  /**
+   * arrange lays the graph out in columns after its links, clear of each
+   * other. The places are measured on the drawn nodes, whose size the render
+   * gives them; a graph not drawn yet keeps the room its ports take.
+   */
+  function arrange() {
+    const before = canvasRef.current
+    const laid = layoutGraph(
+      flowToGraph(before.nodes, before.edges),
+      n => {
+        const drawn = before.nodes.find(node => node.id === n.id)
+        return drawn?.measured?.height ?? nodeHeight(n, descriptorsRef.current)
+      }
+    )
+    const { nodes: n, edges: e } = graphToFlow(laid, descriptorsRef.current)
+    setArrangeUndo({ nodes: before.nodes, edges: before.edges })
+    setNodes(n)
+    setEdges(e)
+    setSelectedId(null)
+    setTimeout(() => void fitView({ duration: 300 }), 100)
+  }
+
+  function undoArrange() {
+    if (!arrangeUndo) return
+    setNodes(arrangeUndo.nodes)
+    setEdges(arrangeUndo.edges)
+    setArrangeUndo(null)
+  }
+
   function exportPipeline() {
     if (!id) return
     const graph = flowToGraph(nodes, edges)
@@ -443,14 +479,14 @@ export function VirtualModelEditor() {
                 >
                   {t('editor.import.button')}
                 </button>
-                {/*
-                  TODO(rework-ux): la maquette propose « Aligner » (mise en page
-                  automatique du graphe), qui demande un moteur de layout. Le
-                  contrôle est visible et inerte (cf. lot 7 du plan).
-                */}
-                <button className="pipeline-editor__btn" disabled title={t('editor.comingSoon')}>
-                  {t('editor.align')}
+                <button className="pipeline-editor__btn" onClick={arrange} title={t('editor.arrange.title')}>
+                  {t('editor.arrange')}
                 </button>
+                {arrangeUndo && (
+                  <button className="pipeline-editor__btn" onClick={undoArrange}>
+                    {t('editor.arrange.undo')}
+                  </button>
+                )}
               </>
             )}
             {assistantAssets && (
@@ -529,6 +565,8 @@ export function VirtualModelEditor() {
                 deleteKeyCode={readonly ? null : ['Backspace', 'Delete']}
                 nodesDraggable={!readonly}
                 nodesConnectable={!readonly}
+                defaultEdgeOptions={SMOOTH}
+                connectionLineType={ConnectionLineType.SmoothStep}
                 fitView
                 minZoom={0.2}
               >

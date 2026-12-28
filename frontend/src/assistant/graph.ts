@@ -52,6 +52,97 @@ function sorted(value: unknown): unknown {
   )
 }
 
+/**
+ * layoutGraph places every node of a graph after what feeds it: each node
+ * takes the column after the last of its sources, an order within the column
+ * that keeps the links from crossing, and the height of what it connects to.
+ * The nodes keep their ID and settings; only their position changes.
+ */
+export function layoutGraph(graph: PipelineGraph, height: (node: PipelineNode) => number): PipelineGraph {
+  const column = columns(graph)
+  const byColumn = new Map<number, PipelineNode[]>()
+  for (const node of graph.nodes) {
+    const index = column.get(node.id)!
+    byColumn.set(index, [...(byColumn.get(index) ?? []), node])
+  }
+  const indexes = [...byColumn.keys()].sort((a, b) => a - b)
+  /** sources of a node, and the nodes it feeds. */
+  const inbound = new Map<string, string[]>()
+  const outbound = new Map<string, string[]>()
+  for (const e of graph.edges ?? []) {
+    inbound.set(e.target, [...(inbound.get(e.target) ?? []), e.source])
+    outbound.set(e.source, [...(outbound.get(e.source) ?? []), e.target])
+  }
+
+  // The rank of a node in its column, for the barycentre of its neighbours.
+  const rank = new Map<string, number>()
+  const setRank = (index: number) => byColumn.get(index)!.forEach((n, i) => rank.set(n.id, i))
+  indexes.forEach(setRank)
+  const barycentre = (node: PipelineNode, neighbours: Map<string, string[]>): number => {
+    const ranks = (neighbours.get(node.id) ?? [])
+      .filter(id => column.has(id))
+      .map(id => rank.get(id)!)
+    if (ranks.length === 0) return rank.get(node.id)!
+    return ranks.reduce((sum, r) => sum + r, 0) / ranks.length
+  }
+  /** A sweep orders each column by the mean rank of its neighbours, in or out. */
+  const sweep = (order: number[], neighbours: Map<string, string[]>) => {
+    for (const index of order) {
+      const nodes = byColumn.get(index)!
+      byColumn.set(
+        index,
+        [...nodes].sort((a, b) => barycentre(a, neighbours) - barycentre(b, neighbours))
+      )
+      setRank(index)
+    }
+  }
+  // Four sweeps, right then left: the order settles on the links.
+  for (let pass = 0; pass < 4; pass++) {
+    sweep(indexes.slice(1), inbound)
+    sweep([...indexes].reverse().slice(1), outbound)
+  }
+
+  // The middle of a node in its column, as the layout goes.
+  const centre = new Map<string, number>()
+  const median = (values: number[]): number => {
+    const sorted = [...values].sort((a, b) => a - b)
+    const middle = Math.floor(sorted.length / 2)
+    return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle]
+  }
+  /**
+   * stack gives each node of a column the height it wants, pushed down until
+   * it clears the one before it: the order of the column is kept.
+   */
+  const stack = (index: number, neighbours: Map<string, string[]>): void => {
+    let bottom = -Infinity
+    for (const node of byColumn.get(index)!) {
+      const wanted = (neighbours.get(node.id) ?? [])
+        .filter(id => centre.has(id))
+        .map(id => centre.get(id)!)
+      const top = wanted.length > 0 ? median(wanted) - height(node) / 2 : Number.isFinite(bottom) ? bottom + GAP : 0
+      const y = Number.isFinite(bottom) ? Math.max(top, bottom + GAP) : top
+      centre.set(node.id, y + height(node) / 2)
+      bottom = y + height(node)
+    }
+  }
+  // Down after the sources, up after the targets, down again: the columns
+  // settle on each other, starting from the first one.
+  for (const index of indexes) stack(index, inbound)
+  for (const index of [...indexes].reverse()) stack(index, outbound)
+  for (const index of indexes) stack(index, inbound)
+
+  const positions = new Map<string, Point>()
+  for (const index of indexes) {
+    for (const node of byColumn.get(index)!) {
+      positions.set(node.id, {
+        x: 80 + index * COLUMN,
+        y: Math.round(centre.get(node.id)! - height(node) / 2),
+      })
+    }
+  }
+  return { ...graph, nodes: graph.nodes.map(n => ({ ...n, position: positions.get(n.id) ?? n.position })) }
+}
+
 const COLUMN = 280
 const GAP = 40
 
@@ -67,7 +158,8 @@ type Point = { x: number; y: number }
 export function placeNodes(graph: PipelineGraph, canvas: PipelineGraph, height: (node: PipelineNode) => number): PipelineGraph {
   const places = new Map(canvas.nodes.map(n => [n.id, n.position]))
   const kept = graph.nodes.filter(n => places.has(n.id))
-  const positions = graph.nodes.length - kept.length > kept.length ? layout(graph, height) : insert(graph, places, height)
+  if (graph.nodes.length - kept.length > kept.length) return layoutGraph(graph, height)
+  const positions = insert(graph, places, height)
   return { ...graph, nodes: graph.nodes.map(n => ({ ...n, position: positions.get(n.id)! })) }
 }
 
@@ -93,22 +185,6 @@ function columns(graph: PipelineGraph): Map<string, number> {
     if (targets.length > 0) column.set(node.id, Math.max(0, Math.min(...targets) - 1))
   }
   return column
-}
-
-function layout(graph: PipelineGraph, height: (node: PipelineNode) => number): Map<string, Point> {
-  const column = columns(graph)
-  const positions = new Map<string, Point>()
-  for (const index of new Set(column.values())) {
-    const nodes = graph.nodes.filter(n => column.get(n.id) === index)
-    const total = nodes.reduce((sum, n) => sum + height(n) + GAP, -GAP)
-    // The columns share their middle, which keeps the links short.
-    let y = 200 - total / 2
-    for (const node of nodes) {
-      positions.set(node.id, { x: 80 + index * COLUMN, y: Math.round(y) })
-      y += height(node) + GAP
-    }
-  }
-  return positions
 }
 
 function insert(graph: PipelineGraph, places: Map<string, Point>, height: (node: PipelineNode) => number): Map<string, Point> {

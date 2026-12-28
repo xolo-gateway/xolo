@@ -54,6 +54,8 @@ Commands of Xolo:
 - script-run [-ctx FILE] FILE: runs a script on a JSON context {"inputs": {}, "request": {}, "headers": {}} and prints what it returns.
 - jq: edits graph.json. Write to a new file, then move it over the first.
 
+The \`layout\` tool arranges the nodes of graph.json in columns after their links, and the places are kept when you propose: use it when the member asks for a tidier canvas, not to change the graph.
+
 # The graph
 
 {"nodes": [{"id", "type", "data"}], "edges": [{"id", "source", "sourcePort", "target", "targetPort"}]}
