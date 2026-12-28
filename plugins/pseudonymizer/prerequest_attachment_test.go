@@ -17,10 +17,10 @@ func attachmentPlugin(t *testing.T, cfg Config) *Plugin {
 	t.Helper()
 
 	p := newPlugin()
+	p.mu.Lock()
 	if _, err := p.ensureStore(cfg); err != nil {
 		t.Fatalf("ensure store: %v", err)
 	}
-	p.mu.Lock()
 	p.anons[cfg.Language] = pipelinetest.NewRegexAnonymizer()
 	p.mu.Unlock()
 	return p

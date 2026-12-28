@@ -31,10 +31,10 @@ func preRequestBlind(t *testing.T, cfg Config, messages []map[string]any) (*prot
 	host := &captureHost{HostClient: newFakeUIHost()}
 	p := newPlugin()
 	host.attachTo(p)
+	p.mu.Lock()
 	if _, err := p.ensureStore(cfg); err != nil {
 		t.Fatalf("ensure store: %v", err)
 	}
-	p.mu.Lock()
 	p.anons[cfg.Language] = anonymizer.New(blindRecognizer{}, anonymizer.Config{Strategy: anonymizer.TagReplace, ConsistentMap: true})
 	p.mu.Unlock()
 
