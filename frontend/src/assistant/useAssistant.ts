@@ -3,7 +3,7 @@ import { CompletionError, streamCompletion, type ChatMessage } from '../chat/com
 import type { Turn } from '../chat/history'
 import type { Conversation } from '../chat/useConversation'
 import type { NodeTypeDescriptor, PipelineGraph, PipelineModelOption } from '../types'
-import { compareGraphs, isUnchanged, nodeHeight, placeNodes, scriptConfig, type GraphChanges } from './graph'
+import { compareGraphs, isUnchanged, nodeHeight, placeProposal, scriptConfig, type GraphChanges } from './graph'
 import { forget, runAgent, settle, type AgentTool } from './loop'
 import { systemPrompt } from './prompt'
 import { startShell, Workspace } from './workspace'
@@ -169,7 +169,7 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
           // The canvas may give the new plugin nodes other IDs.
           const shown = apply(
             reply.id,
-            files.laidOut ? collected.graph : placeNodes(collected.graph, before, n => nodeHeight(n, types))
+            placeProposal(collected.graph, before, n => nodeHeight(n, types), files.laidOut)
           )
           await files.proposed(shown)
           const proposed = new Map(collected.graph.nodes.map(n => [`${n.id}.tengo`, scriptConfig(n)?.script]))
@@ -204,8 +204,12 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
           'Places the nodes of graph.json in columns after their links, clear of each other. The places are kept when you propose: use it when the member asks for a tidier canvas, not to change the graph.',
         parameters: { type: 'object', properties: {} },
         run: async () => {
-          const count = await files.layOut(n => nodeHeight(n, types))
-          return { output: `Laid out ${count} nodes in graph.json.` }
+          try {
+            const count = await files.layOut(n => nodeHeight(n, types))
+            return { output: `Laid out ${count} nodes in graph.json.` }
+          } catch (err) {
+            return { output: `error: ${(err as Error).message}` }
+          }
         },
       }
 

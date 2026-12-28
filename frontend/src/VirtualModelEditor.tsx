@@ -34,7 +34,7 @@ import type { NodeTypeDescriptor, PipelineGraph, PipelineNode, PipelineEdge, Pip
 import { ReadonlyContext } from './ReadonlyContext'
 import { OverlayContext, overlayBack, overlayEdges, readOverlay } from './overlay'
 import { locale, plural, t } from './i18n'
-import { layoutGraph, nodeHeight } from './assistant/graph'
+import { layoutGraph, nodeHeight, restorePlaces } from './assistant/graph'
 
 const SMOOTH = { type: 'smoothstep' } as const
 
@@ -212,7 +212,8 @@ export function VirtualModelEditor() {
 
   const { fitView } = useReactFlow()
   // The canvas a layout replaced, to bring it back.
-  const [arrangeUndo, setArrangeUndo] = useState<{ nodes: Node[]; edges: Edge[] } | null>(null)
+  // The places before a layout, by node ID, to bring them back.
+  const [arrangeUndo, setArrangeUndo] = useState<Record<string, { x: number; y: number }> | null>(null)
   const canvasRef = useRef({ nodes, edges })
   canvasRef.current = { nodes, edges }
 
@@ -328,6 +329,7 @@ export function VirtualModelEditor() {
       descriptorsRef.current
     )
     setUndo({ proposal, ...before })
+    setArrangeUndo(null)
     setNodes(n)
     setEdges(e)
     setSelectedId(null)
@@ -341,6 +343,7 @@ export function VirtualModelEditor() {
     setNodes(undo.nodes)
     setEdges(undo.edges)
     setUndo(null)
+    setArrangeUndo(null)
   }
 
   /**
@@ -358,7 +361,7 @@ export function VirtualModelEditor() {
       }
     )
     const { nodes: n, edges: e } = graphToFlow(laid, descriptorsRef.current)
-    setArrangeUndo({ nodes: before.nodes, edges: before.edges })
+    setArrangeUndo(places => places ?? Object.fromEntries(before.nodes.map(node => [node.id, node.position])))
     setNodes(n)
     setEdges(e)
     setSelectedId(null)
@@ -367,9 +370,10 @@ export function VirtualModelEditor() {
 
   function undoArrange() {
     if (!arrangeUndo) return
-    setNodes(arrangeUndo.nodes)
-    setEdges(arrangeUndo.edges)
+    // Only the places come back: the work done since stays.
+    setNodes(nds => restorePlaces(nds, arrangeUndo))
     setArrangeUndo(null)
+    setTimeout(() => void fitView({ duration: 300 }), 100)
   }
 
   function exportPipeline() {
@@ -403,6 +407,7 @@ export function VirtualModelEditor() {
         return
       }
       const { nodes: n, edges: ed } = graphToFlow(ownPluginNodes(bundle.graph, nodes), descriptorsRef.current)
+      setArrangeUndo(null)
       setNodes(n)
       setEdges(ed)
     } catch {

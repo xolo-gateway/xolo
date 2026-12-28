@@ -127,11 +127,23 @@ export class Workspace {
    * keeps the places for the next proposal.
    */
   async layOut(height: (node: PipelineNode) => number): Promise<number> {
-    const graph = JSON.parse(await this.shell.readFile(`${HOME}/graph.json`)) as PipelineGraph
+    const graph = await this.readGraph()
+    if (!graph) throw new Error('graph.json cannot be read: it is missing or not a JSON graph')
     const laid = layoutGraph(graph, height)
     await this.shell.writeFile(`${HOME}/graph.json`, pretty(laid))
     this.laidOut = true
     return laid.nodes.length
+  }
+
+  /** readGraph reads graph.json, or tells by its absence that it is no graph. */
+  private async readGraph(): Promise<PipelineGraph | null> {
+    try {
+      const graph = JSON.parse(await this.shell.readFile(`${HOME}/graph.json`)) as Partial<PipelineGraph> | null
+      if (!graph || !Array.isArray(graph.nodes)) return null
+      return { nodes: graph.nodes, edges: Array.isArray(graph.edges) ? graph.edges : [] }
+    } catch {
+      return null
+    }
   }
 
   /** scriptsOf returns the scripts a command names, by file name, as they are now. */

@@ -148,6 +148,29 @@ const GAP = 40
 
 type Point = { x: number; y: number }
 
+/** hasPositions tells whether every node of a graph has a place on the canvas. */
+export function hasPositions(graph: PipelineGraph): boolean {
+  return graph.nodes.every(n => Number.isFinite(n.position?.x) && Number.isFinite(n.position?.y))
+}
+
+/**
+ * placeProposal places a proposal on the canvas: its own places when the agent
+ * laid it out and every node has one, the canvas and the links otherwise.
+ */
+export function placeProposal(
+  graph: PipelineGraph,
+  canvas: PipelineGraph,
+  height: (node: PipelineNode) => number,
+  laidOut: boolean
+): PipelineGraph {
+  return laidOut && hasPositions(graph) ? graph : placeNodes(graph, canvas, height)
+}
+
+/** restorePlaces puts the nodes of a canvas back where places says, by ID; the others stay. */
+export function restorePlaces<T extends { id: string; position: Point }>(nodes: T[], places: Record<string, Point>): T[] {
+  return nodes.map(n => (places[n.id] ? { ...n, position: places[n.id] } : n))
+}
+
 /**
  * placeNodes draws a proposal over the canvas it replaces: the agent works on
  * the graph, and the places it gives are not worth keeping. The nodes of the
