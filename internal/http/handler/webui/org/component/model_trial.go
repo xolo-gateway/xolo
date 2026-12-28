@@ -25,7 +25,7 @@ func modelTrial(ctx context.Context, org model.Organization, p model.Provider, m
 		return common.TryModelButtonProps{Blocked: i18n.T(ctx, key)}, true
 	}
 	if !p.Active() {
-		return blocked("org.models.try.provider_disabled")
+		return blocked("common.try_model.provider_disabled")
 	}
 	if !m.Enabled() {
 		return blocked("org.models.try.disabled")

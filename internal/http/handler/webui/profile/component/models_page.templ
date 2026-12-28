@@ -545,10 +545,20 @@ templ modelRow(m CatalogModel, showOrg bool) {
 		}
 		@table.Cell(table.CellProps{Class: "text-right"}) {
 			if m.Model.Kind() == model.ModelKindCompletion {
-				@common.TryModelButton(common.TryModelButtonProps{Name: ModelNames(m)[0], Variant: button.VariantOutline})
+				@common.TryModelButton(tryModel(ctx, m))
 			}
 		}
 	}
+}
+
+// tryModel is the button opening a conversation with m. The page lists the
+// models the user can call, those of a disabled provider included.
+func tryModel(ctx context.Context, m CatalogModel) common.TryModelButtonProps {
+	props := common.TryModelButtonProps{Name: ModelNames(m)[0], Variant: button.VariantOutline}
+	if m.Provider != nil && !m.Provider.Active() {
+		props.Blocked = i18n.T(ctx, "common.try_model.provider_disabled")
+	}
+	return props
 }
 
 // modelDescription shows the first paragraph of a description on one line. A

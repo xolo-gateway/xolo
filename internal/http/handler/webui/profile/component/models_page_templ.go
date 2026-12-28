@@ -2364,7 +2364,7 @@ func modelRow(m CatalogModel, showOrg bool) templ.Component {
 				}
 				ctx = templ.InitializeContext(ctx)
 				if m.Model.Kind() == model.ModelKindCompletion {
-					templ_7745c5c3_Err = common.TryModelButton(common.TryModelButtonProps{Name: ModelNames(m)[0], Variant: button.VariantOutline}).Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = common.TryModelButton(tryModel(ctx, m)).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -2383,6 +2383,16 @@ func modelRow(m CatalogModel, showOrg bool) templ.Component {
 		}
 		return nil
 	})
+}
+
+// tryModel is the button opening a conversation with m. The page lists the
+// models the user can call, those of a disabled provider included.
+func tryModel(ctx context.Context, m CatalogModel) common.TryModelButtonProps {
+	props := common.TryModelButtonProps{Name: ModelNames(m)[0], Variant: button.VariantOutline}
+	if m.Provider != nil && !m.Provider.Active() {
+		props.Blocked = i18n.T(ctx, "common.try_model.provider_disabled")
+	}
+	return props
 }
 
 // modelDescription shows the first paragraph of a description on one line. A
@@ -2417,7 +2427,7 @@ func modelDescription(description string) templ.Component {
 			var templ_7745c5c3_Var111 string
 			templ_7745c5c3_Var111, templ_7745c5c3_Err = templ.JoinStringErrs(summary)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/profile/component/models_page.templ`, Line: 559, Col: 102}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/profile/component/models_page.templ`, Line: 569, Col: 102}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var111))
 			if templ_7745c5c3_Err != nil {
@@ -2447,7 +2457,7 @@ func modelDescription(description string) templ.Component {
 				var templ_7745c5c3_Var113 string
 				templ_7745c5c3_Var113, templ_7745c5c3_Err = templ.JoinStringErrs(summary)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/profile/component/models_page.templ`, Line: 565, Col: 89}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/profile/component/models_page.templ`, Line: 575, Col: 89}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var113))
 				if templ_7745c5c3_Err != nil {
@@ -2546,7 +2556,7 @@ func modelDescriptionToggle(label string, expanded bool) templ.Component {
 			var templ_7745c5c3_Var117 string
 			templ_7745c5c3_Var117, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/profile/component/models_page.templ`, Line: 583, Col: 9}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/http/handler/webui/profile/component/models_page.templ`, Line: 593, Col: 9}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var117))
 			if templ_7745c5c3_Err != nil {
