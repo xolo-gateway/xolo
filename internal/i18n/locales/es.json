@@ -1110,6 +1110,7 @@
   "org.models.badge_unpublished_hint": "No aparece en la lista de la API y no se puede llamar por su nombre. Los modelos virtuales y middlewares de la organización lo siguen usando.",
   "org.models.try.disabled": "Active el modelo para probarlo",
   "org.models.try.no_access": "Sus roles no le permiten usar este modelo",
+  "org.models.try.not_member": "No es miembro de esta organización: no puede llamar a sus modelos",
   "org.models.try.unpublished": "Este modelo no está publicado en la API: no se puede llamar directamente",
   "org.models.try.virtual_models_only": "La plataforma solo expone los modelos virtuales: este modelo no se puede llamar directamente",
   "org.models.virtual_models_only": "La plataforma solo expone los modelos virtuales en la API: estos modelos no se listan ni se pueden llamar por su nombre. Los modelos virtuales y los middlewares de la organización los siguen usando.",

@@ -3,6 +3,7 @@ package component
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/bornholm/go-x/slogx"
 	"github.com/xolo-gateway/xolo/internal/core/model"
@@ -35,6 +36,11 @@ func modelTrial(ctx context.Context, org model.Organization, p model.Provider, m
 	}
 	if !m.Published() {
 		return blocked("org.models.try.unpublished")
+	}
+	// A platform administrator visits organizations they are not in: the
+	// gateway attributes a request to an organization of its caller only.
+	if !slices.ContainsFunc(httpCtx.Memberships(ctx), func(m model.Membership) bool { return m.OrgID() == org.ID() }) {
+		return blocked("org.models.try.not_member")
 	}
 	perms, err := httpCtx.ResolvePermissions(ctx, org.ID())
 	if err != nil {

@@ -40,6 +40,7 @@ func TestModelTrial(t *testing.T) {
 		virtualOnly bool
 		inactive    bool
 		permsErr    error
+		visitor     bool
 		want        string
 		blocked     string
 		absent      bool
@@ -47,6 +48,7 @@ func TestModelTrial(t *testing.T) {
 		{name: "whole organization", model: plain, perms: owner, want: "acme/large"},
 		{name: "through a team", model: plain, perms: team, want: "acme/analysts/large"},
 		{name: "not granted", model: plain, blocked: "Vos rôles"},
+		{name: "platform administrator visiting", model: plain, perms: owner, visitor: true, blocked: "pas membre"},
 		{name: "disabled", model: newModel(func(m *model.BaseLLMModel) { m.SetEnabled(false) }), perms: owner, blocked: "Activez"},
 		{name: "unpublished", model: newModel(func(m *model.BaseLLMModel) { m.SetPublished(false) }), perms: owner, blocked: "pas publié"},
 		{name: "virtual models only", model: plain, perms: owner, virtualOnly: true, blocked: "modèles virtuels"},
@@ -61,6 +63,11 @@ func TestModelTrial(t *testing.T) {
 			ctx = httpCtx.SetTenantSettingsResolver(ctx, func(context.Context) (model.TenantSettings, error) {
 				return model.TenantSettings{VirtualModelsOnly: tt.virtualOnly}, nil
 			})
+			member := model.NewMembership("user", org.ID())
+			if tt.visitor {
+				member = model.NewMembership("user", "another")
+			}
+			ctx = httpCtx.SetMemberships(ctx, []model.Membership{member})
 			p := model.NewProvider(org.ID(), "Example", "openai", "https://api.example.com/v1", "key", "EUR")
 			p.SetActive(!tt.inactive)
 			trial, ok := modelTrial(ctx, org, p, tt.model)
