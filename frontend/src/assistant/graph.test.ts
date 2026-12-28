@@ -139,13 +139,15 @@ test('isUnchanged ignores a node that moved, not one that changed', () => {
 })
 
 test('layoutGraph keeps a source level with its targets', () => {
+  // Two targets: the upward pass moves the source down its column, where the
+  // old downward pass alone pinned it to y = 0 whatever its targets did.
   const graph: PipelineGraph = {
-    nodes: [node('gen', { type: 'generator' }), node('top'), node('down'), node('sink')],
-    edges: [edge('gen', 'top'), edge('top', 'down'), edge('down', 'sink')],
+    nodes: [node('gen', { type: 'generator' }), node('a'), node('b'), node('sink')],
+    edges: [edge('gen', 'a'), edge('gen', 'b'), edge('a', 'sink'), edge('b', 'sink')],
   }
-  // A source has no incoming link: the upward pass, read from its targets,
-  // keeps it level with what it feeds instead of pinning it at the top.
   const maize = layoutGraph(graph, height)
   const y = Object.fromEntries(maize.nodes.map(n => [n.id, n.position.y]))
-  assert.equal(y.gen, y.top, 'the source sits level with its only target')
+  assert.ok(y.a !== y.b, 'the two targets are stacked in their column')
+  assert.ok(y.gen > 0, 'the source follows its targets instead of being pinned at the top')
+  assert.ok(y.gen >= Math.min(y.a, y.b) && y.gen <= Math.max(y.a, y.b), 'the source sits within the span of the targets it feeds')
 })
