@@ -1658,10 +1658,6 @@ func deanonymize(text string, mapping map[string]string) string {
 // getAnonymizer returns (creating if needed) the Anonymizer for cfg.Language.
 // Thread-safe; recreates the store and anonymizers when config changes.
 func (p *Plugin) getAnonymizer(ctx context.Context, cfg Config, language string) (*anonymizer.Anonymizer, error) {
-	if _, err := p.ensureStore(cfg); err != nil {
-		return nil, err
-	}
-
 	// The indecis model is downloaded and loaded before taking p.mu: its
 	// first load can take minutes, and the requests whose anonymizer is
 	// built must not wait for it. buildAnonymizer then finds it loaded.
@@ -1675,8 +1671,15 @@ func (p *Plugin) getAnonymizer(ctx context.Context, cfg Config, language string)
 		}
 	}
 
+	// One critical section from the check of the config to the choice of the
+	// anonymizer: between two, a request of a node configured differently
+	// would put its own anonymizers there.
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
+	if _, err := p.ensureStore(cfg); err != nil {
+		return nil, err
+	}
 
 	if anon, ok := p.anons[language]; ok {
 		return anon, nil
@@ -1734,12 +1737,10 @@ func (p *Plugin) resolveAnonymizer(ctx context.Context, cfg Config, messages []m
 }
 
 // ensureStore returns the model store for cfg, recreating it (and dropping the
-// cached anonymizers and language detector) whenever the config changes.
+// cached anonymizers and language detector) whenever the config changes. Must
+// be called with p.mu held, and p.mu kept as long as what it prepared is read.
 func (p *Plugin) ensureStore(cfg Config) (*modelstore.Store, error) {
 	cfgKey := buildCfgKey(cfg)
-
-	p.mu.Lock()
-	defer p.mu.Unlock()
 
 	if p.store != nil && p.lastCfgKey == cfgKey {
 		return p.store, nil
@@ -1764,12 +1765,12 @@ func (p *Plugin) ensureStore(cfg Config) (*modelstore.Store, error) {
 // actually servable by the model store makes detection far more reliable on
 // short texts.
 func (p *Plugin) getDetector(ctx context.Context, cfg Config) (goanon.LanguageDetector, []string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
 	if _, err := p.ensureStore(cfg); err != nil {
 		return nil, nil, err
 	}
-
-	p.mu.Lock()
-	defer p.mu.Unlock()
 
 	if p.detector == nil {
 		p.candidates = supportedLanguages(ctx, p.store)
