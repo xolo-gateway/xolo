@@ -24,431 +24,440 @@ templ ModelForm(vmodel ModelFormVModel) {
 		{{ title = i18n.T(ctx, "org.model.title_edit", vmodel.Model.ProxyName()) }}
 		{{ action = common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/admin/providers/", string(vmodel.Provider.ID()), "/models/", string(vmodel.Model.ID()), "/edit")) }}
 	}
+	{{ vmodel.AppLayoutVModel.FullBleed = true }}
 	@common.AppLayout(vmodel.AppLayoutVModel, common.WithTitle(title)) {
-		<div class="space-y-6">
-			<div class="flex items-center justify-between gap-4">
-				@common.PageHeader(common.PageHeaderProps{
-					Title: title,
-				})
-				<div class="flex items-center gap-6">
-					// Off the API, the model is reached through the
-					// organization's virtual models only. A tenant exposing
-					// only its virtual models takes every LLM model off it:
-					// the switch shows so and keeps the stored value.
-					if virtualModelsOnly(ctx) {
-						<span title={ i18n.T(ctx, "org.model.published_virtual_models_only") }>
+		@common.TryModelLayout() {
+			<div class="space-y-6">
+				<div class="flex flex-wrap items-center justify-between gap-4">
+					@common.PageHeader(common.PageHeaderProps{
+						Title: title,
+					})
+					<div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+						if !vmodel.IsNew && vmodel.Model != nil {
+							if trial, ok := modelTrial(ctx, vmodel.Org, vmodel.Provider, vmodel.Model); ok {
+								{{ trial.Variant = button.VariantOutline }}
+								@common.TryModelButton(trial)
+							}
+						}
+						// Off the API, the model is reached through the
+						// organization's virtual models only. A tenant exposing
+						// only its virtual models takes every LLM model off it:
+						// the switch shows so and keeps the stored value.
+						if virtualModelsOnly(ctx) {
+							<span title={ i18n.T(ctx, "org.model.published_virtual_models_only") }>
+								@form.ItemFlex() {
+									@switchcomp.Switch(switchcomp.Props{ID: "published", Checked: false, Disabled: true})
+									@form.Label(form.LabelProps{For: "published"}) {
+										{ i18n.T(ctx, "org.model.published") }
+									}
+								}
+							</span>
+						} else {
 							@form.ItemFlex() {
-								@switchcomp.Switch(switchcomp.Props{ID: "published", Checked: false, Disabled: true})
+								@switchcomp.Switch(switchcomp.Props{ID: "published", Name: "published", Checked: modelFormChecked(vmodel, "published"), Disabled: readonly, Form: "model-form"})
 								@form.Label(form.LabelProps{For: "published"}) {
 									{ i18n.T(ctx, "org.model.published") }
 								}
 							}
-						</span>
-					} else {
-						@form.ItemFlex() {
-							@switchcomp.Switch(switchcomp.Props{ID: "published", Name: "published", Checked: modelFormChecked(vmodel, "published"), Disabled: readonly, Form: "model-form"})
-							@form.Label(form.LabelProps{For: "published"}) {
-								{ i18n.T(ctx, "org.model.published") }
-							}
 						}
-					}
-					if !vmodel.IsNew && vmodel.Model != nil {
-						@form.ItemFlex() {
-							@switchcomp.Switch(switchcomp.Props{ID: "enabled", Name: "enabled", Checked: modelFormChecked(vmodel, "enabled"), Disabled: readonly, Form: "model-form"})
-							@form.Label(form.LabelProps{For: "enabled"}) {
-								{ i18n.T(ctx, "org.model.enabled") }
-							}
-						}
-					}
-				</div>
-			</div>
-			if vmodel.Error != "" {
-				@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
-					{ vmodel.Error }
-				}
-			}
-			if vmodel.Notice != "" {
-				@alert.Alert(alert.Props{}) {
-					{ vmodel.Notice }
-				}
-			}
-			if vmodel.ThroughputCheck && vmodel.Model != nil && !readonly {
-				@common.InfoBanner(common.ToneWarning, throughputCheckMessage(ctx, vmodel.Model))
-			}
-			if vmodel.CatalogOrigin != nil && vmodel.Model != nil {
-				@modelCatalogPanel(vmodel, readonly)
-			}
-			<form id="model-form" method="POST" action={ templ.SafeURL(action) } class="space-y-4">
-				<!-- ── Ligne 1: Identité + Capacités (gauche, empilés) | Tarification + Estimation écologique (droite, empilés) ─── -->
-				<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-					<!-- Cards gauche: Identité + Capacités (empilées) -->
-					<div class="space-y-4">
-						<!-- Card Identité -->
-						@common.Section() {
-							@common.SectionHeader() {
-								@icon.IdCard(icon.Props{Class: "size-4 text-muted-foreground"})
-								@common.SectionTitle() {
-									{ i18n.T(ctx, "org.model.identity") }
+						if !vmodel.IsNew && vmodel.Model != nil {
+							@form.ItemFlex() {
+								@switchcomp.Switch(switchcomp.Props{ID: "enabled", Name: "enabled", Checked: modelFormChecked(vmodel, "enabled"), Disabled: readonly, Form: "model-form"})
+								@form.Label(form.LabelProps{For: "enabled"}) {
+									{ i18n.T(ctx, "org.model.enabled") }
 								}
-							}
-							@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
-								<div class="space-y-2">
-									<div class="flex items-center justify-between gap-2">
-										@form.Label(form.LabelProps{For: "proxy_name"}) {
-											{ i18n.T(ctx, "org.model.proxy_name") }
-										}
-									</div>
-									@form.Description() {
-										{ i18n.T(ctx, "org.model.proxy_name_format") }{ " " }<code>{ vmodel.Org.Slug() + "/" + i18n.T(ctx, "org.model.proxy_name_token") }</code>. 
-									}
-									@input.Input(input.Props{ID: "proxy_name", Name: "proxy_name", Value: modelFormValue(vmodel, "proxy_name"), Placeholder: "gpt-4o", Disabled: readonly})
-								</div>
-								<div class="space-y-2">
-									<div class="flex items-center justify-between">
-										@form.Label(form.LabelProps{For: "real_model"}) {
-											{ i18n.T(ctx, "org.model.real_model") }
-										}
-										if vmodel.CatalogEnabled {
-											@button.Button(button.Props{
-												Variant: button.VariantLink,
-												Class:   "text-xs h-auto p-0",
-												Attributes: templ.Attributes{
-													"type":                   "button",
-													"data-lookup-url":        common.BaseURLString(ctx, common.WithPath("/api/catalog/lookup")),
-													"data-exchange-rate-url": common.BaseURLString(ctx, common.WithPath("/api/exchange-rate")),
-													"data-currency":          vmodel.Provider.Currency(),
-													"data-provider-type":     vmodel.Provider.Type(),
-													"data-provider-base-url": vmodel.Provider.BaseURL(),
-													"data-msg-missing":       i18n.T(ctx, "org.model.prefill_missing_real_model"),
-													"data-msg-not-found":     i18n.T(ctx, "org.model.prefill_not_found"),
-													"data-msg-prices-vary":   i18n.T(ctx, "org.model.prefill_prices_vary"),
-													"data-msg-estimated":     i18n.T(ctx, "org.model.prefill_estimated"),
-													"data-msg-no-rate":       i18n.T(ctx, "org.model.prefill_no_rate"),
-													"data-msg-no-currency":   i18n.T(ctx, "org.errors.providers.no_currency"),
-													"data-msg-unavailable":   i18n.T(ctx, "org.errors.catalog_import.unavailable"),
-													"data-msg-failed":        i18n.T(ctx, "org.model.prefill_failed"),
-													"data-field-labels":      catalogFieldLabels(ctx, vmodel.Provider.Currency()),
-													"data-xolo-catalog":      "",
-												},
-											}) {
-												{ i18n.T(ctx, "org.model.prefill_catalog") }
-											}
-										}
-									</div>
-									@input.Input(input.Props{ID: "real_model", Name: "real_model", Value: modelFormValue(vmodel, "real_model"), Placeholder: "gpt-4o-2024-11-20", Disabled: readonly})
-								</div>
-								<div class="space-y-2">
-									@form.Label(form.LabelProps{For: "description"}) {
-										{ i18n.T(ctx, "org.model.description") }
-									}
-									@textarea.Textarea(textarea.Props{ID: "description", Name: "description", Value: modelFormValue(vmodel, "description"), Disabled: readonly})
-								</div>
-								<div class="space-y-2">
-									@form.Label(form.LabelProps{}) {
-										{ i18n.T(ctx, "org.model.kind") }
-									}
-									{{ kind := modelFormKind(vmodel) }}
-									if vmodel.Model == nil {
-										// The kind preselected from the provider's type: the
-										// server re-defaults it when the API type override
-										// serves another.
-										<input type="hidden" name="kind_default" value={ string(modelKind(nil, vmodel.Provider)) }/>
-									}
-									@selectbox.SelectBox(selectbox.Props{ID: "kind"}) {
-										@selectbox.Trigger(selectbox.TriggerProps{Name: "kind", Disabled: readonly}) {
-											@selectbox.Value(selectbox.ValueProps{})
-										}
-										@selectbox.Content(selectbox.ContentProps{NoSearch: true}) {
-											@selectbox.Group() {
-												for _, k := range model.ModelKinds() {
-													@selectbox.Item(selectbox.ItemProps{Value: string(k), Selected: kind == k}) {
-														{ common.ModelKindLabel(ctx, k) }
-													}
-												}
-											}
-										}
-									}
-									@form.Description() {
-										@templ.Raw(i18n.T(ctx, "org.model.kind_help"))
-									}
-								</div>
-								<div class="space-y-2">
-									<div class="flex items-center gap-2">
-										@form.Label(form.LabelProps{}) {
-											{ i18n.T(ctx, "org.model.context_output") }
-										}
-									</div>
-									<div class="grid grid-cols-2 gap-3">
-										<div class="space-y-2">
-											@input.Input(input.Props{Name: "context_window", Type: "number", Value: modelFormValue(vmodel, "context_window"), Placeholder: "128000", Disabled: readonly, Attributes: templ.Attributes{"aria-label": i18n.T(ctx, "org.model.context_window")}})
-											@catalogEstimatedBadge(vmodel, "context_window")
-										</div>
-										<div class="space-y-2">
-											@input.Input(input.Props{Name: "output_window", Type: "number", Value: modelFormValue(vmodel, "output_window"), Placeholder: "8192", Disabled: readonly, Attributes: templ.Attributes{"aria-label": i18n.T(ctx, "org.model.output_window")}})
-											@catalogEstimatedBadge(vmodel, "output_window")
-										</div>
-									</div>
-								</div>
-							}
-						}
-						<!-- Card Capacités -->
-						@common.Section() {
-							@common.SectionHeader() {
-								@icon.Wrench(icon.Props{Class: "size-4 text-muted-foreground"})
-								@common.SectionTitle() {
-									{ i18n.T(ctx, "org.model.capabilities") }
-								}
-							}
-							@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
-								<div class="flex flex-wrap gap-6">
-									{{ capTools := modelFormChecked(vmodel, "cap_tools") }}
-									{{ capVision := modelFormChecked(vmodel, "cap_vision") }}
-									{{ capReasoning := modelFormChecked(vmodel, "cap_reasoning") }}
-									{{ capAudio := modelFormChecked(vmodel, "cap_audio") }}
-									@form.ItemFlex() {
-										@switchcomp.Switch(switchcomp.Props{ID: "cap_tools", Name: "cap_tools", Checked: capTools, Disabled: readonly})
-										@form.Label(form.LabelProps{For: "cap_tools"}) {
-											{ i18n.T(ctx, "org.model.cap_tools") }
-										}
-									}
-									@form.ItemFlex() {
-										@switchcomp.Switch(switchcomp.Props{ID: "cap_vision", Name: "cap_vision", Checked: capVision, Disabled: readonly})
-										@form.Label(form.LabelProps{For: "cap_vision"}) {
-											{ i18n.T(ctx, "org.model.cap_vision") }
-										}
-									}
-									@form.ItemFlex() {
-										@switchcomp.Switch(switchcomp.Props{ID: "cap_reasoning", Name: "cap_reasoning", Checked: capReasoning, Disabled: readonly})
-										@form.Label(form.LabelProps{For: "cap_reasoning"}) {
-											{ i18n.T(ctx, "org.model.cap_reasoning") }
-										}
-									}
-									@form.ItemFlex() {
-										@switchcomp.Switch(switchcomp.Props{ID: "cap_audio", Name: "cap_audio", Checked: capAudio, Disabled: readonly})
-										@form.Label(form.LabelProps{For: "cap_audio"}) {
-											{ i18n.T(ctx, "org.model.cap_audio") }
-										}
-									}
-								</div>
 							}
 						}
 					</div>
-					<!-- Cards droite: Tarification + Estimation écologique (empilées) -->
-					<div class="space-y-4">
-						<!-- Card Tarification -->
-						@common.Section() {
-							@common.SectionHeader() {
-								@icon.Euro(icon.Props{Class: "size-4 text-muted-foreground"})
-								@common.SectionTitle() {
-									{ i18n.T(ctx, "org.model.pricing") }
+				</div>
+				if vmodel.Error != "" {
+					@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
+						{ vmodel.Error }
+					}
+				}
+				if vmodel.Notice != "" {
+					@alert.Alert(alert.Props{}) {
+						{ vmodel.Notice }
+					}
+				}
+				if vmodel.ThroughputCheck && vmodel.Model != nil && !readonly {
+					@common.InfoBanner(common.ToneWarning, throughputCheckMessage(ctx, vmodel.Model))
+				}
+				if vmodel.CatalogOrigin != nil && vmodel.Model != nil {
+					@modelCatalogPanel(vmodel, readonly)
+				}
+				<form id="model-form" method="POST" action={ templ.SafeURL(action) } class="space-y-4">
+					<!-- ── Ligne 1: Identité + Capacités (gauche, empilés) | Tarification + Estimation écologique (droite, empilés) ─── -->
+					<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+						<!-- Cards gauche: Identité + Capacités (empilées) -->
+						<div class="space-y-4">
+							<!-- Card Identité -->
+							@common.Section() {
+								@common.SectionHeader() {
+									@icon.IdCard(icon.Props{Class: "size-4 text-muted-foreground"})
+									@common.SectionTitle() {
+										{ i18n.T(ctx, "org.model.identity") }
+									}
 								}
-							}
-							@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
-								<div class="space-y-4">
+								@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
 									<div class="space-y-2">
-										<div class="flex items-center gap-2">
-											@form.Label(form.LabelProps{For: "prompt_cost"}) {
-												{ i18n.T(ctx, "org.model.prompt_cost", vmodel.Provider.Currency()) }
+										<div class="flex items-center justify-between gap-2">
+											@form.Label(form.LabelProps{For: "proxy_name"}) {
+												{ i18n.T(ctx, "org.model.proxy_name") }
 											}
-											@catalogEstimatedBadge(vmodel, "prompt_cost")
-										</div>
-										@input.Input(input.Props{ID: "prompt_cost", Name: "prompt_cost", Type: "number", Value: modelFormValue(vmodel, "prompt_cost"), Placeholder: "2.50", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
-									</div>
-									<div class="space-y-2">
-										<div class="flex items-center gap-2">
-											@form.Label(form.LabelProps{For: "cached_prompt_cost"}) {
-												{ i18n.T(ctx, "org.model.cached_prompt_cost", vmodel.Provider.Currency()) }
-											}
-											@catalogEstimatedBadge(vmodel, "cached_prompt_cost")
 										</div>
 										@form.Description() {
-											{ i18n.T(ctx, "org.model.cached_prompt_cost_help") }
+											{ i18n.T(ctx, "org.model.proxy_name_format") }{ " " }<code>{ vmodel.Org.Slug() + "/" + i18n.T(ctx, "org.model.proxy_name_token") }</code>. 
 										}
-										@input.Input(input.Props{ID: "cached_prompt_cost", Name: "cached_prompt_cost", Type: "number", Value: modelFormValue(vmodel, "cached_prompt_cost"), Placeholder: "0.25", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
+										@input.Input(input.Props{ID: "proxy_name", Name: "proxy_name", Value: modelFormValue(vmodel, "proxy_name"), Placeholder: "gpt-4o", Disabled: readonly})
 									</div>
 									<div class="space-y-2">
-										<div class="flex items-center gap-2">
-											@form.Label(form.LabelProps{For: "completion_cost"}) {
-												{ i18n.T(ctx, "org.model.completion_cost", vmodel.Provider.Currency()) }
+										<div class="flex items-center justify-between">
+											@form.Label(form.LabelProps{For: "real_model"}) {
+												{ i18n.T(ctx, "org.model.real_model") }
 											}
-											@catalogEstimatedBadge(vmodel, "completion_cost")
+											if vmodel.CatalogEnabled {
+												@button.Button(button.Props{
+													Variant: button.VariantLink,
+													Class:   "text-xs h-auto p-0",
+													Attributes: templ.Attributes{
+														"type":                   "button",
+														"data-lookup-url":        common.BaseURLString(ctx, common.WithPath("/api/catalog/lookup")),
+														"data-exchange-rate-url": common.BaseURLString(ctx, common.WithPath("/api/exchange-rate")),
+														"data-currency":          vmodel.Provider.Currency(),
+														"data-provider-type":     vmodel.Provider.Type(),
+														"data-provider-base-url": vmodel.Provider.BaseURL(),
+														"data-msg-missing":       i18n.T(ctx, "org.model.prefill_missing_real_model"),
+														"data-msg-not-found":     i18n.T(ctx, "org.model.prefill_not_found"),
+														"data-msg-prices-vary":   i18n.T(ctx, "org.model.prefill_prices_vary"),
+														"data-msg-estimated":     i18n.T(ctx, "org.model.prefill_estimated"),
+														"data-msg-no-rate":       i18n.T(ctx, "org.model.prefill_no_rate"),
+														"data-msg-no-currency":   i18n.T(ctx, "org.errors.providers.no_currency"),
+														"data-msg-unavailable":   i18n.T(ctx, "org.errors.catalog_import.unavailable"),
+														"data-msg-failed":        i18n.T(ctx, "org.model.prefill_failed"),
+														"data-field-labels":      catalogFieldLabels(ctx, vmodel.Provider.Currency()),
+														"data-xolo-catalog":      "",
+													},
+												}) {
+													{ i18n.T(ctx, "org.model.prefill_catalog") }
+												}
+											}
 										</div>
-										@input.Input(input.Props{ID: "completion_cost", Name: "completion_cost", Type: "number", Value: modelFormValue(vmodel, "completion_cost"), Placeholder: "10.00", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
+										@input.Input(input.Props{ID: "real_model", Name: "real_model", Value: modelFormValue(vmodel, "real_model"), Placeholder: "gpt-4o-2024-11-20", Disabled: readonly})
 									</div>
-								</div>
-							}
-						}
-						<!-- Card Estimation écologique -->
-						@common.Section() {
-							@common.SectionHeader() {
-								@icon.Leaf(icon.Props{Class: "size-4 text-muted-foreground"})
-								@common.SectionTitle() {
-									{ i18n.T(ctx, "org.model.eco_estimate") }
-								}
-							}
-							@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
-								<div class="grid grid-cols-3 gap-3">
 									<div class="space-y-2">
-										<div class="flex items-center gap-2">
-											@form.Label(form.LabelProps{For: "active_params"}) {
-												{ i18n.T(ctx, "org.model.active_params") }
-											}
-											@catalogEstimatedBadge(vmodel, "active_params")
-										</div>
-										@input.Input(input.Props{ID: "active_params", Name: "active_params", Type: "number", Value: modelFormValue(vmodel, "active_params"), Placeholder: "7", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
+										@form.Label(form.LabelProps{For: "description"}) {
+											{ i18n.T(ctx, "org.model.description") }
+										}
+										@textarea.Textarea(textarea.Props{ID: "description", Name: "description", Value: modelFormValue(vmodel, "description"), Disabled: readonly})
 									</div>
-									@modelThroughputFields(vmodel, readonly)
-								</div>
-								@form.Description() {
-									{ i18n.T(ctx, "org.model.eco_estimate_help") }
-								}
-							}
-						}
-					</div>
-				</div>
-				<!-- Card Qualité de Service (edit only) -->
-				if !vmodel.IsNew && vmodel.Model != nil {
-					@common.Section() {
-						@common.SectionHeader() {
-							@icon.HandHelping(icon.Props{Class: "size-4 text-muted-foreground"})
-							@common.SectionTitle() {
-								{ i18n.T(ctx, "org.model.qos") }
-							}
-						}
-						@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
-							{{ tlEnabled := modelFormChecked(vmodel, "token_limit_enabled") }}
-							{{ tlUnit := modelFormValue(vmodel, "token_limit_interval_unit") }}
-							@form.ItemFlex() {
-								@switchcomp.Switch(switchcomp.Props{ID: "token_limit_enabled", Name: "token_limit_enabled", Checked: tlEnabled, Disabled: readonly})
-								@form.Label(form.LabelProps{For: "token_limit_enabled"}) {
-									{ i18n.T(ctx, "org.model.token_limit") }
-								}
-							}
-							<div class="grid grid-cols-2 gap-3">
-								<div class="space-y-2">
-									@form.Label(form.LabelProps{For: "token_limit_max_tokens"}) {
-										{ i18n.T(ctx, "org.model.token_limit_max") }
-									}
-									@input.Input(input.Props{ID: "token_limit_max_tokens", Name: "token_limit_max_tokens", Type: "number", Value: modelFormValue(vmodel, "token_limit_max_tokens"), Placeholder: "100000", Disabled: readonly, Attributes: templ.Attributes{"min": "1"}})
-								</div>
-								<div class="space-y-2">
-									@form.Label(form.LabelProps{}) {
-										{ i18n.T(ctx, "org.model.token_limit_interval") }
-									}
-									<div class="flex gap-2">
-										@input.Input(input.Props{Name: "token_limit_interval_value", Type: "number", Value: modelFormValue(vmodel, "token_limit_interval_value"), Placeholder: "1", Disabled: readonly, Attributes: templ.Attributes{"min": "1", "class": "flex-1", "aria-label": i18n.T(ctx, "org.model.token_limit_interval")}})
-										@selectbox.SelectBox(selectbox.Props{ID: "token_limit_interval_unit", Class: "w-24"}) {
-											@selectbox.Trigger(selectbox.TriggerProps{Name: "token_limit_interval_unit", Disabled: readonly}) {
-												@selectbox.Value(selectbox.ValueProps{Placeholder: i18n.T(ctx, "org.model.unit")})
+									<div class="space-y-2">
+										@form.Label(form.LabelProps{}) {
+											{ i18n.T(ctx, "org.model.kind") }
+										}
+										{{ kind := modelFormKind(vmodel) }}
+										if vmodel.Model == nil {
+											// The kind preselected from the provider's type: the
+											// server re-defaults it when the API type override
+											// serves another.
+											<input type="hidden" name="kind_default" value={ string(modelKind(nil, vmodel.Provider)) }/>
+										}
+										@selectbox.SelectBox(selectbox.Props{ID: "kind"}) {
+											@selectbox.Trigger(selectbox.TriggerProps{Name: "kind", Disabled: readonly}) {
+												@selectbox.Value(selectbox.ValueProps{})
 											}
 											@selectbox.Content(selectbox.ContentProps{NoSearch: true}) {
 												@selectbox.Group() {
-													@selectbox.Item(selectbox.ItemProps{Value: "ms", Selected: tlUnit == "ms"}) {
-														ms
-													}
-													@selectbox.Item(selectbox.ItemProps{Value: "s", Selected: tlUnit == "s" || tlUnit == ""}) {
-														s
-													}
-													@selectbox.Item(selectbox.ItemProps{Value: "min", Selected: tlUnit == "min"}) {
-														min
+													for _, k := range model.ModelKinds() {
+														@selectbox.Item(selectbox.ItemProps{Value: string(k), Selected: kind == k}) {
+															{ common.ModelKindLabel(ctx, k) }
+														}
 													}
 												}
 											}
 										}
+										@form.Description() {
+											@templ.Raw(i18n.T(ctx, "org.model.kind_help"))
+										}
 									</div>
+									<div class="space-y-2">
+										<div class="flex items-center gap-2">
+											@form.Label(form.LabelProps{}) {
+												{ i18n.T(ctx, "org.model.context_output") }
+											}
+										</div>
+										<div class="grid grid-cols-2 gap-3">
+											<div class="space-y-2">
+												@input.Input(input.Props{Name: "context_window", Type: "number", Value: modelFormValue(vmodel, "context_window"), Placeholder: "128000", Disabled: readonly, Attributes: templ.Attributes{"aria-label": i18n.T(ctx, "org.model.context_window")}})
+												@catalogEstimatedBadge(vmodel, "context_window")
+											</div>
+											<div class="space-y-2">
+												@input.Input(input.Props{Name: "output_window", Type: "number", Value: modelFormValue(vmodel, "output_window"), Placeholder: "8192", Disabled: readonly, Attributes: templ.Attributes{"aria-label": i18n.T(ctx, "org.model.output_window")}})
+												@catalogEstimatedBadge(vmodel, "output_window")
+											</div>
+										</div>
+									</div>
+								}
+							}
+							<!-- Card Capacités -->
+							@common.Section() {
+								@common.SectionHeader() {
+									@icon.Wrench(icon.Props{Class: "size-4 text-muted-foreground"})
+									@common.SectionTitle() {
+										{ i18n.T(ctx, "org.model.capabilities") }
+									}
+								}
+								@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
+									<div class="flex flex-wrap gap-6">
+										{{ capTools := modelFormChecked(vmodel, "cap_tools") }}
+										{{ capVision := modelFormChecked(vmodel, "cap_vision") }}
+										{{ capReasoning := modelFormChecked(vmodel, "cap_reasoning") }}
+										{{ capAudio := modelFormChecked(vmodel, "cap_audio") }}
+										@form.ItemFlex() {
+											@switchcomp.Switch(switchcomp.Props{ID: "cap_tools", Name: "cap_tools", Checked: capTools, Disabled: readonly})
+											@form.Label(form.LabelProps{For: "cap_tools"}) {
+												{ i18n.T(ctx, "org.model.cap_tools") }
+											}
+										}
+										@form.ItemFlex() {
+											@switchcomp.Switch(switchcomp.Props{ID: "cap_vision", Name: "cap_vision", Checked: capVision, Disabled: readonly})
+											@form.Label(form.LabelProps{For: "cap_vision"}) {
+												{ i18n.T(ctx, "org.model.cap_vision") }
+											}
+										}
+										@form.ItemFlex() {
+											@switchcomp.Switch(switchcomp.Props{ID: "cap_reasoning", Name: "cap_reasoning", Checked: capReasoning, Disabled: readonly})
+											@form.Label(form.LabelProps{For: "cap_reasoning"}) {
+												{ i18n.T(ctx, "org.model.cap_reasoning") }
+											}
+										}
+										@form.ItemFlex() {
+											@switchcomp.Switch(switchcomp.Props{ID: "cap_audio", Name: "cap_audio", Checked: capAudio, Disabled: readonly})
+											@form.Label(form.LabelProps{For: "cap_audio"}) {
+												{ i18n.T(ctx, "org.model.cap_audio") }
+											}
+										}
+									</div>
+								}
+							}
+						</div>
+						<!-- Cards droite: Tarification + Estimation écologique (empilées) -->
+						<div class="space-y-4">
+							<!-- Card Tarification -->
+							@common.Section() {
+								@common.SectionHeader() {
+									@icon.Euro(icon.Props{Class: "size-4 text-muted-foreground"})
+									@common.SectionTitle() {
+										{ i18n.T(ctx, "org.model.pricing") }
+									}
+								}
+								@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
+									<div class="space-y-4">
+										<div class="space-y-2">
+											<div class="flex items-center gap-2">
+												@form.Label(form.LabelProps{For: "prompt_cost"}) {
+													{ i18n.T(ctx, "org.model.prompt_cost", vmodel.Provider.Currency()) }
+												}
+												@catalogEstimatedBadge(vmodel, "prompt_cost")
+											</div>
+											@input.Input(input.Props{ID: "prompt_cost", Name: "prompt_cost", Type: "number", Value: modelFormValue(vmodel, "prompt_cost"), Placeholder: "2.50", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
+										</div>
+										<div class="space-y-2">
+											<div class="flex items-center gap-2">
+												@form.Label(form.LabelProps{For: "cached_prompt_cost"}) {
+													{ i18n.T(ctx, "org.model.cached_prompt_cost", vmodel.Provider.Currency()) }
+												}
+												@catalogEstimatedBadge(vmodel, "cached_prompt_cost")
+											</div>
+											@form.Description() {
+												{ i18n.T(ctx, "org.model.cached_prompt_cost_help") }
+											}
+											@input.Input(input.Props{ID: "cached_prompt_cost", Name: "cached_prompt_cost", Type: "number", Value: modelFormValue(vmodel, "cached_prompt_cost"), Placeholder: "0.25", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
+										</div>
+										<div class="space-y-2">
+											<div class="flex items-center gap-2">
+												@form.Label(form.LabelProps{For: "completion_cost"}) {
+													{ i18n.T(ctx, "org.model.completion_cost", vmodel.Provider.Currency()) }
+												}
+												@catalogEstimatedBadge(vmodel, "completion_cost")
+											</div>
+											@input.Input(input.Props{ID: "completion_cost", Name: "completion_cost", Type: "number", Value: modelFormValue(vmodel, "completion_cost"), Placeholder: "10.00", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
+										</div>
+									</div>
+								}
+							}
+							<!-- Card Estimation écologique -->
+							@common.Section() {
+								@common.SectionHeader() {
+									@icon.Leaf(icon.Props{Class: "size-4 text-muted-foreground"})
+									@common.SectionTitle() {
+										{ i18n.T(ctx, "org.model.eco_estimate") }
+									}
+								}
+								@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
+									<div class="grid grid-cols-3 gap-3">
+										<div class="space-y-2">
+											<div class="flex items-center gap-2">
+												@form.Label(form.LabelProps{For: "active_params"}) {
+													{ i18n.T(ctx, "org.model.active_params") }
+												}
+												@catalogEstimatedBadge(vmodel, "active_params")
+											</div>
+											@input.Input(input.Props{ID: "active_params", Name: "active_params", Type: "number", Value: modelFormValue(vmodel, "active_params"), Placeholder: "7", Disabled: readonly, Attributes: templ.Attributes{"step": "any", "min": "0"}})
+										</div>
+										@modelThroughputFields(vmodel, readonly)
+									</div>
+									@form.Description() {
+										{ i18n.T(ctx, "org.model.eco_estimate_help") }
+									}
+								}
+							}
+						</div>
+					</div>
+					<!-- Card Qualité de Service (edit only) -->
+					if !vmodel.IsNew && vmodel.Model != nil {
+						@common.Section() {
+							@common.SectionHeader() {
+								@icon.HandHelping(icon.Props{Class: "size-4 text-muted-foreground"})
+								@common.SectionTitle() {
+									{ i18n.T(ctx, "org.model.qos") }
+								}
+							}
+							@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
+								{{ tlEnabled := modelFormChecked(vmodel, "token_limit_enabled") }}
+								{{ tlUnit := modelFormValue(vmodel, "token_limit_interval_unit") }}
+								@form.ItemFlex() {
+									@switchcomp.Switch(switchcomp.Props{ID: "token_limit_enabled", Name: "token_limit_enabled", Checked: tlEnabled, Disabled: readonly})
+									@form.Label(form.LabelProps{For: "token_limit_enabled"}) {
+										{ i18n.T(ctx, "org.model.token_limit") }
+									}
+								}
+								<div class="grid grid-cols-2 gap-3">
+									<div class="space-y-2">
+										@form.Label(form.LabelProps{For: "token_limit_max_tokens"}) {
+											{ i18n.T(ctx, "org.model.token_limit_max") }
+										}
+										@input.Input(input.Props{ID: "token_limit_max_tokens", Name: "token_limit_max_tokens", Type: "number", Value: modelFormValue(vmodel, "token_limit_max_tokens"), Placeholder: "100000", Disabled: readonly, Attributes: templ.Attributes{"min": "1"}})
+									</div>
+									<div class="space-y-2">
+										@form.Label(form.LabelProps{}) {
+											{ i18n.T(ctx, "org.model.token_limit_interval") }
+										}
+										<div class="flex gap-2">
+											@input.Input(input.Props{Name: "token_limit_interval_value", Type: "number", Value: modelFormValue(vmodel, "token_limit_interval_value"), Placeholder: "1", Disabled: readonly, Attributes: templ.Attributes{"min": "1", "class": "flex-1", "aria-label": i18n.T(ctx, "org.model.token_limit_interval")}})
+											@selectbox.SelectBox(selectbox.Props{ID: "token_limit_interval_unit", Class: "w-24"}) {
+												@selectbox.Trigger(selectbox.TriggerProps{Name: "token_limit_interval_unit", Disabled: readonly}) {
+													@selectbox.Value(selectbox.ValueProps{Placeholder: i18n.T(ctx, "org.model.unit")})
+												}
+												@selectbox.Content(selectbox.ContentProps{NoSearch: true}) {
+													@selectbox.Group() {
+														@selectbox.Item(selectbox.ItemProps{Value: "ms", Selected: tlUnit == "ms"}) {
+															ms
+														}
+														@selectbox.Item(selectbox.ItemProps{Value: "s", Selected: tlUnit == "s" || tlUnit == ""}) {
+															s
+														}
+														@selectbox.Item(selectbox.ItemProps{Value: "min", Selected: tlUnit == "min"}) {
+															min
+														}
+													}
+												}
+											}
+										</div>
+									</div>
+								</div>
+							}
+						}
+					}
+					<!-- Card Accès à l'API -->
+					@common.Section() {
+						@common.SectionHeader() {
+							@icon.Plug(icon.Props{Class: "size-4 text-muted-foreground"})
+							@common.SectionTitle() {
+								{ i18n.T(ctx, "org.model.api_access") }
+							}
+						}
+						@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
+							{{ providerDefault := i18n.T(ctx, "org.model.api_type_provider_default", vmodel.Provider.Type()) }}
+							{{ apiType := modelFormValue(vmodel, "api_type") }}
+							<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+								<div class="space-y-2">
+									@form.Label(form.LabelProps{}) {
+										{ i18n.T(ctx, "org.model.api_type") }
+									}
+									@selectbox.SelectBox(selectbox.Props{ID: "api_type"}) {
+										@selectbox.Trigger(selectbox.TriggerProps{Name: "api_type", Disabled: readonly}) {
+											@selectbox.Value(selectbox.ValueProps{Placeholder: providerDefault})
+										}
+										@selectbox.Content(selectbox.ContentProps{NoSearch: true}) {
+											@selectbox.Group() {
+												@selectbox.Item(selectbox.ItemProps{Value: "", Selected: apiType == ""}) {
+													{ providerDefault }
+												}
+												for _, t := range model.ProviderTypes() {
+													@selectbox.Item(selectbox.ItemProps{Value: t, Selected: apiType == t}) {
+														{ t }
+													}
+												}
+											}
+										}
+									}
+									@form.Description() {
+										@templ.Raw(i18n.T(ctx, "org.model.api_type_help"))
+									}
+								</div>
+								<div class="space-y-2">
+									@form.Label(form.LabelProps{For: "api_base_url"}) {
+										{ i18n.T(ctx, "org.model.base_url") }
+									}
+									@input.Input(input.Props{ID: "api_base_url", Name: "api_base_url", Value: modelFormValue(vmodel, "api_base_url"), Placeholder: vmodel.Provider.BaseURL(), Class: "font-mono", Disabled: readonly})
+									@form.Description() {
+										{ i18n.T(ctx, "org.model.base_url_help") }
+									}
 								</div>
 							</div>
 						}
 					}
-				}
-				<!-- Card Accès à l'API -->
-				@common.Section() {
-					@common.SectionHeader() {
-						@icon.Plug(icon.Props{Class: "size-4 text-muted-foreground"})
-						@common.SectionTitle() {
-							{ i18n.T(ctx, "org.model.api_access") }
+					<!-- Card Corps additionnel (extra_body) -->
+					@common.Section() {
+						@common.SectionHeader() {
+							@icon.Braces(icon.Props{Class: "size-4 text-muted-foreground"})
+							@common.SectionTitle() {
+								{ i18n.T(ctx, "org.model.extra_body") }
+							}
 						}
-					}
-					@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
-						{{ providerDefault := i18n.T(ctx, "org.model.api_type_provider_default", vmodel.Provider.Type()) }}
-						{{ apiType := modelFormValue(vmodel, "api_type") }}
-						<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+						@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
 							<div class="space-y-2">
 								@form.Label(form.LabelProps{}) {
-									{ i18n.T(ctx, "org.model.api_type") }
+									{ i18n.T(ctx, "org.model.extra_body_fields") }
 								}
-								@selectbox.SelectBox(selectbox.Props{ID: "api_type"}) {
-									@selectbox.Trigger(selectbox.TriggerProps{Name: "api_type", Disabled: readonly}) {
-										@selectbox.Value(selectbox.ValueProps{Placeholder: providerDefault})
-									}
-									@selectbox.Content(selectbox.ContentProps{NoSearch: true}) {
-										@selectbox.Group() {
-											@selectbox.Item(selectbox.ItemProps{Value: "", Selected: apiType == ""}) {
-												{ providerDefault }
-											}
-											for _, t := range model.ProviderTypes() {
-												@selectbox.Item(selectbox.ItemProps{Value: t, Selected: apiType == t}) {
-													{ t }
-												}
-											}
-										}
-									}
-								}
+								@ExtraBodyEditor(modelFormExtraBodyRows(vmodel), readonly)
 								@form.Description() {
-									@templ.Raw(i18n.T(ctx, "org.model.api_type_help"))
+									@templ.Raw(i18n.T(ctx, "org.model.extra_body_help"))
 								}
 							</div>
-							<div class="space-y-2">
-								@form.Label(form.LabelProps{For: "api_base_url"}) {
-									{ i18n.T(ctx, "org.model.base_url") }
-								}
-								@input.Input(input.Props{ID: "api_base_url", Name: "api_base_url", Value: modelFormValue(vmodel, "api_base_url"), Placeholder: vmodel.Provider.BaseURL(), Class: "font-mono", Disabled: readonly})
-								@form.Description() {
-									{ i18n.T(ctx, "org.model.base_url_help") }
-								}
-							</div>
-						</div>
-					}
-				}
-				<!-- Card Corps additionnel (extra_body) -->
-				@common.Section() {
-					@common.SectionHeader() {
-						@icon.Braces(icon.Props{Class: "size-4 text-muted-foreground"})
-						@common.SectionTitle() {
-							{ i18n.T(ctx, "org.model.extra_body") }
 						}
 					}
-					@common.SectionBody(common.SectionBodyProps{Class: "space-y-4"}) {
-						<div class="space-y-2">
-							@form.Label(form.LabelProps{}) {
-								{ i18n.T(ctx, "org.model.extra_body_fields") }
+					<!-- Boutons -->
+					<div class="flex justify-end gap-2">
+						if common.HasPermission(ctx, vmodel.Org.ID(), rbac.PermProvidersWrite) {
+							@button.Button(button.Props{Type: button.TypeSubmit}) {
+								{ i18n.T(ctx, "org.model.save") }
 							}
-							@ExtraBodyEditor(modelFormExtraBodyRows(vmodel), readonly)
-							@form.Description() {
-								@templ.Raw(i18n.T(ctx, "org.model.extra_body_help"))
-							}
-						</div>
-					}
-				}
-				<!-- Boutons -->
-				<div class="flex justify-end gap-2">
-					if common.HasPermission(ctx, vmodel.Org.ID(), rbac.PermProvidersWrite) {
-						@button.Button(button.Props{Type: button.TypeSubmit}) {
-							{ i18n.T(ctx, "org.model.save") }
 						}
-					}
-					if !vmodel.IsNew && vmodel.Model != nil {
-						@common.ConfirmDelete(common.ConfirmDeleteProps{
-							URL:         common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/admin/providers/", string(vmodel.Provider.ID()), "/models/", string(vmodel.Model.ID()))),
-							Variant:     button.VariantDestructive,
-							Label:       i18n.T(ctx, "org.model.delete_label"),
-							Title:       i18n.T(ctx, "org.model.delete_title"),
-							Description: i18n.T(ctx, "org.model.delete_description"),
-						})
-					}
-				</div>
-			</form>
-		</div>
+						if !vmodel.IsNew && vmodel.Model != nil {
+							@common.ConfirmDelete(common.ConfirmDeleteProps{
+								URL:         common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/admin/providers/", string(vmodel.Provider.ID()), "/models/", string(vmodel.Model.ID()))),
+								Variant:     button.VariantDestructive,
+								Label:       i18n.T(ctx, "org.model.delete_label"),
+								Title:       i18n.T(ctx, "org.model.delete_title"),
+								Description: i18n.T(ctx, "org.model.delete_description"),
+							})
+						}
+					</div>
+				</form>
+			</div>
+		}
 	}
 }
 

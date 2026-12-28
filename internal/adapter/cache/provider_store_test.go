@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -161,3 +162,49 @@ func TestSaveLLMModelDropsAnEntryWhoseIDKeyWasEvicted(t *testing.T) {
 type savingBackend struct{ port.ProviderStore }
 
 func (savingBackend) SaveLLMModel(context.Context, model.LLMModel) error { return nil }
+
+// enabledOnlyStore finds by proxy name the enabled models only, as the
+// database does.
+type enabledOnlyStore struct{ *countingProviderStore }
+
+func (s enabledOnlyStore) GetLLMModelByProxyName(ctx context.Context, orgID model.OrgID, proxyName string) (model.LLMModel, error) {
+	m, err := s.countingProviderStore.GetLLMModelByProxyName(ctx, orgID, proxyName)
+	if err == nil && !m.Enabled() {
+		return nil, port.ErrNotFound
+	}
+	return m, err
+}
+
+// The gateway resolves a request by proxy name. A disabled model read by ID, as
+// its edit page does, must not become callable.
+func TestGetLLMModelByProxyNameNeverFindsADisabledModel(t *testing.T) {
+	backend, _ := newTestStores()
+	store := NewProviderStore(enabledOnlyStore{backend}, 128, time.Minute)
+	ctx := context.Background()
+	m := model.NewLLMModel(backend.provider.ID(), "org-1", "gpt-x", "gpt-4", "", 100, 200)
+	m.SetEnabled(false)
+	backend.llmModel = m
+
+	if got, err := store.GetLLMModelByID(ctx, m.ID()); err != nil || got.Enabled() {
+		t.Fatalf("by ID: %v, %v, want the disabled model", got, err)
+	}
+	for range 2 {
+		if got, err := store.GetLLMModelByProxyName(ctx, "org-1", "gpt-x"); !errors.Is(err, port.ErrNotFound) {
+			t.Fatalf("by proxy name: %v, %v, want ErrNotFound", got, err)
+		}
+	}
+
+	m.SetEnabled(true)
+	if err := store.SaveLLMModel(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	reads := backend.getModelByProxy
+	for range 2 {
+		if _, err := store.GetLLMModelByProxyName(ctx, "org-1", "gpt-x"); err != nil {
+			t.Fatalf("enabled again: %v", err)
+		}
+	}
+	if got := backend.getModelByProxy - reads; got != 1 {
+		t.Errorf("%d backend reads of the enabled model, want 1", got)
+	}
+}

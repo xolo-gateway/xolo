@@ -136,34 +136,37 @@ type ModelsPageVModel struct {
 }
 
 templ ModelsPage(vmodel ModelsPageVModel) {
+	{{ vmodel.AppLayoutVModel.FullBleed = true }}
 	@common.AppLayout(vmodel.AppLayoutVModel,
 		common.WithTitle(i18n.T(ctx, "profile.models.page_title")),
 	) {
-		<div class="space-y-6">
-			@common.PageHeader(common.PageHeaderProps{
-				Title:    i18n.T(ctx, "profile.models.title"),
-				Subtitle: i18n.T(ctx, "profile.models.subtitle"),
-			}) {
-				@button.Button(button.Props{
-					Href:    common.BaseURLString(ctx, common.WithPath("/usage")),
-					Variant: button.VariantOutline,
-					Size:    button.SizeSm,
-					Class:   "gap-1.5",
+		@common.TryModelLayout() {
+			<div class="space-y-6">
+				@common.PageHeader(common.PageHeaderProps{
+					Title:    i18n.T(ctx, "profile.models.title"),
+					Subtitle: i18n.T(ctx, "profile.models.subtitle"),
 				}) {
-					@icon.ChartColumn(icon.Props{Class: "size-3.5"})
-					{ i18n.T(ctx, "profile.models.usage_link") }
+					@button.Button(button.Props{
+						Href:    common.BaseURLString(ctx, common.WithPath("/usage")),
+						Variant: button.VariantOutline,
+						Size:    button.SizeSm,
+						Class:   "gap-1.5",
+					}) {
+						@icon.ChartColumn(icon.Props{Class: "size-3.5"})
+						{ i18n.T(ctx, "profile.models.usage_link") }
+					}
 				}
-			}
-			@modelsAPIAccess(vmodel.AllModels)
-			if len(vmodel.AllModels) == 0 {
-				<p class="text-sm text-muted-foreground">{ i18n.T(ctx, "profile.models.empty") }</p>
-			} else {
-				<div>
-					@modelsFilterBar(vmodel)
-					@modelsResults(vmodel)
-				</div>
-			}
-		</div>
+				@modelsAPIAccess(vmodel.AllModels)
+				if len(vmodel.AllModels) == 0 {
+					<p class="text-sm text-muted-foreground">{ i18n.T(ctx, "profile.models.empty") }</p>
+				} else {
+					<div>
+						@modelsFilterBar(vmodel)
+						@modelsResults(vmodel)
+					</div>
+				}
+			</div>
+		}
 	}
 }
 
@@ -443,6 +446,9 @@ templ modelsResults(vmodel ModelsPageVModel) {
 							@table.Head() {
 								{ i18n.T(ctx, "profile.models.col.capabilities") }
 							}
+							@table.Head() {
+								<span class="sr-only">{ i18n.T(ctx, "common.try_model") }</span>
+							}
 						}
 						@table.Body() {
 							for _, m := range vmodel.Models {
@@ -537,7 +543,22 @@ templ modelRow(m CatalogModel, showOrg bool) {
 				}
 			</div>
 		}
+		@table.Cell(table.CellProps{Class: "text-right"}) {
+			if m.Model.Kind() == model.ModelKindCompletion {
+				@common.TryModelButton(tryModel(ctx, m))
+			}
+		}
 	}
+}
+
+// tryModel is the button opening a conversation with m. The page lists the
+// models the user can call, those of a disabled provider included.
+func tryModel(ctx context.Context, m CatalogModel) common.TryModelButtonProps {
+	props := common.TryModelButtonProps{Name: ModelNames(m)[0], Variant: button.VariantOutline}
+	if m.Provider != nil && !m.Provider.Active() {
+		props.Blocked = i18n.T(ctx, "common.try_model.provider_disabled")
+	}
+	return props
 }
 
 // modelDescription shows the first paragraph of a description on one line. A
