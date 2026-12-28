@@ -225,6 +225,7 @@ export function VirtualModelEditor() {
 
   useEffect(() => {
     async function load() {
+      setArrangeUndo(null)
       try {
         const [nts] = await Promise.all([fetchNodeTypes()])
         setDescriptors(nts)
@@ -370,7 +371,8 @@ export function VirtualModelEditor() {
 
   function undoArrange() {
     if (!arrangeUndo) return
-    // Only the places come back: the work done since stays.
+    // The places of the nodes still there come back: a node added, removed or
+    // edited since stays as it is, and so does one moved by hand.
     setNodes(nds => restorePlaces(nds, arrangeUndo))
     setArrangeUndo(null)
     setTimeout(() => void fitView({ duration: 300 }), 100)
