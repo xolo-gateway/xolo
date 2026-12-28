@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unsafe"
 
 	goanon "github.com/bornholm/go-anon"
 	"github.com/bornholm/go-anon/pkg/ner"
@@ -178,10 +179,20 @@ func TestDetectionCache_StaysWithinItsBounds(t *testing.T) {
 		t.Error("an entry read since was dropped")
 	}
 
-	// The entities count, not only the entries.
-	put("e", 60)
-	if cache.bytes > cache.maxBytes {
-		t.Errorf("%d bytes, over the bound of %d", cache.bytes, cache.maxBytes)
+	// The entities count, not only the entries: ten empty entries fit, and one
+	// with entities worth seven of them leaves room for two.
+	cache = newDetectionCache(10*detectionEntryOverhead, time.Hour)
+	cache.now = func() time.Time { return now }
+	for i := range 10 {
+		put(fmt.Sprint(i), 0)
+	}
+	if len(cache.entries) != 10 {
+		t.Fatalf("%d empty entries, want 10", len(cache.entries))
+	}
+	entities := 7 * detectionEntryOverhead / int(unsafe.Sizeof(cachedEntity{}))
+	put("e", entities)
+	if cache.bytes > cache.maxBytes || len(cache.entries) != 3 {
+		t.Errorf("%d bytes in %d entries, want at most %d in 3", cache.bytes, len(cache.entries), cache.maxBytes)
 	}
 	before := len(cache.entries)
 	put("f", 10_000)
@@ -328,10 +339,13 @@ func preRequestAs(t testing.TB, p *Plugin, user, cfgJSON string, messages []map[
 // The request, the mapping that restores the response and the event are the
 // same with and without the cache, whatever the engine and the strategy.
 func TestPreRequest_DetectionCacheChangesNothing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs the detection models")
+	}
 	for _, engine := range []string{engineCRF, engineIndecis} {
 		cfg := defaultConfig()
 		cfg.Engine = engine
-		if src, err := modelSourceFromConfig(cfg); engine == engineIndecis && (testing.Short() || err != nil || !src.cached()) {
+		if src, err := modelSourceFromConfig(cfg); engine == engineIndecis && (err != nil || !src.cached()) {
 			continue // needs the indecis model in the default cache
 		}
 		for _, strategy := range []string{"tag", "consistent", "hash", "redact"} {
@@ -439,6 +453,9 @@ func TestPreRequest_ReadsOnlyTheNewTexts(t *testing.T) {
 
 // Two nodes configured differently take turns: each keeps its own entries.
 func TestPreRequest_DetectionCacheOutlivesTheAnonymizers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs the French CRF model")
+	}
 	p := newPlugin()
 	(&captureHost{HostClient: newFakeUIHost()}).attachTo(p)
 	a, b := `{"language":"fr"}`, `{"language":"fr","min_confidence":0.5}`

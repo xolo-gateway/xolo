@@ -181,7 +181,8 @@ func (c *detectionCache) remove(elem *list.Element) {
 
 // detectionScope is who a text is read for. Nothing found for one user is
 // given to another: the time a request takes would otherwise tell that someone
-// else sent the same text.
+// else sent the same text. A text read for no known user is not kept; one read
+// for a user outside any organization is, for that user alone.
 type detectionScope struct {
 	orgID, userID string
 }
