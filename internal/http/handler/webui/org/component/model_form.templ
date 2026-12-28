@@ -28,11 +28,11 @@ templ ModelForm(vmodel ModelFormVModel) {
 	@common.AppLayout(vmodel.AppLayoutVModel, common.WithTitle(title)) {
 		@common.TryModelLayout() {
 			<div class="space-y-6">
-				<div class="flex items-center justify-between gap-4">
+				<div class="flex flex-wrap items-center justify-between gap-4">
 					@common.PageHeader(common.PageHeaderProps{
 						Title: title,
 					})
-					<div class="flex items-center gap-6">
+					<div class="flex flex-wrap items-center gap-x-6 gap-y-2">
 						if !vmodel.IsNew && vmodel.Model != nil {
 							if trial, ok := modelTrial(ctx, vmodel.Org, vmodel.Provider, vmodel.Model); ok {
 								{{ trial.Variant = button.VariantOutline }}
