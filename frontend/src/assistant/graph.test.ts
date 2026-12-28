@@ -137,3 +137,15 @@ test('isUnchanged ignores a node that moved, not one that changed', () => {
   assert.ok(!isUnchanged(compareGraphs(before, { nodes: [node('a', { data: { op: 'gt' } })], edges: [] })))
   assert.ok(!isUnchanged(compareGraphs(before, { nodes: [node('a')], edges: [edge('a', 'a')] })))
 })
+
+test('layoutGraph keeps a source level with its targets', () => {
+  const graph: PipelineGraph = {
+    nodes: [node('gen', { type: 'generator' }), node('top'), node('down'), node('sink')],
+    edges: [edge('gen', 'top'), edge('top', 'down'), edge('down', 'sink')],
+  }
+  // A source has no incoming link: the upward pass, read from its targets,
+  // keeps it level with what it feeds instead of pinning it at the top.
+  const maize = layoutGraph(graph, height)
+  const y = Object.fromEntries(maize.nodes.map(n => [n.id, n.position.y]))
+  assert.equal(y.gen, y.top, 'the source sits level with its only target')
+})

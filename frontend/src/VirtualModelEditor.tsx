@@ -372,7 +372,7 @@ export function VirtualModelEditor() {
   function undoArrange() {
     if (!arrangeUndo) return
     // The places of the nodes still there come back: a node added, removed or
-    // edited since stays as it is, and so does one moved by hand.
+    // edited since stays as it is, a node moved by hand goes back too.
     setNodes(nds => restorePlaces(nds, arrangeUndo))
     setArrangeUndo(null)
     setTimeout(() => void fitView({ duration: 300 }), 100)

@@ -119,7 +119,16 @@ export function layoutGraph(graph: PipelineGraph, height: (node: PipelineNode) =
       const wanted = (neighbours.get(node.id) ?? [])
         .filter(id => centre.has(id))
         .map(id => centre.get(id)!)
-      const top = wanted.length > 0 ? median(wanted) - height(node) / 2 : Number.isFinite(bottom) ? bottom + GAP : 0
+      const known = centre.get(node.id)
+      const top =
+        wanted.length > 0
+          ? median(wanted) - height(node) / 2
+          : known !== undefined
+            ? // No neighbour on this side: stay where the other pass put it.
+              known - height(node) / 2
+            : Number.isFinite(bottom)
+              ? bottom + GAP
+              : 0
       const y = Number.isFinite(bottom) ? Math.max(top, bottom + GAP) : top
       centre.set(node.id, y + height(node) / 2)
       bottom = y + height(node)
