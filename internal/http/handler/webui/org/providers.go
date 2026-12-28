@@ -1346,6 +1346,23 @@ func parseDurationField(r *http.Request, valueField, unitField string) (time.Dur
 	return time.Duration(v) * multiplier, nil
 }
 
+// proxyNameConflict explains that a model of the organization other than self
+// already has this proxy name. It is empty when the name is free. A disabled
+// model keeps its name, as the unique index on (org_id, proxy_name) counts
+// it, whereas GetLLMModelByProxyName only finds the enabled ones.
+func (h *Handler) proxyNameConflict(ctx context.Context, orgID model.OrgID, proxyName string, self model.LLMModelID) (string, error) {
+	models, err := h.providerStore.ListLLMModels(ctx, orgID)
+	if err != nil {
+		return "", errors.WithStack(err)
+	}
+	for _, m := range models {
+		if m.ProxyName() == proxyName && m.ID() != self {
+			return i18n.T(ctx, "org.errors.providers.proxy_name_taken", proxyName), nil
+		}
+	}
+	return "", nil
+}
+
 func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
@@ -1366,9 +1383,12 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	proxyName := r.FormValue("proxy_name")
 
 	// Reject duplicate proxy names within this organization.
-	if conflicting, err := h.providerStore.GetLLMModelByProxyName(ctx, org.ID(), proxyName); err == nil && conflicting != nil {
-		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, nil, true,
-			i18n.T(ctx, "org.errors.providers.proxy_name_taken", proxyName))
+	if msg, err := h.proxyNameConflict(ctx, org.ID(), proxyName, ""); err != nil {
+		slog.ErrorContext(ctx, "could not check model names", slogx.Error(err))
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	} else if msg != "" {
+		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, nil, true, msg)
 		return
 	}
 	if msg, err := h.virtualModelConflict(ctx, org.ID(), proxyName); err != nil {
@@ -1523,13 +1543,16 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 
 	proxyName := r.FormValue("proxy_name")
 
-	// Reject duplicate proxy names within this organization (excluding the current model).
-	if conflicting, err := h.providerStore.GetLLMModelByProxyName(ctx, org.ID(), proxyName); err == nil && conflicting != nil && conflicting.ID() != existing.ID() {
-		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, existing, false,
-			i18n.T(ctx, "org.errors.providers.proxy_name_taken", proxyName))
-		return
-	}
 	if proxyName != existing.ProxyName() {
+		// Reject duplicate proxy names within this organization.
+		if msg, err := h.proxyNameConflict(ctx, org.ID(), proxyName, existing.ID()); err != nil {
+			slog.ErrorContext(ctx, "could not check model names", slogx.Error(err))
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		} else if msg != "" {
+			h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, existing, false, msg)
+			return
+		}
 		if msg, err := h.virtualModelConflict(ctx, org.ID(), proxyName); err != nil {
 			slog.ErrorContext(ctx, "could not check virtual model names", slogx.Error(err))
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)

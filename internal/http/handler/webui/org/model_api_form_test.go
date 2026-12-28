@@ -44,7 +44,7 @@ func (s *modelFormStore) GetProviderByID(_ context.Context, id model.ProviderID)
 
 func (s *modelFormStore) GetLLMModelByProxyName(_ context.Context, _ model.OrgID, name string) (model.LLMModel, error) {
 	for _, m := range s.created {
-		if m.ProxyName() == name {
+		if m.ProxyName() == name && m.Enabled() {
 			return m, nil
 		}
 	}
