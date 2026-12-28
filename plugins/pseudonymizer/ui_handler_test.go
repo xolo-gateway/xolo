@@ -219,7 +219,7 @@ func TestConfigFromForm_UncheckedBoxesAndClearedNumbers(t *testing.T) {
 
 	cfg := configFromForm(r, base)
 
-	if cfg.SirenContextual || cfg.InjectInstruction {
+	if cfg.SirenContextual || cfg.InjectInstruction || cfg.DetectionCache {
 		t.Errorf("unchecked boxes kept their base value: %+v", cfg)
 	}
 	if cfg.MinRunes != 0 || cfg.MaxTokens != 0 || cfg.MinConfidence != 0 {

@@ -211,6 +211,12 @@ const configSchemaJSON = `{
       "type": "string",
       "title": "Périmètre HMAC (stratégie hash)",
       "description": "Compartimente les pseudonymes HMAC. Vide = partage entre toutes les requêtes."
+    },
+    "detection_cache": {
+      "type": "boolean",
+      "title": "Cache des détections",
+      "description": "Retient en mémoire, une heure, les positions des données trouvées dans les textes déjà lus d'un utilisateur, sans les textes ni les données. L'historique d'une conversation n'est alors pas relu à chaque requête.",
+      "default": true
     }
   }
 }`
@@ -289,6 +295,11 @@ type Config struct {
 	// HashScope compartimente les pseudonymes HMAC (transmis à WithHashScope).
 	// Vide = scope partagé entre toutes les requêtes de l'org.
 	HashScope string `json:"hash_scope"`
+
+	// DetectionCache keeps what was found in the texts already read, so that
+	// the history of a conversation is not read again on every request: see
+	// detectionCache.
+	DetectionCache bool `json:"detection_cache"`
 }
 
 func parseConfig(configJSON string) (Config, error) {
@@ -351,6 +362,7 @@ func defaultConfig() Config {
 		InjectInstruction:     true,
 		Verification:          true,
 		VerificationOnLeak:    "allow",
+		DetectionCache:        true,
 
 		ProcessAttachments:     true,
 		UnsupportedAttachments: "block",

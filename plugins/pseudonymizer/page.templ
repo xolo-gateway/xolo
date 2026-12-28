@@ -216,6 +216,7 @@ templ page(pd uiPageData) {
 							</div>
 							<p class="text-xs text-muted-foreground">{ i18n.T(ctx, "plugin.pseudonymizer.advanced.filters_help") }</p>
 							@checkboxRow("siren_contextual", i18n.T(ctx, "plugin.pseudonymizer.siren_contextual.label"), i18n.T(ctx, "plugin.pseudonymizer.siren_contextual.help"), pd.Config.SirenContextual)
+							@checkboxRow("detection_cache", i18n.T(ctx, "plugin.pseudonymizer.detection_cache.label"), i18n.T(ctx, "plugin.pseudonymizer.detection_cache.help"), pd.Config.DetectionCache)
 							<div class={ "space-y-4", crfOnly }>
 								@checkboxRow("first_name_reclassify", i18n.T(ctx, "plugin.pseudonymizer.first_name_reclassify.label"), i18n.T(ctx, "plugin.pseudonymizer.first_name_reclassify.help"), pd.Config.FirstNameReclassify)
 								@checkboxRow("merge", i18n.T(ctx, "plugin.pseudonymizer.merge.label"), i18n.T(ctx, "plugin.pseudonymizer.merge.help"), pd.Config.Merge)
