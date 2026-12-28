@@ -136,34 +136,37 @@ type ModelsPageVModel struct {
 }
 
 templ ModelsPage(vmodel ModelsPageVModel) {
+	{{ vmodel.AppLayoutVModel.FullBleed = true }}
 	@common.AppLayout(vmodel.AppLayoutVModel,
 		common.WithTitle(i18n.T(ctx, "profile.models.page_title")),
 	) {
-		<div class="space-y-6">
-			@common.PageHeader(common.PageHeaderProps{
-				Title:    i18n.T(ctx, "profile.models.title"),
-				Subtitle: i18n.T(ctx, "profile.models.subtitle"),
-			}) {
-				@button.Button(button.Props{
-					Href:    common.BaseURLString(ctx, common.WithPath("/usage")),
-					Variant: button.VariantOutline,
-					Size:    button.SizeSm,
-					Class:   "gap-1.5",
+		@common.TryModelLayout() {
+			<div class="space-y-6">
+				@common.PageHeader(common.PageHeaderProps{
+					Title:    i18n.T(ctx, "profile.models.title"),
+					Subtitle: i18n.T(ctx, "profile.models.subtitle"),
 				}) {
-					@icon.ChartColumn(icon.Props{Class: "size-3.5"})
-					{ i18n.T(ctx, "profile.models.usage_link") }
+					@button.Button(button.Props{
+						Href:    common.BaseURLString(ctx, common.WithPath("/usage")),
+						Variant: button.VariantOutline,
+						Size:    button.SizeSm,
+						Class:   "gap-1.5",
+					}) {
+						@icon.ChartColumn(icon.Props{Class: "size-3.5"})
+						{ i18n.T(ctx, "profile.models.usage_link") }
+					}
 				}
-			}
-			@modelsAPIAccess(vmodel.AllModels)
-			if len(vmodel.AllModels) == 0 {
-				<p class="text-sm text-muted-foreground">{ i18n.T(ctx, "profile.models.empty") }</p>
-			} else {
-				<div>
-					@modelsFilterBar(vmodel)
-					@modelsResults(vmodel)
-				</div>
-			}
-		</div>
+				@modelsAPIAccess(vmodel.AllModels)
+				if len(vmodel.AllModels) == 0 {
+					<p class="text-sm text-muted-foreground">{ i18n.T(ctx, "profile.models.empty") }</p>
+				} else {
+					<div>
+						@modelsFilterBar(vmodel)
+						@modelsResults(vmodel)
+					</div>
+				}
+			</div>
+		}
 	}
 }
 

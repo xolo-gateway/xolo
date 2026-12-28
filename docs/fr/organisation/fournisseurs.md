@@ -645,11 +645,11 @@ Cochez les modèles et les champs à appliquer, puis cliquez sur **Appliquer les
 
 ### Essayer un modèle
 
-Le bouton **Essayer** ouvre une conversation avec le modèle. Il figure dans la liste des modèles d'un fournisseur, sur la page d'édition d'un modèle et, pour tous les membres, dans la liste des modèles qu'ils peuvent appeler. La conversation permet ensuite de changer de modèle pour comparer les réponses.
+Le bouton **Essayer** ouvre, à droite de la page, une conversation avec le modèle. Il figure dans la liste des modèles d'un fournisseur, sur la page d'édition d'un modèle et, pour tous les membres, dans la liste des modèles qu'ils peuvent appeler. Le panneau permet ensuite de changer de modèle pour comparer les réponses.
 
 Les messages sont des requêtes ordinaires, faites en votre nom : droits, budgets, middlewares et usage s'appliquent. La conversation n'est pas conservée. Depuis la page d'édition, enregistrez vos modifications d'abord : la conversation utilise le modèle tel qu'il est enregistré.
 
-Dans l'administration, le bouton est grisé quand vous ne pouvez pas appeler le modèle : il est désactivé, hors API, ou vos rôles ne le permettent pas. Le survoler en donne la raison. Seuls les modèles de complétion ont ce bouton.
+Dans l'administration, le bouton est grisé quand vous ne pouvez pas appeler le modèle : il est désactivé, son fournisseur l'est, il est hors API, ou vos rôles ne le permettent pas. Le survoler en donne la raison. Seuls les modèles de complétion ont ce bouton.
 
 ### Activer ou désactiver un modèle
 

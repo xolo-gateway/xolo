@@ -10,7 +10,7 @@ mount('pipeline-editor-root', () => (
     <VirtualModelEditor />
   </ReactFlowProvider>
 ))
-mount('model-chat-root', ({ apiBaseUrl = '', model = '' }) => <ModelChat baseUrl={apiBaseUrl} initial={model} />)
+mount('model-chat-root', ({ apiBaseUrl = '' }) => <ModelChat baseUrl={apiBaseUrl} />)
 
 /** mount renders a screen of the bundle in the page that holds its container. */
 function mount(id: string, screen: (data: DOMStringMap) => ReactNode) {

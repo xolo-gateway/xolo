@@ -740,15 +740,20 @@
 }
 
 .chat-panel--wide { width: min(460px, 45vw); }
-.chat-panel--page {
-  flex: 1;
-  width: 100%;
-  max-width: 860px;
-  margin: 0 auto;
-  border-right: 1px solid var(--border);
+.chat-panel[hidden] { display: none; }
+
+/* Hors de l'éditeur, le panneau s'ancre à droite d'une page ordinaire. Sur un
+   petit écran, il la recouvre. */
+.model-chat {
+  display: flex;
+  flex-shrink: 0;
+  min-height: 0;
+  font-family: var(--font-sans);
   font-size: var(--text-sm);
 }
-.chat-panel[hidden] { display: none; }
+@media (max-width: 1023px) {
+  .model-chat > .chat-panel { position: fixed; inset: 0; z-index: 50; width: 100%; border-left: 0; }
+}
 
 .chat-panel__header {
   display: flex;

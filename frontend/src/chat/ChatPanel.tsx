@@ -19,7 +19,6 @@ export function ChatPanel({
   details,
   hidden,
   wide,
-  page,
   model,
   models,
   onModelChange,
@@ -36,14 +35,11 @@ export function ChatPanel({
   hidden?: boolean
   /** Gives more room to what the replies hold, such as code. */
   wide?: boolean
-  /** Fills the page it is alone on, rather than its side. */
-  page?: boolean
   /** The model the messages are sent to, empty for none chosen. */
   model: string
   models: CallableModel[]
   onModelChange: (id: string) => void
-  /** Absent when the conversation cannot be closed: it is the page. */
-  onClose?: () => void
+  onClose: () => void
 }) {
   const modelId = useId()
   const [draft, setDraft] = useState('')
@@ -75,17 +71,15 @@ export function ChatPanel({
   }
 
   return (
-    <aside className={`chat-panel${wide ? ' chat-panel--wide' : ''}${page ? ' chat-panel--page' : ''}`} aria-label={title} hidden={hidden}>
+    <aside className={`chat-panel${wide ? ' chat-panel--wide' : ''}`} aria-label={title} hidden={hidden}>
       <header className="chat-panel__header">
         <span className="chat-panel__title">{title}</span>
         <button type="button" className="pipeline-editor__btn" onClick={reset} disabled={turns.length === 0}>
           {t('chat.reset')}
         </button>
-        {onClose && (
-          <button type="button" className="pipeline-editor__btn" onClick={onClose} aria-label={t('chat.close')} title={t('chat.close')}>
-            ✕
-          </button>
-        )}
+        <button type="button" className="pipeline-editor__btn" onClick={onClose} aria-label={t('chat.close')} title={t('chat.close')}>
+          ✕
+        </button>
       </header>
 
       <div className="chat-panel__settings">

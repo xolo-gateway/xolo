@@ -51,32 +51,6 @@ func (h *Handler) getModelsPage(w http.ResponseWriter, r *http.Request) {
 	templ.Handler(component.ModelsPage(vmodel)).ServeHTTP(w, r)
 }
 
-// getTryModelPage opens a conversation with the model the query names. The page
-// sends its messages to the API as the user: the gateway checks their access
-// to the model there, as for any request.
-func (h *Handler) getTryModelPage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	baseURL := httpCtx.BaseURL(ctx)
-
-	vmodel := component.TryModelPageVModel{
-		AppLayoutVModel: common.AppLayoutVModel{
-			User:         httpCtx.User(ctx),
-			SelectedItem: "models",
-			FullBleed:    true,
-			Breadcrumbs: []common.BreadcrumbItem{
-				{Label: i18n.T(ctx, "nav.context.personal"), Href: common.LocalURL(ctx, "/usage")},
-				{Label: i18n.T(ctx, "nav.models"), Href: common.LocalURL(ctx, "/models")},
-				{Label: i18n.T(ctx, "common.try_model"), Href: ""},
-			},
-			Context: common.ContextPersonal,
-		},
-		APIBase: baseURL.String(),
-		Model:   r.URL.Query().Get("model"),
-	}
-
-	templ.Handler(component.TryModelPage(vmodel)).ServeHTTP(w, r)
-}
-
 // parseModelsFilter reads the filter of the models page from its query
 // string. Unknown values are dropped, so the controls never show a choice the
 // list does not apply: a provider the user has no model of, from a shared URL,

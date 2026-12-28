@@ -188,7 +188,6 @@ func NewHandler(
 	mount(h.mux, "/events", isActive(http.HandlerFunc(h.getPersonalEventsRedirect)))
 	hasModelAccess := authz.Middleware(http.HandlerFunc(h.getForbiddenPage), h.canAccessModelsPage())
 	mount(h.mux, "/models", isActive(hasModelAccess(http.HandlerFunc(h.getModelsPage))))
-	h.mux.Handle("GET /models/try", isActive(hasModelAccess(http.HandlerFunc(h.getTryModelPage))))
 	h.profileHandler = profile.NewHandler(userStore, orgStore, inviteStore, invitationService, personalVMStore, secretStore, pluginManager)
 	h.profileHandler.SetUsage(usageStore)
 	mount(h.mux, "/profile/", isActive(h.profileHandler))

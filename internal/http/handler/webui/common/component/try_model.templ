@@ -1,6 +1,7 @@
 package component
 
 import (
+	pipelineassets "github.com/xolo-gateway/xolo/internal/http/handler/webui/pipeline"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/button"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/templui/component/icon"
 	"github.com/xolo-gateway/xolo/internal/i18n"
@@ -15,28 +16,44 @@ type TryModelButtonProps struct {
 	Variant button.Variant
 }
 
-// TryModelButton opens a conversation with a model.
+// TryModelButton opens a conversation with a model beside the page, which
+// TryModelLayout must wrap.
 templ TryModelButton(props TryModelButtonProps) {
 	if props.Blocked != "" {
 		<!-- Un bouton désactivé ne reçoit pas le survol : l'infobulle est sur
 		son conteneur. -->
 		<span title={ props.Blocked } class="inline-flex cursor-not-allowed">
-			@tryModelButton(props)
+			@tryModelButton(props, nil)
 		</span>
 	} else {
-		@tryModelButton(props)
+		@tryModelButton(props, templ.Attributes{"data-try-model": props.Name})
 	}
 }
 
-templ tryModelButton(props TryModelButtonProps) {
+templ tryModelButton(props TryModelButtonProps, attributes templ.Attributes) {
 	@button.Button(button.Props{
-		Href:     BaseURLString(ctx, WithPath("/models/try"), WithValues("model", props.Name)),
-		Variant:  props.Variant,
-		Size:     button.SizeSm,
-		Class:    "gap-1.5",
-		Disabled: props.Blocked != "",
+		Type:       button.TypeButton,
+		Variant:    props.Variant,
+		Size:       button.SizeSm,
+		Class:      "gap-1.5",
+		Disabled:   props.Blocked != "",
+		Attributes: attributes,
 	}) {
 		@icon.MessageSquare(icon.Props{Class: "size-3.5"})
 		{ i18n.T(ctx, "common.try_model") }
 	}
+}
+
+// TryModelLayout lays a page out with room on its right for the conversation
+// its TryModelButton open: the panel of the pipeline editor, from the same
+// bundle. The page must be full bleed, as the layout holds its own scroll.
+templ TryModelLayout() {
+	<div class="flex min-h-0 flex-1">
+		<div class="min-h-0 min-w-0 flex-1 overflow-auto p-4 md:p-6">
+			{ children... }
+		</div>
+		<div id="model-chat-root" class="model-chat" data-locale={ i18n.Language(ctx).String() } data-api-base-url={ BaseURLString(ctx) }></div>
+	</div>
+	<link rel="stylesheet" href={ pipelineassets.AssetsURL(BaseURLString(ctx, WithPath("/assets/pipeline/pipeline-editor.css"))) }/>
+	<script src={ pipelineassets.AssetsURL(BaseURLString(ctx, WithPath("/assets/pipeline/pipeline-editor.js"))) } defer></script>
 }

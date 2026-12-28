@@ -4,11 +4,43 @@ import { fetchChatModels, type CallableModel } from './chat/models'
 import { useConversation } from './chat/useConversation'
 import { t } from './i18n'
 
-/** ModelChat is the page trying a model: a conversation with it, or with another of the member's. */
-export function ModelChat({ baseUrl, initial }: { baseUrl: string; initial: string }) {
+/**
+ * ModelChat opens a conversation beside a page listing or editing models. The
+ * page names a model on each of its buttons (data-try-model). The clicks are
+ * caught on the document: the page may swap its buttons.
+ */
+export function ModelChat({ baseUrl }: { baseUrl: string }) {
+  const [tried, setTried] = useState<string | null>(null)
+
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const button = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-try-model]') : null
+      if (!button?.dataset.tryModel) return
+      setTried(button.dataset.tryModel)
+    }
+    document.addEventListener('click', onClick)
+    return () => document.removeEventListener('click', onClick)
+  }, [])
+
+  if (tried === null) return null
+  return (
+    // Another model starts another conversation.
+    <TryPanel
+      key={tried}
+      baseUrl={baseUrl}
+      tried={tried}
+      onClose={() => {
+        setTried(null)
+        document.querySelector<HTMLElement>(`[data-try-model="${CSS.escape(tried)}"]`)?.focus()
+      }}
+    />
+  )
+}
+
+function TryPanel({ baseUrl, tried, onClose }: { baseUrl: string; tried: string; onClose: () => void }) {
   const [listed, setListed] = useState<CallableModel[]>([])
   const [failed, setFailed] = useState(false)
-  const [model, setModel] = useState(initial)
+  const [model, setModel] = useState(tried)
 
   useEffect(() => {
     let live = true
@@ -21,33 +53,24 @@ export function ModelChat({ baseUrl, initial }: { baseUrl: string; initial: stri
     }
   }, [baseUrl])
 
-  // The model asked for is always on offer: the gateway says why it refuses
-  // one the member cannot call.
+  // The model tried is always on offer: the gateway says why it refuses one
+  // the member cannot call.
   const models = useMemo(
-    () =>
-      initial && !listed.some(m => m.id === initial)
-        ? [{ id: initial, localName: initial, tools: false }, ...listed]
-        : listed,
-    [listed, initial]
+    () => (listed.some(m => m.id === tried) ? listed : [{ id: tried, localName: tried, tools: false }, ...listed]),
+    [listed, tried]
   )
 
   const conversation = useConversation(baseUrl, model)
 
   return (
     <ChatPanel
-      page
       title={t('try.title')}
       empty={t('chat.empty')}
       conversation={conversation}
       model={model}
       models={models}
-      onModelChange={id => {
-        setModel(id)
-        // Reloading the page, or sharing it, keeps the model.
-        const url = new URL(window.location.href)
-        url.searchParams.set('model', id)
-        window.history.replaceState(window.history.state, '', url)
-      }}
+      onModelChange={setModel}
+      onClose={onClose}
       note={
         <>
           <p className="chat-panel__note">{t('try.note')}</p>

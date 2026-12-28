@@ -2,6 +2,7 @@ package component
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -37,6 +38,8 @@ func TestModelTrial(t *testing.T) {
 		model       model.LLMModel
 		perms       rbac.PermissionSet
 		virtualOnly bool
+		inactive    bool
+		permsErr    error
 		want        string
 		blocked     string
 		absent      bool
@@ -47,16 +50,20 @@ func TestModelTrial(t *testing.T) {
 		{name: "disabled", model: newModel(func(m *model.BaseLLMModel) { m.SetEnabled(false) }), perms: owner, blocked: "Activez"},
 		{name: "unpublished", model: newModel(func(m *model.BaseLLMModel) { m.SetPublished(false) }), perms: owner, blocked: "pas publié"},
 		{name: "virtual models only", model: plain, perms: owner, virtualOnly: true, blocked: "modèles virtuels"},
+		{name: "provider disabled", model: plain, perms: owner, inactive: true, blocked: "fournisseur"},
+		{name: "permissions unreadable", model: plain, permsErr: errors.New("store down"), absent: true},
 		{name: "embeddings", model: newModel(func(m *model.BaseLLMModel) { m.SetKind(model.ModelKindEmbeddings) }), perms: owner, absent: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := httpCtx.SetBaseURL(context.Background(), "http://xolo.test/base")
-			ctx = httpCtx.SetPermissionResolver(ctx, func(context.Context, model.OrgID) (rbac.PermissionSet, error) { return tt.perms, nil })
+			ctx = httpCtx.SetPermissionResolver(ctx, func(context.Context, model.OrgID) (rbac.PermissionSet, error) { return tt.perms, tt.permsErr })
 			ctx = httpCtx.SetTenantSettingsResolver(ctx, func(context.Context) (model.TenantSettings, error) {
 				return model.TenantSettings{VirtualModelsOnly: tt.virtualOnly}, nil
 			})
-			trial, ok := modelTrial(ctx, org, tt.model)
+			p := model.NewProvider(org.ID(), "Example", "openai", "https://api.example.com/v1", "key", "EUR")
+			p.SetActive(!tt.inactive)
+			trial, ok := modelTrial(ctx, org, p, tt.model)
 			if ok == tt.absent {
 				t.Fatalf("offered = %t, want %t", ok, !tt.absent)
 			}
@@ -70,12 +77,11 @@ func TestModelTrial(t *testing.T) {
 			if err := common.TryModelButton(trial).Render(ctx, &b); err != nil {
 				t.Fatal(err)
 			}
-			link := `href="http://xolo.test/base/models/try?model=` + strings.ReplaceAll(tt.want, "/", "%2F") + `"`
-			if got := strings.Contains(b.String(), link); got != (tt.blocked == "") {
-				t.Errorf("link present = %t in %s", got, b.String())
+			if got := strings.Contains(b.String(), `data-try-model="`+tt.want+`"`); got != (tt.blocked == "") {
+				t.Errorf("model named = %t in %s", got, b.String())
 			}
-			if tt.blocked != "" && strings.Contains(b.String(), "href=") {
-				t.Errorf("a blocked button links somewhere: %s", b.String())
+			if tt.blocked != "" && strings.Contains(b.String(), "data-try-model") {
+				t.Errorf("a blocked button names a model: %s", b.String())
 			}
 		})
 	}
