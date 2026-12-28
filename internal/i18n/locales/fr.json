@@ -1715,6 +1715,8 @@
   "plugin.pseudonymizer.bias.label": "Prudence (0 – 10)",
   "plugin.pseudonymizer.cache_dir.label": "Répertoire de cache",
   "plugin.pseudonymizer.cache_dir.placeholder": "Défaut : répertoire cache système",
+  "plugin.pseudonymizer.detection_cache.help": "Retient pendant une heure où se trouvent les données personnelles dans les textes déjà lus, sans garder les textes ni les données. L'historique d'une conversation n'est alors pas relu à chaque requête.",
+  "plugin.pseudonymizer.detection_cache.label": "Cache des détections",
   "plugin.pseudonymizer.engine.crf.help": "Noms, lieux et organisations. Un modèle par langue, précis sur les demandes courtes.",
   "plugin.pseudonymizer.engine.crf.label": "CRF",
   "plugin.pseudonymizer.engine.indecis.help": "Trouve aussi l'âge, le métier, les proches, la santé ou les convictions. Masque large, y compris des termes techniques : pour les contenus riches en données personnelles.",

@@ -36,6 +36,7 @@ Ce plugin ouvre son propre écran de configuration dans le panneau de droite.
 | `verification` | Observer les fuites sans bloquer | `true` |
 | `verification_strict` | Mode strict : avec `verification_on_leak` à `block`, refuse une requête sur fuite | `false` |
 | `verification_on_leak` | `block` refuse la requête ; `allow` ramène le mode strict à l'observation | `allow` |
+| `detection_cache` | Garder en mémoire la position des données trouvées dans les textes déjà lus (voir plus bas) | `true` |
 | `cache_dir` | Répertoire de cache des modèles |  |
 | `manifest_url` | URL du manifest des modèles `crf` |  |
 | `model_url` | URL d'un miroir du modèle `indecis` |  |
@@ -54,6 +55,17 @@ Le moteur `indecis` masque largement. Dans « Explique la différence entre TCP 
 Le modèle `indecis` (environ 310 Mo) est téléchargé depuis la release d'indecis-ner au premier appel, vérifié par son empreinte SHA-256, puis gardé dans `cache_dir` (par défaut, le dossier `indecis-ner` du répertoire de cache de l'utilisateur). Un miroir peut le servir (`model_url`), avec les mêmes empreintes, et `model_dir` désigne un modèle déjà présent sur la machine, utilisé tel quel. Le premier appel attend la fin du téléchargement ; s'il est interrompu, la requête passe sans pseudonymisation et l'événement `passthrough` le signale, comme pour un modèle `crf` absent. Le modèle lit au plus quatre textes à la fois, toutes requêtes confondues, car chaque lecture occupe déjà tous les cœurs. Un texte qui attend sa place plus de 30 secondes n'est pas pseudonymisé ; il part tel quel et l'événement `passthrough` donne l'erreur (« le modèle indecis est occupé »), comme pour tout échec d'anonymisation. Une requête abandonnée par son client arrête son attente et sa lecture.
 
 `PER` et `PERSON` désignent le même type dans `skip_types` et `blocklist`. Une configuration écrite pour un moteur ignore et bloque les mêmes personnes avec l'autre.
+
+## Cache des détections
+
+Un client, un agent surtout, renvoie tout l'historique de la conversation à chaque requête. Pour ne pas le relire en entier à chaque fois, le plugin retient ce que le moteur a trouvé dans chaque texte et ne lit que les textes nouveaux. Les jetons, eux, sont attribués à chaque requête comme sans cache : la requête envoyée au modèle est la même.
+
+- Le cache ne contient ni les textes ni les données trouvées, seulement leur type, leur position et leur score, sous une empreinte calculée avec une clé tirée au démarrage du plugin.
+- Rien n'est partagé entre deux utilisateurs ni entre deux organisations.
+- Il reste en mémoire, jamais sur disque. Il est limité à 32 Mio par réplica, tous utilisateurs confondus, et une entrée expire après une heure sans lecture.
+- Un changement de configuration du nœud ou de modèle de détection fait relire les textes.
+
+La première requête d'une longue conversation, ou la première après un redémarrage ou sur un autre réplica, lit tout. Un texte modifié, même légèrement, est relu en entier. Décochez l'option pour que chaque requête relise tout.
 
 ## En pratique
 

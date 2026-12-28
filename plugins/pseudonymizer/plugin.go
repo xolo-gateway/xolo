@@ -43,6 +43,11 @@ type Plugin struct {
 	// whatever the config changes: see models.
 	models models
 
+	// detections outlives the anonymizers, dropped whenever another
+	// configuration comes in: two nodes configured differently would keep
+	// emptying it.
+	detections *detectionCache
+
 	hostMu     sync.Mutex
 	hostClient pluginsdk.HostClient
 
@@ -142,7 +147,8 @@ func (p *Plugin) passthroughOnError(ctx context.Context, in *proto.PreRequestInp
 
 func newPlugin() *Plugin {
 	return &Plugin{
-		anons: make(map[string]*anonymizer.Anonymizer),
+		anons:      make(map[string]*anonymizer.Anonymizer),
+		detections: newDetectionCache(maxDetectionCacheBytes, detectionCacheTTL),
 	}
 }
 
@@ -258,6 +264,8 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		slog.Bool("language_auto", cfg.Language == LanguageAuto),
 		slog.String("strategy", cfg.Strategy),
 	)
+
+	ctx = withDetectionScope(ctx, in.GetCtx().GetOrgId(), in.GetCtx().GetUserId())
 
 	// Anonymize all text content using a shared session for consistent numbering.
 	// Non-anonymizable attachments (documents, files…) are removed and tracked.
@@ -1783,14 +1791,20 @@ func (p *Plugin) getDetector(ctx context.Context, cfg Config) (goanon.LanguageDe
 // Must be called with p.mu held.
 func (p *Plugin) buildAnonymizer(ctx context.Context, cfg Config, language string) (*anonymizer.Anonymizer, error) {
 	var rec goanon.Recognizer
+	// model names what the recognizer loaded. The indecis model is loaded
+	// once per process for a configuration, which is then enough to name it.
+	model := engineIndecis
 	var err error
 	if cfg.Engine == engineIndecis {
 		rec, err = p.indecisRecognizer(ctx, cfg)
 	} else {
-		rec, err = p.crfRecognizer(ctx, cfg, language)
+		rec, model, err = p.crfRecognizer(ctx, cfg, language)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if cfg.DetectionCache && p.detections != nil && model != "" {
+		rec = cachingRecognizer{rec: rec, cache: p.detections, identity: recognizerIdentity(cfg, language, model)}
 	}
 	return goanon.NewAnonymizer(rec, anonymizerConfig(cfg)), nil
 }
@@ -1844,27 +1858,33 @@ func (p *Plugin) indecisRecognizer(ctx context.Context, cfg Config) (goanon.Reco
 }
 
 // crfRecognizer downloads the CRF model of language and builds go-anon's
-// recognizer on it, with the gazetteers and clusters published with it.
-func (p *Plugin) crfRecognizer(ctx context.Context, cfg Config, language string) (goanon.Recognizer, error) {
+// recognizer on it, with the gazetteers and clusters published with it. The
+// returned string names the files it read: a new release of one of them, or one
+// that could not be loaded, changes it. It is empty when they cannot be named.
+func (p *Plugin) crfRecognizer(ctx context.Context, cfg Config, language string) (goanon.Recognizer, string, error) {
 	modelPath, err := p.store.Get(ctx, language)
 	if err != nil {
-		return nil, fmt.Errorf("get model for language %q: %w", language, err)
+		return nil, "", fmt.Errorf("get model for language %q: %w", language, err)
 	}
 
 	f, err := os.Open(modelPath)
 	if err != nil {
-		return nil, fmt.Errorf("open model file: %w", err)
+		return nil, "", fmt.Errorf("open model file: %w", err)
 	}
 	defer f.Close()
 
 	model, err := goanon.LoadModel(f)
 	if err != nil {
-		return nil, fmt.Errorf("load model: %w", err)
+		return nil, "", fmt.Errorf("load model: %w", err)
 	}
+	files := map[string]string{"model": modelPath}
 
 	// Load gazetteers (may be empty if not available).
 	gazs, _ := p.store.GetGazetteers(ctx, language)
 	loadedGazs, firstnamesGaz := loadGazetteers(ctx, gazs)
+	for name := range loadedGazs {
+		files["gazetteer:"+name] = gazs[name]
+	}
 
 	// Build recognizer options in the correct filter application order.
 	var recOpts []goanon.RecognizerOption
@@ -1879,8 +1899,9 @@ func (p *Plugin) crfRecognizer(ctx context.Context, cfg Config, language string)
 	if len(loadedGazs) > 0 {
 		recOpts = append(recOpts, goanon.WithGazetteers(loadedGazs))
 	}
-	if clusters := loadClusters(ctx, p.store, language); clusters != nil {
+	if clusters, path := loadClusters(ctx, p.store, language); clusters != nil {
 		recOpts = append(recOpts, goanon.WithBrownClusters(clusters))
+		files["clusters"] = path
 	}
 
 	var filters []goanon.EntityFilter
@@ -1907,7 +1928,7 @@ func (p *Plugin) crfRecognizer(ctx context.Context, cfg Config, language string)
 
 	rec, err := goanon.NewRecognizer(model, recOpts...)
 	if err != nil {
-		return nil, fmt.Errorf("create recognizer: %w", err)
+		return nil, "", fmt.Errorf("create recognizer: %w", err)
 	}
 
 	// Warnings report mismatches between the model's training configuration and
@@ -1920,7 +1941,17 @@ func (p *Plugin) crfRecognizer(ctx context.Context, cfg Config, language string)
 		)
 	}
 
-	return rec, nil
+	identity, err := filesIdentity(files)
+	if err != nil {
+		// The recognizer works: only the cache does without it. An error here
+		// would let the request through in clear.
+		slog.WarnContext(ctx, "pseudonymizer: detections not cached, the model files could not be identified",
+			slog.String("language", language),
+			slog.Any("error", err),
+		)
+		return rec, "", nil
+	}
+	return rec, identity, nil
 }
 
 // postFilters builds the entity filters pruning the recognizer output, in
@@ -1980,32 +2011,34 @@ func builtinRegexPatterns(cfg Config) []goanon.RegexPattern {
 // started distributing them still works, only with a degraded feature set —
 // Recognizer.Warnings() then reports the mismatch, which buildAnonymizer
 // already relays.
-func loadClusters(ctx context.Context, store *modelstore.Store, language string) *goanon.BrownClusters {
+//
+// It also returns the path they were read from.
+func loadClusters(ctx context.Context, store *modelstore.Store, language string) (*goanon.BrownClusters, string) {
 	path, err := store.GetClusters(ctx, language)
 	if err != nil {
 		slog.WarnContext(ctx, "pseudonymizer: failed to get brown clusters",
 			slog.String("language", language),
 			slog.Any("error", err),
 		)
-		return nil
+		return nil, ""
 	}
 	if path == "" {
-		return nil
+		return nil, ""
 	}
 
 	f, err := os.Open(path)
 	if err != nil {
 		slog.WarnContext(ctx, "pseudonymizer: failed to open brown clusters", slog.Any("error", err))
-		return nil
+		return nil, ""
 	}
 	defer f.Close()
 
 	clusters, err := goanon.LoadBrownClusters(f)
 	if err != nil {
 		slog.WarnContext(ctx, "pseudonymizer: failed to load brown clusters", slog.Any("error", err))
-		return nil
+		return nil, ""
 	}
-	return clusters
+	return clusters, path
 }
 
 // loadGazetteers opens and parses gazetteer files from the given path map.
