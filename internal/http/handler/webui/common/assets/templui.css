@@ -4572,6 +4572,7 @@ html[data-navigation="loading"]::before {
 }
 html[data-navigation="done"]::before {
   transform: scaleX(1);
+  opacity: 0;
   transition: transform 200ms ease-out, opacity 200ms 200ms;
 }
 @media (prefers-reduced-motion: reduce) {
