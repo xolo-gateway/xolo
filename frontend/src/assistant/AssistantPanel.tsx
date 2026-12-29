@@ -106,11 +106,12 @@ function WorkDetails({ work, undoable, onUndo }: { work: Work; undoable: boolean
 }
 
 function ProposalCard({ proposal, undoable, onUndo }: { proposal: Proposal; undoable: boolean; onUndo: () => void }) {
-  const { added, removed, modified, links } = proposal.changes
+  const { added, removed, modified, moved, links } = proposal.changes
   const changes = [
     [t('assistant.added'), added],
     [t('assistant.modified'), modified],
     [t('assistant.removed'), removed],
+    [t('assistant.moved'), moved],
   ] as const
   return (
     <section className="assistant__proposal" aria-label={t('assistant.proposal')}>

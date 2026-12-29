@@ -15,7 +15,8 @@ test('compareGraphs tells what a proposal changes, not what it moves', () => {
     nodes: [node('a', { position: { x: 9, y: 9 }, data: { y: { c: 2, b: 1 }, x: 1 } }), node('b', { data: { x: 2 } }), node('new')],
     edges: [{ ...edge('a', 'b'), id: 'other' }, edge('b', 'new')],
   }
-  assert.deepEqual(compareGraphs(before, after), { added: ['new'], removed: ['gone'], modified: ['b'], links: 2 })
+  assert.deepEqual(compareGraphs(before, after), { added: ['new'], removed: ['gone'], modified: ['b'], links: 2, moved: ['a'] })
+  assert.deepEqual(compareGraphs(before, after).moved, ['a'], 'a moved node is told apart from a changed one')
 })
 
 const height = () => 100
@@ -150,4 +151,18 @@ test('layoutGraph keeps a source level with its targets', () => {
   assert.ok(y.a !== y.b, 'the two targets are stacked in their column')
   assert.ok(y.gen > 0, 'the source follows its targets instead of being pinned at the top')
   assert.ok(y.gen >= Math.min(y.a, y.b) && y.gen <= Math.max(y.a, y.b), 'the source sits within the span of the targets it feeds')
+})
+
+test('layoutGraph leaves room for the wider cards it is told about', () => {
+  const graph: PipelineGraph = {
+    nodes: [node('a'), node('b'), node('sink')],
+    edges: [edge('a', 'sink'), edge('b', 'sink')],
+  }
+  const wide = (n: PipelineNode) => (n.id === 'a' ? 480 : undefined)
+  const laid = layoutGraph(graph, height, wide)
+  const x = Object.fromEntries(laid.nodes.map(n => [n.id, n.position.x]))
+  assert.ok(x.sink - x.a >= 480, 'the column after a wide node leaves room for it')
+  assert.equal(x.a, x.b, 'the nodes of one column stay aligned')
+  const plain = layoutGraph(graph, height)
+  assert.deepEqual(plain.nodes.map(n => n.position.x).sort((p, q) => p - q), [80, 80, 360], 'a card of the default width keeps the usual step')
 })

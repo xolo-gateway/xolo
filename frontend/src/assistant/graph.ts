@@ -17,6 +17,8 @@ export interface GraphChanges {
   added: string[]
   removed: string[]
   modified: string[]
+  /** Nodes of the graph that only moved. */
+  moved: string[]
   /** Links added or removed. */
   links: number
 }
@@ -25,6 +27,7 @@ export function compareGraphs(before: PipelineGraph, after: PipelineGraph): Grap
   // Moving a node changes nothing it does.
   const content = (n: PipelineNode) => JSON.stringify([n.type, sorted(n.data ?? {})])
   const old = new Map(before.nodes.map(n => [n.id, content(n)]))
+  const places = new Map(before.nodes.map(n => [n.id, n.position]))
   const now = new Set(after.nodes.map(n => n.id))
   const link = (e: PipelineGraph['edges'][number]) => JSON.stringify([e.source, e.sourcePort, e.target, e.targetPort])
   const oldLinks = new Set(before.edges.map(link))
@@ -33,12 +36,27 @@ export function compareGraphs(before: PipelineGraph, after: PipelineGraph): Grap
     added: after.nodes.filter(n => !old.has(n.id)).map(n => n.id),
     removed: before.nodes.filter(n => !now.has(n.id)).map(n => n.id),
     modified: after.nodes.filter(n => old.has(n.id) && old.get(n.id) !== content(n)).map(n => n.id),
+    moved: after.nodes
+      .filter(n => {
+        const place = places.get(n.id)
+        return place !== undefined && (place.x !== n.position?.x || place.y !== n.position?.y)
+      })
+      .map(n => n.id),
     links: [...newLinks].filter(l => !oldLinks.has(l)).length + [...oldLinks].filter(l => !newLinks.has(l)).length,
   }
 }
 
 export function isUnchanged(changes: GraphChanges): boolean {
   return changes.added.length + changes.removed.length + changes.modified.length + changes.links === 0
+}
+
+/** samePlaces tells whether every node shared by two graphs sits at the same place. */
+export function samePlaces(before: PipelineGraph, after: PipelineGraph): boolean {
+  const places = new Map(before.nodes.map(n => [n.id, n.position]))
+  return after.nodes.every(n => {
+    const place = places.get(n.id)
+    return place === undefined || (place.x === n.position?.x && place.y === n.position?.y)
+  })
 }
 
 /** sorted orders the keys of a value, for two equal ones to print alike. */
@@ -56,9 +74,15 @@ function sorted(value: unknown): unknown {
  * layoutGraph places every node of a graph after what feeds it: each node
  * takes the column after the last of its sources, an order within the column
  * that keeps the links from crossing, and the height of what it connects to.
- * The nodes keep their ID and settings; only their position changes.
+ * The nodes keep their ID and settings; only their position changes. height
+ * and width give the room a node takes, a card of the default width when
+ * width does not know it.
  */
-export function layoutGraph(graph: PipelineGraph, height: (node: PipelineNode) => number): PipelineGraph {
+export function layoutGraph(
+  graph: PipelineGraph,
+  height: (node: PipelineNode) => number,
+  width?: (node: PipelineNode) => number | undefined
+): PipelineGraph {
   const column = columns(graph)
   const byColumn = new Map<number, PipelineNode[]>()
   for (const node of graph.nodes) {
@@ -141,13 +165,17 @@ export function layoutGraph(graph: PipelineGraph, height: (node: PipelineNode) =
   for (const index of indexes) stack(index, inbound)
 
   const positions = new Map<string, Point>()
+  // A column leaves room for its widest card: 280px by default, more when a
+  // card is wider.
+  let x = 80
   for (const index of indexes) {
     for (const node of byColumn.get(index)!) {
       positions.set(node.id, {
-        x: 80 + index * COLUMN,
+        x,
         y: Math.round(centre.get(node.id)! - height(node) / 2),
       })
     }
+    x += Math.max(COLUMN, ...byColumn.get(index)!.map(n => (width?.(n) ?? COLUMN - GAP) + GAP))
   }
   return { ...graph, nodes: graph.nodes.map(n => ({ ...n, position: positions.get(n.id) ?? n.position })) }
 }
@@ -170,9 +198,10 @@ export function placeProposal(
   graph: PipelineGraph,
   canvas: PipelineGraph,
   height: (node: PipelineNode) => number,
-  laidOut: boolean
+  laidOut: boolean,
+  width?: (node: PipelineNode) => number | undefined
 ): PipelineGraph {
-  return laidOut && hasPositions(graph) ? graph : placeNodes(graph, canvas, height)
+  return laidOut && hasPositions(graph) ? graph : placeNodes(graph, canvas, height, width)
 }
 
 /** restorePlaces puts the nodes of a canvas back where places says, by ID; the others stay. */
@@ -187,10 +216,15 @@ export function restorePlaces<T extends { id: string; position: Point }>(nodes: 
  * them, clear of the others. When most of the graph is new, all of it is laid
  * out in columns, following the links. height tells the room a node takes.
  */
-export function placeNodes(graph: PipelineGraph, canvas: PipelineGraph, height: (node: PipelineNode) => number): PipelineGraph {
+export function placeNodes(
+  graph: PipelineGraph,
+  canvas: PipelineGraph,
+  height: (node: PipelineNode) => number,
+  width?: (node: PipelineNode) => number | undefined
+): PipelineGraph {
   const places = new Map(canvas.nodes.map(n => [n.id, n.position]))
   const kept = graph.nodes.filter(n => places.has(n.id))
-  if (graph.nodes.length - kept.length > kept.length) return layoutGraph(graph, height)
+  if (graph.nodes.length - kept.length > kept.length) return layoutGraph(graph, height, width)
   const positions = insert(graph, places, height)
   return { ...graph, nodes: graph.nodes.map(n => ({ ...n, position: positions.get(n.id)! })) }
 }

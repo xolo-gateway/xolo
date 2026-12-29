@@ -359,7 +359,8 @@ export function VirtualModelEditor() {
       n => {
         const drawn = before.nodes.find(node => node.id === n.id)
         return drawn?.measured?.height ?? nodeHeight(n, descriptorsRef.current)
-      }
+      },
+      n => before.nodes.find(node => node.id === n.id)?.measured?.width
     )
     const { nodes: n, edges: e } = graphToFlow(laid, descriptorsRef.current)
     setArrangeUndo(places => places ?? Object.fromEntries(before.nodes.map(node => [node.id, node.position])))
@@ -626,6 +627,7 @@ export function VirtualModelEditor() {
               types={descriptors}
               fetchModels={fetchPipelineModels}
               canvas={currentGraph}
+              width={id => nodes.find(n => n.id === id)?.measured?.width}
               apply={applyProposal}
               undoable={undo?.proposal ?? null}
               onUndo={undoProposal}

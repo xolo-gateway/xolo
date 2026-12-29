@@ -184,6 +184,7 @@
   "assistant.proposal": "Graphe proposé",
   "assistant.added": "Ajoutés :",
   "assistant.modified": "Modifiés :",
+  "assistant.moved": "Déplacés :",
   "assistant.removed": "Retirés :",
   "assistant.links.one": "{count} liaison ajoutée ou retirée",
   "assistant.links.other": "{count} liaisons ajoutées ou retirées",

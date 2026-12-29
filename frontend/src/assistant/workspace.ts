@@ -1,5 +1,5 @@
 import type { NodeTypeDescriptor, PipelineGraph, PipelineModelOption, PipelineNode } from '../types'
-import { compareGraphs, isUnchanged, layoutGraph, nodeTypeFile, renameNodes, scriptConfig, unknownModels, withScript } from './graph.ts'
+import { compareGraphs, isUnchanged, layoutGraph, nodeTypeFile, renameNodes, samePlaces, scriptConfig, unknownModels, withScript } from './graph.ts'
 
 /** What the workspace needs of a shell: HardnessWorker, or Hardness in tests. */
 export interface Shell {
@@ -59,6 +59,8 @@ export class Workspace {
   private readonly renamed = new Map<string, string>()
   /** The files hold a graph the agent laid out: its places are worth keeping. */
   laidOut = false
+  /** The graph the last layout wrote, to see a later edit of its places. */
+  private lastLaid: PipelineGraph | null = null
 
   private constructor(shell: Shell, models: PipelineModelOption[]) {
     this.shell = shell
@@ -84,6 +86,8 @@ export class Workspace {
   async load(graph: PipelineGraph): Promise<boolean> {
     // The canvas keeps the places of the nodes: moving one is no reason to lose
     // a draft.
+    // A node the member moved on the canvas undoes a layout of the agent.
+    if (this.laidOut && this.lastLaid && !samePlaces(this.lastLaid, graph)) this.laidOut = false
     if (this.loaded && isUnchanged(compareGraphs(this.loaded, graph))) return false
     const replaced = this.loaded !== null
     this.renamed.clear()
@@ -96,15 +100,15 @@ export class Workspace {
    * are written again from it, as the canvas names new plugin nodes its own
    * way. The nodes are in the order they were collected in.
    */
-  async proposed(graph: PipelineGraph): Promise<void> {
+  async proposed(graph: PipelineGraph, keepLayout = false): Promise<void> {
     this.collected?.nodes.forEach(({ id }, i) => {
       const shown = graph.nodes[i]?.id
       if (shown && shown !== id) this.renamed.set(id, shown)
     })
-    await this.write(graph)
+    await this.write(graph, keepLayout)
   }
 
-  private async write(graph: PipelineGraph): Promise<void> {
+  private async write(graph: PipelineGraph, keepLayout = false): Promise<void> {
     await this.shell.exec(`rm -rf ${HOME}/scripts ${HOME}/canvas.json && mkdir -p ${HOME}/scripts`)
     const nodes = []
     for (const node of graph.nodes) {
@@ -118,7 +122,7 @@ export class Workspace {
     }
     await this.shell.writeFile(`${HOME}/graph.json`, pretty({ ...graph, nodes }))
     this.loaded = graph
-    this.laidOut = false
+    if (!keepLayout) this.laidOut = false
     this.warned = ''
   }
 
@@ -126,11 +130,15 @@ export class Workspace {
    * layOut places the nodes of graph.json in columns after their links, and
    * keeps the places for the next proposal.
    */
-  async layOut(height: (node: PipelineNode) => number): Promise<number> {
+  async layOut(
+    height: (node: PipelineNode) => number,
+    width?: (node: PipelineNode) => number | undefined
+  ): Promise<number> {
     const graph = await this.readGraph()
     if (!graph) throw new Error('graph.json cannot be read: it is missing or not a JSON graph')
-    const laid = layoutGraph(graph, height)
+    const laid = layoutGraph(graph, height, width)
     await this.shell.writeFile(`${HOME}/graph.json`, pretty(laid))
+    this.lastLaid = laid
     this.laidOut = true
     return laid.nodes.length
   }
@@ -197,6 +205,8 @@ export class Workspace {
       return { problems: `${warnings}\nIf these settings are meant to be so, propose again.` }
     }
     const graph = JSON.parse(await this.shell.readFile(`${HOME}/graph.json`)) as PipelineGraph
+    // An edit of the places in graph.json, a jq command for one, undoes the layout.
+    if (this.laidOut && this.lastLaid && !samePlaces(this.lastLaid, graph)) this.laidOut = false
     const unknown = unknownModels(graph, this.models)
     if (unknown.length > 0) return { problems: unknown.join('\n') }
     const nodes = []

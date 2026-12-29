@@ -184,6 +184,7 @@
   "assistant.proposal": "Grafo propuesto",
   "assistant.added": "Añadidos:",
   "assistant.modified": "Modificados:",
+  "assistant.moved": "Movidos:",
   "assistant.removed": "Retirados:",
   "assistant.links.one": "{count} enlace añadido o retirado",
   "assistant.links.other": "{count} enlaces añadidos o retirados",
