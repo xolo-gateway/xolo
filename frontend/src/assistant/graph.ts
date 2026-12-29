@@ -50,6 +50,20 @@ export function isUnchanged(changes: GraphChanges): boolean {
   return changes.added.length + changes.removed.length + changes.modified.length + changes.links === 0
 }
 
+/** sameShape tells whether two graphs have the same nodes and the same links, whatever their settings. */
+export function sameShape(before: PipelineGraph, after: PipelineGraph): boolean {
+  const link = (e: PipelineGraph['edges'][number]) => JSON.stringify([e.source, e.sourcePort, e.target, e.targetPort])
+  const old = new Map(before.nodes.map(n => [n.id, n.type]))
+  const oldLinks = new Set(before.edges.map(link))
+  const newLinks = new Set(after.edges.map(link))
+  return (
+    before.nodes.length === after.nodes.length &&
+    after.nodes.every(n => old.get(n.id) === n.type) &&
+    oldLinks.size === newLinks.size &&
+    [...newLinks].every(l => oldLinks.has(l))
+  )
+}
+
 /** samePlaces tells whether every node shared by two graphs sits at the same place. */
 export function samePlaces(before: PipelineGraph, after: PipelineGraph): boolean {
   const places = new Map(before.nodes.map(n => [n.id, n.position]))

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PipelineGraph, PipelineNode } from '../types.ts'
-import { compareGraphs, isUnchanged, layoutGraph, placeNodes, unknownModels } from './graph.ts'
+import { compareGraphs, isUnchanged, layoutGraph, placeNodes, samePlaces, sameShape, unknownModels } from './graph.ts'
 
 const node = (id: string, rest: Partial<PipelineNode> = {}): PipelineNode => ({ id, type: 'note', position: { x: 0, y: 0 }, ...rest })
 const edge = (source: string, target: string) => ({ id: `${source}-${target}`, source, sourcePort: 'o', target, targetPort: 'i' })
@@ -165,4 +165,22 @@ test('layoutGraph leaves room for the wider cards it is told about', () => {
   assert.equal(x.a, x.b, 'the nodes of one column stay aligned')
   const plain = layoutGraph(graph, height)
   assert.deepEqual(plain.nodes.map(n => n.position.x).sort((p, q) => p - q), [80, 80, 360], 'a card of the default width keeps the usual step')
+})
+
+test('sameShape ignores a script held inline on the canvas and kept beside graph.json', () => {
+  const beside: PipelineGraph = {
+    nodes: [node('a', { data: { pluginName: 'script-processor', config: {} } }), node('b')],
+    edges: [edge('a', 'b')],
+  }
+  const canvas: PipelineGraph = {
+    nodes: [
+      node('a', { data: { pluginName: 'script-processor', config: { script: 'return { output: 1 }' } } }),
+      node('b', { data: { title: 'renamed' } }),
+    ],
+    edges: [edge('a', 'b')],
+  }
+  assert.ok(sameShape(beside, canvas), 'a script and a renamed card do not change the shape')
+  assert.ok(samePlaces(beside, canvas))
+  assert.ok(!sameShape(beside, { ...canvas, edges: [] }), 'a removed link changes the shape')
+  assert.ok(!sameShape(beside, { nodes: [node('a'), node('b'), node('c')], edges: beside.edges }), 'a new node changes the shape')
 })

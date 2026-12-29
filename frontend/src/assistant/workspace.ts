@@ -1,5 +1,5 @@
 import type { NodeTypeDescriptor, PipelineGraph, PipelineModelOption, PipelineNode } from '../types'
-import { compareGraphs, isUnchanged, layoutGraph, nodeTypeFile, renameNodes, samePlaces, scriptConfig, unknownModels, withScript } from './graph.ts'
+import { compareGraphs, isUnchanged, layoutGraph, nodeTypeFile, renameNodes, samePlaces, sameShape, scriptConfig, unknownModels, withScript } from './graph.ts'
 
 /** What the workspace needs of a shell: HardnessWorker, or Hardness in tests. */
 export interface Shell {
@@ -145,7 +145,7 @@ export class Workspace {
   /** layoutGone tells whether a graph is no longer the one the layout was computed for. */
   private layoutGone(graph: PipelineGraph): boolean {
     if (!this.laidOut || !this.lastLaid) return false
-    return !samePlaces(this.lastLaid, graph) || !isUnchanged(compareGraphs(this.lastLaid, graph))
+    return !samePlaces(this.lastLaid, graph) || !sameShape(this.lastLaid, graph)
   }
 
   /** readGraph reads graph.json, or tells by its absence that it is no graph. */
