@@ -865,3 +865,46 @@
     if (root && !root.mounted) root.replaceChildren();
   });
 })();
+
+// ------------------------------------------------- Barre de navigation
+(function () {
+  // Une navigation `hx-boost` ne montre rien dans le navigateur : la barre en
+  // haut de la fenêtre dit qu'une page arrive. Elle est dessinée par
+  // templui.css d'après `data-navigation`, posé sur <html> : ni l'échange de
+  // #content ni la copie de <body> que garde l'historique ne l'emportent.
+  var pending = 0;
+  var hiding;
+
+  function track(xhr) {
+    var page = document.documentElement;
+    if (pending++ === 0) {
+      clearTimeout(hiding);
+      // Repart de zéro si la barre précédente s'efface encore : lire une mesure
+      // oblige le navigateur à appliquer le retrait.
+      page.removeAttribute("data-navigation");
+      void page.offsetWidth;
+      page.setAttribute("data-navigation", "loading");
+    }
+    // `loadend` suit toute issue : réponse, erreur, abandon. Les événements
+    // d'HTMX se perdent quand l'élément cliqué a quitté la page.
+    xhr.addEventListener("loadend", function () {
+      if (--pending > 0) return;
+      page.setAttribute("data-navigation", "done");
+      hiding = setTimeout(function () {
+        page.removeAttribute("data-navigation");
+      }, 500);
+    });
+  }
+
+  // Les recherches et les panneaux, qui ne remplacent qu'un morceau de la page,
+  // ont leurs propres indicateurs.
+  document.addEventListener("htmx:beforeSend", function (event) {
+    var detail = event.detail;
+    if (detail.boosted || (detail.target && detail.target.id === "content")) track(detail.xhr);
+  });
+
+  // Un retour en arrière dont HTMX n'a plus la copie redemande la page.
+  document.addEventListener("htmx:historyCacheMiss", function (event) {
+    track(event.detail.xhr);
+  });
+})();
