@@ -3349,6 +3349,11 @@
       padding-inline: 9px;
     }
   }
+  .aria-busy\:cursor-progress {
+    &[aria-busy="true"] {
+      cursor: progress;
+    }
+  }
   .aria-invalid\:border-destructive {
     &[aria-invalid="true"] {
       border-color: var(--destructive);

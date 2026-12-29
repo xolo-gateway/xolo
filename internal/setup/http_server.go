@@ -27,6 +27,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/http/middleware/authn"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/authz"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/bridge"
+	"github.com/xolo-gateway/xolo/internal/http/middleware/compress"
 	localeMiddleware "github.com/xolo-gateway/xolo/internal/http/middleware/locale"
 	membershipsMiddleware "github.com/xolo-gateway/xolo/internal/http/middleware/memberships"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/ratelimit"
@@ -453,12 +454,19 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		return nil, errors.WithStack(err)
 	}
 
+	// The API streams completions: it is left out of the compression.
+	compressMiddleware, err := compress.Middleware("/api/v1/")
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
 	options := []http.OptionFunc{
 		http.WithAddress(conf.HTTP.Address),
 		http.WithReadinessCheck(readinessCheck),
 		http.WithShutdownTimeout(conf.HTTP.ShutdownTimeout),
 		http.WithBaseURL(conf.HTTP.BaseURL),
-		// The language is resolved first so the tenant's error pages are
+		http.WithMiddleware(compressMiddleware),
+		// The language is resolved before the tenant so the tenant's error pages are
 		// rendered in it too.
 		http.WithMiddleware(localeMiddleware.Middleware(locales, defaultLocale, "/assets/", "/api/", "/metrics/", "/auth/token/")),
 		http.WithMiddleware(tenantMiddleware, tenant.SettingsMiddleware(tenantSettingsStore)),

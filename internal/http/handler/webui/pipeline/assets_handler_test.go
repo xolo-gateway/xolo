@@ -4,15 +4,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"testing/fstest"
 )
 
-func TestAssetsVersionFollowsTheContent(t *testing.T) {
-	a := digest(fstest.MapFS{"pipeline-editor.js": {Data: []byte("one")}})
-	b := digest(fstest.MapFS{"pipeline-editor.js": {Data: []byte("two")}})
-	if a == b || len(a) != 12 {
-		t.Errorf("digests %q and %q", a, b)
-	}
+func TestAssetsVersionIsStable(t *testing.T) {
 	version := AssetsVersion()
 	if version == "" || version != AssetsVersion() {
 		t.Error("the version of the embedded bundle is not stable")

@@ -10,14 +10,24 @@ mount('pipeline-editor-root', () => (
     <VirtualModelEditor />
   </ReactFlowProvider>
 ))
-mount('model-chat-root', ({ apiBaseUrl = '' }) => <ModelChat baseUrl={apiBaseUrl} />)
+// xolo.js loads the bundle on the first click on a model to try, and leaves on
+// the container the name of that model.
+mount('model-chat-root', ({ dataset: { apiBaseUrl = '' }, triedModel }: ModelChatRoot) => (
+  <ModelChat baseUrl={apiBaseUrl} initial={triedModel} />
+))
+
+interface ModelChatRoot extends HTMLElement {
+  triedModel?: string
+  mounted?: boolean
+}
 
 /** mount renders a screen of the bundle in the page that holds its container. */
-function mount(id: string, screen: (data: DOMStringMap) => ReactNode) {
-  const container = document.getElementById(id)
-  if (!container) return
+function mount(id: string, screen: (container: HTMLElement) => ReactNode) {
+  const container = document.getElementById(id) as ModelChatRoot | null
+  if (!container || container.mounted) return
+  container.mounted = true
   const root = createRoot(container)
-  root.render(<StrictMode>{screen(container.dataset)}</StrictMode>)
+  root.render(<StrictMode>{screen(container)}</StrictMode>)
 
   // L'écran vit dans #content, la seule région qu'échange hx-boost, et son
   // <script> est écrit là aussi. Quitter l'écran arrache donc le conteneur sans

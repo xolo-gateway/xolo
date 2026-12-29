@@ -68,12 +68,9 @@ type Script struct {
 }
 
 // asset returns the URL of an embedded asset, suffixed with the version templui
-// already stamps on its own scripts — a timestamp taken at start-up.
-//
-// The stylesheet and xolo.js are compiled into the binary, and the embedded file
-// server has no modification time to answer with, so without this suffix a
-// browser keeps serving the build of an earlier run and a fix only shows up
-// after a manual cache purge.
+// stamps on its own scripts: a digest of the embedded assets, set by the common
+// package. The browser keeps the file for good under that URL, which changes
+// with the content.
 func asset(ctx context.Context, path string) string {
 	return string(BaseURL(ctx, WithPath(path))) + "?v=" + utils.ScriptVersion
 }
@@ -171,7 +168,7 @@ templ Page(funcs ...PageOptionFunc) {
 				}
 			}
 			<meta name="description" content={ description }/>
-			<link rel="icon" type="image/png" href={ string(BaseURL(ctx, WithPath("/assets/favicon.png"))) }/>
+			<link rel="icon" type="image/png" href={ asset(ctx, "/assets/favicon.png") }/>
 			<!-- Le thème de coloration est chargé avant notre feuille : les
 			corrections de contraste de templui.css s'appliquent donc après lui. -->
 			<link rel="stylesheet" href={ asset(ctx, "/assets/vendor/highlight-atom-one-light.min.css") }/>

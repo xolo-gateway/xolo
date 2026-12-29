@@ -805,3 +805,63 @@
   document.addEventListener("htmx:oobAfterSwap", initAllTimes);
   document.addEventListener("htmx:historyRestore", initAllTimes);
 })();
+
+// --------------------------------------------------------------- Essayer
+(function () {
+  // Le panneau de conversation vient du bundle de l'éditeur de pipeline, trop
+  // lourd pour être chargé avec chaque liste de modèles. Le premier clic sur un
+  // bouton « Essayer » le charge ; le modèle demandé est posé sur le conteneur,
+  // où le bundle le lit en se montant, puis il écoute lui-même les clics.
+  //
+  // Des propriétés, et non des attributs : la copie de la page que garde
+  // l'historique d'HTMX ne les reprend pas, et le conteneur restauré repart de
+  // zéro.
+  function append(tag, attributes) {
+    return new Promise(function (resolve, reject) {
+      var node = Object.assign(document.createElement(tag), attributes);
+      node.onload = function () {
+        resolve(node);
+      };
+      node.onerror = function () {
+        node.remove();
+        reject(new Error("could not load " + (attributes.src || attributes.href)));
+      };
+      document.head.appendChild(node);
+    });
+  }
+
+  document.addEventListener("click", async function (event) {
+    var button = event.target.closest && event.target.closest("[data-try-model]");
+    var root = document.getElementById("model-chat-root");
+    if (!button || !root || root.mounted) return;
+
+    // Un clic sur un autre modèle pendant le chargement l'emporte.
+    root.triedModel = button.getAttribute("data-try-model");
+    if (root.chatLoading) return;
+    root.chatLoading = true;
+    button.setAttribute("aria-busy", "true");
+    try {
+      // La feuille d'abord : le panneau n'apparaît jamais sans son style.
+      var style = root.getAttribute("data-style-url");
+      if (!document.querySelector('link[href="' + style + '"]')) {
+        await append("link", { rel: "stylesheet", href: style });
+      }
+      // La page a pu être quittée entre-temps. Le bundle s'exécute à chaque
+      // insertion : la balise ne sert plus ensuite.
+      if (root.isConnected) (await append("script", { src: root.getAttribute("data-script-url") })).remove();
+    } catch (error) {
+      // Rien ne s'est monté : le prochain clic réessaie.
+      console.error(error);
+    } finally {
+      root.chatLoading = false;
+      button.removeAttribute("aria-busy");
+    }
+  });
+
+  // L'historique restaure le panneau tel qu'il était dessiné, sans le code qui
+  // l'animait.
+  document.addEventListener("htmx:historyRestore", function () {
+    var root = document.getElementById("model-chat-root");
+    if (root && !root.mounted) root.replaceChildren();
+  });
+})();

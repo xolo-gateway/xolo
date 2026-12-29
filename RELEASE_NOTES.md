@@ -1,3 +1,14 @@
+# Unreleased — lighter pages
+
+The pages and their text assets are now compressed with gzip when the browser
+accepts it, without a reverse proxy having to do it. The API is left as it was:
+its responses are streamed. A reverse proxy that compresses may keep doing so,
+it leaves an already compressed response alone.
+
+Assets are cached by the browser until their content changes, and the
+conversation panel behind `Essayer` is only downloaded on the first click
+(#433).
+
 # Unreleased — a pipeline graph is laid out in columns
 
 The pipeline editor's layout button is now live: `Réorganiser` places every
