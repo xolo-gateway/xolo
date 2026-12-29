@@ -4553,6 +4553,38 @@
     border-color: var(--rule);
   }
 }
+html::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 2147483647;
+  height: 3px;
+  background: var(--chart-4);
+  transform: scaleX(0);
+  transform-origin: left;
+  opacity: 0;
+  pointer-events: none;
+}
+html[data-navigation="loading"]::before {
+  transform: scaleX(0.9);
+  opacity: 1;
+  transition: transform 12s cubic-bezier(0.1, 0.7, 0.2, 1) 150ms, opacity 100ms 150ms;
+}
+html[data-navigation="done"]::before {
+  transform: scaleX(1);
+  transition: transform 200ms ease-out, opacity 200ms 200ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-navigation]::before {
+    transform: none;
+    transition: opacity 100ms 150ms;
+  }
+}
+@media print {
+  html::before {
+    display: none;
+  }
+}
 .prose p {
   margin: 0.5rem 0;
 }

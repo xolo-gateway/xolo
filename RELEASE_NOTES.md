@@ -1,3 +1,9 @@
+# Unreleased — a loading bar during navigation
+
+A thin bar at the top of the window shows that a page is on its way, when it
+takes more than 150 ms. It follows the links, the forms and the browser's back
+button; a search or a side panel keeps its own indicator.
+
 # Unreleased — lighter pages
 
 The pages and their text assets are now compressed with gzip when the browser
