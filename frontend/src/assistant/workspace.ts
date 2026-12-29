@@ -86,8 +86,7 @@ export class Workspace {
   async load(graph: PipelineGraph): Promise<boolean> {
     // The canvas keeps the places of the nodes: moving one is no reason to lose
     // a draft.
-    // A node the member moved on the canvas undoes a layout of the agent.
-    if (this.laidOut && this.lastLaid && !samePlaces(this.lastLaid, graph)) this.laidOut = false
+    if (this.layoutGone(graph)) this.laidOut = false
     if (this.loaded && isUnchanged(compareGraphs(this.loaded, graph))) return false
     const replaced = this.loaded !== null
     this.renamed.clear()
@@ -141,6 +140,12 @@ export class Workspace {
     this.lastLaid = laid
     this.laidOut = true
     return laid.nodes.length
+  }
+
+  /** layoutGone tells whether a graph is no longer the one the layout was computed for. */
+  private layoutGone(graph: PipelineGraph): boolean {
+    if (!this.laidOut || !this.lastLaid) return false
+    return !samePlaces(this.lastLaid, graph) || !isUnchanged(compareGraphs(this.lastLaid, graph))
   }
 
   /** readGraph reads graph.json, or tells by its absence that it is no graph. */
@@ -205,8 +210,8 @@ export class Workspace {
       return { problems: `${warnings}\nIf these settings are meant to be so, propose again.` }
     }
     const graph = JSON.parse(await this.shell.readFile(`${HOME}/graph.json`)) as PipelineGraph
-    // An edit of the places in graph.json, a jq command for one, undoes the layout.
-    if (this.laidOut && this.lastLaid && !samePlaces(this.lastLaid, graph)) this.laidOut = false
+    // An edit of graph.json, a jq command for one, undoes the layout.
+    if (this.layoutGone(graph)) this.laidOut = false
     const unknown = unknownModels(graph, this.models)
     if (unknown.length > 0) return { problems: unknown.join('\n') }
     const nodes = []

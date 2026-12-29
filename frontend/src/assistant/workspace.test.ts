@@ -109,6 +109,18 @@ test('laidOut falls when the member moves a node on the canvas after the layout'
   assert.equal(workspace.laidOut, false, 'the canvas places win over the old layout')
 })
 
+test('laidOut falls when a jq edit rewires the graph without moving anything', async () => {
+  const shell = fakeShell()
+  const workspace = await Workspace.open(shell, [], [])
+  await workspace.load({ nodes: [node('a'), node('b'), node('c')], edges: [edge('a', 'b'), edge('b', 'c')] })
+  await workspace.layOut(height)
+  const rewired = JSON.parse(shell.files.get('/home/user/graph.json')!) as PipelineGraph
+  rewired.edges = [edge('a', 'c'), edge('c', 'b')]
+  shell.files.set('/home/user/graph.json', JSON.stringify(rewired))
+  await workspace.collect(new AbortController().signal)
+  assert.equal(workspace.laidOut, false, 'new edges make the old columns stale')
+})
+
 test('samePlaces sees a moved node, not a new one', () => {
   const before: PipelineGraph = { nodes: [node('a', { position: { x: 1, y: 2 } }), node('gone')], edges: [] }
   assert.ok(samePlaces(before, { nodes: [node('a', { position: { x: 1, y: 2 } }), node('new')], edges: [] }))
