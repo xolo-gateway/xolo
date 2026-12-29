@@ -40,6 +40,7 @@ global.document = {
   addEventListener(name, handler) { (handlers[name] = handlers[name] || []).push(handler); },
   querySelectorAll(selector) { return selector === "time[data-xolo-time]" ? nodes : []; },
   querySelector() { return null; },
+  getElementById() { return null; },
 };
 eval(fs.readFileSync(process.argv[2], "utf8"));
 for (const name of ["DOMContentLoaded", "htmx:afterSettle", "htmx:oobAfterSwap", "htmx:historyRestore"]) {

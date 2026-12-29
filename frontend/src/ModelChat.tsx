@@ -7,10 +7,11 @@ import { t } from './i18n'
 /**
  * ModelChat opens a conversation beside a page listing or editing models. The
  * page names a model on each of its buttons (data-try-model). The clicks are
- * caught on the document: the page may swap its buttons.
+ * caught on the document: the page may swap its buttons. The click that loaded
+ * this bundle came before it: its model is the initial one.
  */
-export function ModelChat({ baseUrl }: { baseUrl: string }) {
-  const [tried, setTried] = useState<string | null>(null)
+export function ModelChat({ baseUrl, initial }: { baseUrl: string; initial?: string }) {
+  const [tried, setTried] = useState<string | null>(initial ?? null)
 
   useEffect(() => {
     const onClick = (event: MouseEvent) => {

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xolo-gateway/xolo/internal/http/static"
 )
 
 // What the design assistant of the pipeline editor runs in the browser, built
@@ -23,7 +25,7 @@ var assistantFS embed.FS
 const assistantDir = "assets/assistant"
 
 var assistantVersion = sync.OnceValue(func() string {
-	return digest(assistantFS)
+	return static.Digest(assistantFS)
 })
 
 // AssistantPath returns the path of the assistant's files, below the mount

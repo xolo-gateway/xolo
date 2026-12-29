@@ -35,7 +35,7 @@ templ tryModelButton(props TryModelButtonProps, attributes templ.Attributes) {
 		Type:       button.TypeButton,
 		Variant:    props.Variant,
 		Size:       button.SizeSm,
-		Class:      "gap-1.5",
+		Class:      "gap-1.5 aria-busy:cursor-progress",
 		Disabled:   props.Blocked != "",
 		Attributes: attributes,
 	}) {
@@ -46,14 +46,21 @@ templ tryModelButton(props TryModelButtonProps, attributes templ.Attributes) {
 
 // TryModelLayout lays a page out with room on its right for the conversation
 // its TryModelButton open: the panel of the pipeline editor, from the same
-// bundle. The page must be full bleed, as the layout holds its own scroll.
+// bundle. The bundle is heavy and most visits do not open the panel: xolo.js
+// loads it on the first click. The page must be full bleed, as the layout holds
+// its own scroll.
 templ TryModelLayout() {
 	<div class="flex min-h-0 flex-1">
 		<div class="min-h-0 min-w-0 flex-1 overflow-auto p-4 md:p-6">
 			{ children... }
 		</div>
-		<div id="model-chat-root" class="model-chat" data-locale={ i18n.Language(ctx).String() } data-api-base-url={ BaseURLString(ctx) }></div>
+		<div
+			id="model-chat-root"
+			class="model-chat"
+			data-locale={ i18n.Language(ctx).String() }
+			data-api-base-url={ BaseURLString(ctx) }
+			data-style-url={ pipelineassets.AssetsURL(BaseURLString(ctx, WithPath("/assets/pipeline/pipeline-editor.css"))) }
+			data-script-url={ pipelineassets.AssetsURL(BaseURLString(ctx, WithPath("/assets/pipeline/pipeline-editor.js"))) }
+		></div>
 	</div>
-	<link rel="stylesheet" href={ pipelineassets.AssetsURL(BaseURLString(ctx, WithPath("/assets/pipeline/pipeline-editor.css"))) }/>
-	<script src={ pipelineassets.AssetsURL(BaseURLString(ctx, WithPath("/assets/pipeline/pipeline-editor.js"))) } defer></script>
 }
