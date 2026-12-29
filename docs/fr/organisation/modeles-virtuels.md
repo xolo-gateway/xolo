@@ -104,6 +104,7 @@ Le bouton `Assistant` de l'éditeur ouvre une conversation où vous décrivez le
 - **Ses requêtes sont facturées** à l'organisation comme les vôtres. Une demande en fait plusieurs, trente au plus.
 - Choisissez dans le panneau un modèle qui accepte les outils. Votre choix est gardé par le navigateur.
 - Avant de proposer, il calcule quel modèle répond selon la valeur de chaque condition du graphe, ce qui révèle une condition inversée. Un script ou une décision de plugin ne sont connus qu'à l'exécution. Relisez donc le résultat, surtout avec un petit modèle.
+- Le bouton `Réorganiser` dispose les nœuds en colonnes selon leurs liaisons ; `Annuler la disposition` rétablit les places d'avant des nœuds encore présents, sans retirer les nœuds ajoutés depuis. L'assistant peut aussi réorganiser le graphe qu'il propose.
 - L'assistant n'exécute pas le pipeline lui-même : enregistrez-le, puis essayez-le avec `Tester`.
 
 Sa première ouverture télécharge environ 6 Mo. Le bouton n'apparaît pas sur un serveur construit sans ces fichiers.

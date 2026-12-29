@@ -8,6 +8,7 @@ import {
   useNodesState,
   useEdgesState,
   useReactFlow,
+  ConnectionLineType,
   type Node,
   type Edge,
   type Connection,
@@ -33,6 +34,9 @@ import type { NodeTypeDescriptor, PipelineGraph, PipelineNode, PipelineEdge, Pip
 import { ReadonlyContext } from './ReadonlyContext'
 import { OverlayContext, overlayBack, overlayEdges, readOverlay } from './overlay'
 import { locale, plural, t } from './i18n'
+import { layoutGraph, nodeHeight, restorePlaces } from './assistant/graph'
+
+const SMOOTH = { type: 'smoothstep' } as const
 
 const nodeTypes = {
   generator: GeneratorNode,
@@ -123,6 +127,7 @@ function graphToFlow(graph: PipelineGraph | undefined, descriptors: NodeTypeDesc
     sourceHandle: e.sourcePort,
     target: e.target,
     targetHandle: e.targetPort,
+    type: 'smoothstep',
   }))
 
   return { nodes, edges }
@@ -206,6 +211,9 @@ export function VirtualModelEditor() {
   const [savedGraph, setSavedGraph] = useState<string | null>(null)
 
   const { fitView } = useReactFlow()
+  // The canvas a layout replaced, to bring it back.
+  // The places before a layout, by node ID, to bring them back.
+  const [arrangeUndo, setArrangeUndo] = useState<Record<string, { x: number; y: number }> | null>(null)
   const canvasRef = useRef({ nodes, edges })
   canvasRef.current = { nodes, edges }
 
@@ -217,6 +225,7 @@ export function VirtualModelEditor() {
 
   useEffect(() => {
     async function load() {
+      setArrangeUndo(null)
       try {
         const [nts] = await Promise.all([fetchNodeTypes()])
         setDescriptors(nts)
@@ -321,6 +330,7 @@ export function VirtualModelEditor() {
       descriptorsRef.current
     )
     setUndo({ proposal, ...before })
+    setArrangeUndo(null)
     setNodes(n)
     setEdges(e)
     setSelectedId(null)
@@ -334,6 +344,39 @@ export function VirtualModelEditor() {
     setNodes(undo.nodes)
     setEdges(undo.edges)
     setUndo(null)
+    setArrangeUndo(null)
+  }
+
+  /**
+   * arrange lays the graph out in columns after its links, clear of each
+   * other. The places are measured on the drawn nodes, whose size the render
+   * gives them; a graph not drawn yet keeps the room its ports take.
+   */
+  function arrange() {
+    const before = canvasRef.current
+    const laid = layoutGraph(
+      flowToGraph(before.nodes, before.edges),
+      n => {
+        const drawn = before.nodes.find(node => node.id === n.id)
+        return drawn?.measured?.height ?? nodeHeight(n, descriptorsRef.current)
+      },
+      n => before.nodes.find(node => node.id === n.id)?.measured?.width
+    )
+    const { nodes: n, edges: e } = graphToFlow(laid, descriptorsRef.current)
+    setArrangeUndo(places => places ?? Object.fromEntries(before.nodes.map(node => [node.id, node.position])))
+    setNodes(n)
+    setEdges(e)
+    setSelectedId(null)
+    setTimeout(() => void fitView({ duration: 300 }), 100)
+  }
+
+  function undoArrange() {
+    if (!arrangeUndo) return
+    // The places of the nodes still there come back: a node added, removed or
+    // edited since stays as it is, a node moved by hand goes back too.
+    setNodes(nds => restorePlaces(nds, arrangeUndo))
+    setArrangeUndo(null)
+    setTimeout(() => void fitView({ duration: 300 }), 100)
   }
 
   function exportPipeline() {
@@ -367,6 +410,7 @@ export function VirtualModelEditor() {
         return
       }
       const { nodes: n, edges: ed } = graphToFlow(ownPluginNodes(bundle.graph, nodes), descriptorsRef.current)
+      setArrangeUndo(null)
       setNodes(n)
       setEdges(ed)
     } catch {
@@ -443,14 +487,14 @@ export function VirtualModelEditor() {
                 >
                   {t('editor.import.button')}
                 </button>
-                {/*
-                  TODO(rework-ux): la maquette propose « Aligner » (mise en page
-                  automatique du graphe), qui demande un moteur de layout. Le
-                  contrôle est visible et inerte (cf. lot 7 du plan).
-                */}
-                <button className="pipeline-editor__btn" disabled title={t('editor.comingSoon')}>
-                  {t('editor.align')}
+                <button className="pipeline-editor__btn" onClick={arrange} title={t('editor.arrange.title')}>
+                  {t('editor.arrange')}
                 </button>
+                {arrangeUndo && (
+                  <button className="pipeline-editor__btn" onClick={undoArrange}>
+                    {t('editor.arrange.undo')}
+                  </button>
+                )}
               </>
             )}
             {assistantAssets && (
@@ -529,6 +573,8 @@ export function VirtualModelEditor() {
                 deleteKeyCode={readonly ? null : ['Backspace', 'Delete']}
                 nodesDraggable={!readonly}
                 nodesConnectable={!readonly}
+                defaultEdgeOptions={SMOOTH}
+                connectionLineType={ConnectionLineType.SmoothStep}
                 fitView
                 minZoom={0.2}
               >
@@ -581,6 +627,7 @@ export function VirtualModelEditor() {
               types={descriptors}
               fetchModels={fetchPipelineModels}
               canvas={currentGraph}
+              width={id => nodes.find(n => n.id === id)?.measured?.width}
               apply={applyProposal}
               undoable={undo?.proposal ?? null}
               onUndo={undoProposal}

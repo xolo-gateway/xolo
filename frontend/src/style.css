@@ -283,6 +283,7 @@
 .pipeline-node {
   position: relative;
   min-width: 152px;
+  max-width: 280px;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius);

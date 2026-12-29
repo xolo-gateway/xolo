@@ -3,7 +3,7 @@ import { CompletionError, streamCompletion, type ChatMessage } from '../chat/com
 import type { Turn } from '../chat/history'
 import type { Conversation } from '../chat/useConversation'
 import type { NodeTypeDescriptor, PipelineGraph, PipelineModelOption } from '../types'
-import { compareGraphs, isUnchanged, nodeHeight, placeNodes, scriptConfig, type GraphChanges } from './graph'
+import { compareGraphs, isUnchanged, nodeHeight, placeProposal, samePlaces, scriptConfig, type GraphChanges } from './graph'
 import { forget, runAgent, settle, type AgentTool } from './loop'
 import { systemPrompt } from './prompt'
 import { startShell, Workspace } from './workspace'
@@ -50,6 +50,8 @@ export interface AssistantOptions {
   fetchModels: () => Promise<PipelineModelOption[]>
   /** The graph of the canvas, as it is now. */
   canvas: () => Promise<PipelineGraph>
+  /** The drawn width of a node on the canvas, when it is drawn. */
+  width: (id: string) => number | undefined
   /** Puts a graph on the canvas, and returns the graph it then shows. */
   apply: (proposal: number, graph: PipelineGraph) => PipelineGraph
 }
@@ -76,7 +78,7 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
   useEffect(() => close, [close])
 
   const send = useCallback((text: string) => {
-    const { baseUrl, assetsUrl, model, kind, name, types, fetchModels, canvas, apply } = current.current
+    const { baseUrl, assetsUrl, model, kind, name, types, fetchModels, canvas, width, apply } = current.current
     if (running.current || !model) return
     const controller = new AbortController()
     running.current = controller
@@ -158,7 +160,15 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
           }
           const now = await canvas()
           const meanwhile = compareGraphs(before, now)
+          const places = samePlaces(before, now)
           before = now
+          if (!places) {
+            await files.beside(now)
+            return {
+              output:
+                'Not proposed: the member moved nodes on the canvas meanwhile. canvas.json holds it as it is now, scripts in the settings of their nodes. Bring these changes into graph.json, then propose again.',
+            }
+          }
           if (!isUnchanged(meanwhile)) {
             await files.beside(now)
             return {
@@ -167,8 +177,11 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
             }
           }
           // The canvas may give the new plugin nodes other IDs.
-          const shown = apply(reply.id, placeNodes(collected.graph, before, n => nodeHeight(n, types)))
-          await files.proposed(shown)
+          const shown = apply(
+            reply.id,
+            placeProposal(collected.graph, before, n => nodeHeight(n, types), files.laidOut, n => width(n.id))
+          )
+          await files.proposed(shown, files.laidOut)
           const proposed = new Map(collected.graph.nodes.map(n => [`${n.id}.tengo`, scriptConfig(n)?.script]))
           // A script edited since was not run as proposed.
           const ran = (step: Step) => {
@@ -195,9 +208,27 @@ export function useAssistant(options: AssistantOptions): Conversation & { work: 
         },
       }
 
+      const layout: AgentTool = {
+        name: 'layout',
+        description:
+          'Places the nodes of graph.json in columns after their links, clear of each other. The places are kept when you propose: use it when the member asks for a tidier canvas, not to change the graph.',
+        parameters: { type: 'object', properties: {} },
+        run: async () => {
+          try {
+            const count = await files.layOut(
+              n => nodeHeight(n, types),
+              n => width(n.id)
+            )
+            return { output: `Laid out ${count} nodes in graph.json.` }
+          } catch (err) {
+            return { output: `error: ${(err as Error).message}` }
+          }
+        },
+      }
+
       const outcome = await runAgent({
         transcript: transcript.current,
-        tools: [shell, propose],
+        tools: [shell, propose, layout],
         complete: req => streamCompletion({ ...req, baseUrl, model }),
         signal,
         maxTurns: MAX_TURNS,

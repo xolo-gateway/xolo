@@ -54,12 +54,14 @@ Commands of Xolo:
 - script-run [-ctx FILE] FILE: runs a script on a JSON context {"inputs": {}, "request": {}, "headers": {}} and prints what it returns.
 - jq: edits graph.json. Write to a new file, then move it over the first.
 
+The \`layout\` tool arranges the nodes of graph.json in columns after their links, and the places it gives are kept when you propose: use it when the member asks for a tidier canvas, not to change the graph. A node you add afterwards has no place of its own, and the proposal is placed from the canvas when one is missing.
+
 # The graph
 
 {"nodes": [{"id", "type", "data"}], "edges": [{"id", "source", "sourcePort", "target", "targetPort"}]}
 
 - Exactly one generator and one sink. The request goes from generator.request to the request input of a model or model_fallback node, whose response goes to sink.response.
-- Leave "position" out: the nodes are placed for you.
+- Leave "position" out: the nodes are placed for you, unless you called the layout tool, whose places are kept.
 - An edge joins an output to an input of the same type, and an input has one source.
 - Built-in nodes have their settings in "data". A plugin node has "type": "plugin" and "data": {"pluginName": "...", "config": {...}}.
 - A node that rewrites the request, a pseudonymizer or a system prompt, goes on the path between the generator and the model: its request output feeds what follows.
