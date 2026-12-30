@@ -135,6 +135,9 @@ func (c *Catalog) Estimated(m *Model, o *Offering) []string {
 		if o.Prices.CachedInput > 0 {
 			estimated("cached_prompt_cost", o.Prices.Provenance)
 		}
+		if o.Prices.CacheWrite > 0 {
+			estimated("cache_write_prompt_cost", o.Prices.Provenance)
+		}
 		if o.ContextWindow != nil {
 			contextWindow = o.ContextWindow
 		}

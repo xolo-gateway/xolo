@@ -12,12 +12,13 @@ import (
 // catalog. Prices are per million tokens in Currency. Estimated lists the
 // fields whose catalog value is an estimate rather than a published figure.
 type CatalogPrefill struct {
-	Name             string   `json:"name,omitempty"`
-	Kind             string   `json:"kind,omitempty"`
-	Currency         string   `json:"currency,omitempty"`
-	PromptCost       *float64 `json:"prompt_cost,omitempty"`
-	CachedPromptCost *float64 `json:"cached_prompt_cost,omitempty"`
-	CompletionCost   *float64 `json:"completion_cost,omitempty"`
+	Name                 string   `json:"name,omitempty"`
+	Kind                 string   `json:"kind,omitempty"`
+	Currency             string   `json:"currency,omitempty"`
+	PromptCost           *float64 `json:"prompt_cost,omitempty"`
+	CachedPromptCost     *float64 `json:"cached_prompt_cost,omitempty"`
+	CacheWritePromptCost *float64 `json:"cache_write_prompt_cost,omitempty"`
+	CompletionCost       *float64 `json:"completion_cost,omitempty"`
 	// PricesVary reports that the provider publishes other prices than the
 	// base tier the form is filled with (by prompt size or time of day).
 	PricesVary       bool     `json:"prices_vary,omitempty"`
@@ -91,6 +92,10 @@ func catalogPrefill(c *catalog.Catalog, found catalog.Prefill, providerType, bas
 		if o.Prices.CachedInput > 0 {
 			cached := o.Prices.CachedInput
 			out.CachedPromptCost = &cached
+		}
+		if o.Prices.CacheWrite > 0 {
+			write := o.Prices.CacheWrite
+			out.CacheWritePromptCost = &write
 		}
 		out.PricesVary = o.Prices.Varies()
 		if o.ContextWindow != nil {

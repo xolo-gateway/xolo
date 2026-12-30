@@ -419,6 +419,7 @@
           };
           price("prompt_cost", entry.prompt_cost);
           price("cached_prompt_cost", entry.cached_prompt_cost);
+          price("cache_write_prompt_cost", entry.cache_write_prompt_cost);
           price("completion_cost", entry.completion_cost);
         } else {
           noRate = true;

@@ -120,13 +120,12 @@ type Offering struct {
 }
 
 // Prices are per million tokens in the provider's currency. Input,
-// CachedInput and Output are the base tier; the prices that vary with the
+// CachedInput, CacheWrite and Output are the base tier; the prices that vary with the
 // prompt size or the time of day are kept as published in Tiers and Peak.
 type Prices struct {
 	Input       float64 `json:"input"`
 	CachedInput float64 `json:"cached_input,omitempty"`
-	// CacheWrite is read for completeness: Xolo bills no cache write, so it
-	// is not imported.
+	// CacheWrite is the price of the prompt tokens written to the cache.
 	CacheWrite float64         `json:"cache_write,omitempty"`
 	Output     float64         `json:"output"`
 	Tiers      json.RawMessage `json:"tiers,omitempty"`
@@ -382,6 +381,7 @@ func (c *Catalog) BundleModel(p *Provider, o Offering) model.ProviderBundleModel
 		Prices: model.ModelPrices{
 			Input:       o.Prices.Input,
 			CachedInput: o.Prices.CachedInput,
+			CacheWrite:  o.Prices.CacheWrite,
 			Output:      o.Prices.Output,
 		},
 	}

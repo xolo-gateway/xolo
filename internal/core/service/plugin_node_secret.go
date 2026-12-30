@@ -115,30 +115,65 @@ func (s *ProvisioningService) SetPluginNodeSecret(ctx context.Context, orgID mod
 	})
 }
 
+// AuthorizePluginNodeSecretRead refuses (port.ErrPermissionDenied) to show the
+// secrets of a plugin node of orgID, in the UI of the plugin, to a member who
+// may not edit the pipeline that places the node. families are those of
+// SetPluginNodeSecret, and are held the same way: a node no pipeline places
+// yet needs one family the member may edit.
+//
+// The write authority (XOLO_OWNERSHIP) is not part of it: it says who writes,
+// and the UI still tells which secrets are set on a pipeline the control plane
+// owns. A read is not audited: the UI makes one each time it opens.
+func (s *ProvisioningService) AuthorizePluginNodeSecretRead(ctx context.Context, orgID model.OrgID, families []string, pluginName, nodeID string) error {
+	return s.transaction(ctx, func(tx *ProvisioningService) error {
+		holders, err := tx.pluginNodeHolders(ctx, orgID, model.PluginPlacement{Plugin: pluginName, Node: nodeID})
+		if err != nil {
+			return err
+		}
+		return checkNodeSecretPermission(families, holders)
+	})
+}
+
+// checkNodeSecretPermission refuses the secrets of a node the holders place
+// unless the member may edit the family of each of them; for a node no
+// pipeline places, one of those that could come to place it.
+func checkNodeSecretPermission(families []string, holders []pluginNodeHolder) error {
+	if len(holders) == 0 && len(editablePipelineFamilies(families)) == 0 {
+		return errors.Wrap(port.ErrPermissionDenied, "the member may edit no pipeline family")
+	}
+	for _, holder := range holders {
+		if !slices.Contains(families, holder.family) {
+			return errors.Wrapf(port.ErrPermissionDenied, "the member may not edit the %s that places the node", holder.family)
+		}
+	}
+	return nil
+}
+
+// editablePipelineFamilies keeps the families whose pipelines may place a
+// plugin node of an organization.
+func editablePipelineFamilies(families []string) []string {
+	return slices.DeleteFunc([]string{model.FamilyVirtualModel, model.FamilyMiddleware}, func(family string) bool {
+		return !slices.Contains(families, family)
+	})
+}
+
 // checkNodeSecretAuthority refuses a secret write to a node the holders place
 // unless the member may edit, and the local authority may write, the family
 // of each of them; for a node no pipeline places, one family that both
 // allow, among those that could come to place it.
 func (tx *ProvisioningService) checkNodeSecretAuthority(ctx context.Context, families []string, holders []pluginNodeHolder) error {
+	if err := checkNodeSecretPermission(families, holders); err != nil {
+		return err
+	}
 	policy, authority := tx.OwnershipPolicy(), model.WriteAuthority(ctx)
 	if len(holders) == 0 {
-		editable := slices.DeleteFunc([]string{model.FamilyVirtualModel, model.FamilyMiddleware}, func(family string) bool {
-			return !slices.Contains(families, family)
-		})
-		if len(editable) == 0 {
-			return errors.Wrap(port.ErrPermissionDenied, "the member may edit no pipeline family")
-		}
+		editable := editablePipelineFamilies(families)
 		for _, family := range editable {
 			if policy.Allows(family, authority) {
 				return nil
 			}
 		}
 		return errors.Wrapf(port.ErrOwnershipDenied, "%s", strings.Join(editable, ", "))
-	}
-	for _, holder := range holders {
-		if !slices.Contains(families, holder.family) {
-			return errors.Wrapf(port.ErrPermissionDenied, "the member may not edit the %s that places the node", holder.family)
-		}
 	}
 	for _, holder := range holders {
 		if !policy.Allows(holder.family, authority) {

@@ -50,6 +50,12 @@ func modelFormValue(vmodel ModelFormVModel, name string) string {
 		return formatCostField(m.PromptCostPer1KTokens())
 	case "cached_prompt_cost":
 		return formatCostField(m.CachedPromptCostPer1KTokens())
+	case "cache_write_prompt_cost":
+		// Left empty when it is the prompt price, which it then follows.
+		if m.CacheWritePromptCostPer1KTokens() == m.PromptCostPer1KTokens() {
+			return ""
+		}
+		return formatCostField(m.CacheWritePromptCostPer1KTokens())
 	case "completion_cost":
 		return formatCostField(m.CompletionCostPer1KTokens())
 	case "active_params":

@@ -49,15 +49,15 @@ type ScopeGrant struct {
 	UI bool
 	// PipelineFamilies are the pipeline families (model.FamilyVirtualModel,
 	// model.FamilyMiddleware) the member of a plugin UI may edit in OrgID:
-	// the node secrets written in the scope of the organization are held to
-	// them. Empty outside a plugin UI request.
+	// the node secrets read and written in the scope of the organization are
+	// held to them. Empty outside a plugin UI request.
 	PipelineFamilies []string
 }
 
-// administers reports whether a secret written to scope with the grant is
-// the write of an administrator to a pipeline of the organization: one made
-// from the UI of the plugin, in the scope of the organization. The secrets a
-// plugin writes while it serves a pipeline call, and the personal ones, are
+// administers reports whether a secret read from or written to scope with the
+// grant is that of a pipeline an administrator of the organization edits: from
+// the UI of the plugin, in the scope of the organization. The secrets a plugin
+// reads and writes while it serves a pipeline call, and the personal ones, are
 // its own runtime state.
 func (g ScopeGrant) administers(scope string) bool {
 	return g.UI && g.OrgID != "" && scope == g.OrgID

@@ -968,6 +968,13 @@ func schemaMigrations(artifact *RecoveryArtifact) []*gormigrate.Migration {
 			Migrate:  migrateTenantSettings,
 			Rollback: rollbackTenantSettings,
 		},
+		{
+			// Bill the prompt tokens written to the provider's cache at their
+			// own price (#55).
+			ID:       cacheWriteMigrationID,
+			Migrate:  migrateCacheWrite,
+			Rollback: rollbackCacheWrite,
+		},
 	}
 }
 

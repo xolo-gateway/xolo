@@ -193,14 +193,19 @@ var bundleModelFields = []bundleModelField{
 
 // storedPrices are the prices as Xolo stores them, so that a price the
 // storage rounds is not reported as a change on every import, and a cached
-// price equal to the input price reads like no cached price.
-func storedPrices(p model.ModelPrices) [3]int64 {
+// or cache write price equal to the input price reads like none: the input,
+// cached input, output and cache write prices, in that order.
+func storedPrices(p model.ModelPrices) [4]int64 {
 	input := model.MicrocentsPer1K(p.Input)
 	cached := model.MicrocentsPer1K(p.CachedInput)
 	if cached == input {
 		cached = 0
 	}
-	return [3]int64{input, cached, model.MicrocentsPer1K(p.Output)}
+	write := model.MicrocentsPer1K(p.CacheWrite)
+	if write == input {
+		write = 0
+	}
+	return [4]int64{input, cached, model.MicrocentsPer1K(p.Output), write}
 }
 
 // enabledTokenLimit is a token limit as it acts: a disabled one is none.
@@ -241,13 +246,17 @@ func displayValue(v any) string {
 		return strconv.FormatInt(v, 10)
 	case int:
 		return strconv.Itoa(v)
-	case [3]int64:
-		// Prices: per million tokens, as providers publish them.
-		cached := "-"
-		if v[1] != 0 {
-			cached = formatFloat(model.PricePerMillion(v[1]))
+	case [4]int64:
+		// Prices: per million tokens, as providers publish them, in the
+		// order of storedPrices. An optional price reads "-" when unset.
+		optional := func(price int64) string {
+			if price == 0 {
+				return "-"
+			}
+			return formatFloat(model.PricePerMillion(price))
 		}
-		return formatFloat(model.PricePerMillion(v[0])) + " / " + cached + " / " + formatFloat(model.PricePerMillion(v[2]))
+		return formatFloat(model.PricePerMillion(v[0])) + " / " + optional(v[1]) +
+			" / " + formatFloat(model.PricePerMillion(v[2])) + " / " + optional(v[3])
 	case [2]int64:
 		return strconv.FormatInt(v[0], 10) + " / " + strconv.FormatInt(v[1], 10)
 	case [2]float64:
@@ -1089,7 +1098,7 @@ func ConvertBundleCurrency(ctx context.Context, rates CurrencyConverter, bundle 
 	}
 	for i := range bundle.Models {
 		prices := &bundle.Models[i].Prices
-		for _, p := range []*float64{&prices.Input, &prices.CachedInput, &prices.Output} {
+		for _, p := range []*float64{&prices.Input, &prices.CachedInput, &prices.CacheWrite, &prices.Output} {
 			v, err := convert(model.MicrocentsPer1K(*p))
 			if err != nil {
 				return errors.WithStack(err)

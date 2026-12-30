@@ -60,9 +60,10 @@ type cardEntry struct {
 		OutputModalities []string `json:"output_modalities"`
 	} `json:"architecture"`
 	Pricing struct {
-		Prompt         float64 `json:"prompt"`
-		Completion     float64 `json:"completion"`
-		InputCacheRead float64 `json:"input_cache_read"`
+		Prompt          float64 `json:"prompt"`
+		Completion      float64 `json:"completion"`
+		InputCacheRead  float64 `json:"input_cache_read"`
+		InputCacheWrite float64 `json:"input_cache_write"`
 	} `json:"pricing"`
 	SupportedParameters []string `json:"supported_parameters"`
 	Xolo                struct {
@@ -256,6 +257,7 @@ func TestVirtualModelCard_SingleModelNode(t *testing.T) {
 	org := model.NewOrganization(testTenantID, "acme", "ACME", "")
 	vision := realModel(org, "vision", 128_000, model.ModelCapabilities{Tools: true, Vision: true}, 3000, 15000)
 	vision.SetCachedPromptCostPer1KTokens(300)
+	vision.SetCacheWritePromptCostPer1KTokens(3750)
 	vm := vmWithGraph(org, "auto", modelNodeGraph(t, "vision"))
 
 	got := callModels(t, org, []model.LLMModel{vision}, []model.VirtualModel{vm}, "")["acme/auto"]
@@ -269,7 +271,7 @@ func TestVirtualModelCard_SingleModelNode(t *testing.T) {
 	if !slices.Contains(got.SupportedParameters, "tools") {
 		t.Errorf("supported_parameters = %v, want tools", got.SupportedParameters)
 	}
-	if got.Pricing.Prompt != 0.003 || got.Pricing.Completion != 0.015 || got.Pricing.InputCacheRead != 0.0003 {
+	if got.Pricing.Prompt != 0.003 || got.Pricing.Completion != 0.015 || got.Pricing.InputCacheRead != 0.0003 || got.Pricing.InputCacheWrite != 0.00375 {
 		t.Errorf("pricing = %+v, want the real model's", got.Pricing)
 	}
 }
@@ -279,6 +281,7 @@ func TestVirtualModelCard_FallbackTakesTheConservativeCandidate(t *testing.T) {
 	big := realModel(org, "big", 200_000, model.ModelCapabilities{Tools: true, Vision: true}, 1000, 2000)
 	small := realModel(org, "small", 32_000, model.ModelCapabilities{Vision: true}, 5000, 1000)
 	small.SetCachedPromptCostPer1KTokens(500)
+	small.SetCacheWritePromptCostPer1KTokens(6250)
 	vm := vmWithGraph(org, "safe", &model.PipelineGraph{Nodes: []model.PipelineNode{
 		{ID: "f", Type: model.NodeTypeModelFallback, Data: nodeData(t, model.ModelFallbackNodeData{Models: []string{"big", "small"}})},
 	}})
@@ -296,7 +299,7 @@ func TestVirtualModelCard_FallbackTakesTheConservativeCandidate(t *testing.T) {
 	}
 	// big sets no cached price, so its cached tokens cost its prompt price,
 	// above small's cached price.
-	if got.Pricing.Prompt != 0.005 || got.Pricing.Completion != 0.002 || got.Pricing.InputCacheRead != 0.001 {
+	if got.Pricing.Prompt != 0.005 || got.Pricing.Completion != 0.002 || got.Pricing.InputCacheRead != 0.001 || got.Pricing.InputCacheWrite != 0.00625 {
 		t.Errorf("pricing = %+v, want the highest of each", got.Pricing)
 	}
 }

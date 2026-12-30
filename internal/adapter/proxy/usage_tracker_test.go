@@ -115,6 +115,48 @@ func TestUsageTrackerUsesProviderCostWhenAvailable(t *testing.T) {
 	}
 }
 
+// The prompt tokens hold those read from the provider's cache and those
+// written to it: each is billed once, at its own price (#55).
+func TestUsageTrackerBillsCacheWritesAtTheirOwnPrice(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cachedPrice, writePrice int64
+		usage                   genaiProxy.TokenUsage
+		want                    int64
+	}{
+		// 700 at 1000, 100 at 100, 200 at 1250 microcents per 1K tokens.
+		"own prices":      {100, 1250, genaiProxy.TokenUsage{PromptTokens: 1000, CachedTokens: 100, CacheCreationTokens: 200}, 700 + 10 + 250},
+		"no write price":  {100, 0, genaiProxy.TokenUsage{PromptTokens: 1000, CachedTokens: 100, CacheCreationTokens: 200}, 700 + 10 + 200},
+		"no cache write":  {100, 1250, genaiProxy.TokenUsage{PromptTokens: 1000, CachedTokens: 100}, 900 + 10},
+		"only the writes": {0, 2000, genaiProxy.TokenUsage{PromptTokens: 1000, CacheCreationTokens: 1000}, 2000},
+		// Counters apart from the prompt never make a negative cost.
+		"writes past the prompt": {0, 2000, genaiProxy.TokenUsage{PromptTokens: 10, CacheCreationTokens: 1000}, 2000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			orgID := model.OrgID("org-1")
+			provider := model.NewProvider(orgID, "anthropic", "anthropic", "https://api.anthropic.com", "key", "USD")
+			llmModel := model.NewLLMModel(provider.ID(), orgID, "claude", "claude", "", 1000, 5000)
+			llmModel.SetCachedPromptCostPer1KTokens(tc.cachedPrice)
+			llmModel.SetCacheWritePromptCostPer1KTokens(tc.writePrice)
+			org := model.NewOrganization(testTenantID, "org-1", "Org 1", "", "USD")
+			tracker, usageStore := newTestTracker(&fakeProviderStore{provider: provider, llmModel: llmModel}, &fakeOrgStore{org: org})
+
+			req, res := newTestRequestResponse(llmModel.ID(), orgID, &tc.usage)
+			if _, err := tracker.PostResponse(context.Background(), req, res); err != nil {
+				t.Fatalf("PostResponse() error = %v", err)
+			}
+			if got := usageStore.recorded.Cost(); got != tc.want {
+				t.Errorf("Cost() = %d, want %d", got, tc.want)
+			}
+			if got := usageStore.recorded.ProviderCost(); got != tc.want {
+				t.Errorf("ProviderCost() = %d, want %d", got, tc.want)
+			}
+			if got := usageStore.recorded.CacheCreationTokens(); got != tc.usage.CacheCreationTokens {
+				t.Errorf("CacheCreationTokens() = %d, want %d", got, tc.usage.CacheCreationTokens)
+			}
+		})
+	}
+}
+
 func TestUsageTrackerFallsBackToComputedCost(t *testing.T) {
 	orgID := model.OrgID("org-1")
 	providerID := model.NewProviderID()

@@ -94,6 +94,9 @@ type LLMModel interface {
 	// Costs in microcents per 1K tokens (1 microcent = $0.000001)
 	PromptCostPer1KTokens() int64
 	CachedPromptCostPer1KTokens() int64 // cost for tokens served from provider cache; defaults to PromptCostPer1KTokens
+	// CacheWritePromptCostPer1KTokens is the cost of the prompt tokens the
+	// provider writes to its cache; defaults to PromptCostPer1KTokens.
+	CacheWritePromptCostPer1KTokens() int64
 	CompletionCostPer1KTokens() int64
 	// Context limits (0 = unknown / not set)
 	ContextWindow() int64 // max input tokens
@@ -139,6 +142,7 @@ type BaseLLMModel struct {
 	unpublished                  bool // false for a published model, the default
 	promptCostPer1KTokens        int64
 	cachedPromptCostPer1KTokens  int64
+	cacheWritePromptCostPer1KTokens int64
 	completionCostPer1KTokens    int64
 	contextWindow             int64
 	outputWindow              int64
@@ -170,6 +174,12 @@ func (m *BaseLLMModel) CachedPromptCostPer1KTokens() int64 {
 	}
 	return m.cachedPromptCostPer1KTokens
 }
+func (m *BaseLLMModel) CacheWritePromptCostPer1KTokens() int64 {
+	if m.cacheWritePromptCostPer1KTokens == 0 {
+		return m.promptCostPer1KTokens
+	}
+	return m.cacheWritePromptCostPer1KTokens
+}
 func (m *BaseLLMModel) CompletionCostPer1KTokens() int64 { return m.completionCostPer1KTokens }
 func (m *BaseLLMModel) ContextWindow() int64                { return m.contextWindow }
 func (m *BaseLLMModel) OutputWindow() int64                 { return m.outputWindow }
@@ -187,6 +197,9 @@ func (m *BaseLLMModel) TokensPerSecHigh() float64 { return m.tokensPerSecHigh }
 func (m *BaseLLMModel) IsVirtual() bool           { return m.providerID == "" }
 
 func (m *BaseLLMModel) SetCachedPromptCostPer1KTokens(v int64)  { m.cachedPromptCostPer1KTokens = v }
+func (m *BaseLLMModel) SetCacheWritePromptCostPer1KTokens(v int64) {
+	m.cacheWritePromptCostPer1KTokens = v
+}
 func (m *BaseLLMModel) SetEnabled(v bool)                       { m.enabled = v }
 func (m *BaseLLMModel) SetPublished(v bool)                     { m.unpublished = !v }
 func (m *BaseLLMModel) SetKind(v ModelKind)                     { m.kind = v }

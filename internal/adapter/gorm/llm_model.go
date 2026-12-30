@@ -22,6 +22,9 @@ type LLMModel struct {
 	Unpublished               int `gorm:"not null;default:0"`
 	PromptCostPer1KTokens        int64 `gorm:"default:0"`
 	CachedPromptCostPer1KTokens  int64 `gorm:"default:0"`
+	// CacheWritePromptCostPer1KTokens is 0 for a model whose cache writes
+	// cost its prompt price.
+	CacheWritePromptCostPer1KTokens int64 `gorm:"not null;default:0"`
 	CompletionCostPer1KTokens    int64 `gorm:"default:0"`
 	ContextWindow             int64                              `gorm:"default:0"`
 	OutputWindow              int64                              `gorm:"default:0"`
@@ -76,6 +79,12 @@ func (w *wrappedLLMModel) CachedPromptCostPer1KTokens() int64 {
 	}
 	return w.m.CachedPromptCostPer1KTokens
 }
+func (w *wrappedLLMModel) CacheWritePromptCostPer1KTokens() int64 {
+	if w.m.CacheWritePromptCostPer1KTokens == 0 {
+		return w.m.PromptCostPer1KTokens
+	}
+	return w.m.CacheWritePromptCostPer1KTokens
+}
 func (w *wrappedLLMModel) CompletionCostPer1KTokens() int64 { return w.m.CompletionCostPer1KTokens }
 func (w *wrappedLLMModel) ContextWindow() int64             { return w.m.ContextWindow }
 func (w *wrappedLLMModel) OutputWindow() int64              { return w.m.OutputWindow }
@@ -111,6 +120,12 @@ func fromLLMModel(m model.LLMModel) *LLMModel {
 	if eb := m.ExtraBody(); len(eb) > 0 {
 		extraBody = &eb
 	}
+	// The getter falls back on the prompt price: stored, that fallback would
+	// outlive a later change of the prompt price.
+	cacheWrite := m.CacheWritePromptCostPer1KTokens()
+	if cacheWrite == m.PromptCostPer1KTokens() {
+		cacheWrite = 0
+	}
 	return &LLMModel{
 		ID:                        string(m.ID()),
 		ProviderID:                string(m.ProviderID()),
@@ -122,6 +137,7 @@ func fromLLMModel(m model.LLMModel) *LLMModel {
 		Unpublished:               boolToInt(!m.Published()),
 		PromptCostPer1KTokens:       m.PromptCostPer1KTokens(),
 		CachedPromptCostPer1KTokens: m.CachedPromptCostPer1KTokens(),
+		CacheWritePromptCostPer1KTokens: cacheWrite,
 		CompletionCostPer1KTokens:   m.CompletionCostPer1KTokens(),
 		ContextWindow:             m.ContextWindow(),
 		OutputWindow:              m.OutputWindow(),
