@@ -836,12 +836,15 @@ capability of the call, which it issues itself:
   control plane owns included: a runtime write is authorized on its scope
   alone, the node is not part of the decision, and it is neither checked nor
   audited.
-- **Limit: reads.** The table covers `SetSecret` and `DeleteSecret`.
-  `GetSecret` is authorized on the scope alone: the plugin, from its UI as at
-  runtime, reads in clear the secrets of any node of that plugin in the
-  organization, without a check of the write authority and without audit.
-- **Limit: cost.** To find the pipeline placing the node, a write from the
-  UI lists the virtual models and middlewares of the organization and
+- **Reads.** From the UI, `GetSecret` in the scope of the organization is held
+  to the same permission as a write: the family of the pipeline placing the
+  node, or, for a node no pipeline places yet, either family. It is refused
+  with `PermissionDenied`. The write authority is not checked: the UI still
+  tells which secrets are set on a pipeline the control plane owns. At
+  runtime, and for the personal scope, the scope alone decides. No read is
+  audited.
+- **Limit: cost.** To find the pipeline placing the node, a read or a write
+  from the UI lists the virtual models and middlewares of the organization and
   decodes their graphs, as every pipeline `PUT` does to refuse a placement
   conflict. A store-level lookup of placements is tracked in #390.
 

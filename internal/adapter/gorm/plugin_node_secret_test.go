@@ -294,6 +294,60 @@ func TestPluginNodeSecretsHeldToTheMemberFamilies(t *testing.T) {
 	})
 }
 
+// TestPluginNodeSecretReadsHeldToTheMemberFamilies holds the secrets the UI of
+// a plugin reads to the pipelines the member may edit (#399), whoever owns
+// them.
+func TestPluginNodeSecretReadsHeldToTheMemberFamilies(t *testing.T) {
+	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
+		ctx := t.Context()
+		store := newSeededStore(t, db)
+		svc := businessService(store)
+		fixture := newOwnershipFixture(t, store)
+		_, err := svc.PutVirtualModel(ctx, testTenantID, fixture.org, uuid.NewString(), noCondition, virtualModelSettings("router", 0.5))
+		require.NoError(t, err)
+		middleware := middlewareSettings("")
+		middleware.Targets, middleware.AppliesToAll = nil, true
+		_, err = svc.PutMiddleware(ctx, testTenantID, fixture.org, uuid.NewString(), noCondition, middleware)
+		require.NoError(t, err)
+		owned := service.NewProvisioningService(store, store, store, store,
+			service.WithProvisioningTransaction(store), service.WithProvisioningReader(store),
+			service.WithMultiTenant(true), service.WithSecretKey(businessSecretKey),
+			service.WithOwnershipPolicy(model.OwnershipPolicy{model.FamilyVirtualModel: model.OwnerControlPlane, model.FamilyMiddleware: model.OwnerControlPlane}))
+		middlewares := []string{model.FamilyMiddleware}
+		virtualModels := []string{model.FamilyVirtualModel}
+
+		// "guard" is placed by the virtual model, "mw-guard" by the
+		// middleware, "draft" by no pipeline.
+		audits, published := auditCount(t, db), eventCount(t, db)
+		for _, tc := range []struct {
+			node     string
+			families []string
+			allowed  bool
+		}{
+			{"guard", virtualModels, true},
+			{"guard", bothFamilies, true},
+			{"guard", middlewares, false},
+			{"guard", nil, false},
+			{"mw-guard", middlewares, true},
+			{"mw-guard", virtualModels, false},
+			{"draft", virtualModels, true},
+			{"draft", middlewares, true},
+			{"draft", nil, false},
+		} {
+			for _, s := range []*service.ProvisioningService{svc, owned} {
+				err := s.AuthorizePluginNodeSecretRead(ctx, fixture.org, tc.families, "guard", tc.node)
+				if tc.allowed {
+					require.NoError(t, err, "%s for %v", tc.node, tc.families)
+				} else {
+					require.ErrorIs(t, err, port.ErrPermissionDenied, "%s for %v", tc.node, tc.families)
+				}
+			}
+		}
+		require.Equal(t, audits, auditCount(t, db))
+		require.Equal(t, published, eventCount(t, db))
+	})
+}
+
 // TestPluginNodeSecretAgainstAddedNode runs a secret written from the UI of
 // a plugin, for a node no pipeline places yet, against the PUT of the control
 // plane that adds that node, in both orders: the pipeline never starts with
