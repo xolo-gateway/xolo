@@ -68,6 +68,9 @@ func TestPreRequest_VerificationCacheServesReplays(t *testing.T) {
 	messages := conversation(3)
 	preRequestAs(t, p, "user-1", cfg, messages)
 	first := counted.stores
+	if first == 0 {
+		t.Fatal("the first turn never filled the verification cache")
+	}
 
 	// The verification output of a conversation is not verified again on
 	// replay: the cache serves the report of the first turn.
@@ -121,8 +124,8 @@ func TestPreRequest_VerificationCacheChangesNothing(t *testing.T) {
 		if g, w := emitted(cachedHost), emitted(plainHost); !slices.Equal(g, w) {
 			t.Errorf("turn %d: the events differ\ncache: %q\n  none: %q", turns, g, w)
 		}
-		if turns > 1 && cachedCount.stores == 0 {
-			t.Errorf("turn %d: the cached node never filled its cache", turns)
+		if turns == 1 && cachedCount.stores == 0 {
+			t.Error("the first turn never filled the verification cache")
 		}
 		if plainCount.lookups != 0 || plainCount.stores != 0 {
 			t.Errorf("turn %d: the disabled cache was consulted (%d lookups, %d stores)", turns, plainCount.lookups, plainCount.stores)
