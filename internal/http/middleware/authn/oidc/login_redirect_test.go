@@ -362,8 +362,63 @@ func TestLoginPageBoostedNavigationWithNextStoresIt(t *testing.T) {
 	h.getLoginPage(rec, r)
 	b.keep(rec)
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.Equal(t, "/auth/oidc/login", rec.Header().Get("HX-Redirect"))
 	next, ok := storedNextURL(t, h, b)
 	require.True(t, ok)
 	require.Equal(t, "/join/token", next)
+
+	// The path travels along in the redirect target, so the load stores it
+	// again even if this request could not write the session.
+	require.Equal(t, "/auth/oidc/login?next=%2Fjoin%2Ftoken", rec.Header().Get("HX-Redirect"))
+}
+
+// A boosted navigation with a single provider loads the provider as any page
+// navigation with a path to come back to does.
+func TestLoginPageBoostedNavigationWithNextSkipsProviderChoice(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	b.keep(rec)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "/auth/oidc/providers/dex", rec.Header().Get("HX-Redirect"))
+}
+
+// A boosted navigation to a bare login page keeps showing the provider
+// choice: there is no path to come back to, as after a sign-out.
+func TestLoginPageBoostedNavigationWithoutNextShowsChoice(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/auth/oidc/login")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "/auth/oidc/login", rec.Header().Get("HX-Redirect"))
+}
+
+// A path stored before a boosted navigation, such as the one LoginRedirect
+// remembered for the requested page, sends a single provider straight away.
+func TestLoginPageBoostedNavigationUsesTheStoredPath(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/orgs/home/usage")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+	rec := httptest.NewRecorder()
+	h.LoginRedirect(rec, r)
+	b.keep(rec)
+
+	r = b.request(http.MethodGet, "/auth/oidc/login")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+	rec = httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "/auth/oidc/providers/dex", rec.Header().Get("HX-Redirect"))
 }

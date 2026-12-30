@@ -3,6 +3,7 @@ package oidc
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
 
 	"github.com/a-h/templ"
 	"github.com/bornholm/go-x/slogx"
@@ -24,7 +25,9 @@ const NextParam = "next"
 // request #379). The callback
 // deletes the path once it has used it.
 func (h *Handler) getLoginPage(w http.ResponseWriter, r *http.Request) {
-	if next, ok := localPath(r.URL.Query().Get(NextParam)); ok && next != "/" {
+	next, hasNext := localPath(r.URL.Query().Get(NextParam))
+	hasNext = hasNext && next != "/"
+	if hasNext {
 		// An HTMX request does not follow a redirect to another origin: it is
 		// shown the login page, whose provider buttons leave the application.
 		if h.rememberNextURL(w, r, next) && r.Header.Get("HX-Request") == "" {
@@ -39,9 +42,24 @@ func (h *Handler) getLoginPage(w http.ResponseWriter, r *http.Request) {
 	// redirect from the application to the login page and would swap the page
 	// into the application's shell, keeping the login URL in the address bar.
 	// The standalone login page does not belong in the shell, so let the
-	// browser load it as a page of its own.
+	// browser load it as a page of its own. The path to come back to travels
+	// along when one was given, so the load stores it even if this request
+	// could not: the session may be unavailable or refuse to save.
 	if r.Header.Get("HX-Boosted") != "" {
-		w.Header().Set("HX-Redirect", browserPath(r, "/auth/oidc/login"))
+		target := browserPath(r, "/auth/oidc/login")
+		if hasNext {
+			target = browserPath(r, "/auth/oidc/login?"+NextParam+"="+url.QueryEscape(next))
+		}
+		// The browser loads that page itself, so a single provider is used
+		// straight away as any page navigation with a path to come back to
+		// does: the provider route is on this origin and the browser follows
+		// what it redirects to, unlike an HTMX request.
+		if hasNext || h.hasStoredNext(r) {
+			if provider, ok := h.autoSignIn(w, r); ok {
+				target = provider
+			}
+		}
+		w.Header().Set("HX-Redirect", target)
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -54,6 +72,17 @@ func (h *Handler) getLoginPage(w http.ResponseWriter, r *http.Request) {
 	loginPage := oidccomponent.LoginPage(vmodel)
 
 	templ.Handler(loginPage).ServeHTTP(w, r)
+}
+
+// hasStoredNext reports whether the session already holds a path to come back
+// to, stored by LoginRedirect when the browser went for a page.
+func (h *Handler) hasStoredNext(r *http.Request) bool {
+	sess, err := h.getSession(r)
+	if err != nil || sess == nil {
+		return false
+	}
+	_, ok := sess.Values[nextURLAttr]
+	return ok
 }
 
 // rememberNextURL stores the path the callback returns to. It reports whether
