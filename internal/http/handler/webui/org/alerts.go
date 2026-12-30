@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -54,14 +55,14 @@ func (h *Handler) getAlertsPage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	all, err := h.alertStore.ListAlerts(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list alerts", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -96,7 +97,7 @@ func (h *Handler) getNewAlertPage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -108,23 +109,16 @@ func (h *Handler) getEditAlertPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	orgSlug := r.PathValue("orgSlug")
-	alertID := model.AlertID(r.PathValue("alertID"))
 
-	org, err := h.orgFromSlug(ctx, orgSlug)
+	org, alert, err := h.resolveOrgAndAlert(ctx, orgSlug, r.PathValue("alertID"))
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
-		return
-	}
-
-	alert, err := h.alertStore.GetAlertByID(ctx, alertID)
-	if err != nil || alert.OrgID() != org.ID() {
-		http.Error(w, "Alert not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	canWriteOrg, _ := h.alertPerms(ctx, orgSlug, user)
 	if !canManageAlert(alert, user, canWriteOrg) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		webcommon.Forbidden(w, r)
 		return
 	}
 
@@ -139,7 +133,7 @@ func (h *Handler) createAlert(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -147,7 +141,7 @@ func (h *Handler) createAlert(w http.ResponseWriter, r *http.Request) {
 	// personal and scoped to the creator's own events.
 	canWriteOrg, canOwnAlerts := h.alertPerms(ctx, orgSlug, user)
 	if !canWriteOrg && !canOwnAlerts {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	scope := model.AlertScopePersonal
@@ -159,8 +153,7 @@ func (h *Handler) createAlert(w http.ResponseWriter, r *http.Request) {
 	if parseErr != "" {
 		vmodel := h.newAlertFormVModel(ctx, org, user, orgSlug, personalView(r), nil)
 		applyFormToVModel(&vmodel, r, parseErr)
-		w.WriteHeader(http.StatusBadRequest)
-		templ.Handler(component.AlertFormPage(vmodel)).ServeHTTP(w, r)
+		templ.Handler(component.AlertFormPage(vmodel), templ.WithStatus(formStatusCode(parseErr))).ServeHTTP(w, r)
 		return
 	}
 
@@ -180,7 +173,7 @@ func (h *Handler) createAlert(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not create alert", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -191,23 +184,16 @@ func (h *Handler) updateAlert(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	orgSlug := r.PathValue("orgSlug")
-	alertID := model.AlertID(r.PathValue("alertID"))
 
-	org, err := h.orgFromSlug(ctx, orgSlug)
+	org, alert, err := h.resolveOrgAndAlert(ctx, orgSlug, r.PathValue("alertID"))
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
-		return
-	}
-
-	alert, err := h.alertStore.GetAlertByID(ctx, alertID)
-	if err != nil || alert.OrgID() != org.ID() {
-		http.Error(w, "Alert not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	canWriteOrg, _ := h.alertPerms(ctx, orgSlug, user)
 	if !canManageAlert(alert, user, canWriteOrg) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		webcommon.Forbidden(w, r)
 		return
 	}
 
@@ -215,8 +201,7 @@ func (h *Handler) updateAlert(w http.ResponseWriter, r *http.Request) {
 	if parseErr != "" {
 		vmodel := h.newAlertFormVModel(ctx, org, user, orgSlug, personalView(r), alert)
 		applyFormToVModel(&vmodel, r, parseErr)
-		w.WriteHeader(http.StatusBadRequest)
-		templ.Handler(component.AlertFormPage(vmodel)).ServeHTTP(w, r)
+		templ.Handler(component.AlertFormPage(vmodel), templ.WithStatus(formStatusCode(parseErr))).ServeHTTP(w, r)
 		return
 	}
 
@@ -239,7 +224,7 @@ func (h *Handler) updateAlert(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not update alert", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -250,32 +235,25 @@ func (h *Handler) deleteAlert(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	orgSlug := r.PathValue("orgSlug")
-	alertID := model.AlertID(r.PathValue("alertID"))
 
-	org, err := h.orgFromSlug(ctx, orgSlug)
+	_, alert, err := h.resolveOrgAndAlert(ctx, orgSlug, r.PathValue("alertID"))
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
-		return
-	}
-
-	alert, err := h.alertStore.GetAlertByID(ctx, alertID)
-	if err != nil || alert.OrgID() != org.ID() {
-		http.Error(w, "Alert not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	canWriteOrg, _ := h.alertPerms(ctx, orgSlug, user)
 	if !canManageAlert(alert, user, canWriteOrg) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		webcommon.Forbidden(w, r)
 		return
 	}
 
-	if err := h.alertStore.DeleteAlert(ctx, alertID); err != nil {
+	if err := h.alertStore.DeleteAlert(ctx, alert.ID()); err != nil {
 		if webcommon.RejectLocked(w, r, err) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not delete alert", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -302,7 +280,7 @@ func parseAlertForm(r *http.Request) (alertFormValues, string) {
 
 	var v alertFormValues
 	v.name = r.FormValue("name")
-	if v.name == "" {
+	if strings.TrimSpace(v.name) == "" {
 		return v, i18n.T(ctx, "org.errors.alerts.name_required")
 	}
 	v.description = r.FormValue("description")

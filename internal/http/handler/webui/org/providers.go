@@ -40,21 +40,21 @@ func (h *Handler) getProvidersPage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	providers, err := h.providerStore.ListProviders(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list providers", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
 	models, err := h.providerStore.ListLLMModels(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list models", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	modelCounts := make(map[model.ProviderID]int, len(providers))
@@ -101,7 +101,7 @@ func (h *Handler) getNewProviderPage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -133,12 +133,12 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -146,7 +146,7 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 	encryptedKey, err := crypto.Encrypt(h.secretKey, apiKey)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not encrypt API key", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -180,7 +180,7 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not create provider", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -234,7 +234,7 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -243,7 +243,7 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request) {
 		apiKey, err = crypto.Encrypt(h.secretKey, newKey)
 		if err != nil {
 			slog.ErrorContext(ctx, "could not encrypt API key", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		}
 	}
@@ -378,7 +378,7 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not save provider", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -400,11 +400,11 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Provider not found", http.StatusNotFound)
+			webcommon.NotFound(w, r)
 			return
 		}
 		slog.ErrorContext(ctx, "could not delete provider", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -436,7 +436,7 @@ func (h *Handler) getModelsPage(w http.ResponseWriter, r *http.Request) {
 	models, err := h.providerStore.ListLLMModels(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list models", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -1381,7 +1381,7 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -1390,7 +1390,7 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	// Reject duplicate proxy names within this organization.
 	if msg, err := h.proxyNameConflict(ctx, org.ID(), proxyName); err != nil {
 		slog.ErrorContext(ctx, "could not check model names", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	} else if msg != "" {
 		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, nil, true, msg)
@@ -1398,7 +1398,7 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	}
 	if msg, err := h.virtualModelConflict(ctx, org.ID(), proxyName); err != nil {
 		slog.ErrorContext(ctx, "could not check virtual model names", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	} else if msg != "" {
 		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, nil, true, msg)
@@ -1406,7 +1406,7 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	}
 	if msg, err := h.teamNameConflict(ctx, org.ID(), proxyName); err != nil {
 		slog.ErrorContext(ctx, "could not check team slugs", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	} else if msg != "" {
 		h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, nil, true, msg)
@@ -1476,7 +1476,7 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.providerStore.CreateLLMModel(ctx, m); err != nil {
 		slog.ErrorContext(ctx, "could not create model", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -1543,7 +1543,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -1553,7 +1553,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		// Reject duplicate proxy names within this organization.
 		if msg, err := h.proxyNameConflict(ctx, org.ID(), proxyName); err != nil {
 			slog.ErrorContext(ctx, "could not check model names", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		} else if msg != "" {
 			h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, existing, false, msg)
@@ -1561,7 +1561,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		}
 		if msg, err := h.virtualModelConflict(ctx, org.ID(), proxyName); err != nil {
 			slog.ErrorContext(ctx, "could not check virtual model names", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		} else if msg != "" {
 			h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, existing, false, msg)
@@ -1569,7 +1569,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 		}
 		if msg, err := h.teamNameConflict(ctx, org.ID(), proxyName); err != nil {
 			slog.ErrorContext(ctx, "could not check team slugs", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		} else if msg != "" {
 			h.renderModelFormError(w, r, ctx, user, orgSlug, org, p, existing, false, msg)
@@ -1671,7 +1671,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.providerStore.SaveLLMModel(ctx, updated); err != nil {
 		slog.ErrorContext(ctx, "could not save model", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	// The operator saw the throughputs in their current meaning.
@@ -1828,11 +1828,11 @@ func (h *Handler) deleteModel(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.providerStore.DeleteLLMModel(ctx, model.LLMModelID(modelID)); err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Model not found", http.StatusNotFound)
+			webcommon.NotFound(w, r)
 			return
 		}
 		slog.ErrorContext(ctx, "could not delete model", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 

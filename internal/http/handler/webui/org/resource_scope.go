@@ -120,6 +120,21 @@ func (h *Handler) resolveOrgAndRole(ctx context.Context, orgSlug, id string) (mo
 	return org, resource, nil
 }
 
+func (h *Handler) resolveOrgAndAlert(ctx context.Context, orgSlug, id string) (model.Organization, model.Alert, error) {
+	org, err := h.orgFromSlug(ctx, orgSlug)
+	if err != nil {
+		return nil, nil, errors.WithStack(err)
+	}
+	resource, err := h.alertStore.GetAlertByID(ctx, model.AlertID(id))
+	if err != nil {
+		return nil, nil, errors.WithStack(err)
+	}
+	if resource.OrgID() != org.ID() {
+		return nil, nil, errors.WithStack(port.ErrNotFound)
+	}
+	return org, resource, nil
+}
+
 // Unknown and foreign resources have exactly the same response.
 func writeResourceLookupError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, port.ErrNotFound) {

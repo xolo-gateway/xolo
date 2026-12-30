@@ -27,14 +27,14 @@ func (h *Handler) getMiddlewaresPage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	mws, err := h.middlewareStore.ListMiddlewares(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list middlewares", slog.Any("error", err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -64,21 +64,31 @@ func (h *Handler) getMiddlewaresPage(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) getNewMiddlewarePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := httpCtx.User(ctx)
 	orgSlug := r.PathValue("orgSlug")
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
+	h.renderNewMiddlewarePage(w, r, org, "", "")
+}
+
+// renderNewMiddlewarePage renders the creation form with the submitted
+// description, and formErr, why the form was refused.
+func (h *Handler) renderNewMiddlewarePage(w http.ResponseWriter, r *http.Request, org model.Organization, description, formErr string) {
+	ctx := r.Context()
+	orgSlug := org.Slug()
+
 	vmodel := component.MiddlewareFormVModel{
-		Org:     org,
-		IsNew:   true,
-		Enabled: true,
+		Org:         org,
+		IsNew:       true,
+		Enabled:     true,
+		Description: description,
+		Error:       formErr,
 		AppLayoutVModel: common.AppLayoutVModel{
-			User:         user,
+			User:         httpCtx.User(ctx),
 			SelectedItem: "org-" + orgSlug + "-middlewares",
 			Context:      common.ContextOrg,
 			ContextName:  org.Name(),
@@ -92,7 +102,7 @@ func (h *Handler) getNewMiddlewarePage(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	templ.Handler(component.MiddlewareFormPage(vmodel)).ServeHTTP(w, r)
+	templ.Handler(component.MiddlewareFormPage(vmodel), templ.WithStatus(formStatusCode(formErr))).ServeHTTP(w, r)
 }
 
 func (h *Handler) createMiddleware(w http.ResponseWriter, r *http.Request) {
@@ -101,19 +111,19 @@ func (h *Handler) createMiddleware(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
 	name := r.FormValue("name")
 	description := r.FormValue("description")
-	if name == "" {
-		http.Error(w, "Name is required", http.StatusBadRequest)
+	if strings.TrimSpace(name) == "" {
+		h.renderNewMiddlewarePage(w, r, org, description, "name_required")
 		return
 	}
 
@@ -137,7 +147,6 @@ func (h *Handler) createMiddleware(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) getEditMiddlewarePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := httpCtx.User(ctx)
 	orgSlug := r.PathValue("orgSlug")
 	middlewareID := r.PathValue("middlewareID")
 
@@ -147,13 +156,19 @@ func (h *Handler) getEditMiddlewarePage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	templ.Handler(component.MiddlewareFormPage(h.editMiddlewareForm(ctx, org, mw))).ServeHTTP(w, r)
+}
+
+// editMiddlewareForm is the edit form of mw as stored.
+func (h *Handler) editMiddlewareForm(ctx context.Context, org model.Organization, mw model.Middleware) component.MiddlewareFormVModel {
+	orgSlug := org.Slug()
 	options := h.middlewareTargetOptions(ctx, org)
 	selected := make(map[string]bool, len(mw.Targets()))
 	for _, t := range mw.Targets() {
 		selected[component.TargetKey(string(t.Kind), t.ID)] = true
 	}
 
-	vmodel := component.MiddlewareFormVModel{
+	return component.MiddlewareFormVModel{
 		Org:          org,
 		Middleware:   mw,
 		IsNew:        false,
@@ -165,7 +180,7 @@ func (h *Handler) getEditMiddlewarePage(w http.ResponseWriter, r *http.Request) 
 		Options:      options,
 		Selected:     selected,
 		AppLayoutVModel: common.AppLayoutVModel{
-			User:         user,
+			User:         httpCtx.User(ctx),
 			SelectedItem: "org-" + orgSlug + "-middlewares",
 			Context:      common.ContextOrg,
 			ContextName:  org.Name(),
@@ -178,8 +193,6 @@ func (h *Handler) getEditMiddlewarePage(w http.ResponseWriter, r *http.Request) 
 			},
 		},
 	}
-
-	templ.Handler(component.MiddlewareFormPage(vmodel)).ServeHTTP(w, r)
 }
 
 // middlewareMutable is the set of setters shared by all middleware implementations.
@@ -197,40 +210,55 @@ func (h *Handler) updateMiddleware(w http.ResponseWriter, r *http.Request) {
 	orgSlug := r.PathValue("orgSlug")
 	middlewareID := r.PathValue("middlewareID")
 
-	_, mw, err := h.resolveOrgAndMiddleware(ctx, orgSlug, middlewareID)
+	org, mw, err := h.resolveOrgAndMiddleware(ctx, orgSlug, middlewareID)
 	if err != nil {
 		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
 	m, ok := mw.(middlewareMutable)
 	if !ok {
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
-	m.SetName(r.FormValue("name"))
-	m.SetDescription(r.FormValue("description"))
-	m.SetEnabled(r.FormValue("enabled") != "")
-	m.SetAppliesToAll(r.FormValue("applies_to_all") != "")
-
+	name := r.FormValue("name")
+	description := r.FormValue("description")
+	enabled := r.FormValue("enabled") != ""
+	appliesToAll := r.FormValue("applies_to_all") != ""
 	priority, _ := strconv.Atoi(r.FormValue("priority"))
-	m.SetPriority(priority)
 
 	// The SelectBox submits its selected values as a single comma-joined field.
 	var targets []model.ModelRef
+	selected := map[string]bool{}
 	for _, raw := range strings.Split(r.FormValue("targets"), ",") {
 		kind, id, ok := splitTargetKey(strings.TrimSpace(raw))
 		if !ok {
 			continue
 		}
 		targets = append(targets, model.ModelRef{Kind: model.ModelRefKind(kind), ID: id})
+		selected[component.TargetKey(kind, id)] = true
 	}
+
+	if strings.TrimSpace(name) == "" {
+		vmodel := h.editMiddlewareForm(ctx, org, mw)
+		vmodel.Name, vmodel.Description, vmodel.Enabled = name, description, enabled
+		vmodel.Priority, vmodel.AppliesToAll, vmodel.Selected = priority, appliesToAll, selected
+		vmodel.Error = "name_required"
+		templ.Handler(component.MiddlewareFormPage(vmodel), templ.WithStatus(formStatusCode(vmodel.Error))).ServeHTTP(w, r)
+		return
+	}
+
+	m.SetName(name)
+	m.SetDescription(description)
+	m.SetEnabled(enabled)
+	m.SetAppliesToAll(appliesToAll)
+	m.SetPriority(priority)
 	m.SetTargets(targets)
 
 	if err := h.middlewareStore.SaveMiddleware(ctx, mw); err != nil {
@@ -242,7 +270,7 @@ func (h *Handler) updateMiddleware(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not save middleware", slog.Any("error", err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -266,13 +294,13 @@ func (h *Handler) toggleMiddleware(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
 	m, ok := mw.(middlewareMutable)
 	if !ok {
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -288,7 +316,7 @@ func (h *Handler) toggleMiddleware(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not save middleware", slog.Any("error", err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -311,11 +339,11 @@ func (h *Handler) deleteMiddleware(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, port.ErrNotFound) {
-			http.NotFound(w, r)
+			webcommon.NotFound(w, r)
 			return
 		}
 		slog.ErrorContext(ctx, "could not delete middleware", slog.Any("error", err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 

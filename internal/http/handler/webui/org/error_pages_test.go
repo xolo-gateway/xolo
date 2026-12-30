@@ -112,7 +112,11 @@ func (c *console) builtinRole(t *testing.T, org model.Organization, kind string)
 }
 
 func (c *console) do(method, target string, form url.Values) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, target, strings.NewReader(form.Encode()))
+	return c.doRaw(method, target, form.Encode())
+}
+
+func (c *console) doRaw(method, target, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	ctx := httpCtx.SetBaseURL(httpCtx.SetTenant(req.Context(), c.tenant), "http://xolo.test")
 	ctx = httpCtx.SetUser(ctx, c.owner)

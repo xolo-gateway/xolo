@@ -15,6 +15,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
@@ -26,7 +27,7 @@ func (h *Handler) getOrgQuotaPage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 	h.renderOrgQuotaPage(w, r, org, "")
@@ -113,12 +114,12 @@ func (h *Handler) saveOrgQuota(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -131,7 +132,7 @@ func (h *Handler) saveOrgQuota(w http.ResponseWriter, r *http.Request) {
 	existing, err := h.quotaStore.GetQuota(ctx, model.QuotaScopeOrg, string(org.ID()))
 	if err != nil && !errors.Is(err, port.ErrNotFound) {
 		slog.ErrorContext(ctx, "could not load org budget for save", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	if existing == nil {
@@ -155,7 +156,7 @@ func (h *Handler) saveOrgQuota(w http.ResponseWriter, r *http.Request) {
 		cascade = model.QuotaCascade(r.FormValue("cascade")).Normalize()
 	}
 	if !cascade.Valid() {
-		http.Error(w, "Invalid cascade", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -190,7 +191,7 @@ func (h *Handler) saveMemberQuota(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -204,7 +205,7 @@ func (h *Handler) saveMemberQuota(w http.ResponseWriter, r *http.Request) {
 	existing, err := h.quotaStore.GetQuota(ctx, model.QuotaScopeUser, scopeID)
 	if err != nil && !errors.Is(err, port.ErrNotFound) {
 		slog.ErrorContext(ctx, "could not load member budget for save", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	if existing == nil {
@@ -250,7 +251,7 @@ func (h *Handler) saveMemberOutOfTeamQuota(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 	currency := orgCurrency(org)
@@ -258,7 +259,7 @@ func (h *Handler) saveMemberOutOfTeamQuota(w http.ResponseWriter, r *http.Reques
 	existing, err := h.optionalQuota(ctx, model.QuotaScopeOrgMember, scopeID)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not load member out-of-team budget for save", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	if existing == nil {
@@ -478,7 +479,7 @@ func (h *Handler) saveApplicationQuota(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -491,7 +492,7 @@ func (h *Handler) saveApplicationQuota(w http.ResponseWriter, r *http.Request) {
 	existing, err := h.quotaStore.GetQuota(ctx, model.QuotaScopeApplication, appID)
 	if err != nil && !errors.Is(err, port.ErrNotFound) {
 		slog.ErrorContext(ctx, "could not load application budget for save", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	if existing == nil {

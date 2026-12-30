@@ -48,7 +48,7 @@ func (h *Handler) exportProviderBundle(w http.ResponseWriter, r *http.Request) {
 	models, err := h.providerStore.ListLLMModels(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list models to export", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -56,7 +56,7 @@ func (h *Handler) exportProviderBundle(w http.ResponseWriter, r *http.Request) {
 	data, err := json.MarshalIndent(bundle, "", "  ")
 	if err != nil {
 		slog.ErrorContext(ctx, "could not encode provider bundle", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -174,7 +174,7 @@ func (h *Handler) importProviderBundle(w http.ResponseWriter, r *http.Request) {
 	plan, err := h.planProviderBundleImport(ctx, org, p, bundle, sel)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not plan provider bundle import", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	vmodel.Plan = &plan
@@ -186,7 +186,7 @@ func (h *Handler) importProviderBundle(w http.ResponseWriter, r *http.Request) {
 		converted, err := json.Marshal(bundle)
 		if err != nil {
 			slog.ErrorContext(ctx, "could not encode converted bundle", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		}
 		vmodel.Bundle = string(converted)
@@ -231,7 +231,7 @@ func (h *Handler) importProviderBundle(w http.ResponseWriter, r *http.Request) {
 		encryptedKey, err := crypto.Encrypt(h.secretKey, apiKey)
 		if err != nil {
 			slog.ErrorContext(ctx, "could not encrypt API key", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		}
 		newProvider = &service.NewProviderTarget{OrgID: org.ID(), Name: name, APIKey: encryptedKey}
@@ -247,7 +247,7 @@ func (h *Handler) importProviderBundle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not apply provider bundle", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -280,7 +280,7 @@ func (h *Handler) importProviderBundle(w http.ResponseWriter, r *http.Request) {
 	replan, err := h.planProviderBundleImport(ctx, org, p, bundle, nil)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not plan provider bundle import", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	vmodel.Plan = &replan
