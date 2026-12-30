@@ -668,8 +668,8 @@ func (p *fakeProvider) handleMessages(w http.ResponseWriter, r *http.Request) {
 const (
 	fakeMessagesInputTokens     = 10
 	fakeMessagesCacheReadTokens = 100
-	// Cache writes: counted in the prompt, billed at the full prompt rate
-	// by Xolo (the usage record has no dedicated column yet).
+	// Cache writes: counted in the prompt, billed by Xolo at the cache write
+	// price of the model.
 	fakeMessagesCacheCreationTokens = 20
 	fakeMessagesOutputTokens        = 5
 )
