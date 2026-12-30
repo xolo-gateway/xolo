@@ -456,7 +456,7 @@ func (h *Handler) serveUserUsageCSV(w http.ResponseWriter, r *http.Request, user
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "could not query usage records for CSV", slogx.Error(err))
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 

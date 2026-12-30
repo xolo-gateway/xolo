@@ -29,7 +29,7 @@ func (h *Handler) getUsageRequestDetails(w http.ResponseWriter, r *http.Request)
 
 	org, err := h.orgFromSlug(ctx, r.PathValue("orgSlug"))
 	if err != nil {
-		http.NotFound(w, r)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 	scope, ok := h.usageScope(w, r, org)
@@ -40,22 +40,22 @@ func (h *Handler) getUsageRequestDetails(w http.ResponseWriter, r *http.Request)
 	record, err := h.usageStore.GetUsageRecord(ctx, model.UsageRecordID(r.PathValue("id")))
 	switch {
 	case errors.Is(err, port.ErrNotFound):
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	case err != nil:
 		slog.ErrorContext(ctx, "could not load usage record", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	if record.OrgID() != org.ID() || !scope.covers(record.TeamID()) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
 	in, err := webcommon.RequestDetailsInput(ctx, h.usageStore, h.providerStore, record)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not load request details", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	in.Level, in.OwnRequest = h.requestDetailLevel(r, org, record.UserID())
@@ -77,7 +77,7 @@ func (h *Handler) getUsageFailureDetails(w http.ResponseWriter, r *http.Request)
 
 	org, err := h.orgFromSlug(ctx, r.PathValue("orgSlug"))
 	if err != nil {
-		http.NotFound(w, r)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 	scope, ok := h.usageScope(w, r, org)
@@ -88,15 +88,15 @@ func (h *Handler) getUsageFailureDetails(w http.ResponseWriter, r *http.Request)
 	failure, err := h.usageStore.GetRequestFailure(ctx, model.RequestFailureID(r.PathValue("id")))
 	switch {
 	case errors.Is(err, port.ErrNotFound):
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	case err != nil:
 		slog.ErrorContext(ctx, "could not load request failure", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	if failure.OrgID != org.ID() || !scope.covers(failure.TeamID) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 

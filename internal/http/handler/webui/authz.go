@@ -2,10 +2,12 @@ package webui
 
 import (
 	"context"
+	"net/http"
 	"slices"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	"github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/authz"
 	"github.com/pkg/errors"
 )
@@ -32,4 +34,23 @@ func (h *Handler) canAccessModelsPage() authz.AssertFunc {
 		}
 		return false, nil
 	}
+}
+
+// assertModelAccess gates the models page on canAccessModelsPage. Permissions
+// that cannot be resolved answer the error page: authz.Middleware would answer
+// plain text, which the shell of the console does not show.
+func (h *Handler) assertModelAccess(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		allowed, err := authz.Assert(ctx, httpCtx.User(ctx), h.canAccessModelsPage())
+		if err != nil {
+			common.HandleError(w, r, errors.WithStack(err))
+			return
+		}
+		if !allowed {
+			h.getForbiddenPage(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

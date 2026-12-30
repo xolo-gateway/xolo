@@ -149,6 +149,10 @@ func (h *Handler) createAlert(w http.ResponseWriter, r *http.Request) {
 		scope = model.AlertScopeOrg
 	}
 
+	if err := r.ParseForm(); err != nil {
+		webcommon.InvalidForm(w, r)
+		return
+	}
 	form, parseErr := parseAlertForm(r)
 	if parseErr != "" {
 		vmodel := h.newAlertFormVModel(ctx, org, user, orgSlug, personalView(r), nil)
@@ -197,6 +201,10 @@ func (h *Handler) updateAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := r.ParseForm(); err != nil {
+		webcommon.InvalidForm(w, r)
+		return
+	}
 	form, parseErr := parseAlertForm(r)
 	if parseErr != "" {
 		vmodel := h.newAlertFormVModel(ctx, org, user, orgSlug, personalView(r), alert)
@@ -274,9 +282,6 @@ type alertFormValues struct {
 
 func parseAlertForm(r *http.Request) (alertFormValues, string) {
 	ctx := r.Context()
-	if err := r.ParseForm(); err != nil {
-		return alertFormValues{}, i18n.T(ctx, "org.errors.alerts.invalid_form")
-	}
 
 	var v alertFormValues
 	v.name = r.FormValue("name")

@@ -21,29 +21,29 @@ func (h *Handler) getRequestDetails(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil {
-		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+		webcommon.Unauthorized(w, r)
 		return
 	}
 
 	record, err := h.usageStore.GetUsageRecord(ctx, model.UsageRecordID(r.PathValue("id")))
 	switch {
 	case errors.Is(err, port.ErrNotFound):
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	case err != nil:
 		slog.ErrorContext(ctx, "could not load usage record", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	if record.UserID() != user.ID() {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
 	in, err := webcommon.RequestDetailsInput(ctx, h.usageStore, h.providerStore, record)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not load request details", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	in.Level = common.RequestDetailMember
@@ -67,22 +67,22 @@ func (h *Handler) getFailureDetails(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil {
-		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+		webcommon.Unauthorized(w, r)
 		return
 	}
 
 	failure, err := h.usageStore.GetRequestFailure(ctx, model.RequestFailureID(r.PathValue("id")))
 	switch {
 	case errors.Is(err, port.ErrNotFound):
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	case err != nil:
 		slog.ErrorContext(ctx, "could not load request failure", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	if failure.UserID != user.ID() {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 

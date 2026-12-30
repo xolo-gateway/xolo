@@ -33,7 +33,7 @@ func (h *Handler) getNoOrgPage(w http.ResponseWriter, r *http.Request) {
 	invites, err := h.inviteStore.ListPendingInvitesForEmail(ctx, httpCtx.TenantID(ctx), user.Email())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not fetch invitations", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		common.InternalError(w, r)
 		return
 	}
 
@@ -68,7 +68,7 @@ func (h *Handler) declineInvitation(w http.ResponseWriter, r *http.Request) {
 
 	tokenID := r.PathValue("tokenID")
 	if tokenID == "" {
-		http.Error(w, "Token ID is required", http.StatusBadRequest)
+		common.NotFound(w, r)
 		return
 	}
 

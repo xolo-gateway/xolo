@@ -55,6 +55,11 @@ func HandleError(w http.ResponseWriter, r *http.Request, err error) {
 
 	errorPage := component.ErrorPage(vmodel)
 	if targetsFragment(r) {
+		// The element that asked may keep only a part of the response, or
+		// replace its target: the alert goes inside the target whatever it
+		// says, so that the next request still finds it.
+		w.Header().Set("HX-Reselect", component.ErrorAlertSelector)
+		w.Header().Set("HX-Reswap", "innerHTML")
 		errorPage = component.ErrorAlert(vmodel)
 	}
 
@@ -63,7 +68,8 @@ func HandleError(w http.ResponseWriter, r *http.Request, err error) {
 
 // targetsFragment reports whether HTMX will put the response in a part of the
 // page other than #content, such as a drawer or the result of a test: a whole
-// page would be nested in the one on screen.
+// page would be nested in the one on screen. HTMX names the target by its id:
+// give one to every hx-target.
 func targetsFragment(r *http.Request) bool {
 	target := r.Header.Get("HX-Target")
 	return r.Header.Get("HX-Request") == "true" && target != "" && target != "content"
@@ -74,12 +80,16 @@ func statusMessage(ctx context.Context, statusCode int) string {
 	switch statusCode {
 	case http.StatusBadRequest:
 		return i18n.T(ctx, "error.invalid_form")
+	case http.StatusUnauthorized:
+		return i18n.T(ctx, "error.unauthorized")
 	case http.StatusForbidden:
 		return i18n.T(ctx, "error.forbidden_page")
 	case http.StatusNotFound:
 		return i18n.T(ctx, "error.not_found")
 	case http.StatusInternalServerError:
 		return i18n.T(ctx, "error.internal")
+	case http.StatusBadGateway:
+		return i18n.T(ctx, "error.bad_gateway")
 	default:
 		return http.StatusText(statusCode)
 	}
@@ -93,6 +103,16 @@ func statusMessage(ctx context.Context, statusCode int) string {
 // was doing.
 func InternalError(w http.ResponseWriter, r *http.Request) {
 	HandleError(w, r, NewHTTPError(http.StatusInternalServerError))
+}
+
+// BadGateway answers 502 when a service the page relies on does not respond.
+func BadGateway(w http.ResponseWriter, r *http.Request) {
+	HandleError(w, r, NewHTTPError(http.StatusBadGateway))
+}
+
+// Unauthorized answers 401.
+func Unauthorized(w http.ResponseWriter, r *http.Request) {
+	HandleError(w, r, NewHTTPError(http.StatusUnauthorized))
 }
 
 // NotFound answers 404, with the same message for a missing resource and for

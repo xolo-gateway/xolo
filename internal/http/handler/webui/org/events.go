@@ -14,6 +14,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
@@ -82,14 +83,14 @@ func (h *Handler) getEventsExplorerPage(w http.ResponseWriter, r *http.Request) 
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	canReadAll, err := h.hasPermission(orgSlug, rbac.PermEventsReadAll)(ctx, user)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not resolve events permission", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -102,7 +103,7 @@ func (h *Handler) getEventsExplorerPage(w http.ResponseWriter, r *http.Request) 
 	teamUsers, err := h.teamEventUsers(ctx, org, canReadAll)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not resolve team members for events", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	// A user without the read:all permission is restricted to their own
@@ -154,7 +155,7 @@ func (h *Handler) getEventsExplorerPage(w http.ResponseWriter, r *http.Request) 
 		events, err = h.eventStore.QueryEvents(ctx, filter)
 		if err != nil {
 			slog.ErrorContext(ctx, "could not query events", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		}
 		if len(events) > eventsExplorerPageSize {
@@ -231,7 +232,7 @@ func (h *Handler) getIncidentsPage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -239,7 +240,7 @@ func (h *Handler) getIncidentsPage(w http.ResponseWriter, r *http.Request) {
 	incidents, err := h.alertIncidentStore.ListIncidents(ctx, port.IncidentFilter{OrgID: &orgID})
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list incidents", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 

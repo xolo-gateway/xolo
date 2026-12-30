@@ -1,9 +1,13 @@
 package webui
 
 import (
+	"log/slog"
 	"net/http"
 
+	"github.com/bornholm/go-x/slogx"
+
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 )
 
 // getPersonalEventsRedirect is the personal-menu entry point for events. It
@@ -22,7 +26,8 @@ func (h *Handler) getPersonalEventsRedirect(w http.ResponseWriter, r *http.Reque
 
 	org, err := h.orgStore.GetOrgByID(ctx, memberships[0].OrgID())
 	if err != nil {
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		slog.ErrorContext(ctx, "could not load the organization of the personal events", slogx.Error(err))
+		webcommon.InternalError(w, r)
 		return
 	}
 

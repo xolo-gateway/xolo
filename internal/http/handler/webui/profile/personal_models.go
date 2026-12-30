@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -23,14 +24,14 @@ func (h *Handler) getPersonalModelsPage(w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil || httpCtx.TenantID(ctx) == "" || user.TenantID() != httpCtx.TenantID(ctx) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
 	vms, err := h.personalVMStore.ListPersonalVirtualModels(ctx, user.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list personal virtual models", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -80,14 +81,14 @@ func (h *Handler) getNewPersonalModelPage(w http.ResponseWriter, r *http.Request
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil || httpCtx.TenantID(ctx) == "" || user.TenantID() != httpCtx.TenantID(ctx) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
 	teams, err := h.userTeams(ctx, user.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list user teams", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -113,12 +114,12 @@ func (h *Handler) createPersonalModel(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil || httpCtx.TenantID(ctx) == "" || user.TenantID() != httpCtx.TenantID(ctx) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -129,7 +130,7 @@ func (h *Handler) createPersonalModel(w http.ResponseWriter, r *http.Request) {
 	// form, but the attribute is bypassable, and we want the same response
 	// as the update path and the org-side create path: ?error=name_required,
 	// mapped to "Le nom est obligatoire." in common/flash.templ.
-	if name == "" {
+	if strings.TrimSpace(name) == "" {
 		http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models?error=name_required"), http.StatusSeeOther)
 		return
 	}
@@ -150,7 +151,7 @@ func (h *Handler) createPersonalModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	team, ok := h.formTeam(w, r, user.ID())
+	team, ok := h.formTeam(w, r, user.ID(), "/profile/personal-models")
 	if !ok {
 		return
 	}
@@ -186,7 +187,7 @@ func (h *Handler) getEditPersonalModelPage(w http.ResponseWriter, r *http.Reques
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil || httpCtx.TenantID(ctx) == "" || user.TenantID() != httpCtx.TenantID(ctx) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	vmID := r.PathValue("vmID")
@@ -194,23 +195,23 @@ func (h *Handler) getEditPersonalModelPage(w http.ResponseWriter, r *http.Reques
 	vm, err := h.personalVMStore.GetPersonalVirtualModelByID(ctx, model.PersonalVirtualModelID(vmID))
 	if err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			http.NotFound(w, r)
+			webcommon.NotFound(w, r)
 			return
 		}
 		slog.ErrorContext(ctx, "could not get personal virtual model", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
 	if vm.UserID() != user.ID() {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
 	teams, err := h.userTeams(ctx, user.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list user teams", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -241,7 +242,7 @@ func (h *Handler) updatePersonalModel(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil || httpCtx.TenantID(ctx) == "" || user.TenantID() != httpCtx.TenantID(ctx) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	vmID := r.PathValue("vmID")
@@ -249,21 +250,21 @@ func (h *Handler) updatePersonalModel(w http.ResponseWriter, r *http.Request) {
 	vm, err := h.personalVMStore.GetPersonalVirtualModelByID(ctx, model.PersonalVirtualModelID(vmID))
 	if err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			http.NotFound(w, r)
+			webcommon.NotFound(w, r)
 			return
 		}
 		slog.ErrorContext(ctx, "could not get personal virtual model", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
 	if vm.UserID() != user.ID() {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -275,7 +276,7 @@ func (h *Handler) updatePersonalModel(w http.ResponseWriter, r *http.Request) {
 	// ?error=name_required, the same flash code used by createPersonalModel
 	// and createVirtualModel, mapped to "Le nom est obligatoire." in
 	// common/flash.templ.
-	if name == "" {
+	if strings.TrimSpace(name) == "" {
 		http.Redirect(w, r, common.LocalURL(r.Context(), "/profile/personal-models/"+vmID+"/edit?error=name_required"), http.StatusSeeOther)
 		return
 	}
@@ -302,7 +303,7 @@ func (h *Handler) updatePersonalModel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	team, ok := h.formTeam(w, r, user.ID())
+	team, ok := h.formTeam(w, r, user.ID(), "/profile/personal-models/"+vmID+"/edit")
 	if !ok {
 		return
 	}
@@ -323,7 +324,7 @@ func (h *Handler) updatePersonalModel(w http.ResponseWriter, r *http.Request) {
 
 	m, ok := vm.(mutable)
 	if !ok {
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	m.SetName(name)
@@ -356,7 +357,7 @@ func (h *Handler) deletePersonalModel(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil || httpCtx.TenantID(ctx) == "" || user.TenantID() != httpCtx.TenantID(ctx) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	vmID := r.PathValue("vmID")
@@ -364,16 +365,16 @@ func (h *Handler) deletePersonalModel(w http.ResponseWriter, r *http.Request) {
 	vm, err := h.personalVMStore.GetPersonalVirtualModelByID(ctx, model.PersonalVirtualModelID(vmID))
 	if err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			http.NotFound(w, r)
+			webcommon.NotFound(w, r)
 			return
 		}
 		slog.ErrorContext(ctx, "could not get personal virtual model", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
 	if vm.UserID() != user.ID() {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
@@ -382,7 +383,7 @@ func (h *Handler) deletePersonalModel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not delete personal virtual model", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -397,7 +398,7 @@ func (h *Handler) getPersonalPipelineEditorPage(w http.ResponseWriter, r *http.R
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil || httpCtx.TenantID(ctx) == "" || user.TenantID() != httpCtx.TenantID(ctx) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	vmID := r.PathValue("vmID")
@@ -405,16 +406,16 @@ func (h *Handler) getPersonalPipelineEditorPage(w http.ResponseWriter, r *http.R
 	vm, err := h.personalVMStore.GetPersonalVirtualModelByID(ctx, model.PersonalVirtualModelID(vmID))
 	if err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			http.NotFound(w, r)
+			webcommon.NotFound(w, r)
 			return
 		}
 		slog.ErrorContext(ctx, "could not get personal virtual model", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
 	if vm.UserID() != user.ID() {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
@@ -440,8 +441,9 @@ func (h *Handler) getPersonalPipelineEditorPage(w http.ResponseWriter, r *http.R
 }
 
 // formTeam reads the team_id field of a form: none, or one of the user's
-// teams. It writes the response and returns false otherwise.
-func (h *Handler) formTeam(w http.ResponseWriter, r *http.Request, userID model.UserID) (component.TeamOption, bool) {
+// teams. Otherwise it answers and returns false: a team that is not one of them
+// goes back to formPath with the reason.
+func (h *Handler) formTeam(w http.ResponseWriter, r *http.Request, userID model.UserID, formPath string) (component.TeamOption, bool) {
 	teamID := model.TeamID(r.FormValue("team_id"))
 	if teamID == "" {
 		return component.TeamOption{}, true
@@ -449,12 +451,12 @@ func (h *Handler) formTeam(w http.ResponseWriter, r *http.Request, userID model.
 	teams, err := h.userTeams(r.Context(), userID)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "could not list user teams", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return component.TeamOption{}, false
 	}
 	team, ok := pickTeam(teams, teamID)
 	if !ok {
-		http.Error(w, "Team not found", http.StatusBadRequest)
+		http.Redirect(w, r, common.LocalURL(r.Context(), formPath+"?error=team_not_found"), http.StatusSeeOther)
 		return component.TeamOption{}, false
 	}
 	return team, true

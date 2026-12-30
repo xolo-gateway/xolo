@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/xolo-gateway/xolo/internal/catalog"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	"github.com/xolo-gateway/xolo/internal/crypto"
@@ -128,18 +129,20 @@ func TestGatewayErrorsCarryTheContent(t *testing.T) {
 
 func TestUnreadableFormsCarryTheContent(t *testing.T) {
 	c := newConsole(t)
+	c.handler.SetCatalog(catalog.NewStaticSource(testCatalogRelease(t)))
 	g := c.createGateway(t, c.org)
-	provider := "providers/" + string(g.provider.ID())
+	provider := "admin/providers/" + string(g.provider.ID())
 	for _, path := range []string{
-		"providers", provider + "/edit", provider + "/models", provider + "/models/" + string(g.llm.ID()) + "/edit",
-		provider + "/models/import", provider + "/models/import/preview",
-		"virtual-models", "virtual-models/" + string(g.virtual.ID()) + "/edit",
-		"middlewares", "middlewares/" + string(g.middleware.ID()) + "/edit", "middlewares/" + string(g.middleware.ID()) + "/toggle",
-		"quota", "members/" + string(c.membership.ID()) + "/quota", "members/" + string(c.membership.ID()) + "/quota/out-of-team",
-		"applications/" + string(c.app.ID()) + "/quota", "settings",
+		"admin/providers", provider + "/edit", provider + "/models", provider + "/models/" + string(g.llm.ID()) + "/edit",
+		provider + "/models/import", provider + "/models/import/preview", "admin/providers/catalog", provider + "/catalog",
+		"admin/virtual-models", "admin/virtual-models/" + string(g.virtual.ID()) + "/edit",
+		"admin/middlewares", "admin/middlewares/" + string(g.middleware.ID()) + "/edit", "admin/middlewares/" + string(g.middleware.ID()) + "/toggle",
+		"admin/quota", "admin/members/" + string(c.membership.ID()) + "/quota", "admin/members/" + string(c.membership.ID()) + "/quota/out-of-team",
+		"admin/applications/" + string(c.app.ID()) + "/quota", "admin/settings",
+		"events/alerts", "events/alerts/" + string(g.alert.ID()) + "/edit",
 	} {
 		t.Run(path, func(t *testing.T) {
-			requireErrorPage(t, c.doRaw("POST", "/acme/admin/"+path, "name=%zz"), http.StatusBadRequest, messageInvalid)
+			requireErrorPage(t, c.doRaw("POST", "/acme/"+path, "name=%zz"), http.StatusBadRequest, messageInvalid)
 		})
 	}
 }
@@ -199,4 +202,33 @@ func TestBlankNamesAreRefusedOnTheForm(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Renamed", stored.Name())
 	require.Equal(t, 3, stored.Priority())
+}
+
+func TestUsageAndEventsErrorsCarryTheContent(t *testing.T) {
+	c := newConsole(t)
+	paths := []string{"usage", "usage?format=csv", "usage/requests/unknown", "usage/failures/unknown",
+		"usage/requests/unknown/graph", "usage/failures/unknown/graph", "events", "events/incidents"}
+	for _, path := range paths {
+		t.Run("unknown organization "+path, func(t *testing.T) {
+			requireErrorPage(t, c.do("GET", "/missing/"+path, nil), http.StatusNotFound, messageNotFound)
+		})
+	}
+	for _, path := range paths[2:6] {
+		t.Run("unknown request "+path, func(t *testing.T) {
+			requireErrorPage(t, c.do("GET", "/acme/"+path, nil), http.StatusNotFound, messageNotFound)
+		})
+	}
+	c.perms = rbac.NewPermissionSet(nil, nil)
+	for _, path := range paths[:6] {
+		t.Run("refused "+path, func(t *testing.T) {
+			requireErrorPage(t, c.do("GET", "/acme/"+path, nil), http.StatusForbidden, messageForbidden)
+		})
+	}
+	c.perms = rbac.OwnerPermissionSet()
+	c.broken = true
+	for _, path := range paths {
+		t.Run("store down "+path, func(t *testing.T) {
+			requireErrorPage(t, c.do("GET", "/acme/"+path, nil), http.StatusInternalServerError, messageInternal)
+		})
+	}
 }

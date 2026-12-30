@@ -188,6 +188,8 @@ func errorMessage(ctx context.Context, reason, subject string) string {
 		return i18n.T(ctx, "common.flash.error.org_lookup_failed")
 	case "team_not_in_org":
 		return i18n.T(ctx, "common.flash.error.team_not_in_org")
+	case "team_not_found":
+		return i18n.T(ctx, "common.flash.error.team_not_found")
 	case "invalid_expires_at":
 		return i18n.T(ctx, "common.flash.error.invalid_expires_at")
 	case "create_failed":

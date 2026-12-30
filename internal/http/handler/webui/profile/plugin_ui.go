@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/locale"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 	"github.com/xolo-gateway/xolo/internal/plugin"
@@ -23,13 +24,13 @@ func (h *Handler) servePersonalPluginUI(w http.ResponseWriter, r *http.Request) 
 	pluginName := r.PathValue("pluginName")
 
 	if h.pluginManager == nil {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
 	user := httpCtx.User(ctx)
 	if user == nil || httpCtx.TenantID(ctx) == "" || user.TenantID() != httpCtx.TenantID(ctx) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	scopeID := plugin.PersonalScope(string(user.ID()))
@@ -43,7 +44,7 @@ func (h *Handler) servePersonalPluginUI(w http.ResponseWriter, r *http.Request) 
 	})
 	defer release()
 	if uiPort == 0 {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
@@ -113,7 +114,7 @@ func (h *Handler) servePersonalPluginUI(w http.ResponseWriter, r *http.Request) 
 			slog.String("plugin", pluginName),
 			slog.Any("error", err),
 		)
-		http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
+		webcommon.BadGateway(w, r)
 	}
 
 	proxy.ServeHTTP(w, r)

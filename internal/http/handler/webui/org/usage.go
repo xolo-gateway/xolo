@@ -37,7 +37,7 @@ func (h *Handler) getUsagePage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -677,7 +677,7 @@ func (h *Handler) serveOrgUsageCSV(w http.ResponseWriter, r *http.Request, org m
 	records, err := h.usageStore.QueryUsage(ctx, usageFilter)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not query usage records for CSV", slogx.Error(err))
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -1043,7 +1043,7 @@ func (h *Handler) usageScope(w http.ResponseWriter, r *http.Request, org model.O
 	perms, err := httpCtx.ResolvePermissions(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not resolve permissions", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return usageScope{}, false
 	}
 	var scope usageScope
@@ -1051,7 +1051,7 @@ func (h *Handler) usageScope(w http.ResponseWriter, r *http.Request, org model.O
 		teams, err := h.teamStore.ListOrgTeams(ctx, org.ID())
 		if err != nil {
 			slog.ErrorContext(ctx, "could not list teams", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return usageScope{}, false
 		}
 		for _, team := range teams {
@@ -1062,7 +1062,7 @@ func (h *Handler) usageScope(w http.ResponseWriter, r *http.Request, org model.O
 	}
 	scope.teamOnly = !perms.Has(rbac.PermUsageRead)
 	if scope.teamOnly && len(scope.teams) == 0 {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		webcommon.Forbidden(w, r)
 		return usageScope{}, false
 	}
 	wanted := model.TeamID(r.URL.Query().Get("team"))
@@ -1078,7 +1078,7 @@ func (h *Handler) usageScope(w http.ResponseWriter, r *http.Request, org model.O
 		members, err := h.teamStore.ListTeamMembers(ctx, scope.team.ID())
 		if err != nil {
 			slog.ErrorContext(ctx, "could not list team members", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return usageScope{}, false
 		}
 		scope.teamMembers = map[model.UserID]bool{}

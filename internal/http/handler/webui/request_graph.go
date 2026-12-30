@@ -14,6 +14,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	profileComponent "github.com/xolo-gateway/xolo/internal/http/handler/webui/profile/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
@@ -67,7 +68,7 @@ func (h *Handler) getRequestGraph(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil {
-		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+		webcommon.Unauthorized(w, r)
 		return
 	}
 	record, err := h.usageStore.GetUsageRecord(ctx, model.UsageRecordID(r.PathValue("id")))
@@ -76,7 +77,7 @@ func (h *Handler) getRequestGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if record.UserID() != user.ID() {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	trace, err := h.usageStore.GetUsageTrace(ctx, record.ID())
@@ -93,7 +94,7 @@ func (h *Handler) getFailureGraph(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil {
-		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+		webcommon.Unauthorized(w, r)
 		return
 	}
 	failure, err := h.usageStore.GetRequestFailure(ctx, model.RequestFailureID(r.PathValue("id")))
@@ -102,7 +103,7 @@ func (h *Handler) getFailureGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if failure.UserID != user.ID() {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	h.servePersonalGraph(w, r, user, string(failure.ID), failure.CreatedAt, failure.Trace, failure.ErrorClass == "rejected")
@@ -110,18 +111,18 @@ func (h *Handler) getFailureGraph(w http.ResponseWriter, r *http.Request) {
 
 func writeGraphLookupError(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, port.ErrNotFound) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	slog.ErrorContext(ctx, "could not load the request of a pipeline overlay", slogx.Error(err))
-	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	webcommon.InternalError(w, r)
 }
 
 func (h *Handler) servePersonalGraph(w http.ResponseWriter, r *http.Request, user model.User, id string, createdAt time.Time, trace *model.UsageTrace, rejected bool) {
 	ctx := r.Context()
 	ref, ok := model.ParsePipelineGraphRef(r.URL.Query().Get("ref"))
 	if !ok {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	ran := false
@@ -129,7 +130,7 @@ func (h *Handler) servePersonalGraph(w http.ResponseWriter, r *http.Request, use
 		ran = ran || graph == ref
 	}
 	if !ran {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	pvm, err := h.ownPersonalModel(ctx, user, ref)
@@ -148,7 +149,7 @@ func (h *Handler) servePersonalGraph(w http.ResponseWriter, r *http.Request, use
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "could not encode a pipeline overlay", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
