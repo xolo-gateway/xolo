@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -323,4 +324,125 @@ func TestLoginRedirectKeepsTheStoredPathOnFragments(t *testing.T) {
 			require.Equal(t, c.want, next)
 		})
 	}
+}
+
+// A boosted navigation to the login page came from a redirect the browser
+// followed inside an HTMX request: the standalone page must not be swapped
+// into the application's shell, so htmx is told to load it as a page.
+func TestLoginPageTellsBoostedNavigationToReload(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/auth/oidc/login")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "/auth/oidc/login", rec.Header().Get("HX-Redirect"))
+	require.Empty(t, rec.Body.String())
+
+	// With a base URL that has a path, the browser is sent to the login page
+	// under that path.
+	r = r.WithContext(httpCtx.SetBaseURL(r.Context(), "https://xolo.example.test/xolo/"))
+	rec = httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	require.Equal(t, "/xolo/auth/oidc/login", rec.Header().Get("HX-Redirect"))
+}
+
+// A boosted navigation to the login page with a next path stores it before
+// reloading, so the invitation survives the page load.
+func TestLoginPageBoostedNavigationWithNextStoresIt(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	b.keep(rec)
+	require.Equal(t, http.StatusOK, rec.Code)
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/join/token", next)
+
+	// The path travels along in the redirect target, so the load stores it
+	// again even if this request could not write the session.
+	require.Equal(t, "/auth/oidc/login?next=%2Fjoin%2Ftoken", rec.Header().Get("HX-Redirect"))
+}
+
+// A boosted navigation with a single provider loads the provider as any page
+// navigation with a path to come back to does.
+func TestLoginPageBoostedNavigationWithNextSkipsProviderChoice(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	b.keep(rec)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "/auth/oidc/providers/dex", rec.Header().Get("HX-Redirect"))
+}
+
+// A boosted navigation to a bare login page keeps showing the provider
+// choice: there is no path to come back to, as after a sign-out.
+func TestLoginPageBoostedNavigationWithoutNextShowsChoice(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/auth/oidc/login")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "/auth/oidc/login", rec.Header().Get("HX-Redirect"))
+}
+
+// A path stored before a boosted navigation, such as the one LoginRedirect
+// remembered for the requested page, sends a single provider straight away.
+func TestLoginPageBoostedNavigationUsesTheStoredPath(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/orgs/home/usage")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+	rec := httptest.NewRecorder()
+	h.LoginRedirect(rec, r)
+	b.keep(rec)
+
+	r = b.request(http.MethodGet, "/auth/oidc/login")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+	rec = httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "/auth/oidc/providers/dex", rec.Header().Get("HX-Redirect"))
+}
+
+// failingSessionStore refuses to read or save sessions, as a store whose key
+// rotated or whose cookie the browser dropped.
+type failingSessionStore struct{ sessions.Store }
+
+func (s failingSessionStore) Get(*http.Request, string) (*sessions.Session, error) {
+	return nil, errors.New("session store unavailable")
+}
+
+// When the session cannot take the next path, the boosted shortcut leaves the
+// login page in charge of it (the travelling query) instead of sending the
+// browser straight to the only provider without a path to come back to.
+func TestLoginPageBoostedNavigationSkipsProviderChoiceOnlyWhenStored(t *testing.T) {
+	h := NewHandler(failingSessionStore{sessions.NewCookieStore([]byte("a-32-byte-key-for-session-tests!"))}, WithProviders(Provider{ID: "dex"}))
+	r := newBrowser().request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "/auth/oidc/login?next=%2Fjoin%2Ftoken", rec.Header().Get("HX-Redirect"))
 }
