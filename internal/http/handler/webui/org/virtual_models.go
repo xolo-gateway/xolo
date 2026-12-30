@@ -26,14 +26,14 @@ func (h *Handler) getVirtualModelsPage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	vms, err := h.virtualModelStore.ListVirtualModels(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list virtual models", slog.Any("error", err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -45,7 +45,7 @@ func (h *Handler) getVirtualModelsPage(w http.ResponseWriter, r *http.Request) {
 		teams, err := h.teamStore.ListOrgTeams(ctx, org.ID())
 		if err != nil {
 			slog.ErrorContext(ctx, "could not list teams", slog.Any("error", err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		}
 		for _, team := range teams {
@@ -112,7 +112,7 @@ func (h *Handler) getNewVirtualModelPage(w http.ResponseWriter, r *http.Request)
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -144,12 +144,12 @@ func (h *Handler) createVirtualModel(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -271,7 +271,7 @@ func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -331,7 +331,7 @@ func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
 
 	v, ok := vm.(mutable)
 	if !ok {
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	v.SetName(name)
@@ -380,11 +380,11 @@ func (h *Handler) deleteVirtualModel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, port.ErrNotFound) {
-			http.NotFound(w, r)
+			webcommon.NotFound(w, r)
 			return
 		}
 		slog.ErrorContext(ctx, "could not delete virtual model", slog.Any("error", err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 

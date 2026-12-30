@@ -13,6 +13,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/catalog"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/service"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 )
@@ -26,7 +27,7 @@ func (h *Handler) getCatalogImportPage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if h.catalog == nil {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	vmodel := h.catalogImportVModel(ctx, org, p)
@@ -111,13 +112,13 @@ func (h *Handler) previewCatalogImport(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if h.catalog == nil {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	// The form names a catalog provider and a plan, nothing more.
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 	plan := r.FormValue("plan")
@@ -167,7 +168,7 @@ func (h *Handler) previewCatalogImport(w http.ResponseWriter, r *http.Request) {
 	origin, err := json.Marshal(service.NewCatalogImport(r.FormValue("catalog_provider"), c.Version, tb))
 	if err != nil {
 		slog.ErrorContext(ctx, "could not encode catalog origin", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	bundle := tb.Bundle
@@ -217,13 +218,13 @@ func (h *Handler) previewCatalogImport(w http.ResponseWriter, r *http.Request) {
 	raw, err := json.Marshal(bundle)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not encode catalog bundle", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	dryRun, err := h.planProviderBundleImport(ctx, org, p, bundle, nil)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not plan catalog import", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	vmodel.Plan = &dryRun

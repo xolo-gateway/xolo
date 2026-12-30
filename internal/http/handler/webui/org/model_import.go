@@ -21,6 +21,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/crypto"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
@@ -364,7 +365,7 @@ func (h *Handler) getImportModelsPage(w http.ResponseWriter, r *http.Request) {
 	catalog, discoveryErr, err := h.loadProviderCatalog(ctx, org, p)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not prepare model import", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -393,7 +394,7 @@ func (h *Handler) previewImportNames(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -413,13 +414,13 @@ func (h *Handler) previewImportNames(w http.ResponseWriter, r *http.Request) {
 	existing, err := h.providerStore.ListLLMModels(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not preview import names", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	names, err := h.orgModelNames(ctx, org.ID(), existing)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not preview import names", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	prefix := strings.TrimSpace(r.FormValue("proxy_prefix"))
@@ -440,7 +441,7 @@ func (h *Handler) importModels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 	prefix := strings.TrimSpace(r.FormValue("proxy_prefix"))
@@ -453,7 +454,7 @@ func (h *Handler) importModels(w http.ResponseWriter, r *http.Request) {
 	catalog, discoveryErr, err := h.loadProviderCatalog(ctx, org, p)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not prepare model import", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -491,7 +492,7 @@ func (h *Handler) importModels(w http.ResponseWriter, r *http.Request) {
 		skip, err := h.importModel(ctx, org, p, catalog, id, prefix)
 		if err != nil {
 			slog.ErrorContext(ctx, "could not import model", slog.String("model", id), slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		}
 		if skip != "" {

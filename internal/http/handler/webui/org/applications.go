@@ -225,7 +225,7 @@ func (h *Handler) createApplication(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app.SetTeamID(teamID)
-	if name == "" {
+	if strings.TrimSpace(name) == "" {
 		refuse(i18n.T(ctx, "org.errors.applications.name_required"))
 		return
 	}
@@ -449,6 +449,10 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 	refuse := func(msg string) { h.renderEditApplicationPage(w, r, "", msg) }
 	teamID, ok := h.selectedOrgTeam(w, r, app.OrgID(), refuse)
 	if !ok {
+		return
+	}
+	if strings.TrimSpace(name) == "" {
+		refuse(i18n.T(ctx, "org.errors.applications.name_required"))
 		return
 	}
 	updated := model.UpdateApplication(app,

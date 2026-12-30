@@ -61,7 +61,7 @@ func (h *Handler) acceptCatalogValue(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not write the catalog value of a model", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	http.Redirect(w, r, modelEditURL(r.Context(), org, p, m)+"?success=catalog_accepted", http.StatusSeeOther)
@@ -80,11 +80,11 @@ func (h *Handler) detachCatalogOrigin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, port.ErrNotFound) {
-			http.NotFound(w, r)
+			webcommon.NotFound(w, r)
 			return
 		}
 		slog.ErrorContext(ctx, "could not forget the catalog origin of a model", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	http.Redirect(w, r, modelEditURL(r.Context(), org, p, m)+"?success=catalog_detached", http.StatusSeeOther)
@@ -96,7 +96,7 @@ func (h *Handler) detachCatalogOrigin(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) resolveModelCatalogOrigin(w http.ResponseWriter, r *http.Request) (model.Organization, model.Provider, model.LLMModel, *model.CatalogOrigin, bool) {
 	ctx := r.Context()
 	if h.catalogOrigins == nil {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return nil, nil, nil, nil, false
 	}
 	org, p, m, err := h.resolveOrgAndProviderModel(ctx, r.PathValue("orgSlug"), r.PathValue("providerID"), r.PathValue("modelID"))
@@ -107,11 +107,11 @@ func (h *Handler) resolveModelCatalogOrigin(w http.ResponseWriter, r *http.Reque
 	origin, err := h.catalogOrigins.GetCatalogOrigin(ctx, m.ID())
 	if err != nil && !errors.Is(err, port.ErrNotFound) {
 		slog.ErrorContext(ctx, "could not read the catalog origin of a model", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return nil, nil, nil, nil, false
 	}
 	if origin == nil {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return nil, nil, nil, nil, false
 	}
 	return org, p, m, origin, true
