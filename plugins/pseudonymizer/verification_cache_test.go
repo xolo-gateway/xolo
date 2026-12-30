@@ -2,9 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"slices"
 	"testing"
+	"time"
+
+	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 
 	goanon "github.com/bornholm/go-anon"
+	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
 
 // countingVerificationCache wraps a real cache to count the lookups and the
@@ -62,10 +69,15 @@ func TestPreRequest_VerificationCacheServesReplays(t *testing.T) {
 	preRequestAs(t, p, "user-1", cfg, messages)
 	first := counted.stores
 
-	// The verification output of a conversation is verified again on replay.
+	// The verification output of a conversation is not verified again on
+	// replay: the cache serves the report of the first turn.
+	lookups := counted.lookups
 	preRequestAs(t, p, "user-1", cfg, messages)
 	if counted.stores != first {
 		t.Errorf("%d stores after the replay, want the %d of the first turn", counted.stores, first)
+	}
+	if counted.lookups == lookups {
+		t.Error("the replay never asked the verification cache")
 	}
 	// A different text is verified anew.
 	preRequestAs(t, p, "user-1", cfg, append(messages, map[string]any{"role": "user", "content": "Et pour Alice ?"}))
@@ -82,17 +94,17 @@ func TestPreRequest_VerificationCacheChangesNothing(t *testing.T) {
 	}
 	secrets := newFakeUIHost()
 	secrets.secrets[[4]string{"org-1", "pseudonymizer", "node-1", secretKeyHashHMAC}] = uiHexKey
-	newNode := func(cache bool) (*Plugin, *captureHost) {
+	newNode := func() (*Plugin, *captureHost, *countingVerificationCache) {
 		host := &captureHost{HostClient: secrets}
 		p := newPlugin()
-		if !cache {
-			p.verifications = nil
-		}
+		// Each node keeps a live cache: only the option decides.
+		counted := &countingVerificationCache{VerificationCache: p.verifications}
+		p.verifications = counted
 		host.attachTo(p)
-		return p, host
+		return p, host, counted
 	}
-	cached, cachedHost := newNode(true)
-	plain, plainHost := newNode(false)
+	cached, cachedHost, cachedCount := newNode()
+	plain, plainHost, plainCount := newNode()
 
 	for turns := 1; turns <= 3; turns++ {
 		got := preRequestAs(t, cached, "user-1", `{"language":"fr","verification_cache":true}`, conversation(turns))
@@ -106,8 +118,115 @@ func TestPreRequest_VerificationCacheChangesNothing(t *testing.T) {
 		if !bytes.Equal(got.NodeState, want.NodeState) {
 			t.Errorf("turn %d: the state differs", turns)
 		}
-		if g, w := emitted(cachedHost), emitted(plainHost); len(g) != len(w) {
+		if g, w := emitted(cachedHost), emitted(plainHost); !slices.Equal(g, w) {
 			t.Errorf("turn %d: the events differ\ncache: %q\n  none: %q", turns, g, w)
 		}
+		if turns > 1 && cachedCount.stores == 0 {
+			t.Errorf("turn %d: the cached node never filled its cache", turns)
+		}
+		if plainCount.lookups != 0 || plainCount.stores != 0 {
+			t.Errorf("turn %d: the disabled cache was consulted (%d lookups, %d stores)", turns, plainCount.lookups, plainCount.stores)
+		}
 	}
+}
+
+// A leak reported by a blind recognizer is still reported when the report
+// comes from the cache, and strict mode still blocks on it.
+func TestPreRequest_VerificationCacheServesLeaks(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		cfg := attachmentConfig(t)
+		cfg.Verification = true
+		cfg.VerificationStrict = strict
+		cfg.VerificationOnLeak = "allow"
+		if strict {
+			cfg.VerificationOnLeak = "block"
+		}
+		host := &captureHost{HostClient: newFakeUIHost()}
+		p := newPlugin()
+		counted := &countingVerificationCache{VerificationCache: p.verifications}
+		p.verifications = counted
+		host.attachTo(p)
+		p.mu.Lock()
+		if _, err := p.ensureStore(cfg); err != nil {
+			t.Fatalf("ensure store: %v", err)
+		}
+		p.anons[cfg.Language] = goanon.NewAnonymizer(blindRecognizer{}, goanon.Config{Strategy: goanon.TagReplace, ConsistentMap: true})
+		p.mu.Unlock()
+
+		cfgJSON, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		msgs := []map[string]any{{"role": "user", "content": "Écrire à jean.dupont@example.com demain."}}
+		run := func() *proto.PreRequestOutput {
+			raw, err := json.Marshal(msgs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := p.PreRequest(context.Background(), &proto.PreRequestInput{
+				Ctx:          &proto.RequestContext{OrgId: "org-1", UserId: "user-1", NodeId: "node-1", ConfigJson: string(cfgJSON)},
+				MessagesJson: string(raw),
+			})
+			if err != nil {
+				t.Fatalf("PreRequest: %v", err)
+			}
+			return out
+		}
+
+		first := run()
+		stored := counted.stores
+		firstEvent := host.waitForEventOfType(t, "sensitive-data.leak")
+		host.settle()
+		if strict && first.Allowed {
+			t.Fatal("strict mode let the leak through on the first turn")
+		}
+		if !strict && !first.Allowed {
+			t.Fatal("observation mode blocked the request on the first turn")
+		}
+
+		second := run()
+		if counted.stores != stored {
+			t.Fatalf("strict=%v: the replay verified again (%d stores, want %d)", strict, counted.stores, stored)
+		}
+		evts := waitForEventCount(t, host, "sensitive-data.leak", 2)
+		if len(evts) != 2 {
+			t.Fatalf("strict=%v: %d leak events after the replay, want 2", strict, len(evts))
+		}
+		if !slices.Equal(mapValues(evts[0].Attributes), mapValues(evts[1].Attributes)) || evts[0].Attributes["action"] != firstEvent.Attributes["action"] {
+			t.Errorf("strict=%v: the replayed leak event differs: %v vs %v", strict, evts[1].Attributes, evts[0].Attributes)
+		}
+		if strict && second.Allowed {
+			t.Error("strict mode let the leak through on the replay")
+		}
+		if !strict && !second.Allowed {
+			t.Error("observation mode blocked the request on the replay")
+		}
+	}
+}
+
+// waitForEventCount waits until host holds want events of type. emitLeakEvent
+// publishes from a goroutine that settling does not track.
+func waitForEventCount(t *testing.T, host *captureHost, typ string, want int) []pluginsdk.Event {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if evts := host.eventsOfType(typ); len(evts) >= want {
+			return evts
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return host.eventsOfType(typ)
+}
+
+func mapValues(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make([]string, len(keys))
+	for i, k := range keys {
+		out[i] = k + "=" + m[k]
+	}
+	return out
 }

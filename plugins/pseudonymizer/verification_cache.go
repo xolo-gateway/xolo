@@ -4,7 +4,7 @@ import "time"
 
 const (
 	// maxVerificationCacheBytes bounds what the verification cache holds, all
-	// requests together. A report without leaks costs about 160 bytes.
+	// requests together. An entry costs go-anon's overhead plus its leaks.
 	maxVerificationCacheBytes = 32 << 20
 	// verificationCacheTTL is how long a report stays without being read:
 	// long enough for the pauses of an agent session.

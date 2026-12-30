@@ -28,8 +28,6 @@ github.com/bitly/go-simplejson v0.5.1 h1:xgwPbetQScXt1gh9BmoJ6j9JMr3TElvuIyjR8pg
 github.com/bitly/go-simplejson v0.5.1/go.mod h1:YOPVLzCfwK14b4Sff3oP1AmGhI9T9Vsg84etUnlyp+Q=
 github.com/bornholm/genai v0.52.0 h1:kgHlUDK9/fIILtWeZjFz1u3srg7qOYUJRIIlwQpxUZ4=
 github.com/bornholm/genai v0.52.0/go.mod h1:lGWEwBkCjUvbx7xkSpQaMKPFZXOtws/iZQiEo4WA4ho=
-github.com/bornholm/go-anon v0.8.1-0.20261230000504-16e459300978 h1:gt+xewUegSvlWtGAbuc6r0qyPqdnTwSbbvJKa2DU5d4=
-github.com/bornholm/go-anon v0.8.1-0.20261230000504-16e459300978/go.mod h1:2qUA7qls8CcO/j0pBJEw8rsdtgE1w1GAhHcNGAMP/+Q=
 github.com/bornholm/go-anon v0.8.1-0.20261230011648-8aba51635d50 h1:MkxLkqbJfbRk2hKqRM/HINKIxhfSshw2cyHbmK6G1Bs=
 github.com/bornholm/go-anon v0.8.1-0.20261230011648-8aba51635d50/go.mod h1:2qUA7qls8CcO/j0pBJEw8rsdtgE1w1GAhHcNGAMP/+Q=
 github.com/bornholm/go-fuzzy v0.0.0-20250815131223-76b121e8632d h1:IUrWuFur+t1DKOMt49Np0vzF/9WcX1A1H9kWpiyMhPA=

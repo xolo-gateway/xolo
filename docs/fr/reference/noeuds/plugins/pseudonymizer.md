@@ -72,10 +72,9 @@ La première requête d'une longue conversation, ou la première après un redé
 
 La vérification des fuites relit la sortie pseudonymisée et tout le matériau qui l'a produite (le texte d'origine, les jetons et les entités trouvées). Sur un historique rejoué à chaque tour, elle coûtait encore environ un cinquième du temps d'une requête après le cache des détections. Le plugin retient donc le résultat de cette vérification, une heure, dans une borne de 32 Mio par réplica.
 
-- Rien du texte n'est conservé, seulement les fuites trouvées (type, position, score) sous une empreinte du matériau vérifié, calculée avec une clé tirée au démarrage du processus.
-- Une entrée ne rend que le résultat qu'une vérification complète du même matériau produirait : un texte, des jetons ou des entités qui changent, même légèrement, la font recalculer.
-- Elle survit aux changements de configuration et de modèle : la clé couvre tout ce que la vérification lit.
-- Elle est partagée par les requêtes de tous les utilisateurs, car le résultat ne dépend que du matériau vérifié et la réponse est indistinguable de son absence.
+- Rien du texte n'est conservé, seulement les fuites trouvées (leur nature, leur type et leur position) sous une empreinte du matériau vérifié, calculée avec une clé tirée au démarrage du processus.
+- Une entrée ne rend que le résultat qu'une vérification complète du même matériau produirait : un texte, des jetons ou des entités qui changent, même légèrement, la font recalculer. Le cache n'est pas vidé à un changement de configuration ou de modèle : l'entrée est simplement réutilisée quand le matériau vérifié n'a pas changé.
+- Elle est partagée par les requêtes de tous les utilisateurs : le résultat ne dépend que du matériau vérifié. Un utilisateur qui envoie un matériau déjà vérifié par un autre est alors plus rapide, ce qui révèle qu'il l'a été récemment ; en contrepartie la clé reste un secret du processus, qui empêche de précalculer les empreintes hors du serveur.
 
 Décochez l'option pour que chaque requête vérifie à nouveau.
 
