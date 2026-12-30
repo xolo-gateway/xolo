@@ -1,3 +1,19 @@
+# Unreleased — cache writes are billed at their own price
+
+A model has a new price, `Coût d'écriture en cache`, for the prompt tokens the
+provider writes to its cache. Anthropic bills them 1.25 times the input price
+(5-minute cache) or 2 times (1-hour cache), while Xolo counted them at the
+input price: the costs and the budgets were underestimated (#55).
+
+**Set it on the Anthropic models you entered by hand.** Left empty, the input
+price applies, as before. The models that follow the catalog take the published
+price at their next update. The requests already recorded keep their cost.
+
+- The count is kept on each usage record, shown in the details of a request and
+  added as the last column of the CSV export of an organization.
+- The model cards of `GET /api/v1/models` gain `pricing.input_cache_write`.
+- One price per model: the 5-minute and 1-hour caches are not told apart.
+
 # Unreleased — a plugin UI reads the secrets of editable pipelines only
 
 A member who may edit only the middlewares, or only the virtual models, could

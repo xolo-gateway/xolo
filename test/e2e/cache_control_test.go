@@ -311,8 +311,8 @@ func TestCacheControl_PseudonymizedPrefixIsStableAcrossTurns(t *testing.T) {
 	}
 }
 
-// The cache reads reported by the Messages upstream must land in the usage
-// record, and be billed at the cached-prompt tariff.
+// The cache reads and writes reported by the Messages upstream must land in
+// the usage record, each billed at its own tariff.
 func TestCacheControl_CachedTokensAreRecorded(t *testing.T) {
 	start := time.Now()
 	messagesWithCachedSystem(t, modelClaude, "Tu es un assistant e2e.", "Compte jusqu'à trois.")
@@ -326,24 +326,28 @@ func TestCacheControl_CachedTokensAreRecorded(t *testing.T) {
 	if record.CachedTokens() != fakeMessagesCacheReadTokens {
 		t.Errorf("cached tokens = %d, want %d", record.CachedTokens(), fakeMessagesCacheReadTokens)
 	}
+	if record.CacheCreationTokens() != fakeMessagesCacheCreationTokens {
+		t.Errorf("cache creation tokens = %d, want %d", record.CacheCreationTokens(), fakeMessagesCacheCreationTokens)
+	}
 	if record.CompletionTokens() != fakeMessagesOutputTokens {
 		t.Errorf("completion tokens = %d, want %d", record.CompletionTokens(), fakeMessagesOutputTokens)
 	}
 
 	// Tariffs of the e2e Claude model (see createAnthropicProvider), applied
-	// the way the usage tracker does: non-cached prompt (input and cache
-	// writes) at the full rate, cache reads at the cached rate, completion
-	// at its own rate.
+	// the way the usage tracker does: the rest of the prompt at the full rate,
+	// cache reads, cache writes and completion at their own.
 	var (
 		promptRate     int64 = 100
 		cachedRate     int64 = 10
+		writeRate      int64 = 200
 		completionRate int64 = 500
 	)
-	wantCost := int64(fakeMessagesInputTokens+fakeMessagesCacheCreationTokens)*promptRate/1000 +
+	wantCost := int64(fakeMessagesInputTokens)*promptRate/1000 +
 		int64(fakeMessagesCacheReadTokens)*cachedRate/1000 +
+		int64(fakeMessagesCacheCreationTokens)*writeRate/1000 +
 		int64(fakeMessagesOutputTokens)*completionRate/1000
 	if record.ProviderCost() != wantCost {
-		t.Errorf("provider cost = %d, want %d (cached tokens billed at the cached rate)", record.ProviderCost(), wantCost)
+		t.Errorf("provider cost = %d, want %d (cache reads and writes billed at their own rate)", record.ProviderCost(), wantCost)
 	}
 }
 
@@ -539,6 +543,9 @@ func TestCacheControl_StreamingRoundTrip(t *testing.T) {
 	record := waitForUsage(t, modelClaudeDirectID, start)
 	if record.CachedTokens() != fakeMessagesCacheReadTokens {
 		t.Errorf("streamed cached tokens = %d, want %d", record.CachedTokens(), fakeMessagesCacheReadTokens)
+	}
+	if record.CacheCreationTokens() != fakeMessagesCacheCreationTokens {
+		t.Errorf("streamed cache creation tokens = %d, want %d", record.CacheCreationTokens(), fakeMessagesCacheCreationTokens)
 	}
 	wantPrompt := fakeMessagesInputTokens + fakeMessagesCacheReadTokens + fakeMessagesCacheCreationTokens
 	if record.PromptTokens() != wantPrompt {

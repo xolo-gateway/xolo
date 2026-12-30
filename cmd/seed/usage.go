@@ -155,7 +155,14 @@ func (s *seeder) seedUsage(ctx context.Context) error {
 				org := orgs[c.orgID]
 
 				prompt, cached, completion := s.tokenCounts(m, c.promptScale)
-				providerCost := computeCost(m.entity, prompt, cached, completion)
+				// Only the models that price cache writes report some. Drawn
+				// from the counts, not at random: the rest of the fixture
+				// stays as it was.
+				written := 0
+				if m.entity.CacheWritePromptCostPer1KTokens > 0 && cached > 0 {
+					written = (prompt - cached) / 4
+				}
+				providerCost := computeCost(m.entity, prompt, cached, written, completion)
 
 				cost := providerCost
 				currency := provider.Currency
@@ -166,24 +173,25 @@ func (s *seeder) seedUsage(ctx context.Context) error {
 
 				seq++
 				record := &gormadapter.UsageRecord{
-					ID:                fmt.Sprintf("usg-%06d", seq),
-					CreatedAt:         s.requestInstant(date),
-					UserID:            c.userID,
-					ApplicationID:     c.appID,
-					OrgID:             c.orgID,
-					ProviderID:        m.entity.ProviderID,
-					ModelID:           modelID,
-					ProxyModelName:    m.entity.ProxyName,
-					ResolvedModelName: org.Slug + "/" + m.entity.ProxyName,
-					AuthTokenID:       c.tokenID,
-					PromptTokens:      prompt,
-					CachedTokens:      cached,
-					CompletionTokens:  completion,
-					TotalTokens:       prompt + completion,
-					Cost:              cost,
-					Currency:          currency,
-					CostSource:        string(model.CostSourceComputed),
-					PlanCovered:       boolToInt(provider.BillingMode == string(model.BillingModeSubscription)),
+					ID:                  fmt.Sprintf("usg-%06d", seq),
+					CreatedAt:           s.requestInstant(date),
+					UserID:              c.userID,
+					ApplicationID:       c.appID,
+					OrgID:               c.orgID,
+					ProviderID:          m.entity.ProviderID,
+					ModelID:             modelID,
+					ProxyModelName:      m.entity.ProxyName,
+					ResolvedModelName:   org.Slug + "/" + m.entity.ProxyName,
+					AuthTokenID:         c.tokenID,
+					PromptTokens:        prompt,
+					CachedTokens:        cached,
+					CacheCreationTokens: written,
+					CompletionTokens:    completion,
+					TotalTokens:         prompt + completion,
+					Cost:                cost,
+					Currency:            currency,
+					CostSource:          string(model.CostSourceComputed),
+					PlanCovered:         boolToInt(provider.BillingMode == string(model.BillingModeSubscription)),
 					// Spelled out rather than left to the column default, so the
 					// fixture matches a migrated database byte for byte.
 					Status:       string(model.UsageStatusOK),
@@ -269,16 +277,22 @@ func (s *seeder) requestInstant(date time.Time) time.Time {
 // computeCost mirrors the formula of the usage tracker hook
 // (internal/adapter/proxy/usage_tracker.go), so aggregates displayed by the UI
 // stay consistent with what a real request would have recorded.
-func computeCost(m *gormadapter.LLMModel, prompt, cached, completion int) int64 {
+func computeCost(m *gormadapter.LLMModel, prompt, cached, written, completion int) int64 {
 	cachedCost := m.CachedPromptCostPer1KTokens
 	if cachedCost == 0 {
 		cachedCost = m.PromptCostPer1KTokens
 	}
 
-	nonCached := prompt - cached
+	writeCost := m.CacheWritePromptCostPer1KTokens
+	if writeCost == 0 {
+		writeCost = m.PromptCostPer1KTokens
+	}
+
+	nonCached := prompt - cached - written
 
 	return (int64(nonCached) * m.PromptCostPer1KTokens / 1000) +
 		(int64(cached) * cachedCost / 1000) +
+		(int64(written) * writeCost / 1000) +
 		(int64(completion) * m.CompletionCostPer1KTokens / 1000)
 }
 

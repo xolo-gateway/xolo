@@ -496,13 +496,14 @@ func catalogEstimatedBadge(vmodel ModelFormVModel, fields ...string) templ.Compo
 // catalogValueKeys names the catalog values that are one price, window or
 // throughput of a bundle field; the others are named like the bundle field.
 var catalogValueKeys = map[string]string{
-	"prompt_cost":         "org.model.catalog.value.prompt_cost",
-	"cached_prompt_cost":  "org.model.catalog.value.cached_prompt_cost",
-	"completion_cost":     "org.model.catalog.value.completion_cost",
-	"context_window":      "org.model.catalog.value.context_window",
-	"output_window":       "org.model.catalog.value.output_window",
-	"tokens_per_sec_low":  "org.model.catalog.value.tokens_per_sec_low",
-	"tokens_per_sec_high": "org.model.catalog.value.tokens_per_sec_high",
+	"prompt_cost":             "org.model.catalog.value.prompt_cost",
+	"cached_prompt_cost":      "org.model.catalog.value.cached_prompt_cost",
+	"cache_write_prompt_cost": "org.model.catalog.value.cache_write_prompt_cost",
+	"completion_cost":         "org.model.catalog.value.completion_cost",
+	"context_window":          "org.model.catalog.value.context_window",
+	"output_window":           "org.model.catalog.value.output_window",
+	"tokens_per_sec_low":      "org.model.catalog.value.tokens_per_sec_low",
+	"tokens_per_sec_high":     "org.model.catalog.value.tokens_per_sec_high",
 }
 
 func catalogValueLabel(ctx context.Context, name string) string {

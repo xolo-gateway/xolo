@@ -291,7 +291,7 @@ func createAnthropicProvider(db *gorm.DB, providerURL string) error {
 			ProxyName: realModelClaude, RealModel: realModelClaude,
 			Description:           "Modèle de test e2e servi par le faux endpoint Messages.",
 			Enabled:               1,
-			PromptCostPer1KTokens: 100, CachedPromptCostPer1KTokens: 10, CompletionCostPer1KTokens: 500,
+			PromptCostPer1KTokens: 100, CachedPromptCostPer1KTokens: 10, CacheWritePromptCostPer1KTokens: 200, CompletionCostPer1KTokens: 500,
 			ContextWindow: 200_000, OutputWindow: 8_192, ActiveParams: 8_000_000_000,
 			TokensPerSecLow: 100, TokensPerSecHigh: 50,
 		},

@@ -15,14 +15,15 @@ import (
 // invalidModelNumbers are, per field of the model form, values it must refuse
 // rather than save as 0. "1e6" is one a browser lets through a number input.
 var invalidModelNumbers = map[string][]string{
-	"context_window":      {"abc", "-1", "1.5", "1e6", "99999999999999999999"},
-	"output_window":       {"abc", "-1"},
-	"prompt_cost":         {"abc", "-1", "NaN", "Inf", "1e400", "1e16", "1e-400", "-1e-400", "0x1p-2000", "0.0001"},
-	"cached_prompt_cost":  {"abc", "-0.5"},
-	"completion_cost":     {"abc", "9223372036854775"},
-	"active_params":       {"abc", "-7", "1e10", "1e-10"},
-	"tokens_per_sec_low":  {"abc", "-1", "Inf", "1e-400"},
-	"tokens_per_sec_high": {"abc", "-1"},
+	"context_window":          {"abc", "-1", "1.5", "1e6", "99999999999999999999"},
+	"output_window":           {"abc", "-1"},
+	"prompt_cost":             {"abc", "-1", "NaN", "Inf", "1e400", "1e16", "1e-400", "-1e-400", "0x1p-2000", "0.0001"},
+	"cached_prompt_cost":      {"abc", "-0.5"},
+	"cache_write_prompt_cost": {"abc", "-0.5"},
+	"completion_cost":         {"abc", "9223372036854775"},
+	"active_params":           {"abc", "-7", "1e10", "1e-10"},
+	"tokens_per_sec_low":      {"abc", "-1", "Inf", "1e-400"},
+	"tokens_per_sec_high":     {"abc", "-1"},
 }
 
 func TestCreateModel_RefusesAnUnreadableNumber(t *testing.T) {

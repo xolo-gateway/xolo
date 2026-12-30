@@ -48,10 +48,11 @@ func TestParseModelCostsFromForm_InvalidCostIsReported(t *testing.T) {
 	}
 
 	form.Set("completion_cost", "10")
+	form.Set("cache_write_prompt_cost", "3.125")
 	r = httptest.NewRequest("POST", "/", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	costs, msg := parseModelCostsFromForm(ctx, r, "EUR")
-	if msg != "" || costs != (modelCosts{prompt: 2500, completion: 10000}) {
+	if msg != "" || costs != (modelCosts{prompt: 2500, cacheWritePrompt: 3125, completion: 10000}) {
 		t.Fatalf("costs = %+v, %q; want the prices read", costs, msg)
 	}
 }
