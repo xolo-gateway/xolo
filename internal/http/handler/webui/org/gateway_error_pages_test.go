@@ -126,6 +126,24 @@ func TestGatewayErrorsCarryTheContent(t *testing.T) {
 	})
 }
 
+func TestUnreadableFormsCarryTheContent(t *testing.T) {
+	c := newConsole(t)
+	g := c.createGateway(t, c.org)
+	provider := "providers/" + string(g.provider.ID())
+	for _, path := range []string{
+		"providers", provider + "/edit", provider + "/models", provider + "/models/" + string(g.llm.ID()) + "/edit",
+		provider + "/models/import", provider + "/models/import/preview",
+		"virtual-models", "virtual-models/" + string(g.virtual.ID()) + "/edit",
+		"middlewares", "middlewares/" + string(g.middleware.ID()) + "/edit", "middlewares/" + string(g.middleware.ID()) + "/toggle",
+		"quota", "members/" + string(c.membership.ID()) + "/quota", "members/" + string(c.membership.ID()) + "/quota/out-of-team",
+		"applications/" + string(c.app.ID()) + "/quota", "settings",
+	} {
+		t.Run(path, func(t *testing.T) {
+			requireErrorPage(t, c.doRaw("POST", "/acme/admin/"+path, "name=%zz"), http.StatusBadRequest, messageInvalid)
+		})
+	}
+}
+
 func TestBlankNamesAreRefusedOnTheForm(t *testing.T) {
 	c := newConsole(t)
 	g := c.createGateway(t, c.org)
@@ -143,7 +161,29 @@ func TestBlankNamesAreRefusedOnTheForm(t *testing.T) {
 
 		requireErrorPage(t, c.do("POST", "/acme/admin/applications/"+string(c.app.ID())+"/edit", url.Values{"name": {name}}),
 			http.StatusUnprocessableEntity, "Le nom de l&#39;application est requis.")
+
+		alert := url.Values{"name": {name}, "description": {"Too slow"}, "window": {"1h"}, "comparator": {string(model.ComparatorGT)}, "threshold": {"1"}}
+		for _, path := range []string{"/acme/events/alerts", "/acme/events/alerts/" + string(g.alert.ID()) + "/edit"} {
+			rec = c.do("POST", path, alert)
+			requireErrorPage(t, rec, http.StatusUnprocessableEntity, "Le nom est obligatoire.")
+			require.Contains(t, rec.Body.String(), "Too slow")
+		}
+
+		// These two come back through a redirect to the page that shows the error.
+		for _, path := range []string{"/acme/admin/virtual-models", "/acme/admin/virtual-models/" + string(g.virtual.ID()) + "/edit"} {
+			rec = c.do("POST", path, url.Values{"name": {name}})
+			require.Equal(t, http.StatusSeeOther, rec.Code)
+			require.Contains(t, rec.Header().Get("Location"), "error=name_required")
+		}
 	}
+	alerts, err := c.store.ListAlerts(ctx, c.org.ID())
+	require.NoError(t, err)
+	require.Len(t, alerts, 1)
+	require.Equal(t, "Alert", alerts[0].Name())
+	virtuals, err := c.store.ListVirtualModels(ctx, c.org.ID())
+	require.NoError(t, err)
+	require.Len(t, virtuals, 1)
+	require.Equal(t, "virtual", virtuals[0].Name())
 	mws, err := c.store.ListMiddlewares(ctx, c.org.ID())
 	require.NoError(t, err)
 	require.Len(t, mws, 1)

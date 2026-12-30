@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -160,7 +161,7 @@ func (h *Handler) createVirtualModel(w http.ResponseWriter, r *http.Request) {
 	// in the form (the attribute is bypassable, and we want the same response
 	// as the update path and the personal create path). The flash code
 	// `?error=name_required` is mapped in common/flash.templ.
-	if name == "" {
+	if strings.TrimSpace(name) == "" {
 		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models?error=name_required"), http.StatusSeeOther)
 		return
 	}
@@ -278,7 +279,7 @@ func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
 	name := r.FormValue("name")
 	description := r.FormValue("description")
 
-	if name == "" {
+	if strings.TrimSpace(name) == "" {
 		http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/virtual-models/"+modelID+"/edit?error=name_required"), http.StatusSeeOther)
 		return
 	}

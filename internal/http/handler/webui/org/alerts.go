@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -152,8 +153,7 @@ func (h *Handler) createAlert(w http.ResponseWriter, r *http.Request) {
 	if parseErr != "" {
 		vmodel := h.newAlertFormVModel(ctx, org, user, orgSlug, personalView(r), nil)
 		applyFormToVModel(&vmodel, r, parseErr)
-		w.WriteHeader(http.StatusBadRequest)
-		templ.Handler(component.AlertFormPage(vmodel)).ServeHTTP(w, r)
+		templ.Handler(component.AlertFormPage(vmodel), templ.WithStatus(formStatusCode(parseErr))).ServeHTTP(w, r)
 		return
 	}
 
@@ -201,8 +201,7 @@ func (h *Handler) updateAlert(w http.ResponseWriter, r *http.Request) {
 	if parseErr != "" {
 		vmodel := h.newAlertFormVModel(ctx, org, user, orgSlug, personalView(r), alert)
 		applyFormToVModel(&vmodel, r, parseErr)
-		w.WriteHeader(http.StatusBadRequest)
-		templ.Handler(component.AlertFormPage(vmodel)).ServeHTTP(w, r)
+		templ.Handler(component.AlertFormPage(vmodel), templ.WithStatus(formStatusCode(parseErr))).ServeHTTP(w, r)
 		return
 	}
 
@@ -281,7 +280,7 @@ func parseAlertForm(r *http.Request) (alertFormValues, string) {
 
 	var v alertFormValues
 	v.name = r.FormValue("name")
-	if v.name == "" {
+	if strings.TrimSpace(v.name) == "" {
 		return v, i18n.T(ctx, "org.errors.alerts.name_required")
 	}
 	v.description = r.FormValue("description")
