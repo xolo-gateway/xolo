@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -239,4 +241,48 @@ func mapValues(m map[string]string) []string {
 		out[i] = k + "=" + m[k]
 	}
 	return out
+}
+
+// The verification cache is shared by every request of the process: parallel
+// requests replaying a history must not race on it.
+func TestPreRequest_VerificationCacheConcurrentRequests(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs the French CRF model")
+	}
+	p := newPlugin()
+	(&captureHost{HostClient: newFakeUIHost()}).attachTo(p)
+	cfg := `{"language":"fr"}`
+
+	var wg sync.WaitGroup
+	errs := make(chan string, 4)
+	for i := range 4 {
+		wg.Go(func() {
+			messages := conversation(2)
+			messages = append(messages, map[string]any{"role": "user", "content": fmt.Sprintf("Tour de contrôle %d pour Alice Martin.", i)})
+			raw, err := json.Marshal(messages)
+			if err != nil {
+				errs <- err.Error()
+				return
+			}
+			for range 3 {
+				out, err := p.PreRequest(context.Background(), &proto.PreRequestInput{
+					Ctx:          &proto.RequestContext{OrgId: "org-1", UserId: fmt.Sprintf("user-%d", i), NodeId: "node-1", SecretScopeId: "org-1", ConfigJson: cfg},
+					MessagesJson: string(raw),
+				})
+				if err != nil {
+					errs <- err.Error()
+					return
+				}
+				if !out.Allowed || out.ModifiedMessagesJson == "" {
+					errs <- fmt.Sprintf("user-%d: nothing was pseudonymized: %+v", i, out)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
 }
