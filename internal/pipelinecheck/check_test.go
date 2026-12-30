@@ -98,6 +98,15 @@ func TestCheck(t *testing.T) {
 			`warning: bad: the setting "mode" must be one of a b`,
 			`warning: none: the setting "mode" is required`,
 		}},
+		"plugin settings beside config": {graph(nodes{
+			node("misplaced", model.NodeTypePlugin, `{"pluginName":"tuned","mode":"a","level":1,"config":{"mode":"b"}}`),
+			node("no schema", model.NodeTypePlugin, `{"pluginName":"script-processor","script":"x"}`),
+			node("other case", model.NodeTypePlugin, `{"PluginName":"tuned","Config":{"mode":"a"}}`),
+		}), []string{
+			`warning: misplaced: "level" is ignored beside "config": settings go inside it`,
+			`warning: misplaced: "mode" is ignored beside "config": settings go inside it`,
+			`warning: no schema: "script" is ignored beside "config": settings go inside it`,
+		}},
 		"unknown plugin": {graph(nodes{node("p", model.NodeTypePlugin, `{"pluginName":"nope"}`)}, [4]string{"gen", "request", "p", "request"}),
 			[]string{`p: plugin "nope" is not available`}},
 		"required input": {graph(nodes{guard}), []string{"guard.request: required input, nothing feeds it"}},

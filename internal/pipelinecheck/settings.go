@@ -25,7 +25,11 @@ type settingsSchema struct {
 // effect, and nothing says so. These are warnings, as the schema of a plugin
 // may leave a setting out.
 func (c *checker) checkSettings(node model.PipelineNode, t NodeType) {
-	if node.Type != model.NodeTypePlugin || t.ConfigSchema == "" {
+	if node.Type != model.NodeTypePlugin {
+		return
+	}
+	c.checkMisplacedSettings(node)
+	if t.ConfigSchema == "" {
 		return
 	}
 	var schema settingsSchema
@@ -55,6 +59,19 @@ func (c *checker) checkSettings(node model.PipelineNode, t NodeType) {
 			c.warn(node.ID, "the setting %q must be of type %s", name, property.Type)
 		case len(property.Enum) > 0 && value != "" && !slices.Contains(property.Enum, value):
 			c.warn(node.ID, "the setting %q must be one of %s", name, strings.Trim(fmt.Sprint(property.Enum), "[]"))
+		}
+	}
+}
+
+// checkMisplacedSettings warns about what the data of a plugin node holds
+// beside its config: the plugin never receives it, whatever its schema.
+func (c *checker) checkMisplacedSettings(node model.PipelineNode) {
+	var data map[string]json.RawMessage
+	_ = json.Unmarshal(node.Data, &data)
+	for _, name := range slices.Sorted(maps.Keys(data)) {
+		// Decoding model.PluginNodeData ignores the case of its fields too.
+		if !strings.EqualFold(name, "pluginName") && !strings.EqualFold(name, "config") {
+			c.warn(node.ID, "%q is ignored beside \"config\": settings go inside it", name)
 		}
 	}
 }
