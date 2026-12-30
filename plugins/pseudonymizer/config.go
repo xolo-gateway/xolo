@@ -217,6 +217,12 @@ const configSchemaJSON = `{
       "title": "Cache des détections",
       "description": "Retient en mémoire, une heure, les positions des données trouvées dans les textes déjà lus d'un utilisateur, sans les textes ni les données. L'historique d'une conversation n'est alors pas relu à chaque requête.",
       "default": true
+    },
+    "verification_cache": {
+      "type": "boolean",
+      "title": "Cache des vérifications",
+      "description": "Retient en mémoire, une heure, le résultat de la vérification des fuites, sous une empreinte du matériau vérifié, sans le texte ni les données trouvées. La vérification d'un texte déjà vérifié n'est alors pas relancée.",
+      "default": true
     }
   }
 }`
@@ -300,6 +306,11 @@ type Config struct {
 	// the history of a conversation is not read again on every request: see
 	// detectionCache.
 	DetectionCache bool `json:"detection_cache"`
+
+	// VerificationCache keeps the reports of the verification of the texts
+	// already verified, so that the history of a conversation is not verified
+	// again on every request: see verification_cache.go.
+	VerificationCache bool `json:"verification_cache"`
 }
 
 func parseConfig(configJSON string) (Config, error) {
@@ -363,6 +374,7 @@ func defaultConfig() Config {
 		Verification:          true,
 		VerificationOnLeak:    "allow",
 		DetectionCache:        true,
+		VerificationCache:     true,
 
 		ProcessAttachments:     true,
 		UnsupportedAttachments: "block",

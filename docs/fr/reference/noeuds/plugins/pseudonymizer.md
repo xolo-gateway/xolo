@@ -37,6 +37,7 @@ Ce plugin ouvre son propre écran de configuration dans le panneau de droite.
 | `verification_strict` | Mode strict : avec `verification_on_leak` à `block`, refuse une requête sur fuite | `false` |
 | `verification_on_leak` | `block` refuse la requête ; `allow` ramène le mode strict à l'observation | `allow` |
 | `detection_cache` | Garder en mémoire la position des données trouvées dans les textes déjà lus (voir plus bas) | `true` |
+| `verification_cache` | Garder en mémoire le résultat de la vérification des fuites des textes déjà vérifiés (voir plus bas) | `true` |
 | `cache_dir` | Répertoire de cache des modèles |  |
 | `manifest_url` | URL du manifest des modèles `crf` |  |
 | `model_url` | URL d'un miroir du modèle `indecis` |  |
@@ -66,6 +67,17 @@ Un client, un agent surtout, renvoie tout l'historique de la conversation à cha
 - Un changement de configuration du nœud ou de modèle de détection fait relire les textes.
 
 La première requête d'une longue conversation, ou la première après un redémarrage ou sur un autre réplica, lit tout. Un texte modifié, même légèrement, est relu en entier. Décochez l'option pour que chaque requête relise tout.
+
+## Cache des vérifications
+
+La vérification des fuites relit la sortie pseudonymisée et tout le matériau qui l'a produite (le texte d'origine, les jetons et les entités trouvées). Sur un historique rejoué à chaque tour, elle coûtait encore environ un cinquième du temps d'une requête après le cache des détections. Le plugin retient donc le résultat de cette vérification, une heure, dans une borne de 32 Mio par réplica.
+
+- Rien du texte n'est conservé, seulement les fuites trouvées (type, position, score) sous une empreinte du matériau vérifié, calculée avec une clé tirée au démarrage du processus.
+- Une entrée ne rend que le résultat qu'une vérification complète du même matériau produirait : un texte, des jetons ou des entités qui changent, même légèrement, la font recalculer.
+- Elle survit aux changements de configuration et de modèle : la clé couvre tout ce que la vérification lit.
+- Elle est partagée par les requêtes de tous les utilisateurs, car le résultat ne dépend que du matériau vérifié et la réponse est indistinguable de son absence.
+
+Décochez l'option pour que chaque requête vérifie à nouveau.
 
 ## En pratique
 

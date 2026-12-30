@@ -328,6 +328,7 @@ func configFromForm(r *http.Request, base Config) Config {
 	cfg.NameCompletion = r.FormValue("name_completion") == "on"
 	cfg.SirenContextual = r.FormValue("siren_contextual") == "on"
 	cfg.DetectionCache = r.FormValue("detection_cache") == "on"
+	cfg.VerificationCache = r.FormValue("verification_cache") == "on"
 	cfg.InjectInstruction = r.FormValue("inject_instruction") == "on"
 	cfg.ReversibleSecrets = r.FormValue("reversible_secrets") == "on"
 	cfg.ProcessAttachments = r.FormValue("process_attachments") == "on"
