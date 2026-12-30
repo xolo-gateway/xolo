@@ -82,11 +82,20 @@ func (s *pluginBoundHostService) SaveConfig(ctx context.Context, req *proto.Save
 	return s.XoloHostService.SaveConfig(ctx, req)
 }
 
+// GetSecret reads a secret of the plugin. From the UI of the plugin and in the
+// scope of the organization, it is held to the pipelines the member may edit,
+// like the writes of SetSecret. Anywhere else the scope alone decides.
 func (s *pluginBoundHostService) GetSecret(ctx context.Context, req *proto.GetSecretRequest) (*proto.GetSecretResponse, error) {
-	if _, err := s.authorize(ctx, "GetSecret", req.GetPluginName(), func(g ScopeGrant) bool {
+	grant, err := s.authorize(ctx, "GetSecret", req.GetPluginName(), func(g ScopeGrant) bool {
 		return g.allowsSecretScope(req.GetScopeId())
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, err
+	}
+	if grant.administers(req.GetScopeId()) {
+		if err := s.authorizeSecretReadAsAdministrator(ctx, grant, req.GetPluginName(), req.GetNodeId(), req.GetKey()); err != nil {
+			return nil, err
+		}
 	}
 	return s.XoloHostService.GetSecret(ctx, req)
 }

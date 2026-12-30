@@ -38,7 +38,8 @@ type XoloHostService struct {
 	// configStore holds the UI config handoff when set; configs stands in
 	// for it otherwise, in tests and tools, and only works on one instance.
 	configStore port.PluginUIConfigStore
-	// administratorSecrets writes the node secrets set from a plugin UI.
+	// administratorSecrets writes the node secrets set from a plugin UI, and
+	// authorizes those it reads.
 	administratorSecrets AdministratorSecrets
 	mu                   sync.RWMutex
 	configs              map[string]string // key: orgID+":"+pluginName → JSON
@@ -58,14 +59,19 @@ func (s *XoloHostService) UseConfigStore(store port.PluginUIConfigStore) {
 // (port.ErrPermissionDenied otherwise), obeys the write authority of the
 // pipeline that places the node (port.ErrOwnershipDenied otherwise) and is
 // audited; value is in clear.
+//
+// AuthorizePluginNodeSecretRead holds what the UI reads to the same families
+// (port.ErrPermissionDenied otherwise), whatever the write authority.
 // It is implemented by service.ProvisioningService.
 type AdministratorSecrets interface {
 	SetPluginNodeSecret(ctx context.Context, orgID model.OrgID, userID model.UserID, families []string, pluginName, nodeID, key string, value *string) error
+	AuthorizePluginNodeSecretRead(ctx context.Context, orgID model.OrgID, families []string, pluginName, nodeID string) error
 }
 
 // UseAdministratorSecrets sets the writer of the node secrets a plugin UI
-// sets in the scope of an organization. Without one those writes are
-// refused, never written past the write authority.
+// sets in the scope of an organization, which also authorizes those it reads.
+// Without one both are refused, never made past the member's permissions or
+// the write authority.
 func (s *XoloHostService) UseAdministratorSecrets(writer AdministratorSecrets) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -87,6 +93,28 @@ func (s *XoloHostService) writeSecretAsAdministrator(ctx context.Context, operat
 		return status.Error(codes.Unavailable, "secret store not configured")
 	}
 	err := writer.SetPluginNodeSecret(ctx, model.OrgID(grant.OrgID), model.UserID(grant.UserID), grant.PipelineFamilies, pluginName, nodeID, key, value)
+	return administratorSecretStatus(ctx, operation, err, grant.OrgID, pluginName, nodeID, key)
+}
+
+// authorizeSecretReadAsAdministrator refuses a node secret of the organization
+// of grant to a user who may not edit the pipeline that places the node.
+func (s *XoloHostService) authorizeSecretReadAsAdministrator(ctx context.Context, grant ScopeGrant, pluginName, nodeID, key string) error {
+	if err := port.ValidateSecretKey(grant.OrgID, pluginName, nodeID, key); err != nil {
+		return status.Error(codes.InvalidArgument, "scope, plugin, node and key are required")
+	}
+	s.mu.RLock()
+	authorizer := s.administratorSecrets
+	s.mu.RUnlock()
+	if authorizer == nil {
+		return status.Error(codes.Unavailable, "secret store not configured")
+	}
+	err := authorizer.AuthorizePluginNodeSecretRead(ctx, model.OrgID(grant.OrgID), grant.PipelineFamilies, pluginName, nodeID)
+	return administratorSecretStatus(ctx, "get", err, grant.OrgID, pluginName, nodeID, key)
+}
+
+// administratorSecretStatus is what a plugin UI is told of err: a fixed
+// message for each reason, and the cause of an unexpected one goes to the log.
+func administratorSecretStatus(ctx context.Context, operation string, err error, orgID, pluginName, nodeID, key string) error {
 	switch {
 	case err == nil:
 		return nil
@@ -101,7 +129,7 @@ func (s *XoloHostService) writeSecretAsAdministrator(ctx context.Context, operat
 	case errors.Is(err, port.ErrNotFound):
 		return status.Error(codes.FailedPrecondition, "the organization was not found")
 	default:
-		logSecretFailure(ctx, operation, err, grant.OrgID, pluginName, nodeID, key)
+		logSecretFailure(ctx, operation, err, orgID, pluginName, nodeID, key)
 		return status.Error(codes.Internal, "secret operation failed")
 	}
 }

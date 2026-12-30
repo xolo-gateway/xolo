@@ -1,3 +1,10 @@
+# Unreleased — a plugin UI reads the secrets of editable pipelines only
+
+A member who may edit only the middlewares, or only the virtual models, could
+have a plugin's UI read the secret of a node placed by the other kind of
+pipeline. These reads are now refused, as the writes already were (#399). What
+a plugin reads while it serves a request does not change.
+
 # Unreleased — a loading bar during navigation
 
 A thin bar at the top of the window shows that a page is on its way, when it

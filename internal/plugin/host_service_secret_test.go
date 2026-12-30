@@ -172,7 +172,13 @@ func TestSecretRPCFailuresAreLogged(t *testing.T) {
 // administratorSecretsRecorder stands in for the provisioning service.
 type administratorSecretsRecorder struct {
 	writes []string
+	reads  []string
 	err    error
+}
+
+func (r *administratorSecretsRecorder) AuthorizePluginNodeSecretRead(_ context.Context, orgID model.OrgID, families []string, pluginName, nodeID string) error {
+	r.reads = append(r.reads, strings.Join([]string{string(orgID), strings.Join(families, "+"), pluginName, nodeID}, "/"))
+	return r.err
 }
 
 func (r *administratorSecretsRecorder) SetPluginNodeSecret(_ context.Context, orgID model.OrgID, userID model.UserID, families []string, pluginName, nodeID, key string, value *string) error {
@@ -254,6 +260,63 @@ func TestSecretWritesOfAnAdministrator(t *testing.T) {
 	require.Equal(t, codes.Unavailable, status.Code(set(ui, "org-a")))
 	require.Equal(t, codes.Unavailable, status.Code(del(ui, "org-a")))
 	require.NotContains(t, f.store.values, [4]string{"org-a", "mcp-bridge", "n", "k"})
+}
+
+// TestSecretReadsOfAnAdministrator holds the secrets a plugin UI reads in the
+// scope of the organization to the pipelines the member may edit (#399), and
+// nothing else.
+func TestSecretReadsOfAnAdministrator(t *testing.T) {
+	f := newBoundFixture(t)
+	admin := &administratorSecretsRecorder{}
+	f.host.UseAdministratorSecrets(admin)
+	token, release := f.caps.issue(ScopeGrant{OrgID: "org-a", UserID: "user-1", SecretScopes: []string{"org-a", "~:user-1"}, UI: true, PipelineFamilies: []string{model.FamilyMiddleware}})
+	defer release()
+	ui := withCapability(t.Context(), token)
+	for _, scope := range []string{"org-a", "~:user-1"} {
+		_, err := f.host.SetSecret(t.Context(), &proto.SetSecretRequest{ScopeId: scope, PluginName: "mcp-bridge", NodeId: "n", Key: "k", Value: "clear"})
+		require.NoError(t, err)
+	}
+	get := func(ctx context.Context, scope, key string) (*proto.GetSecretResponse, error) {
+		return f.bound.GetSecret(ctx, &proto.GetSecretRequest{ScopeId: scope, PluginName: "mcp-bridge", NodeId: "n", Key: key})
+	}
+
+	got, err := get(ui, "org-a", "k")
+	require.NoError(t, err)
+	require.Equal(t, "clear", got.GetValue())
+	require.Equal(t, []string{"org-a/middleware/mcp-bridge/n"}, admin.reads)
+
+	// Refused, whether the secret exists or not.
+	admin.err = pkgerrors.Wrap(port.ErrPermissionDenied, "virtual_model")
+	for _, key := range []string{"k", "missing"} {
+		got, err = get(ui, "org-a", key)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.Contains(t, err.Error(), "may not edit")
+		require.Nil(t, got)
+	}
+	admin.err = errors.New("driver: connection refused")
+	_, err = get(ui, "org-a", "k")
+	require.Equal(t, codes.Internal, status.Code(err))
+	require.NotContains(t, err.Error(), "connection refused")
+	_, err = get(ui, "org-a", " ")
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+
+	// The personal secrets of the member, and what the plugin reads while it
+	// serves a pipeline call, are not held to the families.
+	reads := len(admin.reads)
+	for _, read := range []struct {
+		ctx   context.Context
+		scope string
+	}{{ui, "~:user-1"}, {f.ctx, "org-a"}} {
+		got, err = get(read.ctx, read.scope, "k")
+		require.NoError(t, err)
+		require.Equal(t, "clear", got.GetValue())
+	}
+	require.Len(t, admin.reads, reads)
+
+	// Without an authorizer the read is refused.
+	f.host.UseAdministratorSecrets(nil)
+	_, err = get(ui, "org-a", "k")
+	require.Equal(t, codes.Unavailable, status.Code(err))
 }
 
 // TestOnlyAUIGrantAdministers: the manager marks the grants of the requests
