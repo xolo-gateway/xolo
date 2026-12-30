@@ -10,6 +10,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 )
 
 // Resource IDs are global. Permission on the URL organization never authorizes
@@ -104,12 +105,27 @@ func (h *Handler) resolveOrgAndInvite(ctx context.Context, orgSlug, inviteID str
 	return org, invite, nil
 }
 
+func (h *Handler) resolveOrgAndRole(ctx context.Context, orgSlug, id string) (model.Organization, model.Role, error) {
+	org, err := h.orgFromSlug(ctx, orgSlug)
+	if err != nil {
+		return nil, nil, errors.WithStack(err)
+	}
+	resource, err := h.roleStore.GetRoleByID(ctx, model.RoleID(id))
+	if err != nil {
+		return nil, nil, errors.WithStack(err)
+	}
+	if resource.OrgID() != org.ID() {
+		return nil, nil, errors.WithStack(port.ErrNotFound)
+	}
+	return org, resource, nil
+}
+
 // Unknown and foreign resources have exactly the same response.
-func writeResourceLookupError(ctx context.Context, w http.ResponseWriter, err error) {
+func writeResourceLookupError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, port.ErrNotFound) {
-		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
+		webcommon.NotFound(w, r)
 		return
 	}
-	slog.ErrorContext(ctx, "could not resolve organization resource", slog.Any("error", err))
-	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	slog.ErrorContext(r.Context(), "could not resolve organization resource", slog.Any("error", err))
+	webcommon.InternalError(w, r)
 }

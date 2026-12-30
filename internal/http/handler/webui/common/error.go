@@ -41,6 +41,8 @@ var _ UserFacingError = &Error{}
 var _ HTTPError = &Error{}
 var _ WithErrorLinks = &Error{}
 
+// NewHTTPError is an error known by its status alone: the error page words it
+// in the language of the request.
 func NewHTTPError(statusCode int, links ...component.LinkItem) *Error {
-	return &Error{http.StatusText(statusCode), http.StatusText(statusCode), statusCode, links}
+	return &Error{http.StatusText(statusCode), "", statusCode, links}
 }

@@ -143,7 +143,7 @@ func (h *Handler) getEditMiddlewarePage(w http.ResponseWriter, r *http.Request) 
 
 	org, mw, err := h.resolveOrgAndMiddleware(ctx, orgSlug, middlewareID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -199,7 +199,7 @@ func (h *Handler) updateMiddleware(w http.ResponseWriter, r *http.Request) {
 
 	_, mw, err := h.resolveOrgAndMiddleware(ctx, orgSlug, middlewareID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -261,7 +261,7 @@ func (h *Handler) toggleMiddleware(w http.ResponseWriter, r *http.Request) {
 
 	_, mw, err := h.resolveOrgAndMiddleware(ctx, orgSlug, middlewareID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -302,7 +302,7 @@ func (h *Handler) deleteMiddleware(w http.ResponseWriter, r *http.Request) {
 
 	_, mw, err := h.resolveOrgAndMiddleware(ctx, orgSlug, middlewareID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -334,7 +334,7 @@ func (h *Handler) getMiddlewarePipelineEditorPage(w http.ResponseWriter, r *http
 
 	org, mw, err := h.resolveOrgAndMiddleware(ctx, orgSlug, middlewareID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 

@@ -2852,14 +2852,14 @@ func applicationTokensSection(vmodel ApplicationFormVModel, readonly bool) templ
 // applicationName and applicationDescription read the edited application, or the
 // empty string on creation.
 func applicationName(vmodel ApplicationFormVModel) string {
-	if vmodel.IsNew || vmodel.App == nil {
+	if vmodel.App == nil {
 		return ""
 	}
 	return vmodel.App.Name()
 }
 
 func applicationDescription(vmodel ApplicationFormVModel) string {
-	if vmodel.IsNew || vmodel.App == nil {
+	if vmodel.App == nil {
 		return ""
 	}
 	return vmodel.App.Description()

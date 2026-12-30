@@ -13,6 +13,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 )
 
 // Unimplemented methods panic: denied requests may only resolve parents, never
@@ -307,7 +308,7 @@ func TestResourceHandlersIsolation(t *testing.T) {
 							}
 							req := httptest.NewRequest(op.method, "/", strings.NewReader("name=changed&enabled=on&daily_budget=10"))
 							req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-							ctx := httpCtx.SetTenant(req.Context(), tenant)
+							ctx := httpCtx.SetBaseURL(httpCtx.SetTenant(req.Context(), tenant), "http://xolo.test")
 							ctx = httpCtx.SetUser(ctx, user)
 							req = req.WithContext(ctx)
 							req.SetPathValue("orgSlug", own.Slug())
@@ -324,7 +325,11 @@ func TestResourceHandlersIsolation(t *testing.T) {
 							// is covered separately by the real-store HTTP matrix.
 							rr := httptest.NewRecorder()
 							op.invoke(h, rr, req)
-							if rr.Code != want || rr.Body.String() != http.StatusText(want)+"\n" {
+							// The very page of that status: nothing tells a foreign
+							// resource from a missing one.
+							generic := httptest.NewRecorder()
+							webcommon.HandleError(generic, req, webcommon.NewHTTPError(want))
+							if rr.Code != want || rr.Body.String() != generic.Body.String() {
 								t.Fatalf("response = %d %q, want generic %d", rr.Code, rr.Body.String(), want)
 							}
 							if len(s.effects) != 0 {

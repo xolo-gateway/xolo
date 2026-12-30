@@ -171,7 +171,7 @@ func (h *Handler) saveOrgQuota(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getMemberQuotaPage(w http.ResponseWriter, r *http.Request) {
 	org, membership, err := h.resolveOrgAndMembership(r.Context(), r.PathValue("orgSlug"), r.PathValue("membershipID"))
 	if err != nil {
-		writeResourceLookupError(r.Context(), w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 	h.renderMemberQuotaPage(w, r, org, membership, model.QuotaScopeUser, "")
@@ -185,7 +185,7 @@ func (h *Handler) saveMemberQuota(w http.ResponseWriter, r *http.Request) {
 
 	org, membership, err := h.resolveOrgAndMembership(ctx, orgSlug, membershipID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -230,7 +230,7 @@ func (h *Handler) saveMemberQuota(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getMemberOutOfTeamQuotaPage(w http.ResponseWriter, r *http.Request) {
 	org, membership, err := h.resolveOrgAndMembership(r.Context(), r.PathValue("orgSlug"), r.PathValue("membershipID"))
 	if err != nil {
-		writeResourceLookupError(r.Context(), w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 	h.renderMemberQuotaPage(w, r, org, membership, model.QuotaScopeOrgMember, "")
@@ -246,7 +246,7 @@ func (h *Handler) saveMemberOutOfTeamQuota(w http.ResponseWriter, r *http.Reques
 
 	org, membership, err := h.resolveOrgAndMembership(ctx, orgSlug, membershipID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -395,7 +395,7 @@ func (h *Handler) getApplicationQuotaPage(w http.ResponseWriter, r *http.Request
 
 	org, app, err := h.resolveOrgAndApplication(ctx, orgSlug, appID)
 	if err != nil {
-		writeApplicationLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -473,7 +473,7 @@ func (h *Handler) saveApplicationQuota(w http.ResponseWriter, r *http.Request) {
 
 	org, app, err := h.resolveOrgAndApplication(ctx, orgSlug, appID)
 	if err != nil {
-		writeApplicationLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 

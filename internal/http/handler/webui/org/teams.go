@@ -76,18 +76,18 @@ func (s teamScope) can(perm rbac.Permission) bool {
 func (h *Handler) resolveTeamScope(w http.ResponseWriter, r *http.Request, withTeam bool) (teamScope, bool) {
 	ctx := r.Context()
 	if h.teamStore == nil {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return teamScope{}, false
 	}
 	org, err := h.orgFromSlug(ctx, r.PathValue("orgSlug"))
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return teamScope{}, false
 	}
 	perms, err := httpCtx.ResolvePermissions(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not resolve permissions", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return teamScope{}, false
 	}
 	scope := teamScope{org: org, perms: perms}
@@ -96,12 +96,12 @@ func (h *Handler) resolveTeamScope(w http.ResponseWriter, r *http.Request, withT
 	}
 	team, err := h.teamStore.GetTeamByID(ctx, model.TeamID(r.PathValue("teamID")))
 	if errors.Is(err, port.ErrNotFound) || (err == nil && team.OrgID() != org.ID()) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return teamScope{}, false
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "could not load team", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return teamScope{}, false
 	}
 	scope.team = team
@@ -112,10 +112,6 @@ func (h *Handler) resolveTeamScope(w http.ResponseWriter, r *http.Request, withT
 // team role reading its members or budget.
 func (s teamScope) canSeeTeam() bool {
 	return s.perms.Has(rbac.PermTeamsRead) || s.can(rbac.PermMembersRead) || s.can(rbac.PermQuotaRead)
-}
-
-func forbidden(w http.ResponseWriter) {
-	http.Error(w, "Forbidden", http.StatusForbidden)
 }
 
 func (h *Handler) teamLayout(ctx context.Context, org model.Organization, crumbs ...common.BreadcrumbItem) common.AppLayoutVModel {
@@ -161,7 +157,7 @@ func (h *Handler) getTeamsPage(w http.ResponseWriter, r *http.Request) {
 	teams, err := h.teamStore.ListOrgTeams(ctx, scope.org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list teams", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	var rows []component.TeamRow
@@ -173,13 +169,13 @@ func (h *Handler) getTeamsPage(w http.ResponseWriter, r *http.Request) {
 		members, err := h.teamStore.ListTeamMembers(ctx, team.ID())
 		if err != nil {
 			slog.ErrorContext(ctx, "could not list team members", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		}
 		rows = append(rows, component.TeamRow{Team: team, Members: len(members)})
 	}
 	if len(rows) == 0 && !scope.perms.Has(rbac.PermTeamsRead) {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	templ.Handler(component.TeamsPage(component.TeamsPageVModel{
@@ -197,7 +193,7 @@ func (h *Handler) getNewTeamPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.perms.Has(rbac.PermTeamsWrite) {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	// The team itself is the control plane's: say so before any form.
@@ -221,7 +217,7 @@ func (h *Handler) createTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.perms.Has(rbac.PermTeamsWrite) {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	// The team itself is the control plane's: say so before any form.
@@ -230,7 +226,7 @@ func (h *Handler) createTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 	form := component.TeamFormVModel{
@@ -245,7 +241,7 @@ func (h *Handler) createTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	if msg, err := h.teamSlugError(ctx, scope.org.ID(), form.Slug); err != nil {
 		slog.ErrorContext(ctx, "could not check team slug", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	} else if msg != "" {
 		form.Error = msg
@@ -263,7 +259,7 @@ func (h *Handler) createTeam(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not create team", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	http.Redirect(w, r, teamURL(r.Context(), scope.org, team)+"?success=created", http.StatusSeeOther)
@@ -275,7 +271,7 @@ func (h *Handler) getTeamPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.canSeeTeam() {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	h.renderTeamPage(w, r, scope, r.URL.Query().Get("success"), "")
@@ -286,7 +282,7 @@ func (h *Handler) renderTeamPage(w http.ResponseWriter, r *http.Request, scope t
 	org, team := scope.org, scope.team
 	fail := func(what string, err error) {
 		slog.ErrorContext(ctx, "could not load team page: "+what, slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 	}
 
 	options, err := h.modelGrantOptions(ctx, org.ID())
@@ -433,11 +429,11 @@ func (h *Handler) updateTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.perms.Has(rbac.PermTeamsWrite) {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 	// The parts the control plane owns are left as they are: their fields
@@ -462,7 +458,7 @@ func (h *Handler) updateTeam(w http.ResponseWriter, r *http.Request) {
 	if slug != scope.team.Slug() {
 		if msg, err := h.teamSlugError(ctx, scope.org.ID(), slug); err != nil {
 			slog.ErrorContext(ctx, "could not check team slug", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		} else if msg != "" {
 			h.renderTeamPage(w, r, scope, "", msg)
@@ -474,7 +470,7 @@ func (h *Handler) updateTeam(w http.ResponseWriter, r *http.Request) {
 	options, err := h.modelGrantOptions(ctx, scope.org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list models", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	known := map[string]bool{}
@@ -490,7 +486,7 @@ func (h *Handler) updateTeam(w http.ResponseWriter, r *http.Request) {
 	mws, err := h.middlewareStore.ListMiddlewares(ctx, scope.org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list middlewares", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	var mwIDs []model.MiddlewareID
@@ -527,7 +523,7 @@ func (h *Handler) updateTeam(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not save team", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	http.Redirect(w, r, teamURL(r.Context(), scope.org, team)+"?success=saved", http.StatusSeeOther)
@@ -536,12 +532,12 @@ func (h *Handler) updateTeam(w http.ResponseWriter, r *http.Request) {
 // formStatus reads the status of a suspend or reactivate form.
 func formStatus(w http.ResponseWriter, r *http.Request) (model.Status, bool) {
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return "", false
 	}
 	status := model.Status(r.FormValue("status"))
 	if !status.Valid() {
-		http.Error(w, "Invalid status", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return "", false
 	}
 	return status, true
@@ -556,7 +552,7 @@ func (h *Handler) setTeamStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.perms.Has(rbac.PermTeamsWrite) {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	// The team itself is the control plane's: say so before any form.
@@ -579,7 +575,7 @@ func (h *Handler) setTeamStatus(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not change team status", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	http.Redirect(w, r, teamURL(r.Context(), scope.org, team)+"?success=saved", http.StatusSeeOther)
@@ -594,7 +590,7 @@ func (h *Handler) setTeamMemberStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.can(rbac.PermMembersWrite) {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	// The members of the team are the control plane's: say so before any
@@ -616,7 +612,7 @@ func (h *Handler) setTeamMemberStatus(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not change team member status", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	http.Redirect(w, r, teamURL(r.Context(), scope.org, scope.team)+"?success=saved", http.StatusSeeOther)
@@ -629,7 +625,7 @@ func (h *Handler) deleteTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.perms.Has(rbac.PermTeamsWrite) {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	// The team itself is the control plane's: say so before any form.
@@ -650,7 +646,7 @@ func (h *Handler) deleteTeam(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not delete team", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+scope.org.Slug()+"/admin/teams?success=deleted"), http.StatusSeeOther)
@@ -667,7 +663,7 @@ func (h *Handler) saveTeamBudget(w http.ResponseWriter, r *http.Request) {
 	}
 	canEnvelope, canSplit := scope.perms.Has(rbac.PermQuotaWrite), scope.can(rbac.PermQuotaWrite)
 	if !canEnvelope && !canSplit {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	// The envelope and its cascade are the budget's (quota), the equal
@@ -680,13 +676,13 @@ func (h *Handler) saveTeamBudget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 	current, err := h.optionalQuota(ctx, model.QuotaScopeTeam, string(scope.team.ID()))
 	if err != nil {
 		slog.ErrorContext(ctx, "could not load team budget", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	daily, monthly, yearly := quotaBudgets(current)
@@ -709,7 +705,7 @@ func (h *Handler) saveTeamBudget(w http.ResponseWriter, r *http.Request) {
 	if canSplit && r.Form.Has("cascade") {
 		cascade = model.QuotaCascade(r.FormValue("cascade")).Normalize()
 		if !cascade.Valid() {
-			http.Error(w, "Invalid cascade", http.StatusBadRequest)
+			webcommon.InvalidForm(w, r)
 			return
 		}
 	}
@@ -736,7 +732,7 @@ func (h *Handler) saveTeamBudget(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				slog.ErrorContext(ctx, "could not save team", slogx.Error(err))
-				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+				webcommon.InternalError(w, r)
 				return
 			}
 		}
@@ -751,7 +747,7 @@ func (h *Handler) addTeamMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.can(rbac.PermMembersWrite) {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	// The members of the team are the control plane's: say so before any
@@ -761,7 +757,7 @@ func (h *Handler) addTeamMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 	membership, ok := h.teamMembership(w, r, scope, model.MembershipID(r.FormValue("membership_id")))
@@ -773,7 +769,7 @@ func (h *Handler) addTeamMember(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not add team member", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	http.Redirect(w, r, teamURL(r.Context(), scope.org, scope.team)+"?success=saved", http.StatusSeeOther)
@@ -785,12 +781,12 @@ func (h *Handler) teamMembership(w http.ResponseWriter, r *http.Request, scope t
 	ctx := r.Context()
 	membership, err := h.orgStore.GetMembership(ctx, id)
 	if errors.Is(err, port.ErrNotFound) || (err == nil && membership.OrgID() != scope.org.ID()) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return nil, false
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "could not load membership", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return nil, false
 	}
 	return membership, true
@@ -802,7 +798,7 @@ func (h *Handler) teamMember(w http.ResponseWriter, r *http.Request, scope teamS
 	members, err := h.teamStore.ListTeamMembers(ctx, scope.team.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list team members", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return nil, false
 	}
 	id := model.MembershipID(r.PathValue("membershipID"))
@@ -811,7 +807,7 @@ func (h *Handler) teamMember(w http.ResponseWriter, r *http.Request, scope teamS
 			return m, true
 		}
 	}
-	http.NotFound(w, r)
+	webcommon.NotFound(w, r)
 	return nil, false
 }
 
@@ -822,7 +818,7 @@ func (h *Handler) removeTeamMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.can(rbac.PermMembersWrite) {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	// The members of the team are the control plane's: say so before any
@@ -840,7 +836,7 @@ func (h *Handler) removeTeamMember(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not remove team member", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	http.Redirect(w, r, teamURL(r.Context(), scope.org, scope.team)+"?success=saved", http.StatusSeeOther)
@@ -852,7 +848,7 @@ func (h *Handler) getTeamMemberPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.canSeeTeam() {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	member, ok := h.teamMember(w, r, scope)
@@ -867,7 +863,7 @@ func (h *Handler) renderTeamMemberPage(w http.ResponseWriter, r *http.Request, s
 	roles, err := h.roleStore.ListOrgRoles(ctx, scope.org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	// The builtin roles are the organization roles; a team role is a custom
@@ -889,13 +885,13 @@ func (h *Handler) renderTeamMemberPage(w http.ResponseWriter, r *http.Request, s
 	budget, err := h.optionalQuota(ctx, model.QuotaScopeTeamMember, scopeID)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not load member budget", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	spend, err := h.scopeSpend(ctx, model.QuotaScopeTeamMember, scopeID, scope.org.ID(), time.Now())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not load member spend", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	name := ""
@@ -945,7 +941,7 @@ func (h *Handler) updateTeamMemberRoles(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !scope.can(rbac.PermMembersWrite) {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	// A member's roles on the team are a setting of the team.
@@ -958,13 +954,13 @@ func (h *Handler) updateTeamMemberRoles(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 	roles, err := h.roleStore.ListOrgRoles(ctx, scope.org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	// A role the user may not hand out keeps its current state: unchecked
@@ -988,7 +984,7 @@ func (h *Handler) updateTeamMemberRoles(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		slog.ErrorContext(ctx, "could not save team member", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	http.Redirect(w, r, teamURL(r.Context(), scope.org, scope.team, "/members/", string(member.MembershipID()))+"?success=saved", http.StatusSeeOther)
@@ -1000,7 +996,7 @@ func (h *Handler) saveTeamMemberBudget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.can(rbac.PermQuotaWrite) {
-		forbidden(w)
+		webcommon.Forbidden(w, r)
 		return
 	}
 	// A member's envelope is a budget.
@@ -1013,14 +1009,14 @@ func (h *Handler) saveTeamMemberBudget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 	scopeID := model.TeamMemberScopeID(scope.team.ID(), member.UserID())
 	stored, err := h.optionalQuota(r.Context(), model.QuotaScopeTeamMember, scopeID)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "could not load team member budget", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	if stored == nil {
@@ -1068,7 +1064,7 @@ func (h *Handler) requireBudgetTransactions(w http.ResponseWriter, r *http.Reque
 		return true
 	}
 	slog.ErrorContext(r.Context(), "budget transactions are not configured: the allocation can not be checked")
-	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	webcommon.InternalError(w, r)
 	return false
 }
 
@@ -1089,7 +1085,7 @@ func (h *Handler) budgetWriteFailed(w http.ResponseWriter, r *http.Request, err 
 		return true
 	}
 	slog.ErrorContext(ctx, "could not save budget", slogx.Error(err))
-	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	webcommon.InternalError(w, r)
 	return true
 }
 

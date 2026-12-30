@@ -1,6 +1,7 @@
 package org
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
@@ -25,7 +26,7 @@ func (h *Handler) getInvitesPage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 	scope, ok := h.inviteScope(w, r, org)
@@ -33,14 +34,14 @@ func (h *Handler) getInvitesPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.readAll && len(scope.readTeams) == 0 {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		webcommon.Forbidden(w, r)
 		return
 	}
 
 	all, err := h.inviteStore.ListInvites(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list invites", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	var invites []model.InviteToken
@@ -61,7 +62,7 @@ func (h *Handler) getInvitesPage(w http.ResponseWriter, r *http.Request) {
 	orgRoles, err := h.roleStore.ListOrgRoles(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list org roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -112,12 +113,11 @@ func (h *Handler) getInvitesPage(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) getNewInvitePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := httpCtx.User(ctx)
 	orgSlug := r.PathValue("orgSlug")
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 	scope, ok := h.inviteScope(w, r, org)
@@ -125,14 +125,22 @@ func (h *Handler) getNewInvitePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !scope.writeAll && len(scope.writeTeams) == 0 {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		webcommon.Forbidden(w, r)
 		return
 	}
+	h.renderInviteForm(w, r, org, scope, service.CreateInvitationInput{}, "")
+}
+
+// renderInviteForm renders the invitation form. input holds what was submitted
+// and formErr why it was refused.
+func (h *Handler) renderInviteForm(w http.ResponseWriter, r *http.Request, org model.Organization, scope inviteScopeOf, input service.CreateInvitationInput, formErr string) {
+	ctx := r.Context()
+	orgSlug := org.Slug()
 
 	orgRoles, err := h.roleStore.ListOrgRoles(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list org roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 	var teams []model.Team
@@ -147,8 +155,10 @@ func (h *Handler) getNewInvitePage(w http.ResponseWriter, r *http.Request) {
 		OrgRoles: orgRoles,
 		Teams:    teams,
 		TeamOnly: !scope.writeAll,
+		Input:    input,
+		Error:    formErr,
 		AppLayoutVModel: common.AppLayoutVModel{
-			User:         user,
+			User:         httpCtx.User(ctx),
 			SelectedItem: "org-" + orgSlug + "-invites",
 			Context:      common.ContextOrg,
 			ContextName:  org.Name(),
@@ -161,7 +171,7 @@ func (h *Handler) getNewInvitePage(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	templ.Handler(component.InviteForm(vmodel)).ServeHTTP(w, r)
+	templ.Handler(component.InviteForm(vmodel), templ.WithStatus(formStatusCode(formErr))).ServeHTTP(w, r)
 }
 
 func (h *Handler) createInvite(w http.ResponseWriter, r *http.Request) {
@@ -171,12 +181,12 @@ func (h *Handler) createInvite(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 	scope, ok := h.inviteScope(w, r, org)
@@ -189,19 +199,24 @@ func (h *Handler) createInvite(w http.ResponseWriter, r *http.Request) {
 		// On its teams only: a team is required, and the invitee joins as a
 		// member, never with a role the inviter could not grant itself.
 		if scope.writeTeams[teamID] == nil {
-			http.Error(w, "Forbidden", http.StatusForbidden)
+			webcommon.Forbidden(w, r)
 			return
 		}
 		role = model.RoleMember
 	}
 
-	invite, err := h.invitationService.Create(ctx, httpCtx.TenantID(ctx), org.ID(), user.ID(), service.CreateInvitationInput{
+	input := service.CreateInvitationInput{
 		Role: role, Email: r.FormValue("invitee_email"),
 		ExpiresAt: r.FormValue("expires_at"), MaxUses: r.FormValue("max_uses"),
 		TeamID: teamID, Perms: scope.perms,
-	})
+	}
+	invite, err := h.invitationService.Create(ctx, httpCtx.TenantID(ctx), org.ID(), user.ID(), input)
 	if err != nil {
 		if webcommon.RejectLocked(w, r, err) {
+			return
+		}
+		if msg := invitationInputError(ctx, err); msg != "" {
+			h.renderInviteForm(w, r, org, scope, input, msg)
 			return
 		}
 		webcommon.WriteInvitationError(w, r, err)
@@ -212,6 +227,27 @@ func (h *Handler) createInvite(w http.ResponseWriter, r *http.Request) {
 	joinURL := baseURL.JoinPath("/join/" + string(invite.ID())).String()
 
 	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/invites?success=created&new_url="+joinURL), http.StatusSeeOther)
+}
+
+// invitationInputError words why an invitation was refused, empty for
+// an error the form has nothing to say about.
+func invitationInputError(ctx context.Context, err error) string {
+	switch {
+	case errors.Is(err, service.ErrInvitationEmail):
+		return i18n.T(ctx, "org.errors.invites.email")
+	case errors.Is(err, service.ErrInvitationExpiration):
+		return i18n.T(ctx, "org.errors.invites.expires_at")
+	case errors.Is(err, service.ErrInvitationLimit):
+		return i18n.T(ctx, "org.errors.invites.max_uses")
+	case errors.Is(err, service.ErrInvitationTeam):
+		return i18n.T(ctx, "org.errors.invites.team_not_found")
+	case errors.Is(err, service.ErrInvitationRole):
+		return i18n.T(ctx, "org.errors.invites.role_not_found")
+	case errors.Is(err, service.ErrInvitationOrganization):
+		return i18n.T(ctx, "org.errors.invites.org_inactive")
+	default:
+		return ""
+	}
 }
 
 func (h *Handler) deleteInvite(w http.ResponseWriter, r *http.Request) {
@@ -228,11 +264,11 @@ func (h *Handler) deleteInvite(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Invite not found", http.StatusNotFound)
+			webcommon.NotFound(w, r)
 			return
 		}
 		slog.ErrorContext(ctx, "could not delete invite", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -253,11 +289,11 @@ func (h *Handler) revokeInvite(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Invite not found", http.StatusNotFound)
+			webcommon.NotFound(w, r)
 			return
 		}
 		slog.ErrorContext(ctx, "could not revoke invite", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -281,7 +317,7 @@ func (h *Handler) inviteScope(w http.ResponseWriter, r *http.Request, org model.
 	perms, err := httpCtx.ResolvePermissions(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not resolve permissions", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return inviteScopeOf{}, false
 	}
 	scope := inviteScopeOf{
@@ -297,7 +333,7 @@ func (h *Handler) inviteScope(w http.ResponseWriter, r *http.Request, org model.
 	teams, err := h.teamStore.ListOrgTeams(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list teams", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return inviteScopeOf{}, false
 	}
 	scope.teams = teams
@@ -319,7 +355,7 @@ func (h *Handler) canManageInvite(w http.ResponseWriter, r *http.Request, orgSlu
 	ctx := r.Context()
 	org, invite, err := h.resolveOrgAndInvite(ctx, orgSlug, inviteID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return false
 	}
 	scope, ok := h.inviteScope(w, r, org)
@@ -327,7 +363,7 @@ func (h *Handler) canManageInvite(w http.ResponseWriter, r *http.Request, orgSlu
 		return false
 	}
 	if !scope.writeAll && (invite.TeamID() == "" || scope.writeTeams[invite.TeamID()] == nil) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		webcommon.Forbidden(w, r)
 		return false
 	}
 	return true

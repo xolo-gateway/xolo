@@ -190,7 +190,7 @@ func TestPluginUIRouteAcceptsEitherPipelineEditor(t *testing.T) {
 	// An unknown organization answers 404, as the other organization routes.
 	t.Run("unknown organization", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/missing/plugins/pseudonymizer/ui/config", nil)
-		ctx := httpCtx.SetUser(httpCtx.SetTenant(req.Context(), tenant), user)
+		ctx := httpCtx.SetBaseURL(httpCtx.SetUser(httpCtx.SetTenant(req.Context(), tenant), user), "https://tenant.example.test")
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req.WithContext(ctx))
 		require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())

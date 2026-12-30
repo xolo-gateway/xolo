@@ -274,6 +274,7 @@ func TestSaveApplicationQuotaForeignApp(t *testing.T) {
 	form := url.Values{}
 	form.Set("daily_budget", "10")
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(form.Encode()))
+	r = r.WithContext(httpCtx.SetBaseURL(r.Context(), "http://xolo.test"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.SetPathValue("orgSlug", org.Slug())
 	r.SetPathValue("appID", string(foreignApp.ID()))
@@ -687,6 +688,7 @@ func TestSaveMemberQuotaForeignMembership(t *testing.T) {
 	form := url.Values{}
 	form.Set("daily_budget", "10")
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(form.Encode()))
+	r = r.WithContext(httpCtx.SetBaseURL(r.Context(), "http://xolo.test"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.SetPathValue("orgSlug", attackerOrg.Slug())
 	r.SetPathValue("membershipID", string(foreignMembership.ID()))
@@ -707,14 +709,13 @@ func TestSaveMemberQuotaForeignMembership(t *testing.T) {
 	}
 	// Pin the chosen diagnostic message. PR #115 introduced a shared
 	// writeResourceLookupError for every resource type: any not-found
-	// answers the generic http.StatusText(http.StatusNotFound) text
-	// ("Not Found"). We pin that here to lock the helper choice — a
+	// answers the generic not-found page (messageNotFound). We pin that here to lock the helper choice — a
 	// regression that switched back to a domain-specific message
 	// (e.g. "Membership not found") would break this assertion and
 	// also diverge from how every other resource handler answers.
 	body := rec.Body.String()
-	if !strings.Contains(body, "Not Found") {
-		t.Errorf("body missing %q (the cross-org 404 must answer the generic 404 body that writeResourceLookupError produces); got:\n%s", "Not Found", body)
+	if !strings.Contains(body, messageNotFound) {
+		t.Errorf("body missing %q (the cross-org 404 must answer the generic 404 body that writeResourceLookupError produces); got:\n%s", messageNotFound, body)
 	}
 }
 
@@ -736,6 +737,7 @@ func TestGetMemberQuotaPageForeignMembership(t *testing.T) {
 	}
 
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r = r.WithContext(httpCtx.SetBaseURL(r.Context(), "http://xolo.test"))
 	r.SetPathValue("orgSlug", attackerOrg.Slug())
 	r.SetPathValue("membershipID", string(foreignMembership.ID()))
 
@@ -750,8 +752,8 @@ func TestGetMemberQuotaPageForeignMembership(t *testing.T) {
 	// every other resource handler, so a cross-org membership on the
 	// GET path answers the same generic 404 as on the POST path.
 	body := rec.Body.String()
-	if !strings.Contains(body, "Not Found") {
-		t.Errorf("body missing %q (the cross-org 404 must answer the generic 404 body that writeResourceLookupError produces); got:\n%s", "Not Found", body)
+	if !strings.Contains(body, messageNotFound) {
+		t.Errorf("body missing %q (the cross-org 404 must answer the generic 404 body that writeResourceLookupError produces); got:\n%s", messageNotFound, body)
 	}
 }
 

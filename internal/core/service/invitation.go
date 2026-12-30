@@ -21,6 +21,16 @@ func NewInvitationService(transactions port.InvitationTransaction) *InvitationSe
 	return &InvitationService{transactions: transactions}
 }
 
+// What makes Create refuse an input, each of them a port.ErrInvalid.
+var (
+	ErrInvitationEmail        = fmt.Errorf("invalid invitation email: %w", port.ErrInvalid)
+	ErrInvitationExpiration   = fmt.Errorf("invalid invitation expiration: %w", port.ErrInvalid)
+	ErrInvitationLimit        = fmt.Errorf("invalid invitation limit: %w", port.ErrInvalid)
+	ErrInvitationRole         = fmt.Errorf("invitation role not found: %w", port.ErrInvalid)
+	ErrInvitationOrganization = fmt.Errorf("inactive organization: %w", port.ErrInvalid)
+	ErrInvitationTeam         = fmt.Errorf("invitation team not found: %w", port.ErrInvalid)
+)
+
 // InvitationView never contains invitation details when LoginRequired is true.
 type InvitationView struct {
 	Invite        model.InviteToken
@@ -136,13 +146,13 @@ func resolveInvitationRole(ctx context.Context, tx port.InvitationTx, orgID mode
 	default:
 		role, err := tx.GetRoleByID(ctx, model.RoleID(value))
 		if errors.Is(err, port.ErrNotFound) {
-			return nil, port.ErrInvalid
+			return nil, ErrInvitationRole
 		}
 		if err != nil {
 			return nil, fmt.Errorf("get invitation role: %w", err)
 		}
 		if role.OrgID() != orgID {
-			return nil, port.ErrInvalid
+			return nil, ErrInvitationRole
 		}
 		return role, nil
 	}
@@ -155,7 +165,7 @@ func resolveInvitationRole(ctx context.Context, tx port.InvitationTx, orgID mode
 			return role, nil
 		}
 	}
-	return nil, port.ErrInvalid
+	return nil, ErrInvitationRole
 }
 
 // Create checks input.Perms: see CreateInvitationInput.
@@ -178,7 +188,7 @@ func (s *InvitationService) Create(ctx context.Context, tenantID model.TenantID,
 			return port.ErrNotAllowed
 		}
 		if !org.Active() {
-			return port.ErrInvalid
+			return ErrInvitationOrganization
 		}
 		value := input.Role
 		if value == "" {
@@ -196,7 +206,7 @@ func (s *InvitationService) Create(ctx context.Context, tenantID model.TenantID,
 		if input.Email != "" {
 			address, err := mail.ParseAddress(input.Email)
 			if err != nil || address.Address != input.Email {
-				return fmt.Errorf("invalid invitation email: %w", port.ErrInvalid)
+				return ErrInvitationEmail
 			}
 			email = &input.Email
 		}
@@ -204,7 +214,7 @@ func (s *InvitationService) Create(ctx context.Context, tenantID model.TenantID,
 		if input.ExpiresAt != "" {
 			date, err := time.Parse("2006-01-02", input.ExpiresAt)
 			if err != nil || !date.After(time.Now()) {
-				return fmt.Errorf("invalid invitation expiration: %w", port.ErrInvalid)
+				return ErrInvitationExpiration
 			}
 			expires = &date
 		}
@@ -212,7 +222,7 @@ func (s *InvitationService) Create(ctx context.Context, tenantID model.TenantID,
 		if input.MaxUses != "" {
 			n, err := strconv.Atoi(input.MaxUses)
 			if err != nil || n <= 0 {
-				return fmt.Errorf("invalid invitation limit: %w", port.ErrInvalid)
+				return ErrInvitationLimit
 			}
 			limit = &n
 		}
@@ -224,7 +234,7 @@ func (s *InvitationService) Create(ctx context.Context, tenantID model.TenantID,
 		if input.TeamID != "" {
 			team, err := tx.GetTeamByID(ctx, input.TeamID)
 			if errors.Is(err, port.ErrNotFound) || (err == nil && team.OrgID() != orgID) {
-				return fmt.Errorf("invitation team not found: %w", port.ErrInvalid)
+				return ErrInvitationTeam
 			}
 			if err != nil {
 				return fmt.Errorf("get invitation team: %w", err)

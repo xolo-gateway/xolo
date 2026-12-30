@@ -229,7 +229,7 @@ func (h *Handler) getEditVirtualModelPage(w http.ResponseWriter, r *http.Request
 
 	org, vm, err := h.resolveOrgAndVirtualModel(ctx, orgSlug, modelID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -266,7 +266,7 @@ func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
 
 	org, vm, err := h.resolveOrgAndVirtualModel(ctx, orgSlug, modelID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -371,7 +371,7 @@ func (h *Handler) deleteVirtualModel(w http.ResponseWriter, r *http.Request) {
 
 	_, vm, err := h.resolveOrgAndVirtualModel(ctx, orgSlug, modelID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -403,7 +403,7 @@ func (h *Handler) getPipelineEditorPage(w http.ResponseWriter, r *http.Request) 
 
 	org, vm, err := h.resolveOrgAndVirtualModel(ctx, orgSlug, modelID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 

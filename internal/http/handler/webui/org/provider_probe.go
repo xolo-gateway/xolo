@@ -58,7 +58,7 @@ func (h *Handler) testProvider(w http.ResponseWriter, r *http.Request) {
 
 	_, p, err := h.resolveOrgAndProvider(ctx, r.PathValue("orgSlug"), r.PathValue("providerID"))
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 

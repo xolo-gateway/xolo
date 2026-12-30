@@ -18,6 +18,7 @@ templ InviteForm(vmodel InviteFormVModel) {
 			@common.PageHeader(common.PageHeaderProps{
 				Title: i18n.T(ctx, "org.invites.form.title"),
 			})
+			@common.FlashError(vmodel.Error, i18n.T(ctx, "org.invites.flash_subject"))
 			<form method="POST" action={ common.BaseURLString(ctx, common.WithPath("/orgs/", vmodel.Org.Slug(), "/admin/invites")) } class="space-y-4">
 				@card.Card() {
 					@card.Content() {
@@ -26,7 +27,7 @@ templ InviteForm(vmodel InviteFormVModel) {
 								@form.Label(form.LabelProps{For: "invitee_email"}) {
 									{ i18n.T(ctx, "org.invites.form.email") }
 								}
-								@input.Input(input.Props{ID: "invitee_email", Name: "invitee_email", Type: "email", Placeholder: i18n.T(ctx, "org.invites.form.email_placeholder")})
+								@input.Input(input.Props{ID: "invitee_email", Name: "invitee_email", Type: "email", Value: vmodel.Input.Email, Placeholder: i18n.T(ctx, "org.invites.form.email_placeholder")})
 								@form.Description() {
 									{ i18n.T(ctx, "org.invites.form.email_help") }
 								}
@@ -46,12 +47,12 @@ templ InviteForm(vmodel InviteFormVModel) {
 										@selectbox.Content(selectbox.ContentProps{NoSearch: len(vmodel.Teams) < 8, SearchPlaceholder: i18n.T(ctx, "common.search")}) {
 											@selectbox.Group() {
 												if !vmodel.TeamOnly {
-													@selectbox.Item(selectbox.ItemProps{Value: "", Selected: true}) {
+													@selectbox.Item(selectbox.ItemProps{Value: "", Selected: inviteTeamID(vmodel) == ""}) {
 														{ i18n.T(ctx, "org.invites.form.no_team") }
 													}
 												}
-												for i, team := range vmodel.Teams {
-													@selectbox.Item(selectbox.ItemProps{Value: string(team.ID()), Selected: vmodel.TeamOnly && i == 0}) {
+												for _, team := range vmodel.Teams {
+													@selectbox.Item(selectbox.ItemProps{Value: string(team.ID()), Selected: inviteTeamID(vmodel) == team.ID()}) {
 														{ team.Name() }
 													}
 												}
@@ -82,7 +83,7 @@ templ InviteForm(vmodel InviteFormVModel) {
 												if r.BuiltinKind() != "" {
 													{{ label = BuiltinRoleLabel(ctx, r.BuiltinKind()) }}
 												}
-												@selectbox.Item(selectbox.ItemProps{Value: string(r.ID()), Selected: r.BuiltinKind() == model.BuiltinKindMember}) {
+												@selectbox.Item(selectbox.ItemProps{Value: string(r.ID()), Selected: inviteRoleSelected(vmodel, r)}) {
 													{ label }
 												}
 											}
@@ -95,13 +96,13 @@ templ InviteForm(vmodel InviteFormVModel) {
 								@form.Label(form.LabelProps{For: "expires_at"}) {
 									{ i18n.T(ctx, "org.invites.form.expires_at") }
 								}
-								@input.Input(input.Props{ID: "expires_at", Name: "expires_at", Type: "date"})
+								@input.Input(input.Props{ID: "expires_at", Name: "expires_at", Type: "date", Value: vmodel.Input.ExpiresAt})
 							</div>
 							<div class="space-y-2">
 								@form.Label(form.LabelProps{For: "max_uses"}) {
 									{ i18n.T(ctx, "org.invites.form.max_uses") }
 								}
-								@input.Input(input.Props{ID: "max_uses", Name: "max_uses", Type: "number", Placeholder: "1"})
+								@input.Input(input.Props{ID: "max_uses", Name: "max_uses", Type: "number", Value: vmodel.Input.MaxUses, Placeholder: "1"})
 							</div>
 						</div>
 					}
@@ -114,6 +115,29 @@ templ InviteForm(vmodel InviteFormVModel) {
 			</form>
 		</div>
 	}
+}
+
+// inviteTeamID is the team selected on the form: the submitted one while it can
+// still be joined, else the first for a viewer who has to choose one.
+func inviteTeamID(vmodel InviteFormVModel) model.TeamID {
+	for _, team := range vmodel.Teams {
+		if team.ID() == vmodel.Input.TeamID {
+			return team.ID()
+		}
+	}
+	if vmodel.TeamOnly && len(vmodel.Teams) > 0 {
+		return vmodel.Teams[0].ID()
+	}
+	return ""
+}
+
+// inviteRoleSelected reports whether role is the submitted one, or the member
+// role when none was.
+func inviteRoleSelected(vmodel InviteFormVModel, role model.Role) bool {
+	if vmodel.Input.Role != "" {
+		return vmodel.Input.Role == string(role.ID())
+	}
+	return role.BuiltinKind() == model.BuiltinKindMember
 }
 
 // inviteTeamAttributes makes the team required for a viewer inviting on its

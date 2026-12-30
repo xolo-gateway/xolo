@@ -42,7 +42,7 @@ func (h *Handler) exportProviderBundle(w http.ResponseWriter, r *http.Request) {
 
 	org, p, err := h.resolveOrgAndProvider(ctx, r.PathValue("orgSlug"), r.PathValue("providerID"))
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 	models, err := h.providerStore.ListLLMModels(ctx, org.ID())
@@ -386,14 +386,14 @@ func (h *Handler) resolveProviderBundleTarget(w http.ResponseWriter, r *http.Req
 	if providerID == "" {
 		org, err := h.orgFromSlug(ctx, orgSlug)
 		if err != nil {
-			http.Error(w, "Organization not found", http.StatusNotFound)
+			writeResourceLookupError(w, r, err)
 			return nil, nil, false
 		}
 		return org, nil, true
 	}
 	org, p, err := h.resolveOrgAndProvider(ctx, orgSlug, providerID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return nil, nil, false
 	}
 	return org, p, true

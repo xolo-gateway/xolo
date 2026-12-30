@@ -1,11 +1,13 @@
 package common
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
 	"github.com/a-h/templ"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
+	"github.com/xolo-gateway/xolo/internal/i18n"
 	"github.com/pkg/errors"
 )
 
@@ -34,13 +36,12 @@ func HandleError(w http.ResponseWriter, r *http.Request, err error) {
 		statusCode = httpErr.StatusCode()
 	}
 
-	w.WriteHeader(statusCode)
-
 	var userFacingErr UserFacingError
 	if errors.As(err, &userFacingErr) {
 		vmodel.Message = userFacingErr.UserMessage()
-	} else {
-		vmodel.Message = http.StatusText(statusCode)
+	}
+	if vmodel.Message == "" {
+		vmodel.Message = statusMessage(r.Context(), statusCode)
 	}
 
 	var errLinks WithErrorLinks
@@ -53,6 +54,60 @@ func HandleError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 
 	errorPage := component.ErrorPage(vmodel)
+	if targetsFragment(r) {
+		errorPage = component.ErrorAlert(vmodel)
+	}
 
-	templ.Handler(errorPage).ServeHTTP(w, r)
+	templ.Handler(errorPage, templ.WithStatus(statusCode)).ServeHTTP(w, r)
+}
+
+// targetsFragment reports whether HTMX will put the response in a part of the
+// page other than #content, such as a drawer or the result of a test: a whole
+// page would be nested in the one on screen.
+func targetsFragment(r *http.Request) bool {
+	target := r.Header.Get("HX-Target")
+	return r.Header.Get("HX-Request") == "true" && target != "" && target != "content"
+}
+
+// statusMessage words a status for an error that says nothing more.
+func statusMessage(ctx context.Context, statusCode int) string {
+	switch statusCode {
+	case http.StatusBadRequest:
+		return i18n.T(ctx, "error.invalid_form")
+	case http.StatusForbidden:
+		return i18n.T(ctx, "error.forbidden_page")
+	case http.StatusNotFound:
+		return i18n.T(ctx, "error.not_found")
+	case http.StatusInternalServerError:
+		return i18n.T(ctx, "error.internal")
+	default:
+		return http.StatusText(statusCode)
+	}
+}
+
+// The helpers below answer the shared error page. The console never answers
+// http.Error: its shell only swaps #content, which a plain-text body lacks, so
+// the page would go blank.
+
+// InternalError answers 500. The caller logs the error, which knows what it
+// was doing.
+func InternalError(w http.ResponseWriter, r *http.Request) {
+	HandleError(w, r, NewHTTPError(http.StatusInternalServerError))
+}
+
+// NotFound answers 404, with the same message for a missing resource and for
+// one of another organization.
+func NotFound(w http.ResponseWriter, r *http.Request) {
+	HandleError(w, r, NewHTTPError(http.StatusNotFound))
+}
+
+// Forbidden answers 403.
+func Forbidden(w http.ResponseWriter, r *http.Request) {
+	HandleError(w, r, NewHTTPError(http.StatusForbidden))
+}
+
+// InvalidForm answers 400 to a form the server cannot read, or holding a value
+// its page never offers. A mistake the user can correct belongs on the form.
+func InvalidForm(w http.ResponseWriter, r *http.Request) {
+	HandleError(w, r, NewHTTPError(http.StatusBadRequest))
 }

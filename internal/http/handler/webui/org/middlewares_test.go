@@ -10,6 +10,7 @@ import (
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/core/port"
+	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 )
 
 // stubMiddlewareOrgStore resolves a single organization by slug. The handlers
@@ -118,6 +119,7 @@ func TestMiddlewareHandlers_RejectCrossOrgAccess(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req = req.WithContext(httpCtx.SetBaseURL(req.Context(), "http://xolo.test"))
 			req.SetPathValue("orgSlug", attackerOrg.Slug())
 			req.SetPathValue("middlewareID", string(victimMW.ID()))
 
