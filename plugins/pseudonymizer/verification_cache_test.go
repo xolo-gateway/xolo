@@ -91,6 +91,58 @@ func TestPreRequest_VerificationCacheServesReplays(t *testing.T) {
 	}
 }
 
+// Nothing verified for one member answers another, in the same organization or
+// not: the time of a request would tell what someone else sent. The hash
+// strategy gives the members of an organization the same output.
+func TestPreRequest_VerificationCacheIsPerMember(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs the French CRF model")
+	}
+	host := newFakeUIHost()
+	for _, org := range []string{"org-1", "org-2"} {
+		host.secrets[[4]string{org, "pseudonymizer", "node-1", secretKeyHashHMAC}] = uiHexKey
+	}
+	raw, err := json.Marshal([]map[string]any{
+		{"role": "system", "content": "Tu réponds en une phrase."},
+		{"role": "user", "content": "Écris à Marie Martin (marie.martin@example.com)."},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, strategy := range []string{"tag", "hash"} {
+		p := newPlugin()
+		(&captureHost{HostClient: host}).attachTo(p)
+		counted := &countingVerificationCache{VerificationCache: p.verifications}
+		p.verifications = counted
+		// send returns how many verifications ran, and how many were asked
+		// of the cache.
+		send := func(org, user string) (int, int) {
+			t.Helper()
+			stores, lookups := counted.stores, counted.lookups
+			out, err := p.PreRequest(context.Background(), &proto.PreRequestInput{
+				Ctx:          &proto.RequestContext{OrgId: org, UserId: user, NodeId: "node-1", SecretScopeId: org, ConfigJson: fmt.Sprintf(`{"language":"fr","strategy":%q}`, strategy)},
+				MessagesJson: string(raw),
+			})
+			if err != nil || !out.Allowed {
+				t.Fatalf("%s: PreRequest: %v, %+v", strategy, err, out)
+			}
+			return counted.stores - stores, counted.lookups - lookups
+		}
+
+		for _, who := range [][2]string{{"org-1", "user-1"}, {"org-1", "user-2"}, {"org-2", "user-1"}} {
+			if ran, asked := send(who[0], who[1]); asked == 0 || ran != asked {
+				t.Errorf("%s: first request of %v: %d verifications for %d lookups, want one each", strategy, who, ran, asked)
+			}
+		}
+		if ran, asked := send("org-1", "user-1"); asked == 0 || ran != 0 {
+			t.Errorf("%s: replay: %d verifications for %d lookups, want none", strategy, ran, asked)
+		}
+		if _, asked := send("org-1", ""); asked != 0 {
+			t.Errorf("%s: a request without a user asked the cache %d times", strategy, asked)
+		}
+	}
+}
+
 // The request, the mapping that restores the response and the events are the
 // same with and without the verification cache.
 func TestPreRequest_VerificationCacheChangesNothing(t *testing.T) {

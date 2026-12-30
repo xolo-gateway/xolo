@@ -70,11 +70,12 @@ La première requête d'une longue conversation, ou la première après un redé
 
 ## Cache des vérifications
 
-La vérification des fuites relit la sortie pseudonymisée et tout le matériau qui l'a produite (le texte d'origine, les jetons et les entités trouvées). Sur un historique rejoué à chaque tour, elle coûtait encore environ un cinquième du temps d'une requête après le cache des détections. Le plugin retient donc le résultat de cette vérification, une heure, dans une borne de 32 Mio par réplica.
+La vérification des fuites relit la sortie pseudonymisée et tout le matériau qui l'a produite (le texte d'origine, les jetons et les entités trouvées). Sur un historique rejoué à chaque tour, elle représentait encore jusqu'à la moitié du temps passé par le plugin après le cache des détections. Le plugin retient donc le résultat de cette vérification, une heure, dans une borne de 32 Mio par réplica.
 
 - Rien du texte n'est conservé, seulement les fuites trouvées (leur nature, leur type et leur position) sous une empreinte du matériau vérifié, calculée avec une clé tirée au démarrage du processus.
 - Une entrée ne rend que le résultat qu'une vérification complète du même matériau produirait : un texte, des jetons ou des entités qui changent, même légèrement, la font recalculer. Le cache n'est pas vidé à un changement de configuration ou de modèle : l'entrée est simplement réutilisée quand le matériau vérifié n'a pas changé.
-- Elle est portée par le processus, sans identité d'utilisateur ni d'organisation dans la clé : le résultat ne dépend que du matériau vérifié. Avec les stratégies `tag` et `consistent`, les jetons cités dans ce matériau portent un nonce propre au membre, donc deux membres ne partagent une entrée que sur les blocs où aucune entité n'a été détectée (invites système, tours génériques) ; un tel bloc déjà vérifié par un autre y répond plus vite, ce qui révèle qu'il l'a été récemment. Sous `hash` et `redact`, les jetons ne portent aucun nonce de membre : les entrées, rapports de fuite compris, sont partagées entre membres même sur les blocs porteurs d'entités, partout où le même `hash_scope` s'applique. En contrepartie la clé reste un secret du processus, qui empêche de précalculer les empreintes hors du serveur.
+- Rien n'est partagé entre deux utilisateurs ni entre deux organisations.
+- Avec la stratégie `redact`, la longueur de chaque bloc caviardé est tirée au hasard : la sortie d'un texte qui contient des données personnelles change à chaque requête, et ce texte est presque toujours vérifié à nouveau. Le cache ne sert alors qu'aux textes sans données personnelles.
 
 Décochez l'option pour que chaque requête vérifie à nouveau.
 

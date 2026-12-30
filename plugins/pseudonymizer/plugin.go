@@ -50,7 +50,8 @@ type Plugin struct {
 
 	// verifications keeps the reports of the verification across
 	// anonymizers and configurations: the report only depends on the
-	// material it was computed from, which go-anon's key covers.
+	// material it was computed from, which go-anon's key covers. A request
+	// only reads the entries of its sender: see verificationsOf.
 	verifications goanon.VerificationCache
 
 	hostMu     sync.Mutex
