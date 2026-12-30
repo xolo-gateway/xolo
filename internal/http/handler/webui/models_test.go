@@ -24,16 +24,17 @@ type stubLLMModel struct {
 	created     time.Time
 }
 
-func (s *stubLLMModel) ID() model.LLMModelID               { return model.LLMModelID(s.name) }
-func (s *stubLLMModel) PromptCostPer1KTokens() int64       { return s.prompt }
-func (s *stubLLMModel) CachedPromptCostPer1KTokens() int64 { return s.prompt }
-func (s *stubLLMModel) CompletionCostPer1KTokens() int64   { return s.completion }
-func (s *stubLLMModel) IsVirtual() bool                    { return s.virtual }
-func (s *stubLLMModel) ProviderID() model.ProviderID       { return "" }
-func (s *stubLLMModel) OrgID() model.OrgID                 { return "" }
-func (s *stubLLMModel) ProxyName() string                  { return s.name }
-func (s *stubLLMModel) RealModel() string                  { return "" }
-func (s *stubLLMModel) Description() string                { return s.description }
+func (s *stubLLMModel) ID() model.LLMModelID                   { return model.LLMModelID(s.name) }
+func (s *stubLLMModel) PromptCostPer1KTokens() int64           { return s.prompt }
+func (s *stubLLMModel) CachedPromptCostPer1KTokens() int64     { return s.prompt }
+func (s *stubLLMModel) CacheWritePromptCostPer1KTokens() int64 { return 0 }
+func (s *stubLLMModel) CompletionCostPer1KTokens() int64       { return s.completion }
+func (s *stubLLMModel) IsVirtual() bool                        { return s.virtual }
+func (s *stubLLMModel) ProviderID() model.ProviderID           { return "" }
+func (s *stubLLMModel) OrgID() model.OrgID                     { return "" }
+func (s *stubLLMModel) ProxyName() string                      { return s.name }
+func (s *stubLLMModel) RealModel() string                      { return "" }
+func (s *stubLLMModel) Description() string                    { return s.description }
 func (s *stubLLMModel) Kind() model.ModelKind {
 	if s.kind == "" {
 		return model.ModelKindCompletion

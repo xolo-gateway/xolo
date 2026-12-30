@@ -114,6 +114,7 @@ func (t *XoloUsageTracker) PostResponse(ctx context.Context, req *genaiProxy.Pro
 
 	promptTokens := res.TokensUsed.PromptTokens
 	cachedTokens := res.TokensUsed.CachedTokens
+	cacheCreationTokens := res.TokensUsed.CacheCreationTokens
 	completionTokens := res.TokensUsed.CompletionTokens
 
 	status := usageStatus(ctx, res)
@@ -137,7 +138,7 @@ func (t *XoloUsageTracker) PostResponse(ctx context.Context, req *genaiProxy.Pro
 	estimatedUsage := false
 	if res.Interruption != nil && !res.Interruption.PartialUsage {
 		promptTokens, completionTokens = estimateInterruptedTokens(req, res.Interruption)
-		cachedTokens = 0
+		cachedTokens, cacheCreationTokens = 0, 0
 		estimatedUsage = true
 	}
 
@@ -166,9 +167,12 @@ func (t *XoloUsageTracker) PostResponse(ctx context.Context, req *genaiProxy.Pro
 		providerCurrency = res.TokensUsed.CostCurrency
 		costSource = model.CostSourceProvider
 	} else {
-		nonCachedPrompt := promptTokens - cachedTokens
+		// The prompt tokens include those read from the cache of the provider
+		// and those written to it, each billed at its own rate.
+		nonCachedPrompt := max(promptTokens-cachedTokens-cacheCreationTokens, 0)
 		providerCost = (int64(nonCachedPrompt) * llmModel.PromptCostPer1KTokens() / 1000) +
 			(int64(cachedTokens) * llmModel.CachedPromptCostPer1KTokens() / 1000) +
+			(int64(cacheCreationTokens) * llmModel.CacheWritePromptCostPer1KTokens() / 1000) +
 			(int64(completionTokens) * llmModel.CompletionCostPer1KTokens() / 1000)
 		providerCurrency = p.Currency()
 		costSource = model.CostSourceComputed
@@ -220,6 +224,7 @@ func (t *XoloUsageTracker) PostResponse(ctx context.Context, req *genaiProxy.Pro
 		costSource,
 		resolvedModel,
 	)
+	record.SetCacheCreationTokens(cacheCreationTokens)
 	record.SetPlanCovered(planCovered)
 	record.SetProviderCost(providerCost)
 	record.SetStatus(status)

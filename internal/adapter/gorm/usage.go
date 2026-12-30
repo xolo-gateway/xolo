@@ -54,13 +54,15 @@ type UsageRecord struct {
 	AuthTokenID       string `gorm:"index"` // empty = web session
 	PromptTokens      int
 	CachedTokens      int
-	CompletionTokens  int
-	TotalTokens       int
-	Cost              int64  `gorm:"index:idx_usage_org_payg_cost,priority:6"` // microcents, frozen at recording time (converted to org currency)
-	Currency          string `gorm:"index:idx_usage_org_payg_cost,priority:5"` // frozen from provider
-	CostSource        string // "provider" or "computed", see model.CostSource
-	PlanCovered       int    `gorm:"index;default:0;index:idx_usage_org_payg_cost,priority:2;index:idx_usage_org_prov_plan,priority:3;index:idx_usage_org_prov_user,priority:3;index:idx_usage_org_prov_model_plan,priority:4"` // 1 if served by a subscription provider
-	ProviderCost      int64  // equivalent PAYG cost in provider currency (microcents), for plan value budgets
+	// CacheCreationTokens is 0 on the records stored before it.
+	CacheCreationTokens int `gorm:"not null;default:0"`
+	CompletionTokens    int
+	TotalTokens         int
+	Cost                int64  `gorm:"index:idx_usage_org_payg_cost,priority:6"` // microcents, frozen at recording time (converted to org currency)
+	Currency            string `gorm:"index:idx_usage_org_payg_cost,priority:5"` // frozen from provider
+	CostSource          string // "provider" or "computed", see model.CostSource
+	PlanCovered         int    `gorm:"index;default:0;index:idx_usage_org_payg_cost,priority:2;index:idx_usage_org_prov_plan,priority:3;index:idx_usage_org_prov_user,priority:3;index:idx_usage_org_prov_model_plan,priority:4"` // 1 if served by a subscription provider
+	ProviderCost        int64  // equivalent PAYG cost in provider currency (microcents), for plan value budgets
 	// ProviderKeyID is the API key of the provider the request went through,
 	// empty for the provider's own. A plan spread over several keys is metered
 	// on each of them through it.
@@ -123,6 +125,7 @@ func (w *wrappedUsageRecord) ProxyModelName() string       { return w.r.ProxyMod
 func (w *wrappedUsageRecord) AuthTokenID() string          { return w.r.AuthTokenID }
 func (w *wrappedUsageRecord) PromptTokens() int            { return w.r.PromptTokens }
 func (w *wrappedUsageRecord) CachedTokens() int            { return w.r.CachedTokens }
+func (w *wrappedUsageRecord) CacheCreationTokens() int     { return w.r.CacheCreationTokens }
 func (w *wrappedUsageRecord) CompletionTokens() int        { return w.r.CompletionTokens }
 func (w *wrappedUsageRecord) TotalTokens() int             { return w.r.TotalTokens }
 func (w *wrappedUsageRecord) Cost() int64                  { return w.r.Cost }
@@ -166,33 +169,34 @@ var _ model.UsageRecord = &wrappedUsageRecord{}
 func fromUsageRecord(r model.UsageRecord) *UsageRecord {
 	timing := r.Timing()
 	return &UsageRecord{
-		RoutingUs:         durationToMicros(timing.Routing),
-		FirstOutputUs:     durationToMicros(timing.FirstOutput),
-		UpstreamUs:        durationToMicros(timing.Upstream),
-		FinishReason:      r.FinishReason(),
-		Streamed:          r.Streamed(),
-		SessionID:         r.SessionID(),
-		TraceID:           r.TraceID(),
-		ID:                string(r.ID()),
-		UserID:            string(r.UserID()),
-		ApplicationID:     string(r.ApplicationID()),
-		OrgID:             string(r.OrgID()),
-		TeamID:            string(r.TeamID()),
-		ProviderID:        string(r.ProviderID()),
-		ModelID:           string(r.ModelID()),
-		ProxyModelName:    r.ProxyModelName(),
-		ResolvedModelName: r.ResolvedModelName(),
-		AuthTokenID:       r.AuthTokenID(),
-		PromptTokens:      r.PromptTokens(),
-		CachedTokens:      r.CachedTokens(),
-		CompletionTokens:  r.CompletionTokens(),
-		TotalTokens:       r.TotalTokens(),
-		Cost:              r.Cost(),
-		Currency:          r.Currency(),
-		CostSource:        string(r.CostSource()),
-		PlanCovered:       boolToInt(r.PlanCovered()),
-		ProviderCost:      r.ProviderCost(),
-		ProviderKeyID:     string(r.ProviderKeyID()),
-		Status:            string(r.Status()),
+		RoutingUs:           durationToMicros(timing.Routing),
+		FirstOutputUs:       durationToMicros(timing.FirstOutput),
+		UpstreamUs:          durationToMicros(timing.Upstream),
+		FinishReason:        r.FinishReason(),
+		Streamed:            r.Streamed(),
+		SessionID:           r.SessionID(),
+		TraceID:             r.TraceID(),
+		ID:                  string(r.ID()),
+		UserID:              string(r.UserID()),
+		ApplicationID:       string(r.ApplicationID()),
+		OrgID:               string(r.OrgID()),
+		TeamID:              string(r.TeamID()),
+		ProviderID:          string(r.ProviderID()),
+		ModelID:             string(r.ModelID()),
+		ProxyModelName:      r.ProxyModelName(),
+		ResolvedModelName:   r.ResolvedModelName(),
+		AuthTokenID:         r.AuthTokenID(),
+		PromptTokens:        r.PromptTokens(),
+		CachedTokens:        r.CachedTokens(),
+		CacheCreationTokens: r.CacheCreationTokens(),
+		CompletionTokens:    r.CompletionTokens(),
+		TotalTokens:         r.TotalTokens(),
+		Cost:                r.Cost(),
+		Currency:            r.Currency(),
+		CostSource:          string(r.CostSource()),
+		PlanCovered:         boolToInt(r.PlanCovered()),
+		ProviderCost:        r.ProviderCost(),
+		ProviderKeyID:       string(r.ProviderKeyID()),
+		Status:              string(r.Status()),
 	}
 }

@@ -28,6 +28,7 @@ func (v *virtualModelAsLLMModel) Enabled() bool                    { return true
 func (v *virtualModelAsLLMModel) Published() bool                  { return v.vm.Published() }
 func (v *virtualModelAsLLMModel) PromptCostPer1KTokens() int64       { return 0 }
 func (v *virtualModelAsLLMModel) CachedPromptCostPer1KTokens() int64 { return 0 }
+func (v *virtualModelAsLLMModel) CacheWritePromptCostPer1KTokens() int64 { return 0 }
 func (v *virtualModelAsLLMModel) CompletionCostPer1KTokens() int64   { return 0 }
 func (v *virtualModelAsLLMModel) ContextWindow() int64             { return v.card.ContextLength }
 func (v *virtualModelAsLLMModel) OutputWindow() int64              { return v.card.OutputWindow }

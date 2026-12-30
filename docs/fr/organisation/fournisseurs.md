@@ -89,7 +89,9 @@ Le type `anthropic` utilise l'API Messages native d'Anthropic (`https://api.anth
 
 Un fournisseur Anthropic déclaré avec le type `openai` sur l'endpoint compatible OpenAI continue de fonctionner, mais cette configuration ne transmet pas `cache_control`. Les préfixes de prompt ne sont alors jamais mis en cache, et ils sont facturés au tarif plein à chaque appel. Xolo ne fait aucune migration automatique. Modifiez le type du fournisseur à la main.
 
-Renseignez le **coût du prompt en cache** sur les modèles concernés (chez Anthropic, environ 10 % du tarif d'entrée). Laissé vide, ce champ vaut le tarif plein, et le coût affiché surestime la facture dès que le cache est actif. Les écritures de cache, qu'Anthropic facture plus cher que le tarif d'entrée, sont comptées au tarif plein.
+Renseignez le **coût du prompt en cache** sur les modèles concernés (chez Anthropic, environ 10 % du tarif d'entrée). Laissé vide, ce champ vaut le tarif plein, et le coût affiché surestime la facture dès que le cache est actif.
+
+Renseignez aussi le **coût d'écriture en cache**. Anthropic facture les tokens écrits en cache 1,25 fois le tarif d'entrée pour un cache de 5 minutes, et 2 fois pour un cache d'une heure. Xolo applique un seul tarif par modèle : choisissez celui de la durée que vos clients utilisent le plus. Laissé vide, ce champ vaut le tarif d'entrée, et le coût affiché sous-estime la facture. Les modèles importés du catalogue ou suivis par lui reçoivent le prix publié. Le coût des requêtes déjà enregistrées ne change pas.
 
 Le type `anthropic` envoie `max_tokens` à chaque requête, parce que l'API l'exige. Il reprend la valeur du client ou, à défaut, la **fenêtre de sortie** du modèle déclarée dans Xolo, plafonnée à 16 384 tokens. Ce plafond existe parce que, sur cette API, `max_tokens` dimensionne aussi le budget de réflexion (une fraction de `max_tokens` quand le client demande un niveau d'effort) et compte dans la fenêtre de contexte avec l'entrée. Un client qui veut davantage fixe lui-même `max_tokens`. Un client dont le prompt approche la fenêtre de contexte doit le faire aussi, car l'entrée et `max_tokens` doivent tenir ensemble dans cette fenêtre. Quand la fenêtre de sortie n'est pas renseignée, le type `anthropic` utilise 4 096 tokens.
 
@@ -527,6 +529,7 @@ Seuls ces quatre champs sont retirés. L'en-tête `anthropic-beta` d'une requêt
 | ------------------------ | ------------------------------------------- |
 | **Coût prompt/1M**       | Prix par million de tokens en entrée        |
 | **Coût prompt cache/1M** | Prix pour les tokens servis depuis le cache |
+| **Coût d'écriture en cache/1M** | Prix pour les tokens écrits dans le cache ; vide, le prix d'entrée |
 | **Coût complétion/1M**   | Prix par million de tokens en sortie        |
 
 Un prix laissé vide vaut 0. Xolo refuse l'enregistrement d'un prix illisible ou négatif, et réaffiche le formulaire tel que saisi, avec un message qui nomme le champ. Un prix inférieur à 0,001 par million de tokens, la plus petite valeur enregistrable, est refusé aussi : il serait enregistré à 0, c'est-à-dire gratuit.

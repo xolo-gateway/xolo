@@ -276,6 +276,18 @@ templ ModelForm(vmodel ModelFormVModel) {
 										</div>
 										<div class="space-y-2">
 											<div class="flex items-center gap-2">
+												@form.Label(form.LabelProps{For: "cache_write_prompt_cost"}) {
+													{ i18n.T(ctx, "org.model.cache_write_prompt_cost", vmodel.Provider.Currency()) }
+												}
+												@catalogEstimatedBadge(vmodel, "cache_write_prompt_cost")
+											</div>
+											@form.Description() {
+												{ i18n.T(ctx, "org.model.cache_write_prompt_cost_help") }
+											}
+											@input.Input(input.Props{ID: "cache_write_prompt_cost", Name: "cache_write_prompt_cost", Type: "number", Value: modelFormValue(vmodel, "cache_write_prompt_cost"), Placeholder: "3.125", Disabled: readonly, Attributes: templ.Attributes{"step": "any"}})
+										</div>
+										<div class="space-y-2">
+											<div class="flex items-center gap-2">
 												@form.Label(form.LabelProps{For: "completion_cost"}) {
 													{ i18n.T(ctx, "org.model.completion_cost", vmodel.Provider.Currency()) }
 												}

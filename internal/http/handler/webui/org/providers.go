@@ -987,7 +987,7 @@ func parseCostField(v string) (int64, error) {
 // modelCosts are the prices a model form posts, in microcents per thousand
 // tokens.
 type modelCosts struct {
-	prompt, cachedPrompt, completion int64
+	prompt, cachedPrompt, cacheWritePrompt, completion int64
 }
 
 // parseModelCostsFromForm reads the prices of the model form, and on a value
@@ -1000,6 +1000,7 @@ func parseModelCostsFromForm(ctx context.Context, r *http.Request, currency stri
 	}{
 		{"prompt_cost", &costs.prompt},
 		{"cached_prompt_cost", &costs.cachedPrompt},
+		{"cache_write_prompt_cost", &costs.cacheWritePrompt},
 		{"completion_cost", &costs.completion},
 	} {
 		v, err := parseCostField(r.FormValue(f.name))
@@ -1431,6 +1432,7 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 		costs.completion,
 	)
 	m.SetCachedPromptCostPer1KTokens(costs.cachedPrompt)
+	m.SetCacheWritePromptCostPer1KTokens(costs.cacheWritePrompt)
 	published, err := formPublished(r, nil)
 	if err != nil {
 		webcommon.HandleError(w, r, errors.WithStack(err))
@@ -1635,23 +1637,24 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updated := &updatedLLMModelAdapter{
-		id:                          existing.ID(),
-		providerID:                  existing.ProviderID(),
-		orgID:                       existing.OrgID(),
-		proxyName:                   proxyName,
-		realModel:                   r.FormValue("real_model"),
-		description:                 r.FormValue("description"),
-		kind:                        kind,
-		enabled:                     r.FormValue("enabled") == "on",
-		published:                   published,
-		promptCostPer1KTokens:       costs.prompt,
-		cachedPromptCostPer1KTokens: costs.cachedPrompt,
-		completionCostPer1KTokens:   costs.completion,
-		contextWindow:               sizes.contextWindow,
-		outputWindow:                sizes.outputWindow,
-		activeParams:                sizes.activeParams,
-		tokensPerSecLow:             sizes.tokensPerSecLow,
-		tokensPerSecHigh:            sizes.tokensPerSecHigh,
+		id:                              existing.ID(),
+		providerID:                      existing.ProviderID(),
+		orgID:                           existing.OrgID(),
+		proxyName:                       proxyName,
+		realModel:                       r.FormValue("real_model"),
+		description:                     r.FormValue("description"),
+		kind:                            kind,
+		enabled:                         r.FormValue("enabled") == "on",
+		published:                       published,
+		promptCostPer1KTokens:           costs.prompt,
+		cachedPromptCostPer1KTokens:     costs.cachedPrompt,
+		cacheWritePromptCostPer1KTokens: costs.cacheWritePrompt,
+		completionCostPer1KTokens:       costs.completion,
+		contextWindow:                   sizes.contextWindow,
+		outputWindow:                    sizes.outputWindow,
+		activeParams:                    sizes.activeParams,
+		tokensPerSecLow:                 sizes.tokensPerSecLow,
+		tokensPerSecHigh:                sizes.tokensPerSecHigh,
 		capabilities: model.ModelCapabilities{
 			Tools:     r.FormValue("cap_tools") == "on",
 			Vision:    r.FormValue("cap_vision") == "on",

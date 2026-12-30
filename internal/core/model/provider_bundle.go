@@ -73,10 +73,12 @@ type ProviderBundleModel struct {
 }
 
 // ModelPrices are the prices of a model per million tokens. CachedInput is
-// zero when the provider bills cached tokens like the others.
+// zero when the provider bills cached tokens like the others, and CacheWrite
+// when it bills those written to its cache so.
 type ModelPrices struct {
 	Input       float64 `json:"input"`
 	CachedInput float64 `json:"cached_input,omitempty"`
+	CacheWrite  float64 `json:"cache_write,omitempty"`
 	Output      float64 `json:"output"`
 }
 
@@ -255,6 +257,9 @@ func BundleModelOf(m LLMModel) ProviderBundleModel {
 	if cached := m.CachedPromptCostPer1KTokens(); cached != m.PromptCostPer1KTokens() {
 		bm.Prices.CachedInput = PricePerMillion(cached)
 	}
+	if write := m.CacheWritePromptCostPer1KTokens(); write != m.PromptCostPer1KTokens() {
+		bm.Prices.CacheWrite = PricePerMillion(write)
+	}
 	return bm
 }
 
@@ -359,7 +364,7 @@ func (b ProviderBundle) Validate() error {
 				return errors.Wrapf(ErrInvalidProviderBundle, "model %q has a throughput out of range", m.RealModel)
 			}
 		}
-		for _, price := range []float64{m.Prices.Input, m.Prices.CachedInput, m.Prices.Output} {
+		for _, price := range []float64{m.Prices.Input, m.Prices.CachedInput, m.Prices.CacheWrite, m.Prices.Output} {
 			if price < 0 || price > MaxPricePerMillion || math.IsNaN(price) {
 				return errors.Wrapf(ErrInvalidProviderBundle, "model %q has a price out of range", m.RealModel)
 			}
@@ -377,31 +382,36 @@ func NewLLMModelFromBundle(id LLMModelID, providerID ProviderID, orgID OrgID, cr
 	if bm.Prices.CachedInput > 0 {
 		cached = MicrocentsPer1K(bm.Prices.CachedInput)
 	}
+	var cacheWrite int64
+	if bm.Prices.CacheWrite > 0 {
+		cacheWrite = MicrocentsPer1K(bm.Prices.CacheWrite)
+	}
 	tokensPerSecLow, tokensPerSecHigh := OrderThroughputs(bm.TokensPerSecLow, bm.TokensPerSecHigh)
 	return &BaseLLMModel{
-		id:                          id,
-		providerID:                  providerID,
-		orgID:                       orgID,
-		proxyName:                   bm.ProxyName,
-		realModel:                   bm.RealModel,
-		description:                 bm.Description,
-		kind:                        bm.Kind,
-		enabled:                     bm.Enabled,
-		promptCostPer1KTokens:       prompt,
-		cachedPromptCostPer1KTokens: cached,
-		completionCostPer1KTokens:   MicrocentsPer1K(bm.Prices.Output),
-		contextWindow:               bm.ContextWindow,
-		outputWindow:                bm.OutputWindow,
-		activeParams:                bm.ActiveParams,
-		tokensPerSecLow:             tokensPerSecLow,
-		tokensPerSecHigh:            tokensPerSecHigh,
-		capabilities:                bm.Capabilities,
-		createdAt:                   createdAt,
-		updatedAt:                   time.Now(),
-		tokenLimitConfig:            bm.TokenLimit,
-		extraBody:                   bm.ExtraBody,
-		apiType:                     bm.APIType,
-		baseURL:                     bm.BaseURL,
+		id:                              id,
+		providerID:                      providerID,
+		orgID:                           orgID,
+		proxyName:                       bm.ProxyName,
+		realModel:                       bm.RealModel,
+		description:                     bm.Description,
+		kind:                            bm.Kind,
+		enabled:                         bm.Enabled,
+		promptCostPer1KTokens:           prompt,
+		cachedPromptCostPer1KTokens:     cached,
+		cacheWritePromptCostPer1KTokens: cacheWrite,
+		completionCostPer1KTokens:       MicrocentsPer1K(bm.Prices.Output),
+		contextWindow:                   bm.ContextWindow,
+		outputWindow:                    bm.OutputWindow,
+		activeParams:                    bm.ActiveParams,
+		tokensPerSecLow:                 tokensPerSecLow,
+		tokensPerSecHigh:                tokensPerSecHigh,
+		capabilities:                    bm.Capabilities,
+		createdAt:                       createdAt,
+		updatedAt:                       time.Now(),
+		tokenLimitConfig:                bm.TokenLimit,
+		extraBody:                       bm.ExtraBody,
+		apiType:                         bm.APIType,
+		baseURL:                         bm.BaseURL,
 	}
 }
 

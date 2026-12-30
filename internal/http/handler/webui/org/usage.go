@@ -735,7 +735,7 @@ func (h *Handler) serveOrgUsageCSV(w http.ResponseWriter, r *http.Request, org m
 		}
 	}()
 
-	if err := writer.Write([]string{"Utilisateur", "Type", "Modèle", "Fournisseur", "Tokens prompt", "Tokens cache", "Tokens completion", "Coût", "Devise", "Énergie (Wh)", "CO₂ (g)", "Date"}); err != nil {
+	if err := writer.Write([]string{"Utilisateur", "Type", "Modèle", "Fournisseur", "Tokens prompt", "Tokens cache", "Tokens completion", "Coût", "Devise", "Énergie (Wh)", "CO₂ (g)", "Date", "Tokens écrits en cache"}); err != nil {
 		slog.ErrorContext(ctx, "could not write usage CSV header", slogx.Error(err))
 		return
 	}
@@ -803,6 +803,7 @@ func (h *Handler) serveOrgUsageCSV(w http.ResponseWriter, r *http.Request, org m
 			fmt.Sprintf("%.6f", energyWh),
 			fmt.Sprintf("%.6f", co2Grams),
 			rec.CreatedAt().Local().Format(time.RFC3339),
+			strconv.Itoa(rec.CacheCreationTokens()),
 		}); err != nil {
 			slog.ErrorContext(ctx, "could not write usage CSV row", slogx.Error(err))
 			return

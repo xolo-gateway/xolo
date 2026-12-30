@@ -2519,7 +2519,7 @@ components:
         The price, in units of `xolo.currency` per 1 000 tokens (not per
         token as on OpenRouter). Zero when unknown: then `xolo.currency` is
         absent.
-      required: [prompt, completion, input_cache_read]
+      required: [prompt, completion, input_cache_read, input_cache_write]
       properties:
         prompt:
           type: number
@@ -2535,6 +2535,13 @@ components:
             which `prompt_tokens` includes). The input price when the model
             sets no cached price. For a virtual model, the highest among the
             models it may call, like the other prices.
+        input_cache_write:
+          type: number
+          description: |
+            Price of 1 000 input tokens the provider writes to its cache,
+            which Anthropic bills above the input price. The input price when
+            the model sets no cache write price. For a virtual model, the
+            highest among the models it may call.
 
     PerRequestLimits:
       type: object
@@ -2895,6 +2902,9 @@ components:
         cached_prompt_cost:
           type: number
           description: Price per million cached input tokens.
+        cache_write_prompt_cost:
+          type: number
+          description: Price per million input tokens written to the cache.
         completion_cost:
           type: number
           description: Price per million output tokens.

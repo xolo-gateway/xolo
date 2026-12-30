@@ -52,24 +52,25 @@ type RequestDetailsInput struct {
 
 // RequestDetailsVModel is the details panel of one request.
 type RequestDetailsVModel struct {
-	ID              string
-	CreatedAt       time.Time
-	RequestedModel  string
-	ResolvedModel   string
-	ProviderName    string
-	Caller          string
-	ProviderKey     string
-	Status          model.UsageStatus
-	FinishReason    string
-	Streamed        bool
-	SessionID       string
-	PlanCovered     bool
-	CostSource      model.CostSource
-	PromptTokens    int
-	CachedTokens    int
-	Completion      int
-	DisplayCost     int64
-	DisplayCurrency string
+	ID                  string
+	CreatedAt           time.Time
+	RequestedModel      string
+	ResolvedModel       string
+	ProviderName        string
+	Caller              string
+	ProviderKey         string
+	Status              model.UsageStatus
+	FinishReason        string
+	Streamed            bool
+	SessionID           string
+	PlanCovered         bool
+	CostSource          model.CostSource
+	PromptTokens        int
+	CachedTokens        int
+	CacheCreationTokens int
+	Completion          int
+	DisplayCost         int64
+	DisplayCurrency     string
 	// RecordedCost is the cost as recorded, when DisplayCost converts it.
 	RecordedCost string
 	// Latency is the provider latency: the time to the first output of a
@@ -136,23 +137,24 @@ func BuildRequestDetails(ctx context.Context, in RequestDetailsInput) RequestDet
 	}
 	r := in.Record
 	vm := RequestDetailsVModel{
-		ID:              string(r.ID()),
-		CreatedAt:       r.CreatedAt(),
-		RequestedModel:  r.ProxyModelName(),
-		ResolvedModel:   r.ResolvedModelName(),
-		ProviderName:    in.ProviderName,
-		Caller:          in.Caller,
-		Status:          r.Status(),
-		FinishReason:    r.FinishReason(),
-		Streamed:        r.Streamed(),
-		SessionID:       r.SessionID(),
-		PlanCovered:     r.PlanCovered(),
-		CostSource:      r.CostSource(),
-		PromptTokens:    r.PromptTokens(),
-		CachedTokens:    r.CachedTokens(),
-		Completion:      r.CompletionTokens(),
-		DisplayCost:     in.DisplayCost,
-		DisplayCurrency: in.DisplayCurrency,
+		ID:                  string(r.ID()),
+		CreatedAt:           r.CreatedAt(),
+		RequestedModel:      r.ProxyModelName(),
+		ResolvedModel:       r.ResolvedModelName(),
+		ProviderName:        in.ProviderName,
+		Caller:              in.Caller,
+		Status:              r.Status(),
+		FinishReason:        r.FinishReason(),
+		Streamed:            r.Streamed(),
+		SessionID:           r.SessionID(),
+		PlanCovered:         r.PlanCovered(),
+		CostSource:          r.CostSource(),
+		PromptTokens:        r.PromptTokens(),
+		CachedTokens:        r.CachedTokens(),
+		CacheCreationTokens: r.CacheCreationTokens(),
+		Completion:          r.CompletionTokens(),
+		DisplayCost:         in.DisplayCost,
+		DisplayCurrency:     in.DisplayCurrency,
 	}
 	if in.Level == RequestDetailFull && r.ProviderKeyID() != model.PrimaryProviderKey {
 		vm.ProviderKey = string(r.ProviderKeyID())
@@ -602,12 +604,17 @@ func costSourceNote(ctx context.Context, vm RequestDetailsVModel) string {
 	}
 }
 
-// cachedNote counts the prompt tokens read from the provider's cache.
+// cachedNote counts the prompt tokens read from the provider's cache, and
+// those written to it.
 func cachedNote(ctx context.Context, vm RequestDetailsVModel) string {
-	if vm.CachedTokens == 0 {
-		return ""
+	var notes []string
+	if vm.CachedTokens > 0 {
+		notes = append(notes, i18n.T(ctx, "request_details.kpi.tokens_cached", FormatCount(ctx, int64(vm.CachedTokens))))
 	}
-	return i18n.T(ctx, "request_details.kpi.tokens_cached", FormatCount(ctx, int64(vm.CachedTokens)))
+	if vm.CacheCreationTokens > 0 {
+		notes = append(notes, i18n.T(ctx, "request_details.kpi.tokens_cache_written", FormatCount(ctx, int64(vm.CacheCreationTokens))))
+	}
+	return strings.Join(notes, ", ")
 }
 
 // phaseLabel names the pass of a pipeline a node span belongs to.

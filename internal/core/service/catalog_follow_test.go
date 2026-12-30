@@ -630,6 +630,41 @@ func TestCatalogDivergences_NotesNoOtherValueForAPrice(t *testing.T) {
 	}
 }
 
+// The cache write price is followed like the others: a model imported before
+// Xolo knew it takes it from the catalog, and the operator's own is kept.
+func TestCatalogFollower_TakesTheCacheWritePrice(t *testing.T) {
+	ctx := context.Background()
+	release := func(version string, write float64) *catalog.Catalog {
+		c := followRelease(version, 3, 15, 128_000)
+		for _, p := range c.Providers {
+			for i := range p.Offerings {
+				p.Offerings[i].Prices.CacheWrite = write
+			}
+		}
+		return c
+	}
+	store, origins, p, id := importedFromCatalog(t, release("v1", 0), "USD", nil)
+	if got := store.models[id].CacheWritePromptCostPer1KTokens(); got != 3000 {
+		t.Fatalf("cache write price = %d, want the prompt price", got)
+	}
+	if _, err := NewCatalogFollower(store, origins, nil).Follow(ctx, release("v2", 3.75)); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.models[id].CacheWritePromptCostPer1KTokens(); got != 3750 {
+		t.Fatalf("cache write price = %d, want the catalog's 3750", got)
+	}
+
+	edited := model.BundleModelOf(store.models[id])
+	edited.Prices.CacheWrite = 6
+	store.models[id] = model.NewLLMModelFromBundle(id, p.ID(), p.OrgID(), p.CreatedAt(), edited)
+	if _, err := NewCatalogFollower(store, origins, nil).Follow(ctx, release("v3", 4)); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.models[id].CacheWritePromptCostPer1KTokens(); got != 6000 {
+		t.Fatalf("cache write price = %d, want the operator's 6000 kept", got)
+	}
+}
+
 // heldThroughputFixture is a model following v1 (max 100, min 30) whose
 // operator raised the min to 50, and that v2 (max 40) left held back: taken,
 // the max would have crossed the operator's min (issue #344).

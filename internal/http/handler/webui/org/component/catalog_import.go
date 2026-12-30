@@ -26,14 +26,15 @@ func catalogProvidersSuggestedFirst(c *catalog.Catalog, suggested string) []cata
 // the catalog lookup reports as estimated.
 func catalogFieldLabels(ctx context.Context, currency string) string {
 	labels := map[string]string{
-		"context_window":      i18n.T(ctx, "common.catalog.context_window"),
-		"output_window":       i18n.T(ctx, "common.catalog.max_output"),
-		"active_params":       i18n.T(ctx, "org.model.active_params"),
-		"prompt_cost":         i18n.T(ctx, "org.model.prompt_cost", currency),
-		"cached_prompt_cost":  i18n.T(ctx, "org.model.cached_prompt_cost", currency),
-		"completion_cost":     i18n.T(ctx, "org.model.completion_cost", currency),
-		"tokens_per_sec_low":  i18n.T(ctx, "org.model.throughput_max"),
-		"tokens_per_sec_high": i18n.T(ctx, "org.model.throughput_min"),
+		"context_window":          i18n.T(ctx, "common.catalog.context_window"),
+		"output_window":           i18n.T(ctx, "common.catalog.max_output"),
+		"active_params":           i18n.T(ctx, "org.model.active_params"),
+		"prompt_cost":             i18n.T(ctx, "org.model.prompt_cost", currency),
+		"cached_prompt_cost":      i18n.T(ctx, "org.model.cached_prompt_cost", currency),
+		"cache_write_prompt_cost": i18n.T(ctx, "org.model.cache_write_prompt_cost", currency),
+		"completion_cost":         i18n.T(ctx, "org.model.completion_cost", currency),
+		"tokens_per_sec_low":      i18n.T(ctx, "org.model.throughput_max"),
+		"tokens_per_sec_high":     i18n.T(ctx, "org.model.throughput_min"),
 	}
 	data, err := json.Marshal(labels)
 	if err != nil {

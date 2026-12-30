@@ -85,6 +85,10 @@ type UsageRecord interface {
 	AuthTokenID() string // empty = web session call
 	PromptTokens() int
 	CachedTokens() int
+	// CacheCreationTokens are the prompt tokens the provider wrote to its
+	// cache, part of PromptTokens and apart from CachedTokens. Zero for a
+	// provider that reports none.
+	CacheCreationTokens() int
 	CompletionTokens() int
 	TotalTokens() int
 	Cost() int64            // microcents, frozen at recording time (converted to org currency)
@@ -172,35 +176,36 @@ func Throughput(timing UsageTiming, completionTokens int) (float64, bool) {
 }
 
 type BaseUsageRecord struct {
-	id                UsageRecordID
-	userID            UserID
-	applicationID     ApplicationID
-	orgID             OrgID
-	teamID            TeamID
-	providerID        ProviderID
-	modelID           LLMModelID
-	proxyModelName    string
-	resolvedModelName string
-	authTokenID       string
-	promptTokens      int
-	cachedTokens      int
-	completionTokens  int
-	totalTokens       int
-	cost              int64
-	currency          string
-	costSource        CostSource
-	createdAt         time.Time
-	planCovered       bool
-	providerCost      int64
-	providerKeyID     ProviderKeyID
-	status            UsageStatus
-	energy            UsageEnergy
-	timing            UsageTiming
-	finishReason      string
-	streamed          bool
-	sessionID         string
-	traceID           string
-	trace             *UsageTrace
+	id                  UsageRecordID
+	userID              UserID
+	applicationID       ApplicationID
+	orgID               OrgID
+	teamID              TeamID
+	providerID          ProviderID
+	modelID             LLMModelID
+	proxyModelName      string
+	resolvedModelName   string
+	authTokenID         string
+	promptTokens        int
+	cachedTokens        int
+	cacheCreationTokens int
+	completionTokens    int
+	totalTokens         int
+	cost                int64
+	currency            string
+	costSource          CostSource
+	createdAt           time.Time
+	planCovered         bool
+	providerCost        int64
+	providerKeyID       ProviderKeyID
+	status              UsageStatus
+	energy              UsageEnergy
+	timing              UsageTiming
+	finishReason        string
+	streamed            bool
+	sessionID           string
+	traceID             string
+	trace               *UsageTrace
 }
 
 func (r *BaseUsageRecord) ID() UsageRecordID            { return r.id }
@@ -214,6 +219,7 @@ func (r *BaseUsageRecord) ProxyModelName() string       { return r.proxyModelNam
 func (r *BaseUsageRecord) AuthTokenID() string          { return r.authTokenID }
 func (r *BaseUsageRecord) PromptTokens() int            { return r.promptTokens }
 func (r *BaseUsageRecord) CachedTokens() int            { return r.cachedTokens }
+func (r *BaseUsageRecord) CacheCreationTokens() int     { return r.cacheCreationTokens }
 func (r *BaseUsageRecord) CompletionTokens() int        { return r.completionTokens }
 func (r *BaseUsageRecord) TotalTokens() int             { return r.totalTokens }
 func (r *BaseUsageRecord) Cost() int64                  { return r.cost }
@@ -237,6 +243,7 @@ func (r *BaseUsageRecord) TraceID() string              { return r.traceID }
 // nil when it kept none.
 func (r *BaseUsageRecord) Trace() *UsageTrace { return r.trace }
 
+func (r *BaseUsageRecord) SetCacheCreationTokens(v int)     { r.cacheCreationTokens = v }
 func (r *BaseUsageRecord) SetResolvedModelName(v string)    { r.resolvedModelName = v }
 func (r *BaseUsageRecord) SetPlanCovered(v bool)            { r.planCovered = v }
 func (r *BaseUsageRecord) SetProviderCost(v int64)          { r.providerCost = v }

@@ -47,6 +47,11 @@ var catalogValues = []catalogValue{
 		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) {
 			d.Prices.CachedInput = s.Prices.CachedInput
 		}},
+	{"cache_write_prompt_cost", BundleFieldPrices,
+		func(m model.ProviderBundleModel) any { return model.PricePerMillion(storedPrices(m.Prices)[3]) },
+		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) {
+			d.Prices.CacheWrite = s.Prices.CacheWrite
+		}},
 	{"completion_cost", BundleFieldPrices,
 		func(m model.ProviderBundleModel) any { return model.PricePerMillion(storedPrices(m.Prices)[2]) },
 		func(d *model.ProviderBundleModel, s model.ProviderBundleModel) { d.Prices.Output = s.Prices.Output }},

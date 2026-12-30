@@ -114,7 +114,7 @@ par les guides sont compilées et confrontées aux événements réels.
 | `TestCacheControl_ReachesAnthropicUpstream` | `acme/e2e-claude-direct` | le bloc `system` annoté `cache_control` arrive tel quel sur `/v1/messages`, dans le champ `system` de premier niveau |
 | `TestCacheControl_NotEmittedOnOpenAIUpstream` | `acme/e2e-fast` | témoin : la même requête vers un fournisseur `openai` ne porte aucun `cache_control` |
 | `TestCacheControl_SurvivesARewritingNode` | `acme/e2e-claude` | le pseudonymizer réécrit le message utilisateur sans perdre le point de cache |
-| `TestCacheControl_CachedTokensAreRecorded` | `acme/e2e-claude` | l'enregistrement d'usage porte les tokens lus dans le cache et les facture au tarif « prompt en cache » ; les écritures de cache sont comptées au tarif plein |
+| `TestCacheControl_CachedTokensAreRecorded` | `acme/e2e-claude` | l'enregistrement d'usage porte les tokens lus dans le cache et les facture au tarif « prompt en cache » ; les écritures de cache, au leur |
 | `TestCacheControl_OnMessageContentPart` | `acme/e2e-claude-direct` | un breakpoint posé sur une partie de contenu atteint l'amont sur le dernier bloc du message |
 | `TestCacheControl_OutputWindowIsTheDefaultMaxTokens` | `acme/e2e-claude-direct` | sans `max_tokens` client, c'est la fenêtre de sortie du modèle (plafonnée à 16 384) qui part à l'amont |
 | `TestCacheControl_StreamingRoundTrip` | `acme/e2e-claude-direct` | la route OpenAI en streaming traverse le provider Messages ; le faux amont flushe chaque événement SSE, les deltas reconstituent la réponse et les compteurs de cache sont enregistrés comme en non streamé |
