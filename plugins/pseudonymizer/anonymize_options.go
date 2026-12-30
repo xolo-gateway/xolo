@@ -58,6 +58,9 @@ func verificationMode(cfg Config) verificationLevel {
 // Comportement :
 //   - La vérification suit verificationMode : stricte seulement quand elle
 //     bloque, observation sinon.
+//   - Le cache de vérification n'est transmis que si la vérification tourne
+//     et que la configuration le garde (verification_cache). Chaque membre n'y
+//     lit que ses propres entrées.
 //   - La clé HMAC est chargée via le store de secrets de l'hôte ; sans clé
 //     valide, la fonction échoue avec une erreur enveloppant errHashKeyMissing
 //     et la requête doit être refusée.
@@ -67,14 +70,21 @@ func buildAnonymizeOptions(
 	cfg Config,
 	reqCtx *proto.RequestContext,
 	host hashKeyLoader,
+	verifications goanon.VerificationCache,
 ) ([]goanon.AnonymizeOption, error) {
 	var opts []goanon.AnonymizeOption
 
-	switch verificationMode(cfg) {
+	mode := verificationMode(cfg)
+	switch mode {
 	case verifyBlock:
 		opts = append(opts, goanon.WithStrictVerification())
 	case verifyObserve:
 		opts = append(opts, goanon.WithVerification())
+	}
+	if mode != verifyNone && cfg.VerificationCache {
+		if cache := verificationsOf(verifications, reqCtx); cache != nil {
+			opts = append(opts, goanon.WithVerificationCache(cache))
+		}
 	}
 
 	// Sans effet sous redact, choisi pour rendre les données irréversibles :

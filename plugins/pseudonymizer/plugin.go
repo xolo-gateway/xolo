@@ -48,6 +48,12 @@ type Plugin struct {
 	// emptying it.
 	detections *detectionCache
 
+	// verifications keeps the reports of the verification across
+	// anonymizers and configurations: the report only depends on the
+	// material it was computed from, which go-anon's key covers. A request
+	// only reads the entries of its sender: see verificationsOf.
+	verifications goanon.VerificationCache
+
 	hostMu     sync.Mutex
 	hostClient pluginsdk.HostClient
 
@@ -147,8 +153,9 @@ func (p *Plugin) passthroughOnError(ctx context.Context, in *proto.PreRequestInp
 
 func newPlugin() *Plugin {
 	return &Plugin{
-		anons:      make(map[string]*anonymizer.Anonymizer),
-		detections: newDetectionCache(maxDetectionCacheBytes, detectionCacheTTL),
+		anons:         make(map[string]*anonymizer.Anonymizer),
+		detections:    newDetectionCache(maxDetectionCacheBytes, detectionCacheTTL),
+		verifications: goanon.NewVerificationCache(maxVerificationCacheBytes, verificationCacheTTL),
 	}
 }
 
@@ -270,7 +277,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	// Anonymize all text content using a shared session for consistent numbering.
 	// Non-anonymizable attachments (documents, files…) are removed and tracked.
 	session := newSession(ctx, in.GetCtx())
-	anonymOpts, err := buildAnonymizeOptions(ctx, cfg, in.GetCtx(), p.getHostClient())
+	anonymOpts, err := buildAnonymizeOptions(ctx, cfg, in.GetCtx(), p.getHostClient(), p.verifications)
 	if err != nil {
 		// Fail-closed: a hash strategy without a usable key cannot protect
 		// anything, so the request is refused rather than forwarded in clear.

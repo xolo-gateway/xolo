@@ -25,7 +25,7 @@ func TestBuildAnonymizeOptions_VerificationOnly(t *testing.T) {
 	cfg.VerificationStrict = false
 	cfg.Strategy = "tag"
 
-	opts, _ := buildAnonymizeOptions(context.Background(), cfg, &proto.RequestContext{}, &anonOptsHost{})
+	opts, _ := buildAnonymizeOptions(context.Background(), cfg, &proto.RequestContext{}, &anonOptsHost{}, nil)
 
 	if len(opts) != 1 {
 		t.Fatalf("expected 1 option (WithVerification), got %d", len(opts))
@@ -38,7 +38,7 @@ func TestBuildAnonymizeOptions_Strict(t *testing.T) {
 	cfg.VerificationStrict = true
 	cfg.Strategy = "tag"
 
-	opts, _ := buildAnonymizeOptions(context.Background(), cfg, &proto.RequestContext{}, &anonOptsHost{})
+	opts, _ := buildAnonymizeOptions(context.Background(), cfg, &proto.RequestContext{}, &anonOptsHost{}, nil)
 
 	if len(opts) != 1 {
 		t.Fatalf("expected 1 option (WithStrictVerification), got %d", len(opts))
@@ -53,7 +53,7 @@ func TestBuildAnonymizeOptions_HashKey_Loaded(t *testing.T) {
 	const hexKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	host := &anonOptsHost{secretValue: hexKey, secretFound: true}
 
-	opts, _ := buildAnonymizeOptions(context.Background(), cfg, &proto.RequestContext{}, host)
+	opts, _ := buildAnonymizeOptions(context.Background(), cfg, &proto.RequestContext{}, host, nil)
 
 	if len(opts) != 1 {
 		t.Fatalf("expected 1 option (WithHashKey), got %d", len(opts))
@@ -67,7 +67,7 @@ func TestBuildAnonymizeOptions_HashKey_Missing(t *testing.T) {
 
 	host := &anonOptsHost{secretFound: false}
 
-	_, err := buildAnonymizeOptions(context.Background(), cfg, &proto.RequestContext{}, host)
+	_, err := buildAnonymizeOptions(context.Background(), cfg, &proto.RequestContext{}, host, nil)
 
 	if !errors.Is(err, errHashKeyMissing) {
 		t.Fatalf("expected errHashKeyMissing when no HMAC key is configured, got %v", err)
@@ -81,7 +81,7 @@ func TestBuildAnonymizeOptions_HashKey_Invalid(t *testing.T) {
 
 	host := &anonOptsHost{secretValue: "not-a-valid-key-too-short", secretFound: true}
 
-	_, err := buildAnonymizeOptions(context.Background(), cfg, &proto.RequestContext{}, host)
+	_, err := buildAnonymizeOptions(context.Background(), cfg, &proto.RequestContext{}, host, nil)
 
 	if !errors.Is(err, errHashKeyMissing) {
 		t.Fatalf("expected errHashKeyMissing when HMAC key is malformed, got %v", err)
@@ -97,7 +97,7 @@ func TestBuildAnonymizeOptions_HashScope(t *testing.T) {
 	const hexKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	host := &anonOptsHost{secretValue: hexKey, secretFound: true}
 
-	opts, _ := buildAnonymizeOptions(context.Background(), cfg, &proto.RequestContext{}, host)
+	opts, _ := buildAnonymizeOptions(context.Background(), cfg, &proto.RequestContext{}, host, nil)
 
 	if len(opts) != 2 {
 		t.Fatalf("expected 2 options (WithHashKey + WithHashScope), got %d", len(opts))
@@ -110,11 +110,11 @@ func TestBuildAnonymizeOptions_SecretScopeIsolation(t *testing.T) {
 	cfg.Strategy = "hash"
 	require.NoError(t, host.SetSecret(t.Context(), "~:user", "pseudonymizer", "node", secretKeyHashHMAC, uiHexKey))
 	for _, org := range []string{"org-a", "org-b"} {
-		_, err := buildAnonymizeOptions(t.Context(), cfg, &proto.RequestContext{OrgId: org, SecretScopeId: "~:user", NodeId: "node"}, host)
+		_, err := buildAnonymizeOptions(t.Context(), cfg, &proto.RequestContext{OrgId: org, SecretScopeId: "~:user", NodeId: "node"}, host, nil)
 		require.NoError(t, err)
 	}
 	for _, scope := range []string{"org-a", "~:other", ""} {
-		_, err := buildAnonymizeOptions(t.Context(), cfg, &proto.RequestContext{OrgId: "~:user", SecretScopeId: scope, NodeId: "node"}, host)
+		_, err := buildAnonymizeOptions(t.Context(), cfg, &proto.RequestContext{OrgId: "~:user", SecretScopeId: scope, NodeId: "node"}, host, nil)
 		require.ErrorIs(t, err, errHashKeyMissing)
 	}
 }

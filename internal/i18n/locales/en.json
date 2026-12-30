@@ -1728,6 +1728,8 @@
   "plugin.pseudonymizer.cache_dir.placeholder": "Default: system cache directory",
   "plugin.pseudonymizer.detection_cache.help": "Remembers for an hour where personal data was found in the texts already read, without keeping the texts nor the data. The history of a conversation is then not read again on every request.",
   "plugin.pseudonymizer.detection_cache.label": "Detection cache",
+  "plugin.pseudonymizer.verification_cache.help": "Remembers for an hour the outcome of the leak verification, under a digest of the verified material, without keeping the text nor the values found. A text already verified is not verified again.",
+  "plugin.pseudonymizer.verification_cache.label": "Verification cache",
   "plugin.pseudonymizer.engine.crf.help": "Names, places and organizations. One model per language, precise on short requests.",
   "plugin.pseudonymizer.engine.crf.label": "CRF",
   "plugin.pseudonymizer.engine.indecis.help": "Also finds age, profession, relatives, health or beliefs. Masks broadly, technical terms included: for content rich in personal data.",

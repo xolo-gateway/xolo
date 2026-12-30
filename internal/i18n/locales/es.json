@@ -1728,6 +1728,8 @@
   "plugin.pseudonymizer.cache_dir.placeholder": "Predeterminado: directorio de caché del sistema",
   "plugin.pseudonymizer.detection_cache.help": "Recuerda durante una hora dónde están los datos personales en los textos ya leídos, sin guardar los textos ni los datos. El historial de una conversación no se vuelve a leer en cada solicitud.",
   "plugin.pseudonymizer.detection_cache.label": "Caché de detecciones",
+  "plugin.pseudonymizer.verification_cache.help": "Recuerda durante una hora el resultado de la verificación de fugas, bajo una huella del material verificado, sin guardar el texto ni los datos encontrados. Un texto ya verificado no se verifica de nuevo.",
+  "plugin.pseudonymizer.verification_cache.label": "Caché de verificaciones",
   "plugin.pseudonymizer.engine.crf.help": "Nombres, lugares y organizaciones. Un modelo por idioma, preciso en las solicitudes cortas.",
   "plugin.pseudonymizer.engine.crf.label": "CRF",
   "plugin.pseudonymizer.engine.indecis.help": "Encuentra también la edad, la profesión, los allegados, la salud o las convicciones. Oculta mucho, términos técnicos incluidos: para contenidos ricos en datos personales.",
