@@ -195,7 +195,7 @@ func (h *Handler) getEditProviderPage(w http.ResponseWriter, r *http.Request) {
 
 	org, p, err := h.resolveOrgAndProvider(ctx, orgSlug, providerID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -229,7 +229,7 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request) {
 
 	org, existing, err := h.resolveOrgAndProvider(ctx, orgSlug, providerID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -391,7 +391,7 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request) {
 	providerID := r.PathValue("providerID")
 
 	if _, _, err := h.resolveOrgAndProvider(ctx, orgSlug, providerID); err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -429,7 +429,7 @@ func (h *Handler) getModelsPage(w http.ResponseWriter, r *http.Request) {
 
 	org, p, err := h.resolveOrgAndProvider(ctx, orgSlug, providerID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -481,7 +481,7 @@ func (h *Handler) getNewModelPage(w http.ResponseWriter, r *http.Request) {
 
 	org, p, err := h.resolveOrgAndProvider(ctx, orgSlug, providerID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -1376,7 +1376,7 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 
 	org, p, err := h.resolveOrgAndProvider(ctx, orgSlug, providerID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -1492,7 +1492,7 @@ func (h *Handler) getEditModelPage(w http.ResponseWriter, r *http.Request) {
 
 	org, p, m, err := h.resolveOrgAndProviderModel(ctx, orgSlug, providerID, modelID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -1538,7 +1538,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request) {
 
 	org, p, existing, err := h.resolveOrgAndProviderModel(ctx, orgSlug, providerID, modelID)
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -1822,7 +1822,7 @@ func (h *Handler) deleteModel(w http.ResponseWriter, r *http.Request) {
 	modelID := r.PathValue("modelID")
 
 	if _, _, _, err := h.resolveOrgAndProviderModel(ctx, orgSlug, providerID, modelID); err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 

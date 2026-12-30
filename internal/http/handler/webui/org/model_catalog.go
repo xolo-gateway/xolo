@@ -101,7 +101,7 @@ func (h *Handler) resolveModelCatalogOrigin(w http.ResponseWriter, r *http.Reque
 	}
 	org, p, m, err := h.resolveOrgAndProviderModel(ctx, r.PathValue("orgSlug"), r.PathValue("providerID"), r.PathValue("modelID"))
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return nil, nil, nil, nil, false
 	}
 	origin, err := h.catalogOrigins.GetCatalogOrigin(ctx, m.ID())

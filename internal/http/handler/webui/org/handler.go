@@ -9,6 +9,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	"github.com/xolo-gateway/xolo/internal/core/service"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/authz"
 	"github.com/xolo-gateway/xolo/internal/plugin"
@@ -149,11 +150,11 @@ func NewHandler(
 				ctx := r.Context()
 				allowed, err := authz.Assert(ctx, httpCtx.User(ctx), h.hasPermission(orgSlug, perm))
 				if err != nil {
-					writeResourceLookupError(ctx, w, err)
+					writeResourceLookupError(w, r, err)
 					return
 				}
 				if !allowed {
-					http.Error(w, "Forbidden", http.StatusForbidden)
+					webcommon.Forbidden(w, r)
 					return
 				}
 				next.ServeHTTP(w, r)
@@ -171,11 +172,11 @@ func NewHandler(
 				ctx := r.Context()
 				allowed, err := authz.Assert(ctx, httpCtx.User(ctx), h.hasAnyPermission(orgSlug, perms...))
 				if err != nil {
-					writeResourceLookupError(ctx, w, err)
+					writeResourceLookupError(w, r, err)
 					return
 				}
 				if !allowed {
-					http.Error(w, "Forbidden", http.StatusForbidden)
+					webcommon.Forbidden(w, r)
 					return
 				}
 				next.ServeHTTP(w, r)
@@ -186,12 +187,17 @@ func NewHandler(
 	assertOrgMember := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			orgSlug := r.PathValue("orgSlug")
-			authz.Middleware(
-				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					http.Error(w, "Forbidden", http.StatusForbidden)
-				}),
-				h.hasOrgMembership(orgSlug),
-			)(next).ServeHTTP(w, r)
+			ctx := r.Context()
+			allowed, err := authz.Assert(ctx, httpCtx.User(ctx), h.hasOrgMembership(orgSlug))
+			if err != nil {
+				writeResourceLookupError(w, r, err)
+				return
+			}
+			if !allowed {
+				webcommon.Forbidden(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
 		})
 	}
 

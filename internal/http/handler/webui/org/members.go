@@ -26,7 +26,7 @@ func (h *Handler) getMembersPage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -47,7 +47,7 @@ func (h *Handler) getMembersPage(w http.ResponseWriter, r *http.Request) {
 	members, total, err := h.orgStore.ListOrgMembers(ctx, org.ID(), opts)
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list members", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -80,24 +80,9 @@ func (h *Handler) deleteMember(w http.ResponseWriter, r *http.Request) {
 	orgSlug := r.PathValue("orgSlug")
 	membershipID := r.PathValue("membershipID")
 
-	org, err := h.orgFromSlug(ctx, orgSlug)
+	_, _, err := h.resolveOrgAndMembership(ctx, orgSlug, membershipID)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
-		return
-	}
-
-	membership, err := h.orgStore.GetMembership(ctx, model.MembershipID(membershipID))
-	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Membership not found", http.StatusNotFound)
-			return
-		}
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-		return
-	}
-
-	if membership.OrgID() != org.ID() {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -106,7 +91,7 @@ func (h *Handler) deleteMember(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not remove member", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -115,42 +100,39 @@ func (h *Handler) deleteMember(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) getEditMemberPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := httpCtx.User(ctx)
 	orgSlug := r.PathValue("orgSlug")
 	membershipID := r.PathValue("membershipID")
 
-	org, err := h.orgFromSlug(ctx, orgSlug)
+	org, membership, err := h.resolveOrgAndMembership(ctx, orgSlug, membershipID)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
-		return
-	}
-
-	membership, err := h.orgStore.GetMembership(ctx, model.MembershipID(membershipID))
-	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Membership not found", http.StatusNotFound)
-			return
-		}
-		slog.ErrorContext(ctx, "could not get membership", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-		return
-	}
-
-	if membership.OrgID() != org.ID() {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	orgRoles, err := h.roleStore.ListOrgRoles(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list org roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
-	assignedRoleIDs := map[model.RoleID]bool{}
+	assigned := make([]model.RoleID, 0, len(membership.Roles()))
 	for _, role := range membership.Roles() {
-		assignedRoleIDs[role.ID()] = true
+		assigned = append(assigned, role.ID())
+	}
+	h.renderEditMemberPage(w, r, org, membership, orgRoles, assigned, "")
+}
+
+// renderEditMemberPage renders the edit form of a member with the given roles
+// checked. formErr explains why a submitted change was refused.
+func (h *Handler) renderEditMemberPage(w http.ResponseWriter, r *http.Request, org model.Organization, membership model.Membership, orgRoles []model.Role, assigned []model.RoleID, formErr string) {
+	ctx := r.Context()
+	user := httpCtx.User(ctx)
+	orgSlug := org.Slug()
+
+	assignedRoleIDs := make(map[model.RoleID]bool, len(assigned))
+	for _, id := range assigned {
+		assignedRoleIDs[id] = true
 	}
 
 	vmodel := component.EditMemberPageVModel{
@@ -158,6 +140,7 @@ func (h *Handler) getEditMemberPage(w http.ResponseWriter, r *http.Request) {
 		Org:             org,
 		OrgRoles:        orgRoles,
 		AssignedRoleIDs: assignedRoleIDs,
+		Error:           formErr,
 		AppLayoutVModel: common.AppLayoutVModel{
 			User:         user,
 			SelectedItem: "org-" + orgSlug + "-members",
@@ -173,7 +156,7 @@ func (h *Handler) getEditMemberPage(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	templ.Handler(component.EditMemberPage(vmodel)).ServeHTTP(w, r)
+	templ.Handler(component.EditMemberPage(vmodel), templ.WithStatus(formStatusCode(formErr))).ServeHTTP(w, r)
 }
 
 func (h *Handler) postEditMember(w http.ResponseWriter, r *http.Request) {
@@ -181,37 +164,21 @@ func (h *Handler) postEditMember(w http.ResponseWriter, r *http.Request) {
 	orgSlug := r.PathValue("orgSlug")
 	membershipID := r.PathValue("membershipID")
 
-	org, err := h.orgFromSlug(ctx, orgSlug)
+	org, membership, err := h.resolveOrgAndMembership(ctx, orgSlug, membershipID)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
-		return
-	}
-
-	membership, err := h.orgStore.GetMembership(ctx, model.MembershipID(membershipID))
-	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Membership not found", http.StatusNotFound)
-			return
-		}
-		slog.ErrorContext(ctx, "could not get membership", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-		return
-	}
-
-	if membership.OrgID() != org.ID() {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
 	orgRoles, err := h.roleStore.ListOrgRoles(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list org roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -247,11 +214,11 @@ func (h *Handler) postEditMember(w http.ResponseWriter, r *http.Request) {
 		lastOwner, err := h.isLastOwner(ctx, org.ID(), membership.ID())
 		if err != nil {
 			slog.ErrorContext(ctx, "could not check owners", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		}
 		if lastOwner {
-			http.Error(w, i18n.T(ctx, "org.errors.members.last_owner"), http.StatusBadRequest)
+			h.renderEditMemberPage(w, r, org, membership, orgRoles, selected, i18n.T(ctx, "org.errors.members.last_owner"))
 			return
 		}
 	}
@@ -261,7 +228,7 @@ func (h *Handler) postEditMember(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not update membership roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 

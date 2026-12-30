@@ -342,10 +342,12 @@ func TestInvitationHTTPCreation(t *testing.T) {
 		require.NoError(t, store.SetMembershipRoles(f.ctx, creator.ID(), []model.RoleID{creatorRole.ID()}))
 		handler := invitationHTTPHandler(f)
 		path := "/orgs/" + f.org.Slug() + "/admin/invites"
-		for _, body := range []string{"role=" + string(f.foreignRole.ID()), "role=unknown", "invitee_email=invalid", "expires_at=invalid", "expires_at=2000-01-01", "max_uses=0", "max_uses=-1", "max_uses=1.5", "max_uses=x", "invitee_email=%zz"} {
+		for _, body := range []string{"role=" + string(f.foreignRole.ID()), "role=unknown", "invitee_email=invalid", "expires_at=invalid", "expires_at=2000-01-01", "max_uses=0", "max_uses=-1", "max_uses=1.5", "max_uses=x"} {
 			response := invitationRequest(handler, f.tenant, f.other, "POST", path, body)
-			require.Equal(t, 400, response.Code, body+": "+response.Body.String())
+			require.Equal(t, 422, response.Code, body+": "+response.Body.String())
+			require.Contains(t, response.Body.String(), `name="invitee_email"`, "the form comes back")
 		}
+		require.Equal(t, 400, invitationRequest(handler, f.tenant, f.other, "POST", path, "invitee_email=%zz").Code)
 		require.Empty(t, f.recorder.snapshot())
 		response := invitationRequest(handler, f.tenant, f.user, "POST", path, "role="+string(f.role.ID()))
 		require.Equal(t, 403, response.Code)
@@ -380,7 +382,8 @@ func TestInvitationHTTPTechnicalErrors(t *testing.T) {
 		for _, op := range []struct{ method, path string }{{"GET", "/join/" + string(inv.ID())}, {"POST", "/join/" + string(inv.ID())}, {"POST", "/no-org/invitations/" + string(inv.ID()) + "/decline"}} {
 			response := invitationRequest(handler, f.tenant, f.user, op.method, op.path, "")
 			require.Equal(t, 500, response.Code)
-			require.Equal(t, "Internal Server Error\n", response.Body.String())
+			require.Contains(t, response.Body.String(), "Une erreur interne est survenue")
+			require.NotContains(t, response.Body.String(), errInvitationInjected.Error())
 			require.Empty(t, response.Header().Get("Location"))
 			require.Empty(t, response.Result().Cookies())
 		}

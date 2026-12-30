@@ -357,7 +357,7 @@ func (h *Handler) getImportModelsPage(w http.ResponseWriter, r *http.Request) {
 
 	org, p, err := h.resolveOrgAndProvider(ctx, orgSlug, r.PathValue("providerID"))
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -389,7 +389,7 @@ func (h *Handler) previewImportNames(w http.ResponseWriter, r *http.Request) {
 
 	org, _, err := h.resolveOrgAndProvider(ctx, r.PathValue("orgSlug"), r.PathValue("providerID"))
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -435,7 +435,7 @@ func (h *Handler) importModels(w http.ResponseWriter, r *http.Request) {
 
 	org, p, err := h.resolveOrgAndProvider(ctx, orgSlug, r.PathValue("providerID"))
 	if err != nil {
-		writeResourceLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 

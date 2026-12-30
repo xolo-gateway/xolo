@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/xolo-gateway/xolo/internal/core/port"
+	"github.com/xolo-gateway/xolo/internal/i18n"
 )
 
 // WriteInvitationError keeps absent, foreign and wrong-recipient invitations
@@ -16,11 +17,12 @@ func WriteInvitationError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, port.ErrNotFound):
 		status = http.StatusNotFound
 	case errors.Is(err, port.ErrInvalid):
-		status = http.StatusBadRequest
+		HandleError(w, r, NewError(err.Error(), i18n.T(r.Context(), "error.invitation_invalid"), http.StatusBadRequest))
+		return
 	case errors.Is(err, port.ErrNotAllowed):
 		status = http.StatusForbidden
 	default:
 		slog.ErrorContext(r.Context(), "invitation operation failed", slog.Any("error", err))
 	}
-	http.Error(w, http.StatusText(status), status)
+	HandleError(w, r, NewHTTPError(status))
 }

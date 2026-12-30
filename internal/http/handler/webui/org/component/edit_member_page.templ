@@ -19,6 +19,8 @@ type EditMemberPageVModel struct {
 	Org             model.Organization
 	OrgRoles        []model.Role
 	AssignedRoleIDs map[model.RoleID]bool
+	// Error explains why a submitted change was refused.
+	Error string
 }
 
 templ EditMemberPage(vmodel EditMemberPageVModel) {
@@ -43,6 +45,9 @@ templ EditMemberPage(vmodel EditMemberPageVModel) {
 					})
 				</div>
 			</div>
+			if vmodel.Error != "" {
+				@commonComp.InfoBanner(commonComp.ToneNegative, vmodel.Error)
+			}
 			<!-- Member Info (read-only) -->
 			@card.Card() {
 				@card.Header() {

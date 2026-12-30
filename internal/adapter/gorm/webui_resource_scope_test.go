@@ -19,6 +19,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/crypto"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/memberships"
 )
 
@@ -312,7 +313,9 @@ func TestWebUIResourceIsolation(t *testing.T) {
 									t.Fatalf("status = %d, want %d: %s", rr.Code, want, rr.Body.String())
 								}
 								if scenario != "authorized" {
-									if rr.Body.String() != http.StatusText(want)+"\n" {
+									generic := httptest.NewRecorder()
+									webcommon.HandleError(generic, request, webcommon.NewHTTPError(want))
+									if rr.Body.String() != generic.Body.String() {
 										t.Fatalf("non-generic denial: %q", rr.Body.String())
 									}
 									after := scopeHTTPSnapshot(t, store, f, orgs)

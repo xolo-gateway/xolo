@@ -224,6 +224,10 @@ type InviteFormVModel struct {
 	// builtin member one.
 	Teams    []model.Team
 	TeamOnly bool
+	// Input is what was submitted, empty on a first display, and Error why it
+	// was refused.
+	Input service.CreateInvitationInput
+	Error string
 }
 
 type OrgSettingsPageVModel struct {

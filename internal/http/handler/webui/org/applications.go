@@ -52,18 +52,6 @@ func (h *Handler) resolveOrgAndApplication(ctx context.Context, orgSlug, appID s
 	return org, app, nil
 }
 
-// writeApplicationLookupError maps a resolveOrgAndApplication failure to a
-// response. Both the unknown and the out-of-scope case answer 404.
-func writeApplicationLookupError(ctx context.Context, w http.ResponseWriter, err error) {
-	if errors.Is(err, port.ErrNotFound) {
-		http.Error(w, "Application not found", http.StatusNotFound)
-		return
-	}
-
-	slog.ErrorContext(ctx, "could not resolve application", slogx.Error(err))
-	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-}
-
 func (h *Handler) getApplicationsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	orgSlug := r.PathValue("orgSlug")
@@ -71,19 +59,14 @@ func (h *Handler) getApplicationsPage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgStore.GetOrgBySlug(ctx, httpCtx.TenantID(ctx), orgSlug)
 	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Organization not found", http.StatusNotFound)
-			return
-		}
-		slog.ErrorContext(ctx, "could not get org", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	apps, err := h.applicationStore.QueryApplications(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list applications", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -93,7 +76,7 @@ func (h *Handler) getApplicationsPage(w http.ResponseWriter, r *http.Request) {
 		roles, err := h.roleStore.ListApplicationRoles(ctx, app.ID())
 		if err != nil {
 			slog.ErrorContext(ctx, "could not list application roles", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		}
 		appRoles[app.ID()] = roles
@@ -104,7 +87,7 @@ func (h *Handler) getApplicationsPage(w http.ResponseWriter, r *http.Request) {
 		tokens, err := h.applicationStore.GetApplicationAuthTokens(ctx, app.ID())
 		if err != nil {
 			slog.ErrorContext(ctx, "could not list application auth tokens", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		}
 		tokenCounts[app.ID()] = len(tokens)
@@ -137,22 +120,17 @@ func (h *Handler) getApplicationsPage(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getNewApplicationPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	orgSlug := r.PathValue("orgSlug")
-	user := httpCtx.User(ctx)
 
 	org, err := h.orgStore.GetOrgBySlug(ctx, httpCtx.TenantID(ctx), orgSlug)
 	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Organization not found", http.StatusNotFound)
-			return
-		}
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	orgRoles, err := h.roleStore.ListOrgRoles(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list org roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -165,21 +143,32 @@ func (h *Handler) getNewApplicationPage(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	h.renderNewApplicationPage(w, r, org, orgRoles, nil, assigned, "")
+}
+
+// renderNewApplicationPage renders the creation form. draft holds what was
+// submitted, nil on a first display, and formErr why it was refused.
+func (h *Handler) renderNewApplicationPage(w http.ResponseWriter, r *http.Request, org model.Organization, orgRoles []model.Role, draft model.Application, assigned map[model.RoleID]bool, formErr string) {
+	ctx := r.Context()
+	orgSlug := org.Slug()
+
 	teams, err := h.orgTeams(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list teams", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
 	vmodel := component.ApplicationFormVModel{
 		Org:             org,
+		App:             draft,
 		OrgRoles:        orgRoles,
 		AssignedRoleIDs: assigned,
 		Teams:           teams,
 		IsNew:           true,
+		Error:           formErr,
 		AppLayoutVModel: common.AppLayoutVModel{
-			User:         user,
+			User:         httpCtx.User(ctx),
 			SelectedItem: "org-" + orgSlug + "-applications",
 			Context:      common.ContextOrg,
 			ContextName:  org.Name(),
@@ -193,7 +182,7 @@ func (h *Handler) getNewApplicationPage(w http.ResponseWriter, r *http.Request) 
 		},
 	}
 
-	templ.Handler(component.ApplicationForm(vmodel)).ServeHTTP(w, r)
+	templ.Handler(component.ApplicationForm(vmodel), templ.WithStatus(formStatusCode(formErr))).ServeHTTP(w, r)
 }
 
 func (h *Handler) createApplication(w http.ResponseWriter, r *http.Request) {
@@ -201,48 +190,51 @@ func (h *Handler) createApplication(w http.ResponseWriter, r *http.Request) {
 	orgSlug := r.PathValue("orgSlug")
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
 	name := r.FormValue("name")
 	description := r.FormValue("description")
 
-	if name == "" {
-		http.Error(w, "Name is required", http.StatusBadRequest)
-		return
-	}
-
 	org, err := h.orgStore.GetOrgBySlug(ctx, httpCtx.TenantID(ctx), orgSlug)
 	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Organization not found", http.StatusNotFound)
-			return
-		}
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
-	selected, err := h.selectedOrgRoleIDs(ctx, org.ID(), r.Form["roles"])
+	orgRoles, err := h.roleStore.ListOrgRoles(ctx, org.ID())
 	if err != nil {
-		slog.ErrorContext(ctx, "could not resolve selected roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		slog.ErrorContext(ctx, "could not list org roles", slogx.Error(err))
+		webcommon.InternalError(w, r)
 		return
 	}
+	selected := selectOrgRoleIDs(orgRoles, r.Form["roles"])
 
-	teamID, ok := h.selectedOrgTeam(w, r, org.ID())
+	app := model.NewApplication(org.ID(), name, description, true)
+	refuse := func(msg string) {
+		assigned := make(map[model.RoleID]bool, len(selected))
+		for _, id := range selected {
+			assigned[id] = true
+		}
+		h.renderNewApplicationPage(w, r, org, orgRoles, app, assigned, msg)
+	}
+
+	teamID, ok := h.selectedOrgTeam(w, r, org.ID(), refuse)
 	if !ok {
 		return
 	}
-
-	app := model.NewApplication(org.ID(), name, description, true)
 	app.SetTeamID(teamID)
+	if name == "" {
+		refuse(i18n.T(ctx, "org.errors.applications.name_required"))
+		return
+	}
 	if err := h.applicationStore.CreateApplication(ctx, app); err != nil {
 		if webcommon.RejectLocked(w, r, err) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not create application", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -251,7 +243,7 @@ func (h *Handler) createApplication(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not set application roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -266,6 +258,10 @@ func (h *Handler) selectedOrgRoleIDs(ctx context.Context, orgID model.OrgID, raw
 		return nil, errors.WithStack(err)
 	}
 
+	return selectOrgRoleIDs(orgRoles, raw), nil
+}
+
+func selectOrgRoleIDs(orgRoles []model.Role, raw []string) []model.RoleID {
 	valid := make(map[model.RoleID]struct{}, len(orgRoles))
 	for _, role := range orgRoles {
 		valid[role.ID()] = struct{}{}
@@ -280,7 +276,7 @@ func (h *Handler) selectedOrgRoleIDs(ctx context.Context, orgID model.OrgID, raw
 		selected = append(selected, roleID)
 	}
 
-	return selected, nil
+	return selected
 }
 
 func (h *Handler) getEditApplicationPage(w http.ResponseWriter, r *http.Request) {
@@ -301,28 +297,28 @@ func (h *Handler) renderEditApplicationPage(w http.ResponseWriter, r *http.Reque
 
 	org, app, err := h.resolveOrgAndApplication(ctx, orgSlug, appID)
 	if err != nil {
-		writeApplicationLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	tokens, err := h.applicationStore.GetApplicationAuthTokens(ctx, app.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list tokens", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
 	orgRoles, err := h.roleStore.ListOrgRoles(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list org roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
 	appRoles, err := h.roleStore.ListApplicationRoles(ctx, app.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list application roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -349,7 +345,7 @@ func (h *Handler) renderEditApplicationPage(w http.ResponseWriter, r *http.Reque
 	teams, err := h.orgTeams(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list teams", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -381,7 +377,7 @@ func (h *Handler) renderEditApplicationPage(w http.ResponseWriter, r *http.Reque
 		},
 	}
 
-	templ.Handler(component.ApplicationForm(vmodel)).ServeHTTP(w, r)
+	templ.Handler(component.ApplicationForm(vmodel), templ.WithStatus(formStatusCode(formErr))).ServeHTTP(w, r)
 }
 
 // applicationBudgetSummary renders a one-line description of a QuotaScopeApplication
@@ -429,7 +425,7 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 	appID := r.PathValue("appID")
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -439,18 +435,19 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 
 	org, app, err := h.resolveOrgAndApplication(ctx, orgSlug, appID)
 	if err != nil {
-		writeApplicationLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	selected, err := h.selectedOrgRoleIDs(ctx, app.OrgID(), r.Form["roles"])
 	if err != nil {
 		slog.ErrorContext(ctx, "could not resolve selected roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
-	teamID, ok := h.selectedOrgTeam(w, r, app.OrgID())
+	refuse := func(msg string) { h.renderEditApplicationPage(w, r, "", msg) }
+	teamID, ok := h.selectedOrgTeam(w, r, app.OrgID(), refuse)
 	if !ok {
 		return
 	}
@@ -460,10 +457,6 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 		model.WithApplicationActive(active),
 		model.WithApplicationTeamID(teamID),
 	)
-	renderBindingErr := func(msg string) {
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		h.renderEditApplicationPage(w, r, "", msg)
-	}
 
 	// Binding the application to a team, or unbinding it, moves its budget
 	// in or out of the allocation of the organization budget: checked in the
@@ -479,7 +472,7 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 		})
 		var violation *service.CascadeViolation
 		if errors.As(err, &violation) {
-			renderBindingErr(cascadeViolationMessage(ctx, violation, orgCurrency(org)))
+			refuse(cascadeViolationMessage(ctx, violation, orgCurrency(org)))
 			return
 		}
 	case rebinds:
@@ -493,7 +486,7 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not update application", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -502,7 +495,7 @@ func (h *Handler) updateApplication(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not set application roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -515,7 +508,7 @@ func (h *Handler) deleteApplication(w http.ResponseWriter, r *http.Request) {
 	appID := r.PathValue("appID")
 
 	if _, _, err := h.resolveOrgAndApplication(ctx, orgSlug, appID); err != nil {
-		writeApplicationLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -524,7 +517,7 @@ func (h *Handler) deleteApplication(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not delete application", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -537,21 +530,21 @@ func (h *Handler) createApplicationToken(w http.ResponseWriter, r *http.Request)
 	appID := r.PathValue("appID")
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
 	label := r.FormValue("label")
 	expiryDays := r.FormValue("expiry")
 
-	if label == "" {
-		http.Error(w, "Label is required", http.StatusBadRequest)
+	org, app, err := h.resolveOrgAndApplication(ctx, orgSlug, appID)
+	if err != nil {
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
-	org, app, err := h.resolveOrgAndApplication(ctx, orgSlug, appID)
-	if err != nil {
-		writeApplicationLookupError(ctx, w, err)
+	if label == "" {
+		h.renderEditApplicationPage(w, r, "", i18n.T(ctx, "org.errors.applications.token_label_required"))
 		return
 	}
 
@@ -568,7 +561,7 @@ func (h *Handler) createApplicationToken(w http.ResponseWriter, r *http.Request)
 	token := model.NewApplicationAuthToken(app, org.ID(), label, tokenValue, expiresAt)
 	if err := h.applicationStore.CreateApplicationAuthToken(ctx, token); err != nil {
 		slog.ErrorContext(ctx, "could not create token", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -586,7 +579,7 @@ func (h *Handler) deleteApplicationToken(w http.ResponseWriter, r *http.Request)
 
 	_, app, err := h.resolveOrgAndApplication(ctx, orgSlug, appID)
 	if err != nil {
-		writeApplicationLookupError(ctx, w, err)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -595,7 +588,7 @@ func (h *Handler) deleteApplicationToken(w http.ResponseWriter, r *http.Request)
 	tokens, err := h.applicationStore.GetApplicationAuthTokens(ctx, app.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list tokens", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -603,13 +596,13 @@ func (h *Handler) deleteApplicationToken(w http.ResponseWriter, r *http.Request)
 		return string(t.ID()) == tokenID
 	})
 	if !owned {
-		http.Error(w, "Token not found", http.StatusNotFound)
+		webcommon.NotFound(w, r)
 		return
 	}
 
 	if err := h.applicationStore.DeleteApplicationAuthToken(ctx, model.AuthTokenID(tokenID)); err != nil {
 		slog.ErrorContext(ctx, "could not delete token", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -633,21 +626,31 @@ func (h *Handler) orgTeams(ctx context.Context, orgID model.OrgID) ([]model.Team
 
 // selectedOrgTeam reads the team_id field of the form: empty, or a team of
 // the organization, so that a forged form can never bind a team of another
-// organization. It writes the response and returns false otherwise.
-func (h *Handler) selectedOrgTeam(w http.ResponseWriter, r *http.Request, orgID model.OrgID) (model.TeamID, bool) {
+// organization. Otherwise it answers, through refuse when the form is to blame,
+// and returns false.
+func (h *Handler) selectedOrgTeam(w http.ResponseWriter, r *http.Request, orgID model.OrgID, refuse func(msg string)) (model.TeamID, bool) {
 	id := model.TeamID(r.FormValue("team_id"))
 	if id == "" || h.teamStore == nil {
 		return "", true
 	}
 	team, err := h.teamStore.GetTeamByID(r.Context(), id)
 	if errors.Is(err, port.ErrNotFound) || (err == nil && team.OrgID() != orgID) {
-		http.Error(w, "Team not found", http.StatusBadRequest)
+		refuse(i18n.T(r.Context(), "org.errors.applications.team_not_found"))
 		return "", false
 	}
 	if err != nil {
 		slog.ErrorContext(r.Context(), "could not load team", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return "", false
 	}
 	return team.ID(), true
+}
+
+// formStatusCode is the status of a rendered form: 422 when it comes back with
+// the reason why it was refused.
+func formStatusCode(formErr string) int {
+	if formErr != "" {
+		return http.StatusUnprocessableEntity
+	}
+	return http.StatusOK
 }

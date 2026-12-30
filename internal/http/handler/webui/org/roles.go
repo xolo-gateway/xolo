@@ -27,14 +27,14 @@ func (h *Handler) getRolesPage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	roles, err := h.roleStore.ListOrgRoles(ctx, org.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list org roles", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -67,7 +67,7 @@ func (h *Handler) getNewRolePage(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -79,25 +79,9 @@ func (h *Handler) getEditRolePage(w http.ResponseWriter, r *http.Request) {
 	orgSlug := r.PathValue("orgSlug")
 	roleID := r.PathValue("roleID")
 
-	org, err := h.orgFromSlug(ctx, orgSlug)
+	org, role, err := h.resolveOrgAndRole(ctx, orgSlug, roleID)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
-		return
-	}
-
-	role, err := h.roleStore.GetRoleByID(ctx, model.RoleID(roleID))
-	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Role not found", http.StatusNotFound)
-			return
-		}
-		slog.ErrorContext(ctx, "could not get role", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-		return
-	}
-
-	if role.OrgID() != org.ID() {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -110,12 +94,12 @@ func (h *Handler) createRole(w http.ResponseWriter, r *http.Request) {
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -133,7 +117,7 @@ func (h *Handler) createRole(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not create role", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -145,36 +129,20 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request) {
 	orgSlug := r.PathValue("orgSlug")
 	roleID := r.PathValue("roleID")
 
-	org, err := h.orgFromSlug(ctx, orgSlug)
+	org, role, err := h.resolveOrgAndRole(ctx, orgSlug, roleID)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
-		return
-	}
-
-	role, err := h.roleStore.GetRoleByID(ctx, model.RoleID(roleID))
-	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Role not found", http.StatusNotFound)
-			return
-		}
-		slog.ErrorContext(ctx, "could not get role", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-		return
-	}
-
-	if role.OrgID() != org.ID() {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
 	// The owner role bypasses all permission checks and is not editable.
 	if role.BuiltinKind() == model.BuiltinKindOwner {
-		http.Error(w, i18n.T(ctx, "org.errors.roles.not_editable"), http.StatusBadRequest)
+		refuseRole(w, r, orgSlug, i18n.T(ctx, "org.errors.roles.not_editable"))
 		return
 	}
 
@@ -197,7 +165,7 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not save role", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -216,43 +184,27 @@ func (h *Handler) toggleRolePermission(w http.ResponseWriter, r *http.Request) {
 	orgSlug := r.PathValue("orgSlug")
 	roleID := r.PathValue("roleID")
 
-	org, err := h.orgFromSlug(ctx, orgSlug)
+	_, role, err := h.resolveOrgAndRole(ctx, orgSlug, roleID)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
-		return
-	}
-
-	role, err := h.roleStore.GetRoleByID(ctx, model.RoleID(roleID))
-	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Role not found", http.StatusNotFound)
-			return
-		}
-		slog.ErrorContext(ctx, "could not get role", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-		return
-	}
-
-	if role.OrgID() != org.ID() {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
 	// The owner role bypasses all permission checks; its permission list is not
 	// what makes it powerful, so editing it would be misleading.
 	if role.BuiltinKind() == model.BuiltinKindOwner {
-		http.Error(w, i18n.T(ctx, "org.errors.roles.not_editable"), http.StatusBadRequest)
+		refuseRole(w, r, orgSlug, i18n.T(ctx, "org.errors.roles.not_editable"))
 		return
 	}
 
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
 	code := rbac.Permission(r.FormValue("permission"))
 	if !rbac.IsKnown(string(code)) {
-		http.Error(w, "Permission inconnue", http.StatusBadRequest)
+		webcommon.InvalidForm(w, r)
 		return
 	}
 
@@ -265,7 +217,7 @@ func (h *Handler) toggleRolePermission(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "could not save role", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -312,24 +264,9 @@ func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request) {
 	orgSlug := r.PathValue("orgSlug")
 	roleID := r.PathValue("roleID")
 
-	org, err := h.orgFromSlug(ctx, orgSlug)
+	_, role, err := h.resolveOrgAndRole(ctx, orgSlug, roleID)
 	if err != nil {
-		http.Error(w, "Organization not found", http.StatusNotFound)
-		return
-	}
-
-	role, err := h.roleStore.GetRoleByID(ctx, model.RoleID(roleID))
-	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Role not found", http.StatusNotFound)
-			return
-		}
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-		return
-	}
-
-	if role.OrgID() != org.ID() {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		writeResourceLookupError(w, r, err)
 		return
 	}
 
@@ -338,15 +275,25 @@ func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, port.ErrNotAllowed) {
-			http.Error(w, i18n.T(ctx, "org.errors.roles.not_deletable"), http.StatusBadRequest)
+			refuseRole(w, r, orgSlug, i18n.T(ctx, "org.errors.roles.not_deletable"))
 			return
 		}
 		slog.ErrorContext(ctx, "could not delete role", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
 	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/roles?success=deleted"), http.StatusSeeOther)
+}
+
+// refuseRole answers a change a builtin role does not accept, with the way back
+// to the roles: the screens do not offer it.
+func refuseRole(w http.ResponseWriter, r *http.Request, orgSlug, message string) {
+	ctx := r.Context()
+	webcommon.HandleError(w, r, webcommon.NewError("role is protected", message, http.StatusBadRequest, common.LinkItem{
+		URL:   common.LocalURL(ctx, "/orgs/"+orgSlug+"/admin/roles"),
+		Label: i18n.T(ctx, "org.nav.roles"),
+	}))
 }
 
 // renderRoleForm builds and renders the role create/edit form.
