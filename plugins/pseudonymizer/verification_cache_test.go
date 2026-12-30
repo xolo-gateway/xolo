@@ -175,6 +175,9 @@ func TestPreRequest_VerificationCacheServesLeaks(t *testing.T) {
 
 		first := run()
 		stored := counted.stores
+		if stored == 0 {
+			t.Fatal("the first turn never filled the verification cache")
+		}
 		firstEvent := host.waitForEventOfType(t, "sensitive-data.leak")
 		host.settle()
 		if strict && first.Allowed {
@@ -184,9 +187,13 @@ func TestPreRequest_VerificationCacheServesLeaks(t *testing.T) {
 			t.Fatal("observation mode blocked the request on the first turn")
 		}
 
+		lookups := counted.lookups
 		second := run()
 		if counted.stores != stored {
 			t.Fatalf("strict=%v: the replay verified again (%d stores, want %d)", strict, counted.stores, stored)
+		}
+		if counted.lookups == lookups {
+			t.Fatalf("strict=%v: the replay never asked the verification cache", strict)
 		}
 		evts := waitForEventCount(t, host, "sensitive-data.leak", 2)
 		if len(evts) != 2 {
