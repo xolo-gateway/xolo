@@ -324,3 +324,46 @@ func TestLoginRedirectKeepsTheStoredPathOnFragments(t *testing.T) {
 		})
 	}
 }
+
+// A boosted navigation to the login page came from a redirect the browser
+// followed inside an HTMX request: the standalone page must not be swapped
+// into the application's shell, so htmx is told to load it as a page.
+func TestLoginPageTellsBoostedNavigationToReload(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/auth/oidc/login")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "/auth/oidc/login", rec.Header().Get("HX-Redirect"))
+	require.Empty(t, rec.Body.String())
+
+	// With a base URL that has a path, the browser is sent to the login page
+	// under that path.
+	r = r.WithContext(httpCtx.SetBaseURL(r.Context(), "https://xolo.example.test/xolo/"))
+	rec = httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	require.Equal(t, "/xolo/auth/oidc/login", rec.Header().Get("HX-Redirect"))
+}
+
+// A boosted navigation to the login page with a next path stores it before
+// reloading, so the invitation survives the page load.
+func TestLoginPageBoostedNavigationWithNextStoresIt(t *testing.T) {
+	h := newLoginRedirectHandler(Provider{ID: "dex"}, Provider{ID: "google"})
+	b := newBrowser()
+	r := b.request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	b.keep(rec)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "/auth/oidc/login", rec.Header().Get("HX-Redirect"))
+	next, ok := storedNextURL(t, h, b)
+	require.True(t, ok)
+	require.Equal(t, "/join/token", next)
+}

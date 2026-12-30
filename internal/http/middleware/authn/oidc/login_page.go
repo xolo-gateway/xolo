@@ -35,6 +35,17 @@ func (h *Handler) getLoginPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A boosted navigation is a page the browser goes to: htmx followed the
+	// redirect from the application to the login page and would swap the page
+	// into the application's shell, keeping the login URL in the address bar.
+	// The standalone login page does not belong in the shell, so let the
+	// browser load it as a page of its own.
+	if r.Header.Get("HX-Boosted") != "" {
+		w.Header().Set("HX-Redirect", browserPath(r, "/auth/oidc/login"))
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
 	vmodel := oidccomponent.LoginPageVModel{
 		Providers: h.providers,
 		Version:   build.ShortVersion,
