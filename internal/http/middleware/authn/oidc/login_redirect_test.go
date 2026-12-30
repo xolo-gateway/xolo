@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -421,4 +422,27 @@ func TestLoginPageBoostedNavigationUsesTheStoredPath(t *testing.T) {
 	h.getLoginPage(rec, r)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "/auth/oidc/providers/dex", rec.Header().Get("HX-Redirect"))
+}
+
+// failingSessionStore refuses to read or save sessions, as a store whose key
+// rotated or whose cookie the browser dropped.
+type failingSessionStore struct{ sessions.Store }
+
+func (s failingSessionStore) Get(*http.Request, string) (*sessions.Session, error) {
+	return nil, errors.New("session store unavailable")
+}
+
+// When the session cannot take the next path, the boosted shortcut leaves the
+// login page in charge of it (the travelling query) instead of sending the
+// browser straight to the only provider without a path to come back to.
+func TestLoginPageBoostedNavigationSkipsProviderChoiceOnlyWhenStored(t *testing.T) {
+	h := NewHandler(failingSessionStore{sessions.NewCookieStore([]byte("a-32-byte-key-for-session-tests!"))}, WithProviders(Provider{ID: "dex"}))
+	r := newBrowser().request(http.MethodGet, "/auth/oidc/login?next=%2Fjoin%2Ftoken")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("HX-Boosted", "true")
+
+	rec := httptest.NewRecorder()
+	h.getLoginPage(rec, r)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "/auth/oidc/login?next=%2Fjoin%2Ftoken", rec.Header().Get("HX-Redirect"))
 }

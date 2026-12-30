@@ -27,14 +27,11 @@ const NextParam = "next"
 func (h *Handler) getLoginPage(w http.ResponseWriter, r *http.Request) {
 	next, hasNext := localPath(r.URL.Query().Get(NextParam))
 	hasNext = hasNext && next != "/"
-	if hasNext {
-		// An HTMX request does not follow a redirect to another origin: it is
-		// shown the login page, whose provider buttons leave the application.
-		if h.rememberNextURL(w, r, next) && r.Header.Get("HX-Request") == "" {
-			if provider, ok := h.autoSignIn(w, r); ok {
-				http.Redirect(w, r, provider, http.StatusSeeOther)
-				return
-			}
+	stored := hasNext && h.rememberNextURL(w, r, next)
+	if stored && r.Header.Get("HX-Request") == "" {
+		if provider, ok := h.autoSignIn(w, r); ok {
+			http.Redirect(w, r, provider, http.StatusSeeOther)
+			return
 		}
 	}
 
@@ -54,7 +51,7 @@ func (h *Handler) getLoginPage(w http.ResponseWriter, r *http.Request) {
 		// straight away as any page navigation with a path to come back to
 		// does: the provider route is on this origin and the browser follows
 		// what it redirects to, unlike an HTMX request.
-		if hasNext || h.hasStoredNext(r) {
+		if (hasNext && stored) || (!hasNext && h.hasStoredNext(r)) {
 			if provider, ok := h.autoSignIn(w, r); ok {
 				target = provider
 			}
