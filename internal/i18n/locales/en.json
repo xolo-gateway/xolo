@@ -732,7 +732,7 @@
   "org.provider_bundle.field.description": "Description",
   "org.provider_bundle.field.kind": "Kind",
   "org.provider_bundle.field.enabled": "Enabled",
-  "org.provider_bundle.field.prices": "Prices per million tokens (input / cached / output)",
+  "org.provider_bundle.field.prices": "Prices per million tokens (input / cached / output / cache write)",
   "org.provider_bundle.field.windows": "Context / output windows",
   "org.provider_bundle.field.active_params": "Active parameters",
   "org.provider_bundle.field.throughput": "Throughput",

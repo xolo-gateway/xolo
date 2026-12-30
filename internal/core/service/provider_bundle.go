@@ -246,13 +246,17 @@ func displayValue(v any) string {
 		return strconv.FormatInt(v, 10)
 	case int:
 		return strconv.Itoa(v)
-	case [3]int64:
-		// Prices: per million tokens, as providers publish them.
-		cached := "-"
-		if v[1] != 0 {
-			cached = formatFloat(model.PricePerMillion(v[1]))
+	case [4]int64:
+		// Prices: per million tokens, as providers publish them, in the
+		// order of storedPrices. An optional price reads "-" when unset.
+		optional := func(price int64) string {
+			if price == 0 {
+				return "-"
+			}
+			return formatFloat(model.PricePerMillion(price))
 		}
-		return formatFloat(model.PricePerMillion(v[0])) + " / " + cached + " / " + formatFloat(model.PricePerMillion(v[2]))
+		return formatFloat(model.PricePerMillion(v[0])) + " / " + optional(v[1]) +
+			" / " + formatFloat(model.PricePerMillion(v[2])) + " / " + optional(v[3])
 	case [2]int64:
 		return strconv.FormatInt(v[0], 10) + " / " + strconv.FormatInt(v[1], 10)
 	case [2]float64:

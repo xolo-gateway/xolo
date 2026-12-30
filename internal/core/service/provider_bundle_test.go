@@ -298,6 +298,33 @@ func TestPlanProviderBundleImport_ListsTheChangedFieldsAndWritesOnlyTheSelected(
 	}
 }
 
+// The dry run shows the prices per million tokens, in the order its label
+// announces, with a dash for an optional price left unset.
+func TestPlanProviderBundleImport_ShowsThePricesPerMillionTokens(t *testing.T) {
+	store := newMemoryProviderStore()
+	p := configuredProvider(t, store, "org-a")
+	models := store.modelsOf("org-a")
+
+	bundle := model.NewProviderBundle(p, models, false, time.Now())
+	for i := range bundle.Models {
+		if bundle.Models[i].RealModel == "glm-5" {
+			bundle.Models[i].Prices = model.ModelPrices{Input: 3, Output: 15, CacheWrite: 3.75}
+		}
+	}
+
+	for _, m := range PlanProviderBundleImport(bundle, p, models, namesOf(models)).Models {
+		for _, c := range m.Changes {
+			if c.Field == BundleFieldPrices {
+				if want := "3 / - / 15 / 3.75"; c.To != want {
+					t.Errorf("imported prices = %q, want %q", c.To, want)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("the plan lists no price change")
+}
+
 func TestPlanProviderBundleImport_LeavesTheBillingToTheOperator(t *testing.T) {
 	store := newMemoryProviderStore()
 	source := configuredProvider(t, store, "org-a")

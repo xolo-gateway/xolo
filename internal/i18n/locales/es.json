@@ -732,7 +732,7 @@
   "org.provider_bundle.field.description": "Descripción",
   "org.provider_bundle.field.kind": "Tipo de modelo",
   "org.provider_bundle.field.enabled": "Activo",
-  "org.provider_bundle.field.prices": "Precios por millón de tokens (entrada / caché / salida)",
+  "org.provider_bundle.field.prices": "Precios por millón de tokens (entrada / caché / salida / escritura en caché)",
   "org.provider_bundle.field.windows": "Ventanas de contexto / de salida",
   "org.provider_bundle.field.active_params": "Parámetros activos",
   "org.provider_bundle.field.throughput": "Rendimiento",
