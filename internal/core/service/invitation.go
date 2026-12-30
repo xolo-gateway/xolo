@@ -23,10 +23,12 @@ func NewInvitationService(transactions port.InvitationTransaction) *InvitationSe
 
 // What makes Create refuse an input, each of them a port.ErrInvalid.
 var (
-	ErrInvitationEmail      = fmt.Errorf("invalid invitation email: %w", port.ErrInvalid)
-	ErrInvitationExpiration = fmt.Errorf("invalid invitation expiration: %w", port.ErrInvalid)
-	ErrInvitationLimit      = fmt.Errorf("invalid invitation limit: %w", port.ErrInvalid)
-	ErrInvitationTeam       = fmt.Errorf("invitation team not found: %w", port.ErrInvalid)
+	ErrInvitationEmail        = fmt.Errorf("invalid invitation email: %w", port.ErrInvalid)
+	ErrInvitationExpiration   = fmt.Errorf("invalid invitation expiration: %w", port.ErrInvalid)
+	ErrInvitationLimit        = fmt.Errorf("invalid invitation limit: %w", port.ErrInvalid)
+	ErrInvitationRole         = fmt.Errorf("invitation role not found: %w", port.ErrInvalid)
+	ErrInvitationOrganization = fmt.Errorf("inactive organization: %w", port.ErrInvalid)
+	ErrInvitationTeam         = fmt.Errorf("invitation team not found: %w", port.ErrInvalid)
 )
 
 // InvitationView never contains invitation details when LoginRequired is true.
@@ -144,13 +146,13 @@ func resolveInvitationRole(ctx context.Context, tx port.InvitationTx, orgID mode
 	default:
 		role, err := tx.GetRoleByID(ctx, model.RoleID(value))
 		if errors.Is(err, port.ErrNotFound) {
-			return nil, port.ErrInvalid
+			return nil, ErrInvitationRole
 		}
 		if err != nil {
 			return nil, fmt.Errorf("get invitation role: %w", err)
 		}
 		if role.OrgID() != orgID {
-			return nil, port.ErrInvalid
+			return nil, ErrInvitationRole
 		}
 		return role, nil
 	}
@@ -163,7 +165,7 @@ func resolveInvitationRole(ctx context.Context, tx port.InvitationTx, orgID mode
 			return role, nil
 		}
 	}
-	return nil, port.ErrInvalid
+	return nil, ErrInvitationRole
 }
 
 // Create checks input.Perms: see CreateInvitationInput.
@@ -186,7 +188,7 @@ func (s *InvitationService) Create(ctx context.Context, tenantID model.TenantID,
 			return port.ErrNotAllowed
 		}
 		if !org.Active() {
-			return port.ErrInvalid
+			return ErrInvitationOrganization
 		}
 		value := input.Role
 		if value == "" {

@@ -386,7 +386,7 @@ func (h *Handler) resolveProviderBundleTarget(w http.ResponseWriter, r *http.Req
 	if providerID == "" {
 		org, err := h.orgFromSlug(ctx, orgSlug)
 		if err != nil {
-			http.Error(w, "Organization not found", http.StatusNotFound)
+			writeResourceLookupError(w, r, err)
 			return nil, nil, false
 		}
 		return org, nil, true

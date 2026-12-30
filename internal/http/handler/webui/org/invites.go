@@ -215,8 +215,8 @@ func (h *Handler) createInvite(w http.ResponseWriter, r *http.Request) {
 		if webcommon.RejectLocked(w, r, err) {
 			return
 		}
-		if errors.Is(err, port.ErrInvalid) {
-			h.renderInviteForm(w, r, org, scope, input, invitationInputError(ctx, err))
+		if msg := invitationInputError(ctx, err); msg != "" {
+			h.renderInviteForm(w, r, org, scope, input, msg)
 			return
 		}
 		webcommon.WriteInvitationError(w, r, err)
@@ -229,7 +229,8 @@ func (h *Handler) createInvite(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, common.LocalURL(r.Context(), "/orgs/"+orgSlug+"/admin/invites?success=created&new_url="+joinURL), http.StatusSeeOther)
 }
 
-// invitationInputError words why an invitation was refused.
+// invitationInputError words why an invitation was refused, empty for
+// an error the form has nothing to say about.
 func invitationInputError(ctx context.Context, err error) string {
 	switch {
 	case errors.Is(err, service.ErrInvitationEmail):
@@ -240,8 +241,12 @@ func invitationInputError(ctx context.Context, err error) string {
 		return i18n.T(ctx, "org.errors.invites.max_uses")
 	case errors.Is(err, service.ErrInvitationTeam):
 		return i18n.T(ctx, "org.errors.invites.team_not_found")
+	case errors.Is(err, service.ErrInvitationRole):
+		return i18n.T(ctx, "org.errors.invites.role_not_found")
+	case errors.Is(err, service.ErrInvitationOrganization):
+		return i18n.T(ctx, "org.errors.invites.org_inactive")
 	default:
-		return i18n.T(ctx, "org.errors.invites.invalid")
+		return ""
 	}
 }
 

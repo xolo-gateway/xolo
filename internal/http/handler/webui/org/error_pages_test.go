@@ -208,6 +208,9 @@ func TestConsoleErrorsCarryTheContent(t *testing.T) {
 			})
 		}
 	})
+	t.Run("unknown organization of a provider import", func(t *testing.T) {
+		requireErrorPage(t, c.do("GET", "/missing/admin/providers/import", nil), http.StatusNotFound, messageNotFound)
+	})
 	t.Run("unknown token", func(t *testing.T) {
 		requireErrorPage(t, c.do("POST", "/acme/admin/applications/"+string(c.app.ID())+"/tokens/unknown/delete", nil), http.StatusNotFound, messageNotFound)
 	})
@@ -226,7 +229,7 @@ func TestConsoleErrorsCarryTheContent(t *testing.T) {
 func TestConsoleOrganizationLookupFailureAnswers500(t *testing.T) {
 	c := newConsole(t)
 	c.handler.orgStore = brokenOrgStore{c.store}
-	for _, path := range []string{"roles", "members", "teams", "invites", "applications"} {
+	for _, path := range []string{"roles", "members", "teams", "invites", "applications", "providers/import"} {
 		requireErrorPage(t, c.do("GET", "/acme/admin/"+path, nil), http.StatusInternalServerError, messageInternal)
 	}
 	requireErrorPage(t, c.do("GET", "/acme/events", nil), http.StatusInternalServerError, messageInternal)
@@ -298,7 +301,7 @@ func TestInvitationMistakesStayOnTheForm(t *testing.T) {
 		"invitee_email": {"not-an-address", "L&#39;adresse email de l&#39;invité n&#39;est pas valide."},
 		"expires_at":    {"2000-01-01", "La date d&#39;expiration doit être une date à venir."},
 		"max_uses":      {"0", "doit être un nombre entier supérieur à zéro."},
-		"role":          {"unknown", "vérifiez le rôle sélectionné."},
+		"role":          {"unknown", "Le rôle sélectionné n&#39;existe plus"},
 		"team_id":       {"unknown", "L&#39;équipe sélectionnée n&#39;existe plus"},
 	} {
 		t.Run(field, func(t *testing.T) {
@@ -319,4 +322,14 @@ func TestInvitationMistakesStayOnTheForm(t *testing.T) {
 	}
 	require.Equal(t, http.StatusOK, c.do("GET", "/acme/admin/invites/new", nil).Code)
 	require.Equal(t, http.StatusSeeOther, c.do("POST", "/acme/admin/invites", valid).Code)
+}
+
+// The refusal names the organization, not the role that was selected.
+func TestInvitationToAnInactiveOrganization(t *testing.T) {
+	c := newConsole(t)
+	org := model.UpdateOrganization(model.NewOrganization(c.tenant.ID(), "closed", "Closed", ""), model.WithOrgActive(false))
+	require.NoError(t, c.store.CreateOrg(context.Background(), org))
+	require.NoError(t, c.store.EnsureBuiltinRoles(context.Background(), org.ID()))
+	rec := c.do("POST", "/closed/admin/invites", url.Values{"role": {model.RoleMember}})
+	requireErrorPage(t, rec, http.StatusUnprocessableEntity, "L&#39;organisation est inactive")
 }
