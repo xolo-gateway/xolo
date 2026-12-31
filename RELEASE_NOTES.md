@@ -1,3 +1,17 @@
+# Unreleased — the detail of the requests can be purged
+
+`XOLO_USAGE_RETENTION` sets how long the usage records are kept, about 2 KB per
+request in the database (#224). It is unset by default: they are kept forever,
+as before. The purge is final.
+
+- The daily totals, the budgets and the plan consumption are kept in full. The
+  request list and the CSV export stop at the retention.
+- At least 720 h, and no shorter than `XOLO_USAGE_TRACES_RETENTION`: the server
+  refuses to start otherwise. Choose at least the longest window of your
+  subscription plans.
+- The first purge runs at startup. The database does not shrink without a
+  `VACUUM`.
+
 # Unreleased — cache writes are billed at their own price
 
 A model has a new price, `Coût d'écriture en cache`, for the prompt tokens the

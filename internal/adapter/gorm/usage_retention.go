@@ -14,7 +14,9 @@ import (
 //
 // It goes through the organizations one by one so that idx_usage_org_created
 // bounds each batch: no index leads on created_at alone, and a pass with
-// nothing due would otherwise read the whole table.
+// nothing due would otherwise read the whole table. Every record belongs to
+// one: the proxy records no request without an organization, and DeleteOrg
+// removes its records.
 func (s *Store) PurgeUsageRecords(ctx context.Context, before time.Time) (int64, error) {
 	var orgIDs []string
 	err := s.read(ctx, func(ctx context.Context, db *gorm.DB) error {

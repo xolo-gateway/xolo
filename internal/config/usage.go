@@ -20,7 +20,7 @@ type Usage struct {
 	// of its upstream attempts and pipeline nodes, which the request details
 	// show — and the record of a request the provider failed. The usage
 	// records the costs are read from are not affected. "0" keeps them
-	// forever.
+	// forever, which Retention forbids: a trace never outlives its record.
 	TracesRetention time.Duration `env:"TRACES_RETENTION,expand" envDefault:"720h"`
 	// FailureRecordTimeout bounds the write of a request the provider failed.
 	// The write runs before the error response is sent, like the usage of a
@@ -43,7 +43,7 @@ func (c Usage) Validate() error {
 			return fmt.Errorf("XOLO_USAGE_RETENTION must be at least 720h, or 0 to keep the usage records forever")
 		}
 		if c.TracesRetention == 0 || c.TracesRetention > c.Retention {
-			return fmt.Errorf("XOLO_USAGE_TRACES_RETENTION must not exceed XOLO_USAGE_RETENTION: a trace is read through its usage record")
+			return fmt.Errorf("XOLO_USAGE_TRACES_RETENTION must not exceed XOLO_USAGE_RETENTION, nor be 0 (forever) with it: a trace is read through its usage record")
 		}
 	}
 	if c.TracesRetention < 0 {
