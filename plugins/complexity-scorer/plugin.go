@@ -30,19 +30,19 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:         PluginName,
 		Version:      PluginVersion,
-		Description:  "Évalue la complexité de la demande courante (score entre 0 et 1 : contraintes, structure, code, vocabulaire) et mesure séparément la taille du contexte. level vaut trivial (score sous 0,2), simple, moderate (à partir de 0,4), complex (à partir de 0,6) ou very_complex (à partir de 0,8).",
+		Description:  "Évalue la difficulté de la demande courante, d'après le dernier message utilisateur seul : contraintes, raisonnement demandé, structure, code, vocabulaire. Sans appel à un LLM. Sert à réserver un modèle puissant aux demandes difficiles, avec compare et select. Mesure à part la taille du contexte. Ne dit rien du sujet de la demande : voir text-classifier ou llm-classifier. Aucun réglage.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST},
 		InputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request", Required: true},
+			{Name: "request", PortType: "request", Required: true, Description: "La requête à analyser. À relier au generator, ou au nœud qui l'a réécrite."},
 		},
 		OutputPorts: []*proto.PortDescriptor{
-			{Name: "complexity", PortType: "number"},
-			{Name: "level", PortType: "string"},
-			{Name: "has_code", PortType: "boolean"},
-			{Name: "constraint_count", PortType: "number"},
-			{Name: "word_count", PortType: "number"},
-			{Name: "context_tokens", PortType: "number"},
-			{Name: "estimated_output_tokens", PortType: "number"},
+			{Name: "complexity", PortType: "number", Description: "La difficulté, entre 0 et 1. Une salutation vaut moins de 0,05, une analyse comparative détaillée environ 0,8. Un seuil de 0,6 convient pour un modèle puissant."},
+			{Name: "level", PortType: "string", Description: "La difficulté en toutes lettres : trivial (score sous 0,2), simple, moderate (à partir de 0,4), complex (à partir de 0,6) ou very_complex (à partir de 0,8)."},
+			{Name: "has_code", PortType: "boolean", Description: "Vrai si le dernier message contient du code."},
+			{Name: "constraint_count", PortType: "number", Description: "Nombre de contraintes explicites relevées : format, longueur, ton, sources…"},
+			{Name: "word_count", PortType: "number", Description: "Nombre de mots du dernier message."},
+			{Name: "context_tokens", PortType: "number", Description: "Taille estimée de toute la conversation, en tokens. Pour écarter un modèle à petit contexte."},
+			{Name: "estimated_output_tokens", PortType: "number", Description: "Longueur estimée de la réponse, en tokens, entre 64 et 4096. À relier à output_tokens d'energy-estimator."},
 		},
 	}, nil
 }

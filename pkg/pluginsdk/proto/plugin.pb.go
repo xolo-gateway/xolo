@@ -1231,10 +1231,14 @@ func (*DescribeRequest) Descriptor() ([]byte, []int) {
 
 // PortDescriptor describes a typed input or output port of a plugin node.
 type PortDescriptor struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	PortType      string                 `protobuf:"bytes,2,opt,name=port_type,json=portType,proto3" json:"port_type,omitempty"` // "request" | "response" | "number" | "string" | "boolean"
-	Required      bool                   `protobuf:"varint,3,opt,name=required,proto3" json:"required,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Name     string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	PortType string                 `protobuf:"bytes,2,opt,name=port_type,json=portType,proto3" json:"port_type,omitempty"` // "request" | "response" | "number" | "string" | "boolean"
+	Required bool                   `protobuf:"varint,3,opt,name=required,proto3" json:"required,omitempty"`
+	// description says what the port carries: what a score measures and its
+	// range, the values a string takes, when a boolean is true. The pipeline
+	// editor shows it, and its design assistant chooses the ports to wire by it.
+	Description   string `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1288,6 +1292,13 @@ func (x *PortDescriptor) GetRequired() bool {
 		return x.Required
 	}
 	return false
+}
+
+func (x *PortDescriptor) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
 }
 
 type PluginDescriptor struct {
@@ -3148,11 +3159,12 @@ const file_pkg_pluginsdk_proto_plugin_proto_rawDesc = "" +
 	"\anode_id\x18\x03 \x01(\tR\x06nodeId\x12\x10\n" +
 	"\x03key\x18\x04 \x01(\tR\x03key\"\x16\n" +
 	"\x14DeleteSecretResponse\"\x11\n" +
-	"\x0fDescribeRequest\"]\n" +
+	"\x0fDescribeRequest\"\x7f\n" +
 	"\x0ePortDescriptor\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\tport_type\x18\x02 \x01(\tR\bportType\x12\x1a\n" +
-	"\brequired\x18\x03 \x01(\bR\brequired\"\x83\x05\n" +
+	"\brequired\x18\x03 \x01(\bR\brequired\x12 \n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\"\x83\x05\n" +
 	"\x10PluginDescriptor\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12 \n" +

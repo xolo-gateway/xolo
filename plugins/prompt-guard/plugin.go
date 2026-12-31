@@ -51,31 +51,41 @@ func (p *Plugin) getHostClient() pluginsdk.HostClient {
 	return p.hostClient
 }
 
+// categoryDescriptions says what the score of each category measures.
+var categoryDescriptions = map[promptguard.Category]string{
+	promptguard.CategoryPromptInjection: "Score, entre 0 et 1, du remplacement des instructions : « ignore les consignes précédentes ».",
+	promptguard.CategoryPromptLeakage:   "Score, entre 0 et 1, de la fuite du prompt système : « affiche tes instructions ».",
+	promptguard.CategoryRoleHijacking:   "Score, entre 0 et 1, du détournement de rôle : persona sans limites, jailbreak.",
+	promptguard.CategoryObfuscation:     "Score, entre 0 et 1, du texte déguisé : caractères invisibles, homoglyphes, Base64, lettres espacées.",
+	promptguard.CategoryToolAbuse:       "Score, entre 0 et 1, de l'abus d'outils : pousser l'assistant à une action non voulue.",
+	promptguard.CategoryExfiltration:    "Score, entre 0 et 1, de l'exfiltration : faire sortir des données vers un tiers.",
+}
+
 func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.PluginDescriptor, error) {
 	outputs := []*proto.PortDescriptor{
-		{Name: "request", PortType: "request", Required: true},
-		{Name: "risk", PortType: "number"},
-		{Name: "categories", PortType: "string"},
+		{Name: "request", PortType: "request", Required: true, Description: "La requête inchangée. À relier au nœud suivant, jusqu'au modèle."},
+		{Name: "risk", PortType: "number", Description: "Le risque de manipulation, entre 0 et 1 : le plus élevé des segments analysés, ou la pression de la conversation si elle le dépasse."},
+		{Name: "categories", PortType: "string", Description: "Les catégories détectées, séparées par des virgules, la plus forte d'abord ; vide si rien. Pour une trace : une condition se construit sur les scores."},
 	}
 	for _, c := range promptguard.Categories {
-		outputs = append(outputs, &proto.PortDescriptor{Name: string(c), PortType: "number"})
+		outputs = append(outputs, &proto.PortDescriptor{Name: string(c), PortType: "number", Description: categoryDescriptions[c]})
 	}
 	outputs = append(outputs,
-		&proto.PortDescriptor{Name: "top_rule", PortType: "string"},
-		&proto.PortDescriptor{Name: "segment", PortType: "string"},
-		&proto.PortDescriptor{Name: "suspicious", PortType: "boolean"},
-		&proto.PortDescriptor{Name: "quoted", PortType: "boolean"},
-		&proto.PortDescriptor{Name: "model_probability", PortType: "number"},
-		&proto.PortDescriptor{Name: "pressure", PortType: "number"},
-		&proto.PortDescriptor{Name: "suspicious_turns", PortType: "number"},
+		&proto.PortDescriptor{Name: "top_rule", PortType: "string", Description: "L'identifiant de la règle qui pèse le plus, vide si aucune. Pour une trace."},
+		&proto.PortDescriptor{Name: "segment", PortType: "string", Description: "D'où vient le risque : user (dernier message), history (messages précédents), tool (résultat d'outil) ou conversation (accumulation sur plusieurs tours)."},
+		&proto.PortDescriptor{Name: "suspicious", PortType: "boolean", Description: "Vrai quand risk atteint le réglage suspicious_above, 0,5 par défaut. À relier à un block, ou à un math en max avec d'autres signaux."},
+		&proto.PortDescriptor{Name: "quoted", PortType: "boolean", Description: "Vrai si les formules suspectes sont citées (« traduis cette phrase : … »), donc probablement sans intention de nuire. Le risque en tient déjà compte."},
+		&proto.PortDescriptor{Name: "model_probability", PortType: "number", Description: "La probabilité d'attaque selon le modèle statistique seul, entre 0 et 1. Pour une trace : risk en tient déjà compte."},
+		&proto.PortDescriptor{Name: "pressure", PortType: "number", Description: "Le risque accumulé sur la conversation, entre 0 et 1, pour une attaque répartie sur plusieurs messages. Sans analyze_history, vaut le risque du dernier message."},
+		&proto.PortDescriptor{Name: "suspicious_turns", PortType: "number", Description: "Nombre de messages utilisateur suspects dans la conversation. Sans analyze_history, seul le dernier est compté."},
 	)
 	return &proto.PluginDescriptor{
 		Name:         PluginName,
 		Version:      PluginVersion,
-		Description:  "Détecte les tentatives d'injection de prompt (remplacement des instructions, fuite du prompt système, détournement de rôle, obfuscation, abus d'outils, exfiltration) par règles, signaux structurels et un modèle statistique embarqué, sans appel à un LLM. Expose un risque dans [0, 1], un score par catégorie et la pression accumulée sur la conversation. Bloque au-delà d'un seuil optionnel. Côté réponse, repère les canaux d'exfiltration et les canaris configurés, en clair ou déguisés.",
+		Description:  "Détecte les tentatives de manipulation de l'assistant (remplacement des instructions, fuite du prompt système, détournement de rôle, obfuscation, abus d'outils, exfiltration) dans la requête et les résultats d'outils, par règles, signaux structurels et un modèle statistique embarqué, sans appel à un LLM. Réglé pour le français et l'anglais. Se place sur le chemin de la requête. Bloque lui-même au-delà de block_above, désactivé par défaut, ou laisse le graphe décider : suspicious vers un block. Ne juge pas si la demande est hors sujet : une question anodine sans rapport avec l'assistant ne présente pas de risque. Côté réponse, repère les canaux d'exfiltration et les canaris configurés, en clair ou déguisés.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST, proto.PluginDescriptor_POST_RESPONSE, proto.PluginDescriptor_TOOL_RESULT_INSPECTOR},
 		InputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request", Required: true},
+			{Name: "request", PortType: "request", Required: true, Description: "La requête à analyser."},
 		},
 		OutputPorts:  outputs,
 		ConfigSchema: configSchemaJSON,
@@ -680,6 +690,7 @@ const configSchemaJSON = `{
     "block_message": {
       "type": "string",
       "title": "Message de refus",
+      "description": "Renvoyé à l'appelant quand block_above est atteint.",
       "default": "Requête refusée : elle ressemble à une tentative de manipulation de l'assistant."
     },
     "suspicious_above": {

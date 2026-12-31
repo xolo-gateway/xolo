@@ -33,14 +33,14 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:         PluginName,
 		Version:      PluginVersion,
-		Description:  "Retourne une réponse forgée à la place du LLM, à des fins de test. Supporte les modes streaming et non-streaming.",
+		Description:  "Répond un texte fixe à la place d'un modèle, sans dépenser de token : pour tester un pipeline, ou pour donner une réponse toute faite (un refus poli, une annonce). Prend la place du nœud model. Seul dans un modèle virtuel, il fournit une réponse fixe qu'un select peut choisir par son nom.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_RESOLVE_MODEL},
 		ConfigSchema: configSchemaJSON,
 		InputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request", Required: true},
+			{Name: "request", PortType: "request", Required: true, Description: "La requête à laquelle répondre. Son dernier message est disponible dans le texte."},
 		},
 		OutputPorts: []*proto.PortDescriptor{
-			{Name: "response", PortType: "response", Required: true},
+			{Name: "response", PortType: "response", Required: true, Description: "La réponse forgée, à relier au sink."},
 		},
 	}, nil
 }

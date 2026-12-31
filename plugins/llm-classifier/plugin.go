@@ -50,17 +50,17 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:         PluginName,
 		Version:      PluginVersion,
-		Description:  "Classe la requête en demandant à un modèle de l'organisation (via la passerelle) de choisir parmi des catégories décrites dans la configuration.",
+		Description:  "Range la demande dans l'une des catégories que vous décrivez, en interrogeant un modèle de l'organisation. C'est le nœud pour trier par sujet, par service ou par sensibilité, selon un critère propre à l'organisation. Ajoute à chaque requête le délai d'un appel : choisir un petit modèle. Pour un simple type de tâche, text-classifier suffit, sans appel. N'a pas de sortie request : se branche en dérivation.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST},
 		InputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request", Required: true},
-			{Name: "model_name", PortType: "string"},
+			{Name: "request", PortType: "request", Required: true, Description: "La requête à analyser. À relier au generator, ou au nœud qui l'a réécrite."},
+			{Name: "model_name", PortType: "string", Description: "Facultatif : le modèle à interroger, prioritaire sur le réglage model. Le relier, ou renseigner model : sans modèle, le nœud rend toujours la catégorie de repli."},
 		},
 		OutputPorts: []*proto.PortDescriptor{
-			{Name: "category", PortType: "string"},
-			{Name: "confidence", PortType: "number"},
-			{Name: "reason", PortType: "string"},
-			{Name: "error", PortType: "string"},
+			{Name: "category", PortType: "string", Description: "Le nom de la catégorie retenue, parmi celles des réglages, ou fallback_category (unknown par défaut) si l'appel échoue."},
+			{Name: "confidence", PortType: "number", Description: "La confiance que le modèle déclare dans son choix, entre 0 et 1 ; 0 en cas d'échec. Ne mesure rien d'autre que cette certitude."},
+			{Name: "reason", PortType: "string", Description: "La justification du modèle, en une phrase. Pour une trace, pas pour une condition."},
+			{Name: "error", PortType: "string", Description: "La cause de l'échec, vide si la classification a réussi."},
 		},
 		ConfigSchema: configSchemaJSON,
 	}, nil

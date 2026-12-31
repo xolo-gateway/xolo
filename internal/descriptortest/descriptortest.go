@@ -1,0 +1,71 @@
+// Package descriptortest checks that a node type explains itself. The pipeline
+// editor shows these texts, and its design assistant knows nothing else of a
+// node: a port without a description is one it wires by its name alone.
+package descriptortest
+
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
+)
+
+// Describer is the part of a plugin that describes it.
+type Describer interface {
+	Describe(context.Context, *proto.DescribeRequest) (*proto.PluginDescriptor, error)
+}
+
+// CheckPlugin fails the test for each part of the plugin left unexplained.
+func CheckPlugin(t *testing.T, plugin Describer) {
+	t.Helper()
+	d, err := plugin.Describe(t.Context(), &proto.DescribeRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	Check(t, d.GetName(), d.GetDescription(), d.GetInputPorts(), d.GetOutputPorts(), d.GetConfigSchema())
+}
+
+// Check fails the test for each part of the node type left unexplained: the
+// node itself, its ports and its settings.
+func Check(t *testing.T, name, description string, inputs, outputs []*proto.PortDescriptor, configSchema string) {
+	t.Helper()
+	for _, missing := range missingDescriptions(t, description, inputs, outputs, configSchema) {
+		t.Errorf("%s: %s has no description", name, missing)
+	}
+}
+
+func missingDescriptions(t *testing.T, description string, inputs, outputs []*proto.PortDescriptor, configSchema string) []string {
+	t.Helper()
+	var missing []string
+	add := func(what, text string) {
+		if strings.TrimSpace(text) == "" {
+			missing = append(missing, what)
+		}
+	}
+	add("the node", description)
+	for _, port := range inputs {
+		add("the input "+port.GetName(), port.GetDescription())
+	}
+	for _, port := range outputs {
+		add("the output "+port.GetName(), port.GetDescription())
+	}
+	if configSchema == "" {
+		return missing
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Description string `json:"description"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal([]byte(configSchema), &schema); err != nil {
+		t.Fatalf("the schema of the settings is not JSON: %v", err)
+	}
+	for _, setting := range slices.Sorted(maps.Keys(schema.Properties)) {
+		add("the setting "+setting, schema.Properties[setting].Description)
+	}
+	return missing
+}

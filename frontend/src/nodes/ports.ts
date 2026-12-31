@@ -4,6 +4,7 @@ export interface ResolvedPort {
   name: string
   port_type: string
   required?: boolean
+  description?: string
 }
 
 /**
@@ -29,16 +30,21 @@ export function pluginPorts(
 
   return {
     inputs: cfg?.inputs
-      ? cfg.inputs.map(i => ({ name: i.name, port_type: i.portType ?? 'number' }))
+      ? cfg.inputs.map(i => ({ name: i.name, port_type: i.portType ?? 'number', description: described(desc?.inputPorts, i.name) }))
       : fromDescriptors(desc?.inputPorts),
     outputs: cfg?.outputs
-      ? cfg.outputs.map(o => ({ name: o.name, port_type: o.portType ?? 'number' }))
+      ? cfg.outputs.map(o => ({ name: o.name, port_type: o.portType ?? 'number', description: described(desc?.outputPorts, o.name) }))
       : fromDescriptors(desc?.outputPorts),
   }
 }
 
+/** described finds what the catalog says of a port the settings declare again. */
+function described(ports: PortDescriptor[] | undefined, name: string): string | undefined {
+  return ports?.find(p => p.name === name)?.description
+}
+
 function fromDescriptors(ports: PortDescriptor[] | undefined): ResolvedPort[] {
-  return (ports ?? []).map(p => ({ name: p.name, port_type: p.port_type, required: p.required }))
+  return (ports ?? []).map(p => ({ name: p.name, port_type: p.port_type, required: p.required, description: p.description }))
 }
 
 /**

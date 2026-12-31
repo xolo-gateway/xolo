@@ -449,16 +449,19 @@ function PortList({
 
 function PortEntry({ port, direction }: { port: ResolvedPort; direction: 'required' | 'input' | 'output' }) {
   return (
-    <div className="pipeline-inspector__port">
-      <span
-        className="pipeline-inspector__port-dot"
-        style={{ background: PORT_COLOR[port.port_type] ?? 'var(--muted-foreground)' }}
-      />
-      <span className="pipeline-inspector__port-name">{port.name}</span>
-      <span className="pipeline-inspector__port-type">{port.port_type}</span>
-      <span className={`pipeline-inspector__port-badge pipeline-inspector__port-badge--${direction}`}>
-        {t(`inspector.port.${direction}`)}
-      </span>
+    <div className="pipeline-inspector__port-entry">
+      <div className="pipeline-inspector__port">
+        <span
+          className="pipeline-inspector__port-dot"
+          style={{ background: PORT_COLOR[port.port_type] ?? 'var(--muted-foreground)' }}
+        />
+        <span className="pipeline-inspector__port-name">{port.name}</span>
+        <span className="pipeline-inspector__port-type">{port.port_type}</span>
+        <span className={`pipeline-inspector__port-badge pipeline-inspector__port-badge--${direction}`}>
+          {t(`inspector.port.${direction}`)}
+        </span>
+      </div>
+      {port.description && <div className="pipeline-inspector__port-desc">{port.description}</div>}
     </div>
   )
 }

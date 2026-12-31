@@ -266,6 +266,10 @@ func (t *tracer) math(node model.PipelineNode, set map[string]bool) (any, *condi
 	return unknown(node.ID + ".result"), nil
 }
 
+// textOps names the comparisons of a text in words: "ne: true" is easily read
+// the wrong way round.
+var textOps = map[string]string{"eq": "is", "ne": "is not"}
+
 func (t *tracer) compare(node model.PipelineNode, set map[string]bool) (any, *condition) {
 	var data model.CompareNodeData
 	_ = json.Unmarshal(node.Data, &data)
@@ -279,7 +283,7 @@ func (t *tracer) compare(node model.PipelineNode, set map[string]bool) (any, *co
 		}
 		text, ok := value.(string)
 		if !ok {
-			return orPending(decide(set, condition{node.ID, fmt.Sprintf("%v %s %q", value, data.Op, data.Expected)}))
+			return orPending(decide(set, condition{node.ID, fmt.Sprintf("%v %s %q", value, textOps[data.Op], data.Expected)}))
 		}
 		equal := strings.EqualFold(strings.TrimSpace(text), strings.TrimSpace(data.Expected))
 		return equal == (data.Op == "eq"), nil

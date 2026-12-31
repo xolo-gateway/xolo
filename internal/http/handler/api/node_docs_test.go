@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/descriptortest"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
 
@@ -38,6 +39,18 @@ func TestBuiltinNodesLinkToTheirSection(t *testing.T) {
 		require.True(t, ok, nodeType.DocumentationURL)
 		require.True(t, anchors[anchor], "%s has no section %q", nodeType.Type, anchor)
 		require.Equal(t, "fr", nodeType.DocumentationLanguage)
+	}
+}
+
+// The design assistant of the editor knows the built-in nodes by these texts.
+func TestBuiltinNodesExplainThemselves(t *testing.T) {
+	rec := httptest.NewRecorder()
+	(&Handler{}).handlePipelineNodeTypes(rec, nil)
+	var types []nodeTypeDescriptor
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &types))
+	require.NotEmpty(t, types)
+	for _, nodeType := range types {
+		descriptortest.Check(t, string(nodeType.Type), nodeType.Description, nodeType.InputPorts, nodeType.OutputPorts, nodeType.ConfigSchema)
 	}
 }
 

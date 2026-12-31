@@ -138,6 +138,10 @@ message PortDescriptor {
   string name      = 1;
   string port_type = 2; // "request" | "response" | "number" | "string" | "boolean"
   bool   required  = 3;
+  // description says what the port carries: what a score measures and its
+  // range, the values a string takes, when a boolean is true. The pipeline
+  // editor shows it, and its design assistant chooses the ports to wire by it.
+  string description = 4;
 }
 
 message PluginDescriptor {

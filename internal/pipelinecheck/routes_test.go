@@ -85,8 +85,8 @@ func TestRoutes(t *testing.T) {
 			[4]string{"is", "result", "alt", "condition"}, [4]string{"v", "value", "alt", "when_true"}, [4]string{"guard", "category", "alt", "when_false"},
 			[4]string{"alt", "value", "llm", "model_name"}), []string{
 			"guard.suspicious: true -> blocked by no",
-			`guard.suspicious: false; guard.category ne "code": true -> llm calls other`,
-			`guard.suspicious: false; guard.category ne "code": false -> llm calls guard.category`,
+			`guard.suspicious: false; guard.category is not "code": true -> llm calls other`,
+			`guard.suspicious: false; guard.category is not "code": false -> llm calls guard.category`,
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -19,10 +19,10 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:         "system-prompt",
 		Version:      "0.1.0",
-		Description:  "Injecte un prompt système fixe dans les messages de requête.",
+		Description:  "Ajoute un prompt système à la requête, ou remplace celui de l'appelant : rôle de l'assistant, consignes, ton, périmètre. Se place sur le chemin de la requête.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST},
-		InputPorts:   []*proto.PortDescriptor{{Name: "request", PortType: "request"}},
-		OutputPorts:  []*proto.PortDescriptor{{Name: "request", PortType: "request"}},
+		InputPorts:   []*proto.PortDescriptor{{Name: "request", PortType: "request", Description: "La requête dont le prompt système est à changer."}},
+		OutputPorts:  []*proto.PortDescriptor{{Name: "request", PortType: "request", Description: "La requête avec son nouveau prompt système. À relier au nœud suivant, sinon la modification est perdue."}},
 		ConfigSchema: configSchemaJSON,
 	}, nil
 }

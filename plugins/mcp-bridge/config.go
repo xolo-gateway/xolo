@@ -36,6 +36,7 @@ const configSchemaJSON = `{
     "toolFilter": {
       "type": "array",
       "title": "Tools autorisés (vide = tous)",
+      "description": "Noms des outils du serveur que le modèle peut appeler. À remplir pour écarter les outils inutiles ou dangereux.",
       "items": { "type": "string" }
     },
     "toolPrefix": {
@@ -73,7 +74,8 @@ const configSchemaJSON = `{
     },
     "timeoutSeconds": {
       "type": "number",
-      "title": "Timeout (secondes)"
+      "title": "Timeout (secondes)",
+      "description": "Délai maximal d'un échange avec le serveur MCP."
     },
     "maxConsecutiveToolCalls": {
       "type": "number",

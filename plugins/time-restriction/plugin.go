@@ -64,15 +64,15 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:            "time-restriction",
 		Version:         "0.0.1",
-		Description:     "Restreint l'accès au proxy LLM selon des plages horaires hebdomadaires configurables par organisation.",
+		Description:     "Refuse la requête (403) hors des plages horaires hebdomadaires configurées. Sans plage, tout est refusé. Se place sur le chemin de la requête. Pour changer de modèle selon l'heure plutôt que refuser, voir context ; pour des dates du calendrier, date_range.",
 		Capabilities:    []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST},
 		ConfigSchema:    configSchemaJSON,
 		DefaultRequired: true,
 		InputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request", Required: true},
+			{Name: "request", PortType: "request", Required: true, Description: "La requête à laisser passer ou à refuser."},
 		},
 		OutputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request", Required: true},
+			{Name: "request", PortType: "request", Required: true, Description: "La requête inchangée, dans les plages autorisées. À relier au nœud suivant."},
 		},
 	}, nil
 }

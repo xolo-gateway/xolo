@@ -25,18 +25,18 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:         PluginName,
 		Version:      PluginVersion,
-		Description:  "Estime l'énergie consommée par l'inférence (Wh, kWh, durée) à partir du nombre de tokens et de la taille du modèle cible, et la normalise en un coût entre 0 et 1.",
+		Description:  "Estime l'énergie d'une inférence à partir du nombre de tokens et de la taille du modèle, et la ramène à un coût entre 0 et 1. Sert à préférer un modèle sobre quand la demande est coûteuse. Ne lit pas la requête : relier input_tokens de request-inspector et estimated_output_tokens de complexity-scorer.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST},
 		InputPorts: []*proto.PortDescriptor{
-			{Name: "input_tokens", PortType: "number", Required: true},
-			{Name: "output_tokens", PortType: "number"},
-			{Name: "model_params_b", PortType: "number"},
+			{Name: "input_tokens", PortType: "number", Required: true, Description: "Tokens en entrée, par exemple input_tokens de request-inspector."},
+			{Name: "output_tokens", PortType: "number", Description: "Facultatif : tokens attendus en sortie, par exemple estimated_output_tokens de complexity-scorer. Sinon, default_output_tokens."},
+			{Name: "model_params_b", PortType: "number", Description: "Facultatif : taille du modèle, en milliards de paramètres actifs. Sinon, default_model_params_b."},
 		},
 		OutputPorts: []*proto.PortDescriptor{
-			{Name: "energy_kwh", PortType: "number"},
-			{Name: "energy_wh", PortType: "number"},
-			{Name: "duration_ms", PortType: "number"},
-			{Name: "energy_cost", PortType: "number"},
+			{Name: "energy_kwh", PortType: "number", Description: "Énergie estimée, en kWh."},
+			{Name: "energy_wh", PortType: "number", Description: "Énergie estimée, en Wh."},
+			{Name: "duration_ms", PortType: "number", Description: "Durée estimée de l'inférence, en millisecondes."},
+			{Name: "energy_cost", PortType: "number", Description: "L'énergie ramenée entre 0 et 1, sur une échelle logarithmique : 0,5 à l'énergie de référence, environ 0,82 pour dix fois plus."},
 		},
 		ConfigSchema: configSchemaJSON,
 	}, nil
@@ -174,22 +174,26 @@ const configSchemaJSON = `{
     "tier": {
       "type": "string",
       "title": "Infrastructure d'hébergement",
+      "description": "Efficacité du centre de données : hyperscaler (les plus grands), major_cloud (grand hébergeur) ou small_provider (petit hébergeur).",
       "enum": ["hyperscaler", "major_cloud", "small_provider"],
       "default": "major_cloud"
     },
     "default_model_params_b": {
       "type": "number",
       "title": "Taille du modèle par défaut (milliards de paramètres actifs)",
+      "description": "Utilisée quand le port model_params_b n'est pas connecté.",
       "default": 70
     },
     "default_output_tokens": {
       "type": "integer",
       "title": "Tokens de sortie par défaut",
+      "description": "Utilisés quand le port output_tokens n'est pas connecté.",
       "default": 512
     },
     "reference_kwh": {
       "type": "number",
       "title": "Énergie de référence (kWh) correspondant à un coût de 0.5",
+      "description": "Règle l'échelle du port energy_cost. L'augmenter fait baisser tous les coûts.",
       "default": 0.001
     }
   }

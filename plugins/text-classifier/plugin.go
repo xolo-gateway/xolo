@@ -34,15 +34,15 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:         PluginName,
 		Version:      PluginVersion,
-		Description:  "Classe la requête selon sa nature, par règles lexicales puis modèle bayésien embarqué, sans appel à un LLM. category vaut analysis, code, conversation, creative, factual, instruction, math, rewriting, summarization, translation ou unknown. confidence dit à quel point la catégorie est sûre. Ne mesure pas la complexité : voir complexity-scorer.",
+		Description:  "Range la demande selon le type de tâche (code, traduction, résumé…), par règles lexicales puis modèle bayésien embarqué, sans appel à un LLM. Rapide mais approximatif. Sert à envoyer un type de tâche vers un modèle adapté. Ne connaît ni l'organisation ni le rôle de l'assistant : ne dit pas si une demande est hors sujet, voir llm-classifier avec des catégories décrites. Ne mesure pas la complexité : voir complexity-scorer. N'a pas de sortie request : se branche en dérivation.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST},
 		InputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request", Required: true},
+			{Name: "request", PortType: "request", Required: true, Description: "La requête à analyser. À relier au generator, ou au nœud qui l'a réécrite."},
 		},
 		OutputPorts: []*proto.PortDescriptor{
-			{Name: "category", PortType: "string"},
-			{Name: "confidence", PortType: "number"},
-			{Name: "source", PortType: "string"},
+			{Name: "category", PortType: "string", Description: "Le type de tâche : analysis, code, conversation, creative, factual, instruction, math, rewriting, summarization, translation, ou unknown quand le nœud ne sait pas trancher. unknown ne veut pas dire hors sujet."},
+			{Name: "confidence", PortType: "number", Description: "À quel point la catégorie est sûre, entre 0 et 1. Ne mesure rien d'autre que cette certitude."},
+			{Name: "source", PortType: "string", Description: "Ce qui a tranché : rule (une règle lexicale), model (le modèle bayésien), heuristic (message très court, pris pour une salutation) ou none (rien à classer)."},
 		},
 		ConfigSchema: configSchemaJSON,
 	}, nil
@@ -162,6 +162,7 @@ const configSchemaJSON = `{
     "rule_confidence": {
       "type": "number",
       "title": "Confiance attribuée à une règle",
+      "description": "Valeur du port confidence quand une règle lexicale a tranché.",
       "minimum": 0, "maximum": 1, "default": 0.9
     },
     "min_confidence": {
