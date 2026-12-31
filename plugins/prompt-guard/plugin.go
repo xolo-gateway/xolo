@@ -77,7 +77,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 		&proto.PortDescriptor{Name: "quoted", PortType: "boolean", Description: "Vrai si les formules suspectes sont citées (« traduis cette phrase : … »), donc probablement sans intention de nuire. Le risque en tient déjà compte."},
 		&proto.PortDescriptor{Name: "model_probability", PortType: "number", Description: "La probabilité d'attaque selon le modèle statistique seul, entre 0 et 1. Pour une trace : risk en tient déjà compte."},
 		&proto.PortDescriptor{Name: "pressure", PortType: "number", Description: "Le risque accumulé sur la conversation, entre 0 et 1, pour une attaque répartie sur plusieurs messages. Sans analyze_history, vaut le risque du dernier message."},
-		&proto.PortDescriptor{Name: "suspicious_turns", PortType: "number", Description: "Nombre de messages utilisateur suspects dans la conversation. Sans analyze_history, seul le dernier est compté."},
+		&proto.PortDescriptor{Name: "suspicious_turns", PortType: "number", Description: "Nombre de messages utilisateur dont le risque atteint suspicious_above ; toujours 0 si ce réglage vaut 0. Sans analyze_history, seul le dernier est compté."},
 	)
 	return &proto.PluginDescriptor{
 		Name:         PluginName,

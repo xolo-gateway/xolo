@@ -27,6 +27,7 @@ func CheckPlugin(t *testing.T, plugin Describer) {
 		t.Fatal(err)
 	}
 	Check(t, d.GetName(), d.GetDescription(), d.GetInputPorts(), d.GetOutputPorts(), d.GetConfigSchema())
+	Check(t, d.GetName()+", for each user", d.GetDescription(), nil, nil, d.GetUserConfigSchema())
 }
 
 // Check fails the test for each part of the node type left unexplained: the

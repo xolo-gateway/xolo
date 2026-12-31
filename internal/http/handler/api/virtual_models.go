@@ -229,7 +229,7 @@ func (h *Handler) handlePipelineNodeTypes(w http.ResponseWriter, r *http.Request
 		nodeTypeDescriptor{
 			Type:        model.NodeTypeGenerator,
 			Label:       "Requête",
-			Description: "Point d'entrée du pipeline : la requête de l'appelant, telle que reçue. Un seul par graphe.",
+			Description: "Point d'entrée du pipeline : la requête de l'appelant, telle que reçue. L'éditeur le place dans chaque graphe : ne pas en ajouter un second.",
 			InputPorts:  []*proto.PortDescriptor{},
 			OutputPorts: []*proto.PortDescriptor{
 				{Name: "request", PortType: string(model.PortTypeRequest), Required: true, Description: "La requête reçue : messages, outils et réglages. Peut alimenter plusieurs nœuds : ceux qui l'analysent en parallèle, et celui qui la réécrit ou le modèle."},
@@ -238,7 +238,7 @@ func (h *Handler) handlePipelineNodeTypes(w http.ResponseWriter, r *http.Request
 		nodeTypeDescriptor{
 			Type:        model.NodeTypeSink,
 			Label:       "Réponse",
-			Description: "Point de sortie du pipeline : la réponse renvoyée à l'appelant. Un seul par graphe.",
+			Description: "Point de sortie du pipeline : la réponse renvoyée à l'appelant. L'éditeur le place dans chaque graphe : ne pas en ajouter un second.",
 			InputPorts: []*proto.PortDescriptor{
 				{Name: "response", PortType: string(model.PortTypeResponse), Required: true, Description: "La réponse d'un nœud model ou model_fallback, ou d'un plugin qui répond à la place du modèle."},
 			},
