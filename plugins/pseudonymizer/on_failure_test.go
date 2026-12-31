@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -129,6 +131,44 @@ func TestUnreadableConfiguration(t *testing.T) {
 		require.Error(t, err, config)
 		out, _ := preRequestFR(t, config, "Bonjour Jean Dupont")
 		require.Equal(t, !want, out.Allowed, config)
+	}
+}
+
+// configHost serves one saved configuration and keeps what the page saves.
+type configHost struct {
+	*fakeUIHost
+	config string
+}
+
+func (h *configHost) GetConfig(context.Context, string, string) (string, error) { return h.config, nil }
+
+func (h *configHost) SaveConfig(_ context.Context, _, _, config string) error {
+	h.config = config
+	return nil
+}
+
+// The page of a node whose configuration cannot be read shows what the node
+// does, says why, and does not change it when saved as is.
+func TestUnreadableConfiguration_Page(t *testing.T) {
+	for config, want := range map[string]string{
+		`{"engine":1}`:                      failureBlock,
+		"{":                                 failureBlock,
+		`{"on_failure":"allow","engine":1}`: failureAllow,
+	} {
+		host := &configHost{fakeUIHost: newFakeUIHost(), config: config}
+		ui := &pluginUI{plugin: newPlugin()}
+		pd, err := ui.loadPageData(uiRequest(http.MethodGet, "/", "", "org-1", "node-1", host))
+		require.NoError(t, err)
+		require.NotEmpty(t, pd.Error, config)
+		require.Equal(t, want == failureBlock, pd.Config.blocksOnFailure(), config)
+
+		// A form without the choice, as an old page would send it.
+		rec := httptest.NewRecorder()
+		ui.handleSaveConfig(rec, uiRequest(http.MethodPost, "/api/config", "strategy=tag", "org-1", "node-1", host))
+		require.Equal(t, http.StatusFound, rec.Code)
+		saved, err := parseConfig(host.config)
+		require.NoError(t, err)
+		require.Equal(t, want, saved.OnFailure, config)
 	}
 }
 

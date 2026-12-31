@@ -1749,6 +1749,7 @@
   "plugin.pseudonymizer.on_failure.block.label": "Bloquear",
   "plugin.pseudonymizer.on_failure.help": "El modelo no está disponible o está saturado, o la anonimización de un contenido ha fallado.",
   "plugin.pseudonymizer.on_failure.title": "Si la seudonimización es imposible",
+  "plugin.pseudonymizer.unreadable_config": "La configuración guardada es ilegible (%s). Se muestran los valores por defecto: revíselos y guarde.",
   "plugin.pseudonymizer.verification_cache.help": "Recuerda durante una hora el resultado de la verificación de fugas, bajo una huella del material verificado, sin guardar el texto ni los datos encontrados. Un texto ya verificado no se verifica de nuevo.",
   "plugin.pseudonymizer.verification_cache.label": "Caché de verificaciones",
   "plugin.pseudonymizer.engine.crf.help": "Nombres, lugares y organizaciones. Un modelo por idioma, preciso en las solicitudes cortas.",

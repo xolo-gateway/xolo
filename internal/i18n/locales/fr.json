@@ -1749,6 +1749,7 @@
   "plugin.pseudonymizer.on_failure.block.label": "Bloquer",
   "plugin.pseudonymizer.on_failure.help": "Le modèle est indisponible ou saturé, ou l'anonymisation d'un contenu a échoué.",
   "plugin.pseudonymizer.on_failure.title": "Si la pseudonymisation est impossible",
+  "plugin.pseudonymizer.unreadable_config": "La configuration enregistrée est illisible (%s). Les valeurs par défaut sont affichées : vérifiez-les, puis enregistrez.",
   "plugin.pseudonymizer.verification_cache.help": "Retient pendant une heure le résultat de la vérification des fuites, sous une empreinte du matériau vérifié, sans garder le texte ni les données trouvées. Un texte déjà vérifié n'est pas vérifié à nouveau.",
   "plugin.pseudonymizer.verification_cache.label": "Cache des vérifications",
   "plugin.pseudonymizer.engine.crf.help": "Noms, lieux et organisations. Un modèle par langue, précis sur les demandes courtes.",

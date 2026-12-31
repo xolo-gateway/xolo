@@ -1,3 +1,5 @@
+import type { NodeTypeDescriptor, PipelineGraph } from './types'
+
 /** newPluginConfig returns the configuration a plugin node starts with, as
  *  node data: the settings whose schema gives an "x-new-node" value. It is not
  *  their "default", which the nodes saved without the setting keep: a plugin
@@ -15,4 +17,19 @@ export function newPluginConfig(configSchema: string | undefined): { config?: Re
     if (property?.['x-new-node'] !== undefined) config[name] = property['x-new-node']
   }
   return Object.keys(config).length > 0 ? { config } : {}
+}
+
+/** withNewPluginConfig gives the plugin nodes a graph adds to a pipeline the
+ *  same starting values as the ones placed by hand, under the settings the
+ *  graph already gives them. existing holds the IDs of the pipeline's nodes. */
+export function withNewPluginConfig(graph: PipelineGraph, existing: string[], descriptors: NodeTypeDescriptor[]): PipelineGraph {
+  return {
+    ...graph,
+    nodes: graph.nodes.map(node => {
+      if (node.type !== 'plugin' || existing.includes(node.id)) return node
+      const data = (node.data ?? {}) as { pluginName?: string; config?: Record<string, unknown> }
+      const { config } = newPluginConfig(descriptors.find(d => d.type === 'plugin' && d.pluginName === data.pluginName)?.configSchema)
+      return config ? { ...node, data: { ...data, config: { ...config, ...data.config } } } : node
+    }),
+  }
 }
