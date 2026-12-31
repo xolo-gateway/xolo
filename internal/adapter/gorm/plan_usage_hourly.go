@@ -169,9 +169,12 @@ func migratePlanUsageMinutely(tx *gorm.DB) error {
 // Nothing else may record usage while it runs: it empties the tables before
 // summing the records, so the increments of a request recorded in between can
 // be lost, and its hour and minute under-counted until the plan windows move
-// past them.
+// past them. It fails like RebuildUsageDaily once usage records were purged.
 func RebuildPlanUsage(db *gorm.DB) error {
 	return db.Transaction(func(tx *gorm.DB) error {
+		if err := assertUsageHistoryComplete(tx); err != nil {
+			return err
+		}
 		if err := backfillPlanUsageHourly(tx); err != nil {
 			return err
 		}

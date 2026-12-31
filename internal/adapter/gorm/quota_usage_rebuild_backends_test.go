@@ -14,7 +14,7 @@ import (
 // the seeder failed there while SQLite accepted them.
 func TestRebuildQuotaUsageOnEachBackend(t *testing.T) {
 	eachBackendDB(t, func(t *testing.T, db *gormpkg.DB) {
-		if err := db.AutoMigrate(&xologorm.UsageRecord{}, &xologorm.QuotaUsage{}); err != nil {
+		if err := db.AutoMigrate(&xologorm.UsageRecord{}, &xologorm.UsageDaily{}, &xologorm.QuotaUsage{}); err != nil {
 			t.Fatalf("migrate: %v", err)
 		}
 

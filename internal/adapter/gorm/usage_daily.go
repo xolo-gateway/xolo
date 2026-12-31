@@ -185,9 +185,13 @@ func migrateUsageDaily(tx *gorm.DB) error {
 //
 // Nothing else may record usage while it runs: it empties the table before
 // summing the records, so the daily increment of a request recorded in
-// between can be lost, and its day under-reported for good.
+// between can be lost, and its day under-reported for good. It fails once the
+// retention has purged usage records (see assertUsageHistoryComplete).
 func RebuildUsageDaily(db *gorm.DB) error {
 	return db.Transaction(func(tx *gorm.DB) error {
+		if err := assertUsageHistoryComplete(tx); err != nil {
+			return err
+		}
 		if err := backfillUsageDaily(tx); err != nil {
 			return err
 		}

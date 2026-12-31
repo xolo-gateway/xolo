@@ -23,6 +23,10 @@ type UsageStore interface {
 	// the traces have a retention of their own, shorter than the history the
 	// costs are read from.
 	PurgeUsageTraces(ctx context.Context, before time.Time) (int64, error)
+	// PurgeUsageRecords removes the usage records created before the given
+	// time, and returns how many it removed. Every sum kept beside them stays:
+	// the budget counters, the daily and the plan sums.
+	PurgeUsageRecords(ctx context.Context, before time.Time) (int64, error)
 	// RecordRequestFailure writes a call the provider failed before
 	// answering. It feeds no counter: a failure is neither usage nor cost.
 	RecordRequestFailure(ctx context.Context, failure *model.RequestFailure) error

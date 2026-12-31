@@ -335,6 +335,10 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		return nil, errors.Wrap(err, "could not start usage trace retention from config")
 	}
 
+	if _, err := startUsageRetentionFromConfig(ctx, conf); err != nil {
+		return nil, errors.Wrap(err, "could not start usage retention from config")
+	}
+
 	if _, err := startOIDCSessionSweepFromConfig(ctx, conf); err != nil {
 		return nil, errors.Wrap(err, "could not start oidc session sweep from config")
 	}
