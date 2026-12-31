@@ -93,6 +93,8 @@ Commencez par **Signaler**. Les événements des premières semaines montrent qu
 
 ![Conduite en cas de fuite](./screenshots/donnees-personnelles/fuite.png)
 
+Reste le cas où la pseudonymisation n'a pas eu lieu : modèle pas encore téléchargé, moteur saturé, échec sur un contenu. Sous **Si la pseudonymisation est impossible**, gardez **Bloquer**, choisi d'office sur un nouveau nœud. La requête est alors refusée au lieu de partir en clair. Sur un nœud créé avant ce réglage, vérifiez-le : il laisse passer la requête, sauf s'il bloque déjà en cas de fuite.
+
 ## Étape 6 : les pièces jointes
 
 Une donnée personnelle ne se trouve pas toujours dans le texte du message : un contrat, un relevé ou une capture d'écran en contiennent autant. Sans règle pour les pièces jointes, le message serait protégé et le document joint partirait en clair.
@@ -128,14 +130,15 @@ La page **Événements** de l'organisation le confirme. Chaque requête où quel
 
 La restitution suppose que le modèle recopie les jetons tels quels, crochets compris. Faites cet essai avec le modèle que vous comptez utiliser, pas avec un autre : un petit modèle local les déforme. Essayé avec `qwen2.5:3b` sur Ollama, il a écrit `[Prénom_PERSON_267830_3dbaa6]` ou `LOCATION_263704_3dbaa6` sans crochets, et même en caractères pleine chasse ; aucun de ces jetons n'a pu être restitué, et la réponse ne nommait ni Jean Dupont ni Lyon. Aucun événement ne signale ce cas : seule la lecture des réponses le révèle.
 
-Deux alertes [EventQL](../reference/eventql.md) méritent d'être posées dès la mise en service :
+Trois alertes [EventQL](../reference/eventql.md) méritent d'être posées dès la mise en service :
 
 | Requête | Ce qu'elle signale |
 | --- | --- |
 | `{type="plugin.pseudonymizer.sensitive-data.leak"}` | Une donnée a échappé au remplacement |
+| `{type="plugin.pseudonymizer.request.blocked"}` | Des requêtes sont refusées parce que la pseudonymisation ne fonctionne plus |
 | `{type="plugin.pseudonymizer.passthrough"}` | Une requête est partie **sans** pseudonymisation : modèle de reconnaissance indisponible, configuration invalide, échec d'anonymisation |
 
-La seconde est la plus importante : un serveur qui n'a pas pu télécharger son modèle laisse passer les requêtes en clair, et cet événement en est le seul signal.
+La dernière ne concerne que les nœuds réglés sur **Laisser passer** : un serveur qui n'a pas pu télécharger son modèle y transmet les requêtes en clair, et cet événement en est le seul signal.
 
 ## Ce qu'il faut savoir
 

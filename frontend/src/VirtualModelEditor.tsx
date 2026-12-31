@@ -28,6 +28,7 @@ import { NodeInspector, readPluginConfig } from './components/NodeInspector'
 import { TestPanel } from './TestPanel'
 import { AssistantPanel } from './assistant/AssistantPanel'
 import { PORT_COLOR } from './nodes/PortRow'
+import { newPluginConfig } from './pluginDefaults'
 import { validateGraph } from './validate'
 import { assistantUrl, editedKind, fetchPipelineModels, fetchVirtualModel, fetchNodeTypes, updateVirtualModel, vmId, orgSlug, isReadonly, backLink, callableName, pluginNodeConflict } from './api'
 import type { NodeTypeDescriptor, PipelineGraph, PipelineNode, PipelineEdge, PipelineBundle, PluginNodeData } from './types'
@@ -70,7 +71,7 @@ const PORT_LEGEND: Array<{ type: string; label: string }> = [
 function defaultNodeData(desc: NodeTypeDescriptor): Record<string, unknown> {
   switch (desc.type) {
     case 'plugin':
-      return { pluginName: desc.pluginName }
+      return { pluginName: desc.pluginName, ...newPluginConfig(desc.configSchema) }
     case 'compare':
       return { op: 'gt', threshold: 0.5 }
     case 'math':

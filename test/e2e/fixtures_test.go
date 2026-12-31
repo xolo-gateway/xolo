@@ -45,6 +45,9 @@ const (
 
 	realModelBroken  = "e2e-broken"
 	realModelIndecis = "e2e-indecis"
+	// realModelUnavailable is wrapped by a pseudonymizer whose model cannot
+	// be loaded, and which refuses the requests it cannot read.
+	realModelUnavailable = "e2e-pseudo-unavailable"
 
 	// A provider of type anthropic, pointed at the fake Messages endpoint,
 	// with two models: one wrapped by a pseudonymizer middleware, one
@@ -364,7 +367,7 @@ func createTypeSafeProvider(db *gorm.DB, providerURL string) error {
 
 func createModels(db *gorm.DB) error {
 	now := time.Now()
-	names := append([]string{"e2e-fast", "e2e-strong", realModelBroken, realModelIndecis, realModelBadMiddleware}, guideModels...)
+	names := append([]string{"e2e-fast", "e2e-strong", realModelBroken, realModelIndecis, realModelUnavailable, realModelBadMiddleware}, guideModels...)
 	for _, name := range names {
 		m := &gormadapter.LLMModel{
 			ID: "mdl-" + name, CreatedAt: now, UpdatedAt: now,
@@ -393,6 +396,8 @@ func createMiddlewares(db *gorm.DB) error {
 			`{"language":"fr","strategy":"tag"}`),
 		pseudonymizerMiddleware("mw-e2e-pseudo-indecis", "e2e-pseudonymizer-indecis", "mdl-"+realModelIndecis,
 			`{"engine":"indecis","language":"fr","strategy":"tag"}`),
+		pseudonymizerMiddleware("mw-e2e-pseudo-unavailable", "e2e-pseudonymizer-unavailable", "mdl-"+realModelUnavailable,
+			`{"engine":"indecis","model_dir":"/nonexistent/indecis","offline":true,"on_failure":"block"}`),
 		badMessagesMiddleware(),
 	}
 	for _, mw := range middlewares {

@@ -310,6 +310,11 @@ func configFromForm(r *http.Request, base Config) Config {
 	case "block":
 		cfg.Verification, cfg.VerificationStrict, cfg.VerificationOnLeak = true, true, "block"
 	}
+	// Like the leak choice, kept when absent.
+	switch choice := r.FormValue("on_failure"); choice {
+	case failureAllow, failureBlock:
+		cfg.OnFailure = choice
+	}
 	// An absent engine keeps the node's: a partial form must not turn an
 	// indecis node back to the CRF.
 	if engine := r.FormValue("engine"); engine != "" {

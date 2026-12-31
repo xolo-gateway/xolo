@@ -36,6 +36,7 @@ Ce plugin ouvre son propre écran de configuration dans le panneau de droite.
 | `verification` | Observer les fuites sans bloquer | `true` |
 | `verification_strict` | Mode strict : avec `verification_on_leak` à `block`, refuse une requête sur fuite | `false` |
 | `verification_on_leak` | `block` refuse la requête ; `allow` ramène le mode strict à l'observation | `allow` |
+| `on_failure` | Si la pseudonymisation est impossible : `block` refuse la requête, `allow` la transmet en clair (voir plus bas) | `block` sur un nœud ajouté depuis l'éditeur ; sinon voir plus bas |
 | `detection_cache` | Garder en mémoire la position des données trouvées dans les textes déjà lus (voir plus bas) | `true` |
 | `verification_cache` | Garder en mémoire le résultat de la vérification des fuites des textes déjà vérifiés (voir plus bas) | `true` |
 | `cache_dir` | Répertoire de cache des modèles |  |
@@ -106,6 +107,15 @@ Le **prompt système de haut niveau** de la route Messages est pseudonymisé com
 Les appels d'outils au format OpenAI sont couverts eux aussi. Leurs arguments se trouvent dans `tool_calls[].function.arguments`, en dehors du contenu du message, sous la forme d'un document JSON encodé dans une chaîne. Le nœud le décode, remplace ses valeurs textuelles, puis le réencode. L'`id` de l'appel, son `type` et le nom de la fonction sont préservés, comme pour un `tool_use`.
 
 Le mode strict ne sert qu'à refuser. Avec `verification_on_leak` à `block`, une fuite détectée après pseudonymisation fait refuser la requête, et l'événement `sensitive-data.leak` le signale. Avec `allow`, il équivaut à l'observation, c'est-à-dire que la fuite est signalée et la requête part pseudonymisée. Dans les deux cas, l'événement `sensitive-data.leak` est émis une fois par requête, et son attribut `action` dit ce qu'il est advenu de la requête. En observation, il compte une fuite par valeur distincte ; quand la requête est bloquée, il compte les occurrences du contenu refusé, go-anon ne rendant pas ce contenu avec l'erreur. Il faisait auparavant partir la requête **entière** en clair, moins protégée qu'en observation.
+
+Le mode strict ne couvre que les fuites trouvées **après** la pseudonymisation. `on_failure` décide de ce qui se passe quand elle n'a pas pu se faire : modèle indisponible (téléchargement impossible ou interrompu), moteur `indecis` saturé, requête ou configuration du nœud illisible, échec sur un contenu.
+
+- Avec `block`, la requête est refusée et rien ne part au fournisseur, même si un seul contenu a échoué. Le message de refus donne le motif sans citer de contenu. L'événement `plugin.pseudonymizer.request.blocked` ajoute l'erreur technique.
+- Avec `allow`, ce qui n'a pas pu être pseudonymisé part en clair, et l'événement `plugin.pseudonymizer.passthrough` le signale après coup.
+
+Un nœud ajouté depuis l'éditeur démarre avec `block`. Un nœud enregistré sans ce réglage suit sa conduite en cas de fuite : `block` s'il refuse une requête sur fuite, `allow` sinon. Une configuration illisible fait refuser la requête, sauf si elle porte encore `"on_failure": "allow"`.
+
+`on_failure` ne change rien aux contenus que le nœud transmet tels quels par conception, décrits plus haut (raisonnement signé, recherche web, types de bloc inconnus). Un fichier dont le texte n'a pas pu être pseudonymisé n'est jamais transmis, quel que soit le réglage : une pièce jointe suit `unsupported_attachments`, un fichier renvoyé par un outil est remplacé par une note.
 
 Trois limites à connaître. Le champ `function_call`, l'ancêtre déprécié de `tool_calls` que quelques clients anciens émettent encore, n'est pas traité, et ses arguments partent tels quels. Comme une conversation agentique fait presque toujours remplacer quelque chose, ces échanges perdent le streaming. La réponse n'est renvoyée qu'une fois complète. Enfin, `builtin_secret_patterns` caviarde par défaut les secrets détectés (clé API, jeton…) sans conserver de correspondance réversible. Si un agent lit un fichier contenant un secret puis le réécrit, le marqueur de caviardage se retrouve dans le fichier à la place de la valeur d'origine, qui est définitivement perdue.
 

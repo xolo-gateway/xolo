@@ -142,6 +142,28 @@ func TestPseudonymizer_HashWithoutKey_FailsClosed(t *testing.T) {
 	}
 }
 
+// TestPseudonymizer_ModelUnavailable_Refuses checks that, with on_failure at
+// block, a node whose model cannot be loaded lets nothing reach the provider.
+func TestPseudonymizer_ModelUnavailable_Refuses(t *testing.T) {
+	snap := snapshotEvents(t)
+	before := len(env.provider.Requests())
+
+	res := chat(t, tokenAlice, "acme/"+realModelUnavailable, "Bonjour, je m'appelle Jean Dupont.")
+
+	if res.Status != 403 || !strings.Contains(res.Body, "anonymiseur indisponible") {
+		t.Fatalf("status = %d, body = %s, want a 403 naming the reason", res.Status, res.Body)
+	}
+	if strings.Contains(res.Body, "/nonexistent") {
+		t.Errorf("the refusal names a path of the server: %s", res.Body)
+	}
+	if got := len(env.provider.Requests()) - before; got != 0 {
+		t.Errorf("provider received %d request(s), want none", got)
+	}
+	if got := waitForEvent(t, snap, eventBlocked).Attributes()["reason"]; got != "anonymiseur indisponible" {
+		t.Errorf("event reason = %q", got)
+	}
+}
+
 func TestPseudonymizer_PersonalHMACScope(t *testing.T) {
 	before := len(env.provider.Requests())
 	result := chat(t, tokenAlice, "~/e2e-personal-hash", "Bonjour, je m'appelle Jean Dupont.")

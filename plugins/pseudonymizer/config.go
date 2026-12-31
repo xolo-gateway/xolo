@@ -207,6 +207,13 @@ const configSchemaJSON = `{
       "default": "allow",
       "enum": ["allow", "block"]
     },
+    "on_failure": {
+      "type": "string",
+      "title": "Si la pseudonymisation est impossible",
+      "description": "block = la requête est refusée. allow = la requête part en clair. Dans les deux cas, un événement le signale. Sans valeur, block si une fuite fait refuser la requête, allow sinon.",
+      "enum": ["allow", "block"],
+      "x-new-node": "block"
+    },
     "hash_scope": {
       "type": "string",
       "title": "Périmètre HMAC (stratégie hash)",
@@ -298,6 +305,12 @@ type Config struct {
 	// Valeurs autorisées : "allow", "block". Défaut : "allow".
 	VerificationOnLeak string `json:"verification_on_leak"`
 
+	// OnFailure decides what happens to a request the node could not
+	// pseudonymize, in whole or in part: "block" refuses it, "allow" forwards
+	// it in clear. Empty on the nodes saved before the setting: see
+	// blocksOnFailure.
+	OnFailure string `json:"on_failure,omitempty"`
+
 	// HashScope compartimente les pseudonymes HMAC (transmis à WithHashScope).
 	// Vide = scope partagé entre toutes les requêtes de l'org.
 	HashScope string `json:"hash_scope"`
@@ -349,6 +362,11 @@ func parseConfig(configJSON string) (Config, error) {
 	default:
 		return Config{}, fmt.Errorf("verification_on_leak invalide : %q (attendu : allow|block)", cfg.VerificationOnLeak)
 	}
+	switch cfg.OnFailure {
+	case "", failureAllow, failureBlock:
+	default:
+		return Config{}, fmt.Errorf("on_failure invalide : %q (attendu : allow|block)", cfg.OnFailure)
+	}
 	if cfg.UnsupportedAttachments == "" {
 		cfg.UnsupportedAttachments = "block"
 	}
@@ -358,6 +376,36 @@ func parseConfig(configJSON string) (Config, error) {
 		return Config{}, fmt.Errorf("unsupported_attachments invalide : %q (attendu : block|remove)", cfg.UnsupportedAttachments)
 	}
 	return cfg, nil
+}
+
+// The values of Config.OnFailure.
+const (
+	failureAllow = "allow"
+	failureBlock = "block"
+)
+
+// blocksOnFailure reports whether a request the node could not pseudonymize is
+// refused. Without a choice, the node follows its behaviour on leaks: whoever
+// refuses a request over one value left readable does not expect a whole
+// request to leave in clear.
+func (cfg Config) blocksOnFailure() bool {
+	if cfg.OnFailure == "" {
+		return verificationMode(cfg) == verifyBlock
+	}
+	return cfg.OnFailure == failureBlock
+}
+
+// unreadableConfigBlocks is blocksOnFailure for a configuration parseConfig
+// refused: only a node that still says "allow" lets the request through, since
+// nothing else tells what its administrator wanted.
+func unreadableConfigBlocks(configJSON string) bool {
+	var choice struct {
+		OnFailure any `json:"on_failure"`
+	}
+	if err := json.Unmarshal([]byte(configJSON), &choice); err != nil {
+		return true
+	}
+	return choice.OnFailure != failureAllow
 }
 
 func defaultConfig() Config {

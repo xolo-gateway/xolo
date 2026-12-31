@@ -1,3 +1,21 @@
+# Unreleased — the pseudonymizer can refuse what it could not pseudonymize
+
+When the pseudonymizer could not do its work (model unavailable, engine
+overloaded, failure on one content), the request left in clear and an event
+reported it afterwards. The new setting `on_failure`, "Si la pseudonymisation
+est impossible" on the page of the node, refuses it with `block` (#451).
+
+**Check your existing nodes.** They keep letting the request through, but two
+cases now refuse it:
+
+- the node already refuses a request on a leak (`verification_strict` with
+  `verification_on_leak: block`);
+- the configuration of the node is unreadable, unless it says
+  `on_failure: allow`.
+
+A node added from the editor starts with `block`. An alert on
+`plugin.pseudonymizer.request.blocked` tells that requests are refused.
+
 # Unreleased — the detail of the requests can be purged
 
 `XOLO_USAGE_RETENTION` sets how long the usage records are kept, about 2 KB per
