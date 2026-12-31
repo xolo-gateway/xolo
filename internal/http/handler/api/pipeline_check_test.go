@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/http/handler/apidocs"
 	"github.com/xolo-gateway/xolo/internal/pipeline"
 	"github.com/xolo-gateway/xolo/internal/pipelinecheck"
 )
@@ -23,6 +24,36 @@ func builtinTypes(t *testing.T) []pipelinecheck.NodeType {
 		t.Fatal(err)
 	}
 	return types
+}
+
+// The API description names every node type of the catalogue, and no other:
+// a client generated from it would refuse a type left out.
+func TestTheOpenAPIDescriptionNamesEveryNodeType(t *testing.T) {
+	spec, err := apidocs.Spec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{string(model.NodeTypePlugin)}
+	for _, nodeType := range builtinTypes(t) {
+		want = append(want, string(nodeType.Type))
+	}
+	slices.Sort(want)
+	at := func(node any, path ...string) any {
+		for _, key := range path {
+			node = node.(map[string]any)[key]
+		}
+		return node
+	}
+	for _, schema := range []string{"PipelineNode", "NodeTypeDescriptor"} {
+		var got []string
+		for _, name := range at(spec, "components", "schemas", schema, "properties", "type", "enum").([]any) {
+			got = append(got, name.(string))
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s describes %v, the catalogue has %v", schema, got, want)
+		}
+	}
 }
 
 // The published example pipelines run: the checker finds nothing to say on

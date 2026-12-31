@@ -23,6 +23,7 @@ func TestDateRangeActive(t *testing.T) {
 		{"any period", []DateRange{summer, {Start: "2027-05-01", End: "2027-05-01", Yearly: true}}, []string{"2027-07-14", "2031-05-01"}, []string{"2027-05-02", "2031-07-14"}},
 		{"yearly", []DateRange{{Start: "2027-07-01", End: "2027-07-31", Yearly: true}}, []string{"2020-07-01", "2035-07-31"}, []string{"2027-08-01"}},
 		{"yearly across the new year", []DateRange{shutdown}, []string{"2026-12-24", "2030-12-31", "2031-01-02"}, []string{"2030-12-23", "2031-01-03", "2030-07-01"}},
+		{"yearly to a leap day", []DateRange{{Start: "2028-02-10", End: "2028-02-29", Yearly: true}}, []string{"2027-02-28", "2028-02-29"}, []string{"2027-03-01"}},
 		{"nearly a year across the new year", []DateRange{{Start: "2026-06-02", End: "2027-06-01", Yearly: true}}, []string{"2030-06-01", "2030-06-02"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

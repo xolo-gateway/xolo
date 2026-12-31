@@ -109,7 +109,7 @@ Configuration : la liste des périodes et le fuseau horaire IANA, UTC par défau
 | Réglage d'une période | Effet |
 | --- | --- |
 | **Début** et **Fin** | Premier et dernier jour, tous deux compris. Une borne vide laisse la période ouverte de ce côté |
-| **Annuel** | Répète la période chaque année, sans tenir compte de l'année des dates. Il faut alors un début et une fin, à moins d'un an d'écart |
+| **Annuel** | Répète la période chaque année, sans tenir compte de l'année des dates. Il faut alors un début et une fin, à moins d'un an d'écart. Une période réduite au 29 février n'est active que les années bissextiles |
 
 Les périodes sont en jours entiers. Le jour change à minuit dans le fuseau du nœud : sans fuseau, une période qui finit le 31 janvier finit à 1 h du matin le 1er février à Paris. Pour changer à une heure précise, combinez le nœud avec `context.hour`.
 

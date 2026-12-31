@@ -17,8 +17,10 @@ export type DateRangeProblem = 'empty' | 'unbounded' | 'invalid' | 'reversed' | 
  * run. It follows model.DateRangeNodeData.Check, and checks the time zone too.
  */
 export function dateRangeProblem({ ranges, timezone }: DateRangeData): DateRangeProblem | null {
-  if (!ranges || ranges.length === 0) return 'empty'
-  for (const { start, end, yearly } of ranges) {
+  if (!Array.isArray(ranges) || ranges.length === 0) return 'empty'
+  for (const range of ranges) {
+    // An imported graph may hold anything, a null period included.
+    const { start, end, yearly }: DateRange = range ?? {}
     if (!start && !end) return 'unbounded'
     if ((start && !isDate(start)) || (end && !isDate(end))) return 'invalid'
     if (!start || !end) {
@@ -47,7 +49,7 @@ function isDate(day: string): boolean {
 
 /** rangesSummary writes the first period in a few characters, and counts the others. */
 export function rangesSummary(ranges: DateRange[] | undefined, locale: string): string {
-  const set = (ranges ?? []).filter(r => r.start || r.end)
+  const set = (Array.isArray(ranges) ? ranges : []).filter(r => r?.start || r?.end)
   if (set.length === 0) return ''
   const { start, end, yearly } = set[0]
   const show = (day: string | undefined) => {
