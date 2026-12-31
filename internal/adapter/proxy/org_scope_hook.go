@@ -25,6 +25,9 @@ const metaNamedOrg = "namedOrg"
 // that name no organization (see service.RequestOrgID), a request to a model
 // of another one would be answered as naming an unknown model.
 //
+// When the memberships of such a caller could not be read, the request is
+// refused: attributed to no organization, it would escape its budgets.
+//
 // A Xolo token keeps its own organization, whatever the model: it was issued
 // for that one.
 type OrgScopeHook struct {
@@ -45,6 +48,10 @@ func (h *OrgScopeHook) Priority() int { return -1 }
 func (h *OrgScopeHook) PreRequest(ctx context.Context, req *genaiProxy.ProxyRequest) (*genaiProxy.HookResult, error) {
 	if user := authn.OptionalContextUser(ctx); user != nil && user.OrgID != "" {
 		return nil, nil
+	}
+	if httpCtx.MembershipsError(ctx) != nil {
+		// Logged by the memberships middleware.
+		return nil, genaiProxy.NewInternalError("the organizations of the caller could not be read")
 	}
 	memberships := httpCtx.Memberships(ctx)
 	// With a single organization, there is nothing to choose.

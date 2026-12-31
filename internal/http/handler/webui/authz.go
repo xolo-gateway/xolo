@@ -12,6 +12,19 @@ import (
 	"github.com/pkg/errors"
 )
 
+// requireMemberships answers the error page when the memberships of the user
+// could not be read: the pages would take them for someone without an
+// organization. The memberships middleware logged the failure.
+func requireMemberships(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if httpCtx.MembershipsError(r.Context()) != nil {
+			common.InternalError(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // canAccessModelsPage returns an AssertFunc that allows access to /models if
 // the user has PermModelUseOrg, PermModelUseVirtual, or any per-model grant in
 // at least one of their org memberships.

@@ -139,7 +139,7 @@ L'organisation est choisie dans cet ordre :
 2. sinon le paramètre `organization` ;
 3. sinon la plus ancienne organisation encore active dont il est membre. Une personne membre de plusieurs organisations nomme celle qu'elle veut dans le paramètre `organization` : la passerelle facture une requête sans jeton d'organisation à l'organisation que nomme son modèle.
 
-Un utilisateur membre d'aucune organisation reçoit `400`. Si ses organisations n'ont pas pu être lues, la passerelle ne facture aucune organisation, et l'appel sans paramètre reçoit aussi `400` : il faut alors passer `organization`. Une organisation dont il n'est pas membre actif, ou différente de celle du jeton, donne `404`. Un jeton d'application reçoit `403`, car son budget est celui de l'application. Aucune permission n'est requise, car chacun ne lit que son propre budget.
+Un utilisateur membre d'aucune organisation reçoit `400`. Si ses organisations ne peuvent pas être lues, la réponse est `500`, et la passerelle refuse elle aussi les requêtes sans jeton d'organisation. Une organisation dont il n'est pas membre actif, ou différente de celle du jeton, donne `404`. Un jeton d'application reçoit `403`, car son budget est celui de l'application. Aucune permission n'est requise, car chacun ne lit que son propre budget.
 
 `GET /api/v1/me/usage` renvoie la même réponse pour chacune de ses organisations actives, dans un tableau `organizations`. Un jeton rattaché à une organisation n'y voit que celle-ci, et rien si l'utilisateur n'en est plus membre. Un jeton d'application reçoit `403`.
 

@@ -38,13 +38,10 @@ type callerScope struct {
 }
 
 // requestOrg returns the organization a request of the caller to the proxy
-// is attributed to (service.RequestOrgID), from what the proxy reads: the
-// token's organization, else the first of the memberships the memberships
-// middleware loaded. When that middleware could not load them, the proxy
-// attributes the request to no organization, and so does requestOrg, even
-// though the listing read them from the store.
-func (s callerScope) requestOrg(ctx context.Context) model.OrgID {
-	return service.RequestOrgID(s.tokenOrg, httpCtx.Memberships(ctx))
+// is attributed to (service.RequestOrgID): the token's, else the first of the
+// memberships. The proxy refuses a request whose memberships it cannot read.
+func (s callerScope) requestOrg() model.OrgID {
+	return service.RequestOrgID(s.tokenOrg, s.memberships)
 }
 
 // orgIDs lists the organizations of the scope: the token's, else those of
@@ -100,6 +97,8 @@ func writeScopeError(ctx context.Context, w http.ResponseWriter, err error) {
 
 // userMemberships returns the active memberships of the user in active
 // organizations: those the memberships middleware loaded, else the store's.
+// Reading them again after a failure is safe here, where nothing is charged;
+// the proxy refuses the request instead (see proxy.OrgScopeHook).
 func (h *Handler) userMemberships(ctx context.Context, userID model.UserID) ([]model.Membership, error) {
 	if memberships := httpCtx.Memberships(ctx); memberships != nil {
 		return memberships, nil

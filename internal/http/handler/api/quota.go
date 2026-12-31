@@ -339,15 +339,9 @@ func (h *Handler) quotaOrg(r *http.Request, userID model.UserID) (model.Membersh
 	}
 
 	if orgID == "" {
-		// The organization the proxy charges, read from what it reads: the
-		// memberships of the context, with no store fallback. When those
-		// could not be loaded, it charges none, and the caller must name one.
-		orgID = scope.requestOrg(ctx)
-		switch {
-		case len(memberships) == 0:
+		// The organization the proxy charges.
+		if orgID = scope.requestOrg(); orgID == "" {
 			return nil, "", http.StatusBadRequest, "no active organization membership"
-		case orgID == "":
-			return nil, "", http.StatusBadRequest, "missing organization parameter"
 		}
 	}
 	for _, m := range memberships {

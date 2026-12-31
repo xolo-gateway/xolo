@@ -19,6 +19,11 @@ import (
 // request context so that templates can render role-aware navigation items
 // without each handler needing to fetch them individually. It also installs a
 // memoized permission resolver used by RBAC permission checks.
+//
+// A failure to read the memberships is kept in the context
+// (httpCtx.MembershipsError) rather than answered here: the console, the API
+// and the proxy each have their own error format, and some of their routes
+// need no membership.
 func Middleware(orgStore port.OrgStore, roleStore port.RoleStore) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -29,6 +34,7 @@ func Middleware(orgStore port.OrgStore, roleStore port.RoleStore) func(http.Hand
 				memberships, err := orgStore.GetUserMemberships(ctx, user.ID())
 				if err != nil {
 					slog.ErrorContext(ctx, "memberships middleware: could not fetch memberships", slogx.Error(err))
+					ctx = httpCtx.SetMembershipsError(ctx, err)
 				} else {
 					ctx = httpCtx.SetMemberships(ctx, memberships)
 				}

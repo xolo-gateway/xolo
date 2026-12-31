@@ -244,8 +244,7 @@ paths:
         "400":
           description: |
             No organization could be resolved: `no active organization
-            membership`, or `missing organization parameter` when the caller's
-            memberships could not be loaded with the request.
+            membership`.
           content:
             application/json:
               schema:
@@ -2190,7 +2189,8 @@ components:
             $ref: "#/components/schemas/ProxyError"
     ProxyInternalError:
       description: |
-        A technical error: a failed hook, a pipeline execution failure
+        A technical error: a failed hook, the organizations of the caller
+        that could not be read, a pipeline execution failure
         (`pipeline_error`), or a provider that could not be reached (`the
         provider could not answer the request`).
       content:

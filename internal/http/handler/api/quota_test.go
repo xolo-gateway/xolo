@@ -249,10 +249,9 @@ func TestHandleQuota_ResolvesOrganization(t *testing.T) {
 		// The proxy charges the first, oldest, membership: the budget
 		// reported is the one it spends.
 		{"several memberships without parameter", quotaTestCase{user: user, memberships: []model.OrgID{"org-b", "org-a"}, contextMemberships: []model.OrgID{"org-b", "org-a"}}, http.StatusOK, "org-b"},
-		// The memberships middleware could not load them: the proxy charges
-		// no organization, so none is reported for it.
-		{"memberships the proxy could not read", quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}}, http.StatusBadRequest, ""},
-		{"memberships the proxy could not read, with a parameter", quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}, query: "?organization=org-a"}, http.StatusOK, "org-a"},
+		// The memberships middleware could not load them: they are read again.
+		{"memberships missing from the context", quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}}, http.StatusOK, "org-a"},
+		{"memberships missing from the context, with a parameter", quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}, query: "?organization=org-a"}, http.StatusOK, "org-a"},
 		{"several memberships with a parameter", quotaTestCase{user: user, memberships: []model.OrgID{"org-b", "org-a"}, query: "?organization=org-a"}, http.StatusOK, "org-a"},
 		{"no membership", quotaTestCase{user: user}, http.StatusBadRequest, ""},
 		{"not a member", quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}, query: "?organization=org-b"}, http.StatusNotFound, ""},
@@ -278,25 +277,12 @@ func TestHandleQuota_ResolvesOrganization(t *testing.T) {
 	}
 }
 
-// The two 400s tell apart a caller who must name an organization from one who
-// has none to name.
-func TestHandleQuota_BadRequestMessages(t *testing.T) {
-	user := quotaUser()
-	cases := map[string]struct {
-		tc   quotaTestCase
-		want string
-	}{
-		"memberships the proxy could not read": {quotaTestCase{user: user, memberships: []model.OrgID{"org-a"}}, "missing organization parameter"},
-		"no membership":                        {quotaTestCase{user: user}, "no active organization membership"},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			quotas := &fakeUserQuotas{quota: &model.UserQuota{Source: model.UserQuotaNone, Currency: "EUR"}}
-			rec := serveQuota(t, c.tc, quotas, &fakeQuotaSpend{}, time.Now())
-			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), c.want) {
-				t.Fatalf("got %d %s, want 400 %q", rec.Code, rec.Body.String(), c.want)
-			}
-		})
+// A caller with no organization is told so.
+func TestHandleQuota_NoMembershipMessage(t *testing.T) {
+	quotas := &fakeUserQuotas{quota: &model.UserQuota{Source: model.UserQuotaNone, Currency: "EUR"}}
+	rec := serveQuota(t, quotaTestCase{user: quotaUser()}, quotas, &fakeQuotaSpend{}, time.Now())
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "no active organization membership") {
+		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
 	}
 }
 

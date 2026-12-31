@@ -3,6 +3,9 @@ package proxy
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	genaiProxy "github.com/bornholm/genai/proxy"
@@ -95,6 +98,51 @@ func TestOrgScopeHook(t *testing.T) {
 		_, err := NewOrgScopeHook(slugOrgStore{err: boom}).PreRequest(memberCtx("", first, second), req)
 		require.ErrorIs(t, err, boom, "a failed lookup must not charge the first organization")
 	})
+}
+
+// answeringHook answers every request that reaches it.
+type answeringHook struct{}
+
+func (answeringHook) Name() string  { return "test.answering" }
+func (answeringHook) Priority() int { return 1 }
+func (answeringHook) PreRequest(context.Context, *genaiProxy.ProxyRequest) (*genaiProxy.HookResult, error) {
+	return &genaiProxy.HookResult{Response: &genaiProxy.ProxyResponse{StatusCode: http.StatusTeapot, Body: map[string]any{}}}, nil
+}
+
+// Attributed to no organization, a request would escape its budgets: it is
+// refused in the format of its route. A token names its organization itself.
+func TestUnreadMembershipsRefuseTheRequest(t *testing.T) {
+	user := model.NewUser(testTenantID, "oidc", "alice", "", "Alice", true)
+	server := genaiProxy.NewServer(
+		genaiProxy.WithAuthExtractor(XoloAuthExtractor()),
+		genaiProxy.WithHook(NewOrgScopeHook(slugOrgStore{})),
+		genaiProxy.WithHook(answeringHook{}),
+	)
+	do := func(path string, tokenOrg model.OrgID) *httptest.ResponseRecorder {
+		body := `{"model":"first/gpt","max_tokens":5,"input":"hi","state":{"a":"b"},"questions":{"q":{"type":"noul","instructions":"?"}},"messages":[{"role":"user","content":"hi"}]}`
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		ctx := httpCtx.SetMembershipsError(httpCtx.SetUser(memberCtx(tokenOrg), user), errors.New("boom"))
+		ctx = context.WithValue(ctx, contextKeyOrgID, nil)
+		rec := httptest.NewRecorder()
+		server.ServeHTTP(rec, req.WithContext(ctx))
+		return rec
+	}
+	const message = "the organizations of the caller could not be read"
+	for path, errorType := range map[string]string{
+		"/chat/completions": "server_error",
+		"/embeddings":       "server_error",
+		"/messages":         "api_error",
+		"/decisions":        "server_error",
+	} {
+		t.Run(path, func(t *testing.T) {
+			rec := do(path, "")
+			require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), message)
+			require.Contains(t, rec.Body.String(), `"type":"`+errorType+`"`)
+
+			require.Equal(t, http.StatusTeapot, do(path, "org-a").Code, "a token goes on to the next hooks")
+		})
+	}
 }
 
 // The model of a second organization, which the listing shows to a session,
