@@ -15,6 +15,7 @@ import (
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	"github.com/xolo-gateway/xolo/internal/core/rbac"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	common "github.com/xolo-gateway/xolo/internal/http/handler/webui/common/component"
 	"github.com/xolo-gateway/xolo/internal/http/handler/webui/org/component"
 	"github.com/xolo-gateway/xolo/internal/i18n"
@@ -138,11 +139,11 @@ func (h *Handler) getUsageRequestGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if record.OrgID() != org.ID() || !scope.covers(record.TeamID()) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	if level, _ := h.requestDetailLevel(r, org, record.UserID()); level != common.RequestDetailFull {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	trace, err := h.usageStore.GetUsageTrace(ctx, record.ID())
@@ -173,11 +174,11 @@ func (h *Handler) getUsageFailureGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if failure.OrgID != org.ID() || !scope.covers(failure.TeamID) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	if level, _ := h.requestDetailLevel(r, org, failure.UserID); level != common.RequestDetailFull {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	h.serveRequestGraph(w, r, org, overlaidRequest{
@@ -189,7 +190,7 @@ func (h *Handler) getUsageFailureGraph(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) overlayOrg(w http.ResponseWriter, r *http.Request) (model.Organization, bool) {
 	org, err := h.orgFromSlug(r.Context(), r.PathValue("orgSlug"))
 	if err != nil {
-		http.NotFound(w, r)
+		writeResourceLookupError(w, r, err)
 		return nil, false
 	}
 	return org, true
@@ -197,11 +198,11 @@ func (h *Handler) overlayOrg(w http.ResponseWriter, r *http.Request) (model.Orga
 
 func writeOverlayLookupError(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, port.ErrNotFound) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	slog.ErrorContext(ctx, "could not load the request of a pipeline overlay", slogx.Error(err))
-	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	webcommon.InternalError(w, r)
 }
 
 // serveRequestGraph renders the read-only editor on the graph the ref query
@@ -210,7 +211,7 @@ func (h *Handler) serveRequestGraph(w http.ResponseWriter, r *http.Request, org 
 	ctx := r.Context()
 	ref, ok := model.ParsePipelineGraphRef(r.URL.Query().Get("ref"))
 	if !ok || !ranGraph(req.trace, ref) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 	entity, err := h.requestGraphEntity(ctx, org, ref)
@@ -229,7 +230,7 @@ func (h *Handler) serveRequestGraph(w http.ResponseWriter, r *http.Request, org 
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "could not encode a pipeline overlay", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 

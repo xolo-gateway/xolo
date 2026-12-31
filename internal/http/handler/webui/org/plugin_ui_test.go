@@ -107,7 +107,7 @@ func TestPluginUITrustedContext(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.SetPathValue("pluginName", "pseudonymizer")
 	req.SetPathValue("orgSlug", "org")
-	ctx := httpCtx.SetUser(httpCtx.SetTenant(req.Context(), model.NewTenant("other", "Other", "")), user)
+	ctx := httpCtx.SetBaseURL(httpCtx.SetUser(httpCtx.SetTenant(req.Context(), model.NewTenant("other", "Other", "")), user), "https://tenant.example.test")
 	rec := httptest.NewRecorder()
 	h.servePluginUI(rec, req.WithContext(ctx))
 	require.Equal(t, http.StatusNotFound, rec.Code)

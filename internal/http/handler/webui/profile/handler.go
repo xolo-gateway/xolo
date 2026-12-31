@@ -137,7 +137,7 @@ func (h *Handler) renderTokensPage(w http.ResponseWriter, r *http.Request, creat
 	tokens, err := h.userStore.GetUserAuthTokens(ctx, user.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not fetch user auth tokens", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -145,7 +145,7 @@ func (h *Handler) renderTokensPage(w http.ResponseWriter, r *http.Request, creat
 	memberships, err := h.orgStore.GetUserMemberships(ctx, user.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not fetch user memberships", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -162,7 +162,7 @@ func (h *Handler) renderTokensPage(w http.ResponseWriter, r *http.Request, creat
 	teams, err := h.userTeams(ctx, user.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not list user teams", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -263,7 +263,7 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 		teams, err := h.userTeams(ctx, user.ID())
 		if err != nil {
 			slog.ErrorContext(ctx, "could not list user teams", slogx.Error(err))
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 			return
 		}
 		var ok bool
@@ -277,7 +277,7 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 	tokenValue, err := crypto.GenerateSecureToken()
 	if err != nil {
 		slog.ErrorContext(ctx, "could not generate secure token", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -285,7 +285,7 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 	authToken.SetTeamID(team.TeamID)
 	if err := h.userStore.CreateAuthToken(ctx, authToken); err != nil {
 		slog.ErrorContext(ctx, "could not create auth token", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -323,13 +323,13 @@ func (h *Handler) deleteToken(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := httpCtx.User(ctx)
 	if user == nil {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		webcommon.Unauthorized(w, r)
 		return
 	}
 
 	tokenID := r.PathValue("tokenID")
 	if tokenID == "" {
-		http.Error(w, "Token ID is required", http.StatusBadRequest)
+		webcommon.NotFound(w, r)
 		return
 	}
 
@@ -337,7 +337,7 @@ func (h *Handler) deleteToken(w http.ResponseWriter, r *http.Request) {
 	tokens, err := h.userStore.GetUserAuthTokens(ctx, user.ID())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not fetch user auth tokens", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -351,18 +351,18 @@ func (h *Handler) deleteToken(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !found {
-		http.Error(w, "Token not found", http.StatusNotFound)
+		webcommon.NotFound(w, r)
 		return
 	}
 
 	// Delete the token
 	if err := h.userStore.DeleteAuthToken(ctx, model.AuthTokenID(tokenID)); err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			http.Error(w, "Token not found", http.StatusNotFound)
+			webcommon.NotFound(w, r)
 			return
 		}
 		slog.ErrorContext(ctx, "could not delete auth token", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -377,7 +377,7 @@ func (h *Handler) getInvitationsPage(w http.ResponseWriter, r *http.Request) {
 	invites, err := h.inviteStore.ListPendingInvitesForEmail(ctx, httpCtx.TenantID(ctx), user.Email())
 	if err != nil {
 		slog.ErrorContext(ctx, "could not fetch invitations", slogx.Error(err))
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 

@@ -39,9 +39,14 @@ func TestHandleErrorFitsWhatHTMXSwaps(t *testing.T) {
 			require.NotContains(t, body, "SECRET")
 			if tc.page {
 				require.Contains(t, body, `id="content"`)
+				require.Empty(t, rec.Header().Get("HX-Reselect"))
+				require.Empty(t, rec.Header().Get("HX-Reswap"))
 			} else {
 				require.NotContains(t, body, `id="content"`)
 				require.NotContains(t, body, "<html")
+				require.Contains(t, body, "data-xolo-error")
+				require.Equal(t, "[data-xolo-error]", rec.Header().Get("HX-Reselect"))
+				require.Equal(t, "innerHTML", rec.Header().Get("HX-Reswap"))
 			}
 		})
 	}

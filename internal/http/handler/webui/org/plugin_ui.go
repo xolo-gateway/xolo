@@ -11,6 +11,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/port"
 	httpCtx "github.com/xolo-gateway/xolo/internal/http/context"
+	webcommon "github.com/xolo-gateway/xolo/internal/http/handler/webui/common"
 	"github.com/xolo-gateway/xolo/internal/http/middleware/locale"
 	"github.com/xolo-gateway/xolo/internal/i18n"
 	"github.com/xolo-gateway/xolo/internal/plugin"
@@ -41,25 +42,25 @@ func (h *Handler) servePluginUI(w http.ResponseWriter, r *http.Request) {
 	pluginName := r.PathValue("pluginName")
 	user := httpCtx.User(ctx)
 	if user == nil || httpCtx.TenantID(ctx) == "" || user.TenantID() != httpCtx.TenantID(ctx) {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
 	if h.pluginManager == nil {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
 	org, err := h.orgFromSlug(ctx, orgSlug)
 	if err != nil {
 		if errors.Is(err, port.ErrNotFound) {
-			http.NotFound(w, r)
+			webcommon.NotFound(w, r)
 		} else {
 			slog.ErrorContext(ctx, "plugin_ui_proxy: org lookup failed",
 				slog.String("slug", orgSlug),
 				slog.Any("error", err),
 			)
-			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			webcommon.InternalError(w, r)
 		}
 		return
 	}
@@ -70,7 +71,7 @@ func (h *Handler) servePluginUI(w http.ResponseWriter, r *http.Request) {
 			slog.String("org_id", string(org.ID())),
 			slog.Any("error", err),
 		)
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		webcommon.InternalError(w, r)
 		return
 	}
 
@@ -87,7 +88,7 @@ func (h *Handler) servePluginUI(w http.ResponseWriter, r *http.Request) {
 	})
 	defer release()
 	if uiPort == 0 {
-		http.NotFound(w, r)
+		webcommon.NotFound(w, r)
 		return
 	}
 
@@ -165,7 +166,7 @@ func (h *Handler) servePluginUI(w http.ResponseWriter, r *http.Request) {
 			slog.String("plugin", pluginName),
 			slog.Any("error", err),
 		)
-		http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
+		webcommon.BadGateway(w, r)
 	}
 
 	proxy.ServeHTTP(w, r)
