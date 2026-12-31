@@ -327,7 +327,7 @@ export function VirtualModelEditor() {
   function applyProposal(proposal: number, graph: PipelineGraph): PipelineGraph {
     const before = canvasRef.current
     const { nodes: n, edges: e } = graphToFlow(
-      ownPluginNodes(withNewPluginConfig(graph, before.nodes.map(node => node.id), descriptorsRef.current), before.nodes, id => `${id}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`),
+      ownPluginNodes(withNewPluginConfig(graph, before.nodes, descriptorsRef.current), before.nodes, id => `${id}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`),
       descriptorsRef.current
     )
     setUndo({ proposal, ...before })

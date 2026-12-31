@@ -113,7 +113,7 @@ Le mode strict ne couvre que les fuites trouvées **après** la pseudonymisation
 - Avec `block`, la requête est refusée et rien ne part au fournisseur, même si un seul contenu a échoué. Le message de refus donne le motif sans citer de contenu. L'événement `plugin.pseudonymizer.request.blocked` ajoute l'erreur technique.
 - Avec `allow`, ce qui n'a pas pu être pseudonymisé part en clair, et l'événement `plugin.pseudonymizer.passthrough` le signale après coup.
 
-Un nœud ajouté depuis l'éditeur démarre avec `block`. Un nœud enregistré sans ce réglage suit sa conduite en cas de fuite : `block` s'il refuse une requête sur fuite, `allow` sinon. Une configuration illisible fait refuser la requête, sauf si elle porte encore `"on_failure": "allow"`.
+Un nœud ajouté depuis l'éditeur démarre avec `block`. Un pipeline importé garde les réglages de son fichier. Un nœud enregistré sans ce réglage suit sa conduite en cas de fuite : `block` s'il refuse une requête sur fuite, `allow` sinon. Une configuration illisible fait refuser la requête, sauf si elle porte encore `"on_failure": "allow"`.
 
 `on_failure` ne change rien aux contenus que le nœud transmet tels quels par conception, décrits plus haut (raisonnement signé, recherche web, types de bloc inconnus). Un fichier dont le texte n'a pas pu être pseudonymisé n'est jamais transmis, quel que soit le réglage : une pièce jointe suit `unsupported_attachments`, un fichier renvoyé par un outil est remplacé par une note.
 

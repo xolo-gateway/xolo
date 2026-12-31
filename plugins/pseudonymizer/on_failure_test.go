@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -138,9 +139,12 @@ func TestUnreadableConfiguration(t *testing.T) {
 type configHost struct {
 	*fakeUIHost
 	config string
+	err    error
 }
 
-func (h *configHost) GetConfig(context.Context, string, string) (string, error) { return h.config, nil }
+func (h *configHost) GetConfig(context.Context, string, string) (string, error) {
+	return h.config, h.err
+}
 
 func (h *configHost) SaveConfig(_ context.Context, _, _, config string) error {
 	h.config = config
@@ -169,6 +173,27 @@ func TestUnreadableConfiguration_Page(t *testing.T) {
 		saved, err := parseConfig(host.config)
 		require.NoError(t, err)
 		require.Equal(t, want, saved.OnFailure, config)
+	}
+}
+
+// A configuration the host cannot give is neither shown as the defaults nor
+// saved over.
+func TestUnavailableConfiguration_Page(t *testing.T) {
+	const config = `{"on_failure":"block","skip_types":["MISC"]}`
+	host := &configHost{fakeUIHost: newFakeUIHost(), config: config, err: errors.New("host down")}
+	ui := &pluginUI{plugin: newPlugin()}
+	for _, serve := range []func(*httptest.ResponseRecorder){
+		func(rec *httptest.ResponseRecorder) {
+			ui.handleIndex(rec, uiRequest(http.MethodGet, "/", "", "org-1", "node-1", host))
+		},
+		func(rec *httptest.ResponseRecorder) {
+			ui.handleSaveConfig(rec, uiRequest(http.MethodPost, "/api/config", "on_failure=allow", "org-1", "node-1", host))
+		},
+	} {
+		rec := httptest.NewRecorder()
+		serve(rec)
+		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		require.Equal(t, config, host.config)
 	}
 }
 

@@ -99,7 +99,9 @@ func (ui *pluginUI) loadPageData(r *http.Request) (uiPageData, error) {
 		var err error
 		raw, err = host.GetConfig(ctx, orgID, pluginName)
 		if err != nil {
-			slog.WarnContext(ctx, "pseudonymizer/ui: failed to load config", slog.Any("error", err))
+			// Not the defaults: saved, they would replace the settings of the
+			// node, its refusals included.
+			return uiPageData{}, err
 		}
 	}
 
@@ -213,13 +215,12 @@ func (ui *pluginUI) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	// La configuration courante sert de base : le formulaire ne couvre pas tous
 	// les réglages du schéma (skip_types, blocklist, hash_scope…), et repartir
 	// d'une Config vide les effacerait à chaque sauvegarde.
-	base := defaultConfig()
-	if raw, err := host.GetConfig(ctx, orgID, pluginName); err != nil {
-		slog.WarnContext(ctx, "pseudonymizer/ui: failed to load config before save", slog.Any("error", err))
-	} else {
-		base, _ = editableConfig(raw)
+	raw, err := host.GetConfig(ctx, orgID, pluginName)
+	if err != nil {
+		httpError(w, err)
+		return
 	}
-
+	base, _ := editableConfig(raw)
 	cfg := configFromForm(r, base)
 
 	cfgJSON, err := json.Marshal(cfg)

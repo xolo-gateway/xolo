@@ -24,6 +24,6 @@ test('the plugin nodes a graph adds start with those values, and the others are 
     nodes: [node('old'), node('new'), node('set', { on_failure: 'allow', language: 'fr' }), node('other', undefined, 'other')],
     edges: [],
   } as unknown as PipelineGraph
-  const configs = withNewPluginConfig(graph, ['old'], descriptors).nodes.map(n => (n.data as { config?: object }).config)
+  const configs = withNewPluginConfig(graph, [node('old'), node('new', undefined, 'other')], descriptors).nodes.map(n => (n.data as { config?: object }).config)
   assert.deepEqual(configs, [undefined, { on_failure: 'block' }, { on_failure: 'allow', language: 'fr' }, undefined])
 })

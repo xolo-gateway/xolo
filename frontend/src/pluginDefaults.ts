@@ -21,12 +21,18 @@ export function newPluginConfig(configSchema: string | undefined): { config?: Re
 
 /** withNewPluginConfig gives the plugin nodes a graph adds to a pipeline the
  *  same starting values as the ones placed by hand, under the settings the
- *  graph already gives them. existing holds the IDs of the pipeline's nodes. */
-export function withNewPluginConfig(graph: PipelineGraph, existing: string[], descriptors: NodeTypeDescriptor[]): PipelineGraph {
+ *  graph already gives them. A node is one of the pipeline when existing holds
+ *  its ID under the same plugin, as in ownPluginNodes. */
+export function withNewPluginConfig(
+  graph: PipelineGraph,
+  existing: { id: string; data?: unknown }[],
+  descriptors: NodeTypeDescriptor[]
+): PipelineGraph {
+  const pluginOf = (data: unknown) => (data as { pluginName?: string } | undefined)?.pluginName
   return {
     ...graph,
     nodes: graph.nodes.map(node => {
-      if (node.type !== 'plugin' || existing.includes(node.id)) return node
+      if (node.type !== 'plugin' || existing.some(n => n.id === node.id && pluginOf(n.data) === pluginOf(node.data))) return node
       const data = (node.data ?? {}) as { pluginName?: string; config?: Record<string, unknown> }
       const { config } = newPluginConfig(descriptors.find(d => d.type === 'plugin' && d.pluginName === data.pluginName)?.configSchema)
       return config ? { ...node, data: { ...data, config: { ...config, ...data.config } } } : node
