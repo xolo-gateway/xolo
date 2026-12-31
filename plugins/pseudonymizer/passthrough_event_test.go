@@ -35,7 +35,7 @@ func preRequestFR(t *testing.T, cfgJSON, text string) (*proto.PreRequestOutput, 
 }
 
 func TestPreRequest_ConfigError_EmitsPassthroughEvent(t *testing.T) {
-	out, host := preRequestFR(t, `{"verification_on_leak":"nope"}`, "Bonjour Jean Dupont")
+	out, host := preRequestFR(t, `{"on_failure":"allow","verification_on_leak":"nope"}`, "Bonjour Jean Dupont")
 
 	if !out.Allowed || !out.NoResponseRewrite {
 		t.Fatalf("expected an allowed passthrough, got allowed=%v norewrite=%v", out.Allowed, out.NoResponseRewrite)

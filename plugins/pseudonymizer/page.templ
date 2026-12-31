@@ -178,6 +178,19 @@ templ page(pd uiPageData) {
 						</div>
 					}
 				}
+				<!-- Si la pseudonymisation est impossible -->
+				@card.Card() {
+					@card.Header() {
+						@card.Title() { { i18n.T(ctx, "plugin.pseudonymizer.on_failure.title") } }
+						@card.Description() { { i18n.T(ctx, "plugin.pseudonymizer.on_failure.help") } }
+					}
+					@card.Content() {
+						<div class="space-y-2">
+							@choice("on_failure", failureBlock, pd.Config.blocksOnFailure(), i18n.T(ctx, "plugin.pseudonymizer.on_failure.block.label"), i18n.T(ctx, "plugin.pseudonymizer.on_failure.block.help"))
+							@choice("on_failure", failureAllow, !pd.Config.blocksOnFailure(), i18n.T(ctx, "plugin.pseudonymizer.on_failure.allow.label"), i18n.T(ctx, "plugin.pseudonymizer.on_failure.allow.help"))
+						</div>
+					}
+				}
 				<!-- Pièces jointes -->
 				@card.Card() {
 					@card.Header() {

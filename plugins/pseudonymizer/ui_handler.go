@@ -66,6 +66,23 @@ type modelStatusEntry struct {
 	Cached bool
 }
 
+// editableConfig is the configuration the page shows and saves over. In place
+// of one the node cannot read, which it returns the error of, it gives the
+// defaults with what the node does meanwhile (unreadableConfigBlocks): opening
+// and saving the page must not turn a refusal into a passthrough.
+func editableConfig(raw string) (Config, error) {
+	cfg, err := parseConfig(raw)
+	if err == nil {
+		return cfg, nil
+	}
+	cfg = defaultConfig()
+	cfg.OnFailure = failureAllow
+	if unreadableConfigBlocks(raw) {
+		cfg.OnFailure = failureBlock
+	}
+	return cfg, err
+}
+
 func (ui *pluginUI) loadPageData(r *http.Request) (uiPageData, error) {
 	ctx := r.Context()
 	orgID := r.Header.Get("X-Xolo-Org-Id")
@@ -82,19 +99,20 @@ func (ui *pluginUI) loadPageData(r *http.Request) (uiPageData, error) {
 		var err error
 		raw, err = host.GetConfig(ctx, orgID, pluginName)
 		if err != nil {
-			slog.WarnContext(ctx, "pseudonymizer/ui: failed to load config", slog.Any("error", err))
+			// Not the defaults: saved, they would replace the settings of the
+			// node, its refusals included.
+			return uiPageData{}, err
 		}
 	}
 
-	cfg, err := parseConfig(raw)
-	if err != nil {
-		cfg = defaultConfig()
-	}
-
+	cfg, err := editableConfig(raw)
 	pd := uiPageData{
 		BasePath: basePath,
 		OrgID:    orgID,
 		Config:   cfg,
+	}
+	if err != nil {
+		pd.Error = i18n.T(ctx, "plugin.pseudonymizer.unreadable_config", err.Error())
 	}
 
 	scopeID := r.Header.Get("X-Xolo-Secret-Scope-Id")
@@ -197,13 +215,12 @@ func (ui *pluginUI) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	// La configuration courante sert de base : le formulaire ne couvre pas tous
 	// les réglages du schéma (skip_types, blocklist, hash_scope…), et repartir
 	// d'une Config vide les effacerait à chaque sauvegarde.
-	base := defaultConfig()
-	if raw, err := host.GetConfig(ctx, orgID, pluginName); err != nil {
-		slog.WarnContext(ctx, "pseudonymizer/ui: failed to load config before save", slog.Any("error", err))
-	} else if parsed, err := parseConfig(raw); err == nil {
-		base = parsed
+	raw, err := host.GetConfig(ctx, orgID, pluginName)
+	if err != nil {
+		httpError(w, err)
+		return
 	}
-
+	base, _ := editableConfig(raw)
 	cfg := configFromForm(r, base)
 
 	cfgJSON, err := json.Marshal(cfg)
@@ -309,6 +326,11 @@ func configFromForm(r *http.Request, base Config) Config {
 		cfg.Verification, cfg.VerificationStrict = true, false
 	case "block":
 		cfg.Verification, cfg.VerificationStrict, cfg.VerificationOnLeak = true, true, "block"
+	}
+	// Like the leak choice, kept when absent.
+	switch choice := r.FormValue("on_failure"); choice {
+	case failureAllow, failureBlock:
+		cfg.OnFailure = choice
 	}
 	// An absent engine keeps the node's: a partial form must not turn an
 	// indecis node back to the CRF.

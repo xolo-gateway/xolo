@@ -28,6 +28,7 @@ import { NodeInspector, readPluginConfig } from './components/NodeInspector'
 import { TestPanel } from './TestPanel'
 import { AssistantPanel } from './assistant/AssistantPanel'
 import { PORT_COLOR } from './nodes/PortRow'
+import { newPluginConfig, withNewPluginConfig } from './pluginDefaults'
 import { validateGraph } from './validate'
 import { assistantUrl, editedKind, fetchPipelineModels, fetchVirtualModel, fetchNodeTypes, updateVirtualModel, vmId, orgSlug, isReadonly, backLink, callableName, pluginNodeConflict } from './api'
 import type { NodeTypeDescriptor, PipelineGraph, PipelineNode, PipelineEdge, PipelineBundle, PluginNodeData } from './types'
@@ -70,7 +71,7 @@ const PORT_LEGEND: Array<{ type: string; label: string }> = [
 function defaultNodeData(desc: NodeTypeDescriptor): Record<string, unknown> {
   switch (desc.type) {
     case 'plugin':
-      return { pluginName: desc.pluginName }
+      return { pluginName: desc.pluginName, ...newPluginConfig(desc.configSchema) }
     case 'compare':
       return { op: 'gt', threshold: 0.5 }
     case 'math':
@@ -326,7 +327,7 @@ export function VirtualModelEditor() {
   function applyProposal(proposal: number, graph: PipelineGraph): PipelineGraph {
     const before = canvasRef.current
     const { nodes: n, edges: e } = graphToFlow(
-      ownPluginNodes(graph, before.nodes, id => `${id}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`),
+      ownPluginNodes(withNewPluginConfig(graph, before.nodes, descriptorsRef.current), before.nodes, id => `${id}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`),
       descriptorsRef.current
     )
     setUndo({ proposal, ...before })

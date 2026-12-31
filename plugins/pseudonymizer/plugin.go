@@ -119,7 +119,7 @@ func summarizeEntities(counts map[string]int) string {
 	return strings.Join(parts, ",")
 }
 
-// Motifs d'un passage en passe-plat, publiés dans l'événement associé.
+// Motifs d'un échec de pseudonymisation, publiés dans l'événement associé.
 const (
 	passthroughConfigError     = "configuration invalide"
 	passthroughRequestParse    = "corps de requête illisible"
@@ -128,13 +128,34 @@ const (
 	passthroughMarshalMessages = "sérialisation des messages impossible"
 )
 
-// passthroughOnError laisse la requête passer sans pseudonymisation et le
-// signale par un événement : un passe-plat silencieux ne laisserait aucune
-// trace du fait que des données personnelles ont pu atteindre le modèle. Le
-// message d'erreur est publié tel quel, il ne contient jamais de contenu
-// utilisateur.
-func (p *Plugin) passthroughOnError(ctx context.Context, in *proto.PreRequestInput, reason string, err error) *proto.PreRequestOutput {
+// onFailure decides of a request the node could not pseudonymize: refused when
+// block is set, forwarded in clear otherwise. Either way an event says so, or
+// nothing would tell that personal data may have reached the model, or why the
+// request was refused. The error is published as is: it never holds user
+// content.
+func (p *Plugin) onFailure(ctx context.Context, in *proto.PreRequestInput, block bool, reason string, err error) *proto.PreRequestOutput {
+	if block {
+		return p.blockOnFailure(ctx, in, reason, err)
+	}
 	slog.WarnContext(ctx, "pseudonymizer: "+reason+", passing through", slog.Any("error", err))
+	p.emitFailureEvent(ctx, in, "passthrough", "Requête transmise sans pseudonymisation : "+reason, reason, err)
+	return passthroughOutput()
+}
+
+// blockOnFailure refuses a request the node could not pseudonymize. The
+// caller is told the reason, not the error, which may name a path or an
+// address of the server.
+func (p *Plugin) blockOnFailure(ctx context.Context, in *proto.PreRequestInput, reason string, err error) *proto.PreRequestOutput {
+	slog.WarnContext(ctx, "pseudonymizer: request blocked, "+reason, slog.Any("error", err))
+	p.emitFailureEvent(ctx, in, "request.blocked", "Requête refusée, pseudonymisation impossible : "+reason, reason, err)
+	return &proto.PreRequestOutput{
+		Allowed: false,
+		RejectionReason: "Requête refusée : elle n'a pas pu être pseudonymisée (" + reason + "), et rien n'a été transmis au modèle. " +
+			"Si le refus persiste, contactez l'administrateur de l'organisation.",
+	}
+}
+
+func (p *Plugin) emitFailureEvent(ctx context.Context, in *proto.PreRequestInput, eventType, message, reason string, err error) {
 	attrs := map[string]string{"reason": reason}
 	if err != nil {
 		attrs["error"] = err.Error()
@@ -143,12 +164,11 @@ func (p *Plugin) passthroughOnError(ctx context.Context, in *proto.PreRequestInp
 		PluginName: "pseudonymizer",
 		OrgID:      in.GetCtx().GetOrgId(),
 		UserID:     in.GetCtx().GetUserId(),
-		Type:       "passthrough",
+		Type:       eventType,
 		Severity:   "error",
-		Message:    "Requête transmise sans pseudonymisation : " + reason,
+		Message:    message,
 		Attributes: attrs,
 	})
-	return passthroughOutput()
 }
 
 func newPlugin() *Plugin {
@@ -228,7 +248,7 @@ func newSession(ctx context.Context, reqCtx *proto.RequestContext) *anonymizer.S
 func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (reqOut *proto.PreRequestOutput, reqErr error) {
 	cfg, err := parseConfig(in.GetCtx().GetConfigJson())
 	if err != nil {
-		return p.passthroughOnError(ctx, in, passthroughConfigError, err), nil
+		return p.onFailure(ctx, in, unreadableConfigBlocks(in.GetCtx().GetConfigJson()), passthroughConfigError, err), nil
 	}
 
 	// Resolve request body: prefer from input port, fall back to Model (full request body JSON).
@@ -246,7 +266,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	var requestBody map[string]any
 	if requestJSON != "" {
 		if err := json.Unmarshal([]byte(requestJSON), &requestBody); err != nil {
-			return p.passthroughOnError(ctx, in, passthroughRequestParse, err), nil
+			return p.onFailure(ctx, in, cfg.blocksOnFailure(), passthroughRequestParse, err), nil
 		}
 	}
 
@@ -254,7 +274,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 
 	var messages []map[string]any
 	if err := json.Unmarshal([]byte(messagesJSON), &messages); err != nil {
-		return p.passthroughOnError(ctx, in, passthroughMessagesParse, err), nil
+		return p.onFailure(ctx, in, cfg.blocksOnFailure(), passthroughMessagesParse, err), nil
 	}
 
 	// Resolve the language of the conversation (explicit config or automatic
@@ -262,7 +282,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	// anonymizer.
 	language, anon, err := p.resolveAnonymizer(ctx, cfg, messages)
 	if err != nil {
-		return p.passthroughOnError(ctx, in, passthroughAnonymizerInit, err), nil
+		return p.onFailure(ctx, in, cfg.blocksOnFailure(), passthroughAnonymizerInit, err), nil
 	}
 
 	slog.DebugContext(ctx, "pseudonymizer: anonymizing messages",
@@ -581,6 +601,18 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 		scan:      func(v any) { detectLeakIn(v, partTypeSearchResult) },
 	}
 
+	// refusal is the answer to a content that could not be anonymized and
+	// would otherwise leave in clear: nil when it may.
+	refusal := func(err error) *proto.PreRequestOutput {
+		if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
+			return out
+		}
+		if cfg.blocksOnFailure() {
+			return p.blockOnFailure(ctx, in, reasonAnonymizeFailed, err)
+		}
+		return nil
+	}
+
 	filtered := make([]map[string]any, 0, len(messages))
 	for i, msg := range messages {
 		role, _ := msg["role"].(string)
@@ -596,7 +628,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 			messages[i][fieldToolCalls] = calls
 		}
 		if err != nil {
-			if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
+			if out := refusal(err); out != nil {
 				return out, nil
 			}
 			slog.WarnContext(ctx, "pseudonymizer: failed to anonymize tool calls",
@@ -632,7 +664,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 				return err
 			})
 			if err != nil {
-				if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
+				if out := refusal(err); out != nil {
 					return out, nil
 				}
 				slog.WarnContext(ctx, "pseudonymizer: failed to anonymize string content", slog.Any("error", err))
@@ -664,7 +696,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 						return err
 					})
 					if err != nil {
-						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
+						if out := refusal(err); out != nil {
 							return out, nil
 						}
 						slog.WarnContext(ctx, "pseudonymizer: failed to anonymize search result", slog.Any("error", err))
@@ -689,7 +721,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 						return err
 					})
 					if err != nil {
-						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
+						if out := refusal(err); out != nil {
 							return out, nil
 						}
 						slog.WarnContext(ctx, "pseudonymizer: failed to anonymize text part", slog.Any("error", err))
@@ -784,7 +816,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 						return err
 					})
 					if err != nil {
-						if out := handleVerificationError(ctx, in, err, p.getHostClient()); out != nil {
+						if out := refusal(err); out != nil {
 							return out, nil
 						}
 						slog.WarnContext(ctx, "pseudonymizer: failed to anonymize tool part",
@@ -921,7 +953,7 @@ func (p *Plugin) PreRequest(ctx context.Context, in *proto.PreRequestInput) (req
 	// Serialize anonymized+filtered messages.
 	modifiedMessagesJSON, err := json.Marshal(filtered)
 	if err != nil {
-		return p.passthroughOnError(ctx, in, passthroughMarshalMessages, err), nil
+		return p.onFailure(ctx, in, cfg.blocksOnFailure(), passthroughMarshalMessages, err), nil
 	}
 
 	// Rebuild the full request body with filtered messages for the output port.
