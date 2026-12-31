@@ -31,7 +31,7 @@ import { PORT_COLOR } from './nodes/PortRow'
 import { newPluginConfig, withNewPluginConfig } from './pluginDefaults'
 import { validateGraph } from './validate'
 import { assistantUrl, editedKind, fetchPipelineModels, fetchVirtualModel, fetchNodeTypes, updateVirtualModel, vmId, orgSlug, isReadonly, backLink, callableName, pluginNodeConflict } from './api'
-import type { NodeTypeDescriptor, PipelineGraph, PipelineNode, PipelineEdge, PipelineBundle, PluginNodeData } from './types'
+import type { NodeTypeDescriptor, PipelineGraph, PipelineNode, PipelineEdge, PipelineBundle, PipelineNodeType, PluginNodeData } from './types'
 import { ReadonlyContext } from './ReadonlyContext'
 import { OverlayContext, overlayBack, overlayEdges, readOverlay } from './overlay'
 import { locale, plural, t } from './i18n'
@@ -50,12 +50,13 @@ const nodeTypes = {
   math: BuiltinNode,
   sample: BuiltinNode,
   context: BuiltinNode,
+  date_range: BuiltinNode,
   trace: BuiltinNode,
   block: BuiltinNode,
   note: NoteNode,
   value: ValueNode,
   plugin: PluginNode,
-}
+} satisfies Record<PipelineNodeType, unknown>
 
 // The legend under the canvas names every port type once, so the colours on the
 // handles are readable without opening a node.
@@ -78,6 +79,8 @@ function defaultNodeData(desc: NodeTypeDescriptor): Record<string, unknown> {
       return { op: 'sum' }
     case 'sample':
       return { percent: 10, key: 'user' }
+    case 'date_range':
+      return { ranges: [{}] }
     case 'model_fallback':
       return { models: [] }
     case 'trace':

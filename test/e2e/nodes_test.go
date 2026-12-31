@@ -94,6 +94,17 @@ func TestNodes_LogicPipeline(t *testing.T) {
 	}
 }
 
+// TestNodes_DateRange routes on a period over and on one still running.
+func TestNodes_DateRange(t *testing.T) {
+	before := len(env.provider.Requests())
+	if res := chat(t, tokenAlice, vmDates, "Bonjour !"); res.Status != 200 {
+		t.Fatalf("status = %d, body = %s", res.Status, res.Body)
+	}
+	if upstream := env.provider.RequestsSince(before); len(upstream) != 1 || upstream[0].Model != "e2e-strong" {
+		t.Fatalf("upstream calls = %+v, want one call to e2e-strong", upstream)
+	}
+}
+
 // TestNodes_ModelFallback checks that a failing primary model hands over to
 // the next one and that the client never sees the failure.
 func TestNodes_ModelFallback(t *testing.T) {

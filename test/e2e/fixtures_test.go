@@ -81,6 +81,7 @@ const (
 const (
 	vmRouter       = "acme/e2e-router"          // complexity-scorer → compare → select → model
 	vmLogic        = "acme/e2e-logic"           // value, math, compare, select, sample, context, trace
+	vmDates        = "acme/e2e-dates"           // date_range, past and current → select → model
 	vmFallback     = "acme/e2e-fallback"        // model_fallback: broken → fast
 	vmSystemPrompt = "acme/e2e-system-prompt"   // system-prompt plugin
 	vmSystemAppend = "acme/e2e-system-append"   // system-prompt plugin, append mode
@@ -177,6 +178,11 @@ func (b *graph) sample(id string, percent float64, key string) *graph {
 
 func (b *graph) context(id string) *graph {
 	return b.node(id, model.NodeTypeContext, model.ContextNodeData{Timezone: "UTC"})
+}
+
+// dates is a date_range node active from start to end, days in UTC.
+func (b *graph) dates(id, start, end string) *graph {
+	return b.node(id, model.NodeTypeDateRange, model.DateRangeNodeData{Ranges: []model.DateRange{{Start: start, End: end}}})
 }
 
 // trace declares a trace node whose ports are given as "name:type" pairs.
@@ -545,6 +551,28 @@ func virtualModelGraphs() map[string]*graph {
 			edge("canarySel.value", "trace.canary").
 			edge("ctx.user_id", "trace.user_id").
 			edge("ctx.weekday", "trace.weekday").
+			edge("gen.request", "llm.request").
+			edge("llm.response", "out.response"),
+
+		// A contract over since 2020 and a period open since then: the strong
+		// model is named, not the fast one.
+		vmDates: newGraph().
+			generator("gen").
+			dates("contract", "", "2020-12-31").
+			dates("after", "2021-01-01", "").
+			modelRef("strong", modelStrong).
+			modelRef("fast", modelFast).
+			selectNode("current").
+			selectNode("sel").
+			modelNode("llm", "").
+			sink("out").
+			edge("after.active", "current.condition").
+			edge("strong.model_name", "current.when_true").
+			edge("fast.model_name", "current.when_false").
+			edge("contract.active", "sel.condition").
+			edge("fast.model_name", "sel.when_true").
+			edge("current.value", "sel.when_false").
+			edge("sel.value", "llm.model_name").
 			edge("gen.request", "llm.request").
 			edge("llm.response", "out.response"),
 

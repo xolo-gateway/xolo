@@ -228,6 +228,13 @@ func (c *checker) checkNode(node model.PipelineNode) {
 		}
 	case model.NodeTypeCompare:
 		c.checkCompare(node)
+	case model.NodeTypeDateRange:
+		var data model.DateRangeNodeData
+		if c.decode(node, &data) {
+			if err := data.Check(); err != nil {
+				c.report(node.ID, "", "%v", err)
+			}
+		}
 	}
 }
 
@@ -261,14 +268,17 @@ func (c *checker) checkCompare(node model.PipelineNode) {
 }
 
 // decode reads the settings of a node into data, and reports settings of
-// another shape, which the executor of the node would refuse.
-func (c *checker) decode(node model.PipelineNode, data any) {
+// another shape, which the executor of the node would refuse. It tells
+// whether data holds the settings.
+func (c *checker) decode(node model.PipelineNode, data any) bool {
 	if len(node.Data) == 0 {
-		return
+		return true
 	}
 	if err := json.Unmarshal(node.Data, data); err != nil {
 		c.report(node.ID, "", "invalid settings: %v", err)
+		return false
 	}
+	return true
 }
 
 // checkCycle reports the nodes of a cycle, and whether there is one.

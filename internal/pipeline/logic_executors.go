@@ -326,15 +326,10 @@ func (e *ContextExecutor) Forward(_ context.Context, node model.PipelineNode, _ 
 	if err := decodeNodeData(node, &data); err != nil {
 		return nil, errors.Wrap(err, "context node: invalid data")
 	}
-	loc := time.UTC
-	if data.Timezone != "" {
-		l, err := time.LoadLocation(data.Timezone)
-		if err != nil {
-			return nil, errors.Wrapf(err, "context node %s: unknown timezone %q", node.ID, data.Timezone)
-		}
-		loc = l
+	now, err := inTimezone(e.now(), data.Timezone)
+	if err != nil {
+		return nil, errors.Wrapf(err, "context node %s", node.ID)
 	}
-	now := e.now().In(loc)
 	wd := now.Weekday()
 
 	return &ForwardResult{OutputValues: map[string]interface{}{
@@ -349,6 +344,45 @@ func (e *ContextExecutor) Forward(_ context.Context, node model.PipelineNode, _ 
 		"weekday":         weekdays[wd],
 		"is_weekend":      wd == time.Saturday || wd == time.Sunday,
 	}}, nil
+}
+
+// inTimezone returns t in the IANA time zone name, UTC when it is empty.
+func inTimezone(t time.Time, name string) (time.Time, error) {
+	if name == "" {
+		return t.UTC(), nil
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return time.Time{}, errors.Wrapf(err, "unknown timezone %q", name)
+	}
+	return t.In(loc), nil
+}
+
+// ─── date_range ─────────────────────────────────────────────────────────────
+
+// DateRangeExecutor handles NodeTypeDateRange: tells whether the current day
+// is in one of the periods of the node, so a pipeline can route on calendar
+// dates without a script.
+type DateRangeExecutor struct {
+	noopBackwardExecutor
+	now func() time.Time
+}
+
+func NewDateRangeExecutor() *DateRangeExecutor { return &DateRangeExecutor{now: time.Now} }
+
+func (e *DateRangeExecutor) Forward(_ context.Context, node model.PipelineNode, _ map[string]interface{}, _ ExecutionContext) (*ForwardResult, error) {
+	var data model.DateRangeNodeData
+	if err := decodeNodeData(node, &data); err != nil {
+		return nil, errors.Wrap(err, "date_range node: invalid data")
+	}
+	if err := data.Check(); err != nil {
+		return nil, errors.Wrapf(err, "date_range node %s", node.ID)
+	}
+	now, err := inTimezone(e.now(), data.Timezone)
+	if err != nil {
+		return nil, errors.Wrapf(err, "date_range node %s", node.ID)
+	}
+	return &ForwardResult{OutputValues: map[string]interface{}{"active": data.Active(now)}}, nil
 }
 
 // ─── note ───────────────────────────────────────────────────────────────────

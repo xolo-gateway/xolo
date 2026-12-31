@@ -1,6 +1,7 @@
 import type { Edge, Node } from '@xyflow/react'
 import type { NodeTypeDescriptor, PipelineNodeType, PluginNodeData } from './types'
 import { inspectorPorts } from './components/NodeInspector'
+import { dateRangeProblem, type DateRangeData } from './nodes/dateRange'
 import { t } from './i18n'
 
 export interface GraphValidation {
@@ -39,6 +40,10 @@ export function validateGraph(
     if (kind === 'compare') {
       const problem = compareProblem(node, connected)
       if (problem) return { valid: false, message: problem }
+    }
+    if (kind === 'date_range') {
+      const problem = dateRangeProblem(node.data as DateRangeData)
+      if (problem) return { valid: false, message: t(`validate.dateRange.${problem}`, { name: `date_range (${node.id})` }) }
     }
   }
 

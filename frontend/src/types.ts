@@ -10,6 +10,7 @@ export type PipelineNodeType =
   | 'math'
   | 'sample'
   | 'context'
+  | 'date_range'
   | 'trace'
   | 'block'
   | 'note'
@@ -139,6 +140,7 @@ export const SCHEMA_CONFIGURED_KINDS: ReadonlySet<PipelineNodeType> = new Set<Pi
   'math',
   'sample',
   'context',
+  'date_range',
   'trace',
   'block',
 ])

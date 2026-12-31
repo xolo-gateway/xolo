@@ -152,7 +152,7 @@ func pipelineCard(ctx context.Context, n model.PipelineNode) PipelineNodeCard {
 			TintClass: "bg-primary-tint text-primary",
 		}
 
-	case model.NodeTypeCompare, model.NodeTypeSelect, model.NodeTypeMath, model.NodeTypeSample, model.NodeTypeContext:
+	case model.NodeTypeCompare, model.NodeTypeSelect, model.NodeTypeMath, model.NodeTypeSample, model.NodeTypeContext, model.NodeTypeDateRange:
 		var data struct {
 			Label string `json:"label"`
 		}

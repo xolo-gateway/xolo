@@ -1,6 +1,7 @@
 import type { Node } from '@xyflow/react'
 import type { NodeTypeDescriptor, PipelineNodeType } from '../types'
-import { plural, t } from '../i18n'
+import { locale, plural, t } from '../i18n'
+import { rangesSummary, type DateRangeData } from './dateRange'
 
 /**
  * builtinTitle names a built-in logic node: the author's label when there is
@@ -45,6 +46,8 @@ export function builtinSummary(kind: PipelineNodeType, data: Record<string, unkn
     }
     case 'context':
       return (data.timezone as string) || 'UTC'
+    case 'date_range':
+      return rangesSummary((data as DateRangeData).ranges, locale) || t('node.unconfigured')
     case 'trace': {
       const inputs = (data.inputs as Array<{ name?: string }> | undefined) ?? []
       return plural('summary.trace.ports', inputs.length)
@@ -80,6 +83,7 @@ export const LABELLED_KINDS: ReadonlySet<PipelineNodeType> = new Set<PipelineNod
   'math',
   'sample',
   'context',
+  'date_range',
   'trace',
   'block',
 ])

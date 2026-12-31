@@ -41,7 +41,7 @@ Un nœud qui réécrit les messages doit se trouver sur le chemin `request` qui 
 
 Un nœud qui renvoie les messages tels qu'il les a reçus ne réécrit rien : la requête passe. Un `pseudonymizer` mal relié laisse donc passer une requête sans donnée à masquer, et fait refuser la première qui en contient. Xolo le signale à chaque requête par un avertissement dans les journaux du serveur.
 
-Un nœud sans port d'entrée s'exécute au début. C'est le cas de `value`, `model_ref`, `sample` et `context`.
+Un nœud sans port d'entrée s'exécute au début. C'est le cas de `value`, `model_ref`, `sample`, `context` et `date_range`.
 
 Chaque nœud intégré accepte un libellé libre, dans le panneau de droite. Quand il est renseigné, la carte l'affiche à la place de son résumé calculé. « modèle selon complexité » sur un `select` ou « soirée ? » sur un `compare` disent ce que le nœud décide, là où « > 0,6 » dit seulement comment il est réglé. Sur un `trace`, le libellé devient aussi le message de l'événement.
 
@@ -61,6 +61,7 @@ Ils font partie du serveur. Ils n'exigent aucun binaire de plugin et se comporte
 | [`math`](./noeuds-integres.md#math) | Combine jusqu'à quatre nombres |
 | [`sample`](./noeuds-integres.md#sample) | Sélectionne un pourcentage des requêtes |
 | [`context`](./noeuds-integres.md#context) | Expose l'heure, le jour et d'autres faits sur la requête |
+| [`date_range`](./noeuds-integres.md#date_range) | Émet vrai pendant des périodes du calendrier |
 | [`trace`](./noeuds-integres.md#trace) | Enregistre des valeurs dans un événement |
 | [`block`](./noeuds-integres.md#block) | Refuse la requête quand un booléen est vrai |
 | [`note`](./noeuds-integres.md#note) | Bloc de texte sur le canevas, sans effet |
@@ -122,6 +123,8 @@ Routage par capacité. `request-inspector.has_vision` va dans `select`, avec un 
 Routage horaire avec repli. `context.hour` entre dans `compare` avec le seuil 19 et l'opérateur `gte`, `select` bascule sur le modèle léger le soir, et `model_fallback` garde un second fournisseur en réserve.
 
 ![Routage horaire et repli](./screenshots/fallback-context.png)
+
+Changement de modèle à une date. Un `date_range` qui finit le dernier jour du contrat entre dans `select`, avec en `when_true` le modèle actuel et en `when_false` son remplaçant. La bascule se fait seule le lendemain, sans intervention.
 
 Déploiement canari. Le nouveau modèle ne sert d'abord qu'une petite part des requêtes. Il faut un `sample` à 10 % par utilisateur, un `select` entre le nouveau modèle et l'ancien, un `trace` qui enregistre `selected` et le nom retenu, et une `note` qui dit quand augmenter le pourcentage. Après une semaine d'événements, on augmente le pourcentage ou on retire le nœud.
 

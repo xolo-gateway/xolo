@@ -1,3 +1,15 @@
+# Unreleased — a pipeline can route on calendar dates
+
+The new built-in node `date_range` outputs a boolean, `active`, true during the
+periods it lists (#404). Wired to a `select` or a `block`, it switches models at
+the end of a contract, on a retirement date or during a yearly shutdown,
+without a script.
+
+- A period goes from its first to its last day, both included. Either may be
+  left empty.
+- A period can repeat every year.
+- The day is read in the time zone of the node, UTC by default.
+
 # Unreleased — the pseudonymizer can refuse what it could not pseudonymize
 
 When the pseudonymizer could not do its work (model unavailable, engine
