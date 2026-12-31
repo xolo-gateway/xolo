@@ -67,6 +67,7 @@ func New(opts ...Option) *Harness {
 	registry.Register(model.NodeTypeSelect, pipeline.NewSelectExecutor())
 	registry.Register(model.NodeTypeMath, pipeline.NewMathExecutor())
 	registry.Register(model.NodeTypeSample, pipeline.NewSampleExecutor())
+	registry.Register(model.NodeTypeDateRange, pipeline.NewDateRangeExecutor())
 
 	return &Harness{engine: engine}
 }

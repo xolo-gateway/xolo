@@ -37,6 +37,7 @@ const (
 	NodeTypeMath          PipelineNodeType = "math"           // combines numbers
 	NodeTypeSample        PipelineNodeType = "sample"         // percentage split -> boolean
 	NodeTypeContext       PipelineNodeType = "context"        // exposes request context (user, org, time)
+	NodeTypeDateRange     PipelineNodeType = "date_range"     // current day in one of the periods -> boolean
 	NodeTypeTrace         PipelineNodeType = "trace"          // records connected values as an event
 	NodeTypeNote          PipelineNodeType = "note"           // free text, editor only
 	NodeTypeModelFallback PipelineNodeType = "model_fallback" // ordered list of models, next on failure
@@ -51,7 +52,7 @@ func (t PipelineNodeType) Known() bool {
 	switch t {
 	case NodeTypeGenerator, NodeTypeSink, NodeTypeModel, NodeTypeValue, NodeTypeModelRef,
 		NodeTypeCompare, NodeTypeSelect, NodeTypeMath, NodeTypeSample, NodeTypeContext,
-		NodeTypeTrace, NodeTypeNote, NodeTypeModelFallback, NodeTypeBlock, NodeTypePlugin:
+		NodeTypeDateRange, NodeTypeTrace, NodeTypeNote, NodeTypeModelFallback, NodeTypeBlock, NodeTypePlugin:
 		return true
 	}
 	return false

@@ -20,6 +20,7 @@ export const KIND_LABEL: Record<PipelineNodeType, string> = {
   math: t('kind.math'),
   sample: t('kind.sample'),
   context: t('kind.context'),
+  date_range: t('kind.date_range'),
   trace: t('kind.trace'),
   block: t('kind.block'),
   note: t('kind.note'),
@@ -39,6 +40,7 @@ export const KIND_DESCRIPTION: Record<PipelineNodeType, string> = {
   math: t('kind.description.math'),
   sample: t('kind.description.sample'),
   context: t('kind.description.context'),
+  date_range: t('kind.description.date_range'),
   trace: t('kind.description.trace'),
   block: t('kind.description.block'),
   note: t('kind.description.note'),
@@ -131,6 +133,13 @@ export function NodeKindIcon({ kind }: { kind: PipelineNodeType }) {
         <svg {...common} aria-hidden="true">
           <circle cx="12" cy="8" r="4" />
           <path d="M4 21a8 8 0 0 1 16 0" />
+        </svg>
+      )
+    case 'date_range':
+      return (
+        <svg {...common} aria-hidden="true">
+          <rect x="3" y="5" width="18" height="16" rx="2" />
+          <path d="M3 10h18M8 3v4M16 3v4M8 15h8" />
         </svg>
       )
     case 'trace':

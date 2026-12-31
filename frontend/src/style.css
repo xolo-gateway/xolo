@@ -239,6 +239,7 @@
 .pipeline-palette__icon--select,
 .pipeline-palette__icon--math,
 .pipeline-palette__icon--sample,
+.pipeline-palette__icon--date_range,
 .pipeline-palette__icon--context { background: color-mix(in oklab, var(--chart-4) 16%, transparent); color: var(--chart-4); }
 .pipeline-palette__icon--model,
 .pipeline-palette__icon--model_fallback,
@@ -317,6 +318,7 @@
 .pipeline-node--select .pipeline-node__kind,
 .pipeline-node--math .pipeline-node__kind,
 .pipeline-node--sample .pipeline-node__kind,
+.pipeline-node--date_range .pipeline-node__kind,
 .pipeline-node--context .pipeline-node__kind { color: var(--chart-4); }
 .pipeline-node--note { background: color-mix(in oklab, var(--chart-4) 8%, var(--card)); min-width: 180px; max-width: 280px; }
 .pipeline-node__note-text { font-size: 12px; white-space: pre-wrap; color: var(--foreground); padding: 4px 0; }
@@ -443,6 +445,7 @@
 .pipeline-inspector__kind--select,
 .pipeline-inspector__kind--math,
 .pipeline-inspector__kind--sample,
+.pipeline-inspector__kind--date_range,
 .pipeline-inspector__kind--context { color: var(--chart-4); }
 .pipeline-fallback-list { display: flex; flex-direction: column; gap: 8px; }
 .pipeline-fallback-list__row { display: flex; gap: 6px; align-items: flex-start; }
@@ -664,6 +667,23 @@
 .schema-form__table th { text-align: left; font-weight: 500; color: var(--muted-foreground); padding: 2px 4px; }
 .schema-form__table td { padding: 2px 4px; vertical-align: top; }
 .schema-form__table .pipeline-inspector__input { width: 100%; box-sizing: border-box; }
+.schema-form__table--stacked thead { display: none; }
+.schema-form__table--stacked tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.schema-form__table--stacked td { padding: 2px; }
+.schema-form__table--stacked td[data-label]::before {
+  content: attr(data-label);
+  display: block;
+  color: var(--muted-foreground);
+}
+.schema-form__table--stacked td[data-label]:has(input[type='checkbox']) { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 6px; }
+.schema-form__table--stacked td:last-child { text-align: right; }
+.schema-form__table--stacked .pipeline-inspector__input { padding-inline: 6px; }
 .schema-form__row-remove,
 .schema-form__add {
   font: inherit;

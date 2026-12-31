@@ -2989,7 +2989,7 @@ components:
           type: string
         type:
           type: string
-          enum: [generator, sink, model, value, model_ref, compare, select, math, sample, context, trace, note, model_fallback, block, plugin]
+          enum: [generator, sink, model, value, model_ref, compare, select, math, sample, context, date_range, trace, note, model_fallback, block, plugin]
         position:
           type: object
           description: The position of the node on the editor canvas.
@@ -3113,7 +3113,7 @@ components:
       properties:
         type:
           type: string
-          enum: [generator, sink, model, value, model_ref, compare, select, math, sample, context, trace, note, model_fallback, block, plugin]
+          enum: [generator, sink, model, value, model_ref, compare, select, math, sample, context, date_range, trace, note, model_fallback, block, plugin]
         pluginName:
           type: string
           description: The plugin of a `plugin` node type.

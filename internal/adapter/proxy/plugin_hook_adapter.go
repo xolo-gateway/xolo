@@ -165,6 +165,7 @@ func NewPipelineHookAdapter(
 	reg.Register(model.NodeTypeMath, pipeline.NewMathExecutor())
 	reg.Register(model.NodeTypeSample, pipeline.NewSampleExecutor())
 	reg.Register(model.NodeTypeContext, pipeline.NewContextExecutor())
+	reg.Register(model.NodeTypeDateRange, pipeline.NewDateRangeExecutor())
 	reg.Register(model.NodeTypeNote, pipeline.NewNoteExecutor())
 	reg.Register(model.NodeTypeTrace, pipeline.NewTraceExecutor(nil))
 	reg.Register(model.NodeTypeBlock, pipeline.NewBlockExecutor(nil))

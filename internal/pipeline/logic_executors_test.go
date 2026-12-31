@@ -196,6 +196,30 @@ func TestContextExecutor(t *testing.T) {
 	}
 }
 
+func TestDateRangeExecutor(t *testing.T) {
+	e := NewDateRangeExecutor()
+	e.now = func() time.Time { return time.Date(2027, 1, 31, 23, 30, 0, 0, time.UTC) } // already February in Paris
+	const january = `"ranges":[{"start":"2027-01-01","end":"2027-01-31"}]`
+	for data, want := range map[string]bool{
+		"{" + january + "}":                               true,
+		`{"timezone":"Europe/Paris",` + january + "}":     false,
+		`{"timezone":"America/New_York",` + january + "}": true,
+	} {
+		res, err := e.Forward(context.Background(), nodeWith(model.NodeTypeDateRange, data), nil, ExecutionContext{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.OutputValues["active"] != want {
+			t.Errorf("%s: got %v, want %v", data, res.OutputValues["active"], want)
+		}
+	}
+	for _, data := range []string{"", `{"ranges":[{}]}`, `{"timezone":"Mars/Olympus",` + january + "}", `{"ranges":[{"start":"demain"}]}`} {
+		if _, err := e.Forward(context.Background(), nodeWith(model.NodeTypeDateRange, data), nil, ExecutionContext{}); err == nil {
+			t.Errorf("%q must fail", data)
+		}
+	}
+}
+
 func TestNoteExecutor(t *testing.T) {
 	res, err := NewNoteExecutor().Forward(context.Background(), nodeWith(model.NodeTypeNote, `{"text":"hello"}`), nil, ExecutionContext{})
 	if err != nil || len(res.OutputValues) != 0 {

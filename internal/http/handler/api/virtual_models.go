@@ -356,6 +356,16 @@ func (h *Handler) handlePipelineNodeTypes(w http.ResponseWriter, r *http.Request
 			ConfigSchema: `{"type":"object","properties":{"timezone":{"type":"string","title":"Fuseau horaire (IANA)","description":"Ex. Europe/Paris. UTC par défaut."}}}`,
 		},
 		nodeTypeDescriptor{
+			Type:        model.NodeTypeDateRange,
+			Label:       "Période",
+			Description: "Émet vrai pendant les périodes indiquées, en jours entiers, bornes comprises. À brancher sur select ou block.",
+			InputPorts:  []*proto.PortDescriptor{},
+			OutputPorts: []*proto.PortDescriptor{
+				{Name: "active", PortType: string(model.PortTypeBoolean)},
+			},
+			ConfigSchema: `{"type":"object","properties":{"ranges":{"type":"array","title":"Périodes","description":"Du premier au dernier jour, compris. Une borne vide laisse la période ouverte de ce côté. Annuel répète la période chaque année, sans tenir compte de l'année des dates.","items":{"type":"object","properties":{"start":{"type":"string","format":"date","title":"Début"},"end":{"type":"string","format":"date","title":"Fin"},"yearly":{"type":"boolean","title":"Annuel"}}}},"timezone":{"type":"string","title":"Fuseau horaire (IANA)","description":"Ex. Europe/Paris. UTC par défaut."}}}`,
+		},
+		nodeTypeDescriptor{
 			Type:        model.NodeTypeTrace,
 			Label:       "Trace",
 			Description: "Enregistre les valeurs connectées dans un événement Xolo (type pipeline.trace) pour observer le pipeline en production. Les ports d'entrée se déclarent dans la configuration. Le port condition, s'il est connecté, n'enregistre l'événement que lorsqu'il est vrai.",

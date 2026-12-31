@@ -100,6 +100,28 @@ Configuration : le fuseau horaire IANA, `Europe/Paris` par exemple. UTC par déf
 
 ![Ports du nœud context](./screenshots/inspector-ctx.png)
 
+## date_range
+
+Émet vrai pendant une ou plusieurs périodes du calendrier. Aucune entrée. Une sortie : `active` (boolean), vraie si le jour courant tombe dans l'une des périodes.
+
+Configuration : la liste des périodes et le fuseau horaire IANA, UTC par défaut.
+
+| Réglage d'une période | Effet |
+| --- | --- |
+| **Début** et **Fin** | Premier et dernier jour, tous deux compris. Une borne vide laisse la période ouverte de ce côté |
+| **Annuel** | Répète la période chaque année, sans tenir compte de l'année des dates. Il faut alors un début et une fin, à moins d'un an d'écart. Une période réduite au 29 février n'est active que les années bissextiles |
+
+Les périodes sont en jours entiers. Le jour change à minuit dans le fuseau du nœud : sans fuseau, une période qui finit le 31 janvier finit à 1 h du matin le 1er février à Paris. Pour changer à une heure précise, combinez le nœud avec `context.hour`.
+
+Branchez `active` sur un `select` pour changer de modèle, ou sur un `block` pour refuser les requêtes. Par exemple :
+
+- jusqu'à la fin d'un contrat : une fin au dernier jour du contrat, sans début ;
+- à partir du retrait d'un modèle : un début au jour du retrait, sans fin ;
+- pendant une fermeture annuelle : du 24 décembre 2026 au 2 janvier 2027, **Annuel** coché ;
+- les jours fériés : une période d'un jour par date, début et fin identiques. **Annuel** convient à ceux qui tombent à date fixe ; Pâques, l'Ascension et la Pentecôte changent chaque année et se saisissent une par une.
+
+Une période sans aucune borne, une date invalide ou une fin avant le début font échouer la requête avec une erreur 500. L'éditeur le signale sous le canevas avant l'enregistrement.
+
 ## trace
 
 Enregistre les valeurs connectées dans un événement Xolo de type `pipeline.trace`. Les ports d'entrée se déclarent dans la configuration, un nom et un type chacun, autant qu'on veut, comme pour `script-processor`. Aucune sortie. Configuration : une sévérité et la liste des ports, plus le libellé commun à tous les nœuds.

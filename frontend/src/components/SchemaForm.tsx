@@ -4,7 +4,7 @@
  * their own.
  *
  * It deliberately covers a small, predictable subset: top-level properties of
- * type string (single or multi-line), number, integer, boolean, enum, and
+ * type string (single or multi-line, or a date inside an array), number, integer, boolean, enum, and
  * arrays of flat objects or of strings. That is enough for every built-in
  * plugin without a UI, and a plugin needing more is expected to bring its own
  * page, as the fuzzy evaluator and the script processor do. Anything the form
@@ -186,6 +186,9 @@ interface ArrayFieldProps {
 function ArrayField({ schema, value, disabled, onChange }: ArrayFieldProps) {
   const columns = schema.type === 'object' && schema.properties ? Object.entries(schema.properties) : null
 
+  // Two date fields already fill the panel: the columns go one under the other.
+  const stacked = columns?.some(([, col]) => col.format === 'date') ?? false
+
   const update = (idx: number, row: unknown) => onChange(value.map((r, i) => (i === idx ? row : r)))
   const remove = (idx: number) => onChange(value.filter((_, i) => i !== idx))
   const add = () => onChange([...value, columns ? {} : ''])
@@ -193,7 +196,7 @@ function ArrayField({ schema, value, disabled, onChange }: ArrayFieldProps) {
   return (
     <div className="schema-form__field">
       {value.length > 0 && (
-        <table className="schema-form__table">
+        <table className={`schema-form__table${stacked ? ' schema-form__table--stacked' : ''}`}>
           {columns && (
             <thead>
               <tr>
@@ -243,10 +246,25 @@ function ArrayField({ schema, value, disabled, onChange }: ArrayFieldProps) {
                         </td>
                       )
                     }
+                    if (col.type === 'boolean') {
+                      return (
+                        <td key={key} data-label={col.title ?? key}>
+                          <input
+                            type="checkbox"
+                            aria-label={col.title ?? key}
+                            checked={obj[key] === true}
+                            disabled={disabled}
+                            onChange={e => update(idx, { ...obj, [key]: e.target.checked || undefined })}
+                          />
+                        </td>
+                      )
+                    }
                     return (
-                      <td key={key}>
+                      <td key={key} data-label={col.title ?? key}>
                         <input
                           className="pipeline-inspector__input"
+                          type={col.format === 'date' ? 'date' : 'text'}
+                          aria-label={col.title ?? key}
                           value={obj[key] === undefined || obj[key] === null ? '' : String(obj[key])}
                           disabled={disabled}
                           onChange={e => update(idx, { ...obj, [key]: e.target.value })}
