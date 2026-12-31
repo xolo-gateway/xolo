@@ -24,9 +24,15 @@ func migrateQuotaUsageCounters(tx *gorm.DB) error {
 // leave every budget reading zero.
 //
 // It runs in a transaction, like the other rebuilds: the backfill empties the
-// counters first, and an aborted rebuild must leave the previous ones.
+// counters first, and an aborted rebuild must leave the previous ones. It
+// fails like RebuildUsageDaily once usage records were purged.
 func RebuildQuotaUsage(db *gorm.DB) error {
-	return errors.WithStack(db.Transaction(backfillQuotaUsage))
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := assertUsageHistoryComplete(tx); err != nil {
+			return err
+		}
+		return backfillQuotaUsage(tx)
+	})
 }
 
 // backfillQuotaUsage rebuilds every counter from usage_records in a single

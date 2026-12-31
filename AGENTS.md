@@ -132,6 +132,10 @@ updates the public projection and appends to the event feed in the same
 transaction (`internal/adapter/gorm/provisioning_projection.go`). A new write
 path on those tables must do the same, or projections, ETags and `/v1/events`
 diverge.
+The retention of `usage_records` (`XOLO_USAGE_RETENTION`) means they may no
+longer hold the whole history: a new migration or tool must not recompute
+`usage_daily`, `quota_usages` or `plan_usage_*` from them without
+`assertUsageHistoryComplete` (`internal/adapter/gorm/usage_retention.go`).
 The business families (custom roles, team settings, applications, quotas,
 alerts, providers, LLM models, virtual models, middlewares, personal virtual
 models) go through it too; their runtime writes (alert evaluation state, quota

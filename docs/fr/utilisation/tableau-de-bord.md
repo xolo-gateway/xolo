@@ -26,7 +26,7 @@ Choisissez la période d'affichage :
 
 ### Exporter les données
 
-Cliquez sur **Exporter CSV** pour télécharger les données au format CSV.
+Cliquez sur **Exporter CSV** pour télécharger les données au format CSV. Si votre instance limite la [conservation de l'usage](../exploitation/configuration.md#conservation-de-lusage), l'export et la liste des requêtes s'arrêtent à cette durée, alors que les totaux et les graphiques couvrent toute la période.
 
 Les dates de l'export sont au format RFC 3339, décalage horaire compris (`2026-12-21T10:38:20+01:00`). À l'écran, les heures sont affichées dans le fuseau horaire de votre navigateur ; survolez-en une pour lire son décalage par rapport à UTC.
 
