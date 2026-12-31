@@ -29,6 +29,7 @@ type Config struct {
 	Usage            Usage              `envPrefix:"USAGE_"`
 	OTel             OTel               `envPrefix:"OTEL_"`
 	ProviderHealth   ProviderHealth     `envPrefix:"PROVIDER_HEALTH_"`
+	Documentation    Documentation      `envPrefix:"DOCUMENTATION_"`
 	// Ownership assigns a write authority to each family of identity
 	// resources, as family=owner pairs. Omitted families are shared.
 	Ownership model.OwnershipPolicy `env:"OWNERSHIP" envSeparator:"," envKeyValSeparator:"="`
@@ -203,6 +204,9 @@ func (c *Config) Validate() error {
 		return errors.WithStack(err)
 	}
 
+	if err := c.Documentation.Validate(); err != nil {
+		return errors.WithStack(err)
+	}
 	if err := c.Usage.Validate(); err != nil {
 		return errors.WithStack(err)
 	}

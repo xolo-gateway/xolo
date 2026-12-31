@@ -3138,6 +3138,13 @@ components:
         hasUI:
           type: boolean
           description: The plugin serves a user interface to configure its node.
+        documentationUrl:
+          type: string
+          format: uri
+          description: The page documenting the node type; absent when it has none, or when the instance shows no documentation link.
+        documentationLanguage:
+          type: string
+          description: The language of that page, as a BCP 47 tag; absent when the plugin declares the page itself.
 
     PipelineModelOption:
       type: object

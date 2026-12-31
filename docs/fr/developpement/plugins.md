@@ -83,6 +83,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 | `ConfigSchema`     | `string`               | JSON Schema for org-level configuration                  |
 | `UserConfigSchema` | `string`               | JSON Schema for per-user configuration (optional)        |
 | `DefaultRequired`  | `bool`                 | If true, plugin requires explicit org config to activate |
+| `DocumentationUrl` | `string`               | Page documenting the plugin, linked from the pipeline editor (optional, absolute `http` or `https` URL) |
 
 ### Port types
 

@@ -395,7 +395,7 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		middlewares: middlewareStore, secrets: secretStore, rates: exchangeRateService, plugins: pluginManager,
 		teams: teamStore, quotas: quotaService, usage: usageStore, catalog: catalogSource,
 		subscriptions: subscriptionState, fairShare: fairShareService,
-	})
+	}).WithDocumentation(conf.Documentation.SiteURL())
 
 	proxyServer := proxy.NewServer(
 		proxy.WithDrainTimeout(conf.Proxy.DrainTimeout),

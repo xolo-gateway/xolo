@@ -462,6 +462,9 @@
   word-break: break-all;
 }
 
+.pipeline-inspector__docs { font-size: 11px; color: var(--primary); width: fit-content; }
+.pipeline-inspector__docs:hover { text-decoration: underline; }
+
 .pipeline-inspector__body {
   padding: 14px;
   display: flex;
