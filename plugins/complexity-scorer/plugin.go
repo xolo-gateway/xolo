@@ -40,7 +40,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 			{Name: "level", PortType: "string", Description: "La difficulté en toutes lettres : trivial (score sous 0,2), simple, moderate (à partir de 0,4), complex (à partir de 0,6) ou very_complex (à partir de 0,8)."},
 			{Name: "has_code", PortType: "boolean", Description: "Vrai si le dernier message contient du code."},
 			{Name: "constraint_count", PortType: "number", Description: "Nombre de contraintes explicites relevées : format, longueur, ton, sources…"},
-			{Name: "word_count", PortType: "number", Description: "Nombre de mots du dernier message."},
+			{Name: "word_count", PortType: "number", Description: "Nombre de mots du dernier message, coupé aux espaces et à la ponctuation : « l'accès » compte pour deux. Ce ne sont pas des tokens de modèle."},
 			{Name: "context_tokens", PortType: "number", Description: "Taille estimée de toute la conversation, en tokens. Pour écarter un modèle à petit contexte."},
 			{Name: "estimated_output_tokens", PortType: "number", Description: "Longueur estimée de la réponse, en tokens, entre 64 et 4096. À relier à output_tokens d'energy-estimator."},
 		},

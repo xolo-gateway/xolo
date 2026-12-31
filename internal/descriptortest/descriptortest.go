@@ -56,16 +56,28 @@ func missingDescriptions(t *testing.T, description string, inputs, outputs []*pr
 	if configSchema == "" {
 		return missing
 	}
-	var schema struct {
-		Properties map[string]struct {
-			Description string `json:"description"`
-		} `json:"properties"`
-	}
+	var schema setting
 	if err := json.Unmarshal([]byte(configSchema), &schema); err != nil {
 		t.Fatalf("the schema of the settings is not JSON: %v", err)
 	}
-	for _, setting := range slices.Sorted(maps.Keys(schema.Properties)) {
-		add("the setting "+setting, schema.Properties[setting].Description)
-	}
+	schema.walk("", func(name string, s *setting) { add("the setting "+name, s.Description) })
 	return missing
+}
+
+// setting is the part of a JSON Schema the check reads.
+type setting struct {
+	Description string              `json:"description"`
+	Properties  map[string]*setting `json:"properties"`
+	Items       *setting            `json:"items"`
+}
+
+// walk visits the settings under s, those of the entries of a list included.
+func (s *setting) walk(prefix string, visit func(name string, s *setting)) {
+	for _, name := range slices.Sorted(maps.Keys(s.Properties)) {
+		visit(prefix+name, s.Properties[name])
+		s.Properties[name].walk(prefix+name+".", visit)
+	}
+	if s.Items != nil {
+		s.Items.walk(prefix, visit)
+	}
 }

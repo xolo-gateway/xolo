@@ -161,8 +161,8 @@ const configSchemaJSON = `{
       "items": {
         "type": "object",
         "properties": {
-          "name":     { "type": "string" },
-          "portType": { "type": "string", "enum": ["number","string","boolean","request","response"] }
+          "name":     { "type": "string", "title": "Nom", "description": "Nom du port, et de la clé de ctx.inputs." },
+          "portType": { "type": "string", "enum": ["number","string","boolean","request","response"], "title": "Type", "description": "Type de la valeur reçue." }
         }
       }
     },
@@ -173,8 +173,8 @@ const configSchemaJSON = `{
       "items": {
         "type": "object",
         "properties": {
-          "name":     { "type": "string" },
-          "portType": { "type": "string", "enum": ["number","string","boolean","request"] }
+          "name":     { "type": "string", "title": "Nom", "description": "Nom du port, et de la clé à renvoyer dans outputs." },
+          "portType": { "type": "string", "enum": ["number","string","boolean","request"], "title": "Type", "description": "Type de la valeur renvoyée." }
         }
       }
     },

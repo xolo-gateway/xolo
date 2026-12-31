@@ -367,7 +367,7 @@ func (h *Handler) handlePipelineNodeTypes(w http.ResponseWriter, r *http.Request
 			OutputPorts: []*proto.PortDescriptor{
 				{Name: "active", PortType: string(model.PortTypeBoolean), Description: "Vrai si le jour courant tombe dans l'une des périodes."},
 			},
-			ConfigSchema: `{"type":"object","properties":{"ranges":{"type":"array","title":"Périodes","description":"Du premier au dernier jour, compris. Une borne vide laisse la période ouverte de ce côté. Annuel répète la période chaque année, sans tenir compte de l'année des dates.","items":{"type":"object","properties":{"start":{"type":"string","format":"date","title":"Début"},"end":{"type":"string","format":"date","title":"Fin"},"yearly":{"type":"boolean","title":"Annuel"}}}},"timezone":{"type":"string","title":"Fuseau horaire (IANA)","description":"Ex. Europe/Paris. UTC par défaut."}}}`,
+			ConfigSchema: `{"type":"object","properties":{"ranges":{"type":"array","title":"Périodes","description":"Du premier au dernier jour, compris. Une borne vide laisse la période ouverte de ce côté. Annuel répète la période chaque année, sans tenir compte de l'année des dates.","items":{"type":"object","properties":{"start":{"type":"string","format":"date","title":"Début","description":"Premier jour, compris, au format AAAA-MM-JJ. Vide : pas de début."},"end":{"type":"string","format":"date","title":"Fin","description":"Dernier jour, compris, au format AAAA-MM-JJ. Vide : pas de fin."},"yearly":{"type":"boolean","title":"Annuel","description":"Répète la période chaque année. Il faut alors un début et une fin, à moins d'un an l'un de l'autre."}}}},"timezone":{"type":"string","title":"Fuseau horaire (IANA)","description":"Ex. Europe/Paris. UTC par défaut."}}}`,
 		},
 		nodeTypeDescriptor{
 			Type:        model.NodeTypeTrace,
@@ -377,7 +377,7 @@ func (h *Handler) handlePipelineNodeTypes(w http.ResponseWriter, r *http.Request
 				{Name: model.TraceConditionPort, PortType: string(model.PortTypeBoolean), Description: "Facultatif : n'enregistre l'événement que lorsqu'elle est vraie. Sans liaison, l'événement s'enregistre à chaque requête."},
 			},
 			OutputPorts:  []*proto.PortDescriptor{},
-			ConfigSchema: `{"type":"object","properties":{"severity":{"type":"string","title":"Sévérité","description":"Gravité de l'événement enregistré.","enum":["info","warning","error"],"default":"info"},"inputs":{"type":"array","title":"Ports d'entrée","description":"Les valeurs à enregistrer, un port chacune. condition est un nom réservé.","items":{"type":"object","properties":{"name":{"type":"string","title":"Nom"},"portType":{"type":"string","title":"Type","enum":["string","number","boolean","request","response"]}},"required":["name"]}}}}`,
+			ConfigSchema: `{"type":"object","properties":{"severity":{"type":"string","title":"Sévérité","description":"Gravité de l'événement enregistré.","enum":["info","warning","error"],"default":"info"},"inputs":{"type":"array","title":"Ports d'entrée","description":"Les valeurs à enregistrer, un port chacune. condition est un nom réservé.","items":{"type":"object","properties":{"name":{"type":"string","title":"Nom","description":"Nom du port, et de la valeur dans l'événement."},"portType":{"type":"string","title":"Type","description":"Type de la sortie à relier.","enum":["string","number","boolean","request","response"]}},"required":["name"]}}}}`,
 		},
 		nodeTypeDescriptor{
 			Type:         model.NodeTypeNote,

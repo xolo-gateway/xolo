@@ -96,13 +96,13 @@ const configSchemaJSON = `{
       "type": "array",
       "title": "Ports d'entrée, des nombres",
       "description": "Un port par variable d'entrée des règles, du même nom. Par défaut complexity, budget_pressure et energy_cost.",
-      "items": { "type": "object", "properties": { "name": { "type": "string" } } }
+      "items": { "type": "object", "properties": { "name": { "type": "string", "title": "Nom", "description": "Nom du port, et de la variable d'entrée dans les règles." } } }
     },
     "outputs": {
       "type": "array",
       "title": "Ports de sortie, des nombres",
       "description": "Un port par variable de sortie des règles, du même nom. Valeurs entre 0 et 1. Par défaut power_level.",
-      "items": { "type": "object", "properties": { "name": { "type": "string" } } }
+      "items": { "type": "object", "properties": { "name": { "type": "string", "title": "Nom", "description": "Nom du port, et de la variable de sortie dans les règles." } } }
     },
     "output_name": { "type": "string", "title": "Port de sortie unique (ancien réglage)", "description": "Conservé pour les anciens graphes. Utiliser outputs." }
   }

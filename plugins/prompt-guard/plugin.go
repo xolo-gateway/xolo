@@ -73,7 +73,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	outputs = append(outputs,
 		&proto.PortDescriptor{Name: "top_rule", PortType: "string", Description: "L'identifiant de la règle qui pèse le plus, vide si aucune. Pour une trace."},
 		&proto.PortDescriptor{Name: "segment", PortType: "string", Description: "D'où vient le risque : user (dernier message), history (messages précédents), tool (résultat d'outil) ou conversation (accumulation sur plusieurs tours)."},
-		&proto.PortDescriptor{Name: "suspicious", PortType: "boolean", Description: "Vrai quand risk atteint le réglage suspicious_above, 0,5 par défaut. À relier à un block, ou à un math en max avec d'autres signaux."},
+		&proto.PortDescriptor{Name: "suspicious", PortType: "boolean", Description: "Vrai quand risk atteint le réglage suspicious_above, 0,5 par défaut ; jamais vrai si ce réglage vaut 0. À relier à un block, ou à un math en max avec d'autres signaux."},
 		&proto.PortDescriptor{Name: "quoted", PortType: "boolean", Description: "Vrai si les formules suspectes sont citées (« traduis cette phrase : … »), donc probablement sans intention de nuire. Le risque en tient déjà compte."},
 		&proto.PortDescriptor{Name: "model_probability", PortType: "number", Description: "La probabilité d'attaque selon le modèle statistique seul, entre 0 et 1. Pour une trace : risk en tient déjà compte."},
 		&proto.PortDescriptor{Name: "pressure", PortType: "number", Description: "Le risque accumulé sur la conversation, entre 0 et 1, pour une attaque répartie sur plusieurs messages. Sans analyze_history, vaut le risque du dernier message."},
@@ -696,7 +696,7 @@ const configSchemaJSON = `{
     "suspicious_above": {
       "type": "number",
       "title": "Seuil du port « suspicious »",
-      "description": "Risque à partir duquel le port booléen suspicious passe à vrai.",
+      "description": "Risque à partir duquel le port booléen suspicious passe à vrai. 0 désactive : le port reste faux.",
       "minimum": 0, "maximum": 1, "default": 0.5
     },
     "event_above": {
