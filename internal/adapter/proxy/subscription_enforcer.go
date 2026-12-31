@@ -172,7 +172,7 @@ func (e *XoloSubscriptionEnforcer) PreRequest(ctx context.Context, req *genaiPro
 	}
 
 	if pooled {
-		chosen, fallbacks, denial, err := e.pickKey(ctx, scope, p, keys)
+		chosen, fallbacks, denial, err := e.pickKey(ctx, scope, p, m, keys)
 		if err != nil {
 			releaseAll(ctx, reservations)
 			return nil, errors.WithStack(err)
@@ -203,8 +203,9 @@ func (e *XoloSubscriptionEnforcer) PreRequest(ctx context.Context, req *genaiPro
 // are the other keys with room left, in the same order.
 //
 // Each key is held to its own plan (model.KeyPlan), and each user to their
-// share of it: a key the user has used their share of is closed to them.
-func (e *XoloSubscriptionEnforcer) pickKey(ctx context.Context, scope planScope, p model.Provider, keys []model.ProviderKeyID) (model.ProviderKeyID, []model.ProviderKeyID, *planDenial, error) {
+// share of it: a key the user has used their share of is closed to them. A key
+// the provider refuses is left aside for a while (see MarkKeyRefused).
+func (e *XoloSubscriptionEnforcer) pickKey(ctx context.Context, scope planScope, p model.Provider, m model.LLMModel, keys []model.ProviderKeyID) (model.ProviderKeyID, []model.ProviderKeyID, *planDenial, error) {
 	sticky, hasSticky := model.ProviderKeyID(""), false
 	if scope.UserID != "" {
 		lastUsage, ok, err := e.usageStore.LastPlanUsage(ctx, model.PlanUsageScope{OrgID: scope.OrgID, ProviderID: scope.ProviderID}, scope.UserID)
@@ -227,6 +228,11 @@ func (e *XoloSubscriptionEnforcer) pickKey(ctx context.Context, scope planScope,
 	open := make([]model.ProviderKeyID, 0, len(keys))
 	var lastDenial *planDenial
 	for _, key := range keys {
+		if !e.state.KeyRefusedUntil(scope.OrgID, scope.ProviderID, key, m.RealModel()).IsZero() {
+			// Left aside without a word to the user: what closes the plan to
+			// them is the keys that still work having no room left.
+			continue
+		}
 		if states[key].denial != nil {
 			lastDenial = states[key].denial
 			continue
@@ -334,6 +340,45 @@ func anyBudget(plans map[model.ProviderKeyID]*model.SubscriptionPlan, i int, ups
 // an upstream 429, see keyFailoverClient.
 func (e *XoloSubscriptionEnforcer) MarkKeyExhausted(ctx context.Context, metadata map[string]any, key model.ProviderKeyID, header http.Header) {
 	e.markExhausted(ctx, &genaiProxy.ProxyRequest{Metadata: metadata}, key, header)
+}
+
+// refusedKeyCooldown is how long a key the provider refused is left aside. It
+// is short so that a key whose renewal is paid is used again without any
+// action in Xolo; a key still refused then costs one failed attempt.
+const refusedKeyCooldown = 5 * time.Minute
+
+// MarkKeyRefused puts in cooldown an API key the provider refused while
+// another key served the same request, see keyFailoverClient. Only the
+// requested model is concerned: a 403 may be about a model the key has no
+// access to.
+func (e *XoloSubscriptionEnforcer) MarkKeyRefused(ctx context.Context, metadata map[string]any, key model.ProviderKeyID, status int) {
+	m, p := e.resolveTarget(ctx, &genaiProxy.ProxyRequest{Metadata: metadata})
+	if p == nil {
+		return
+	}
+	orgID := OrgIDFromMeta(metadata)
+	slog.WarnContext(ctx, "subscription enforcer: the provider refused an API key another key of the pool stands in for",
+		slog.String("provider", string(p.ID())),
+		slog.String("provider_name", p.Name()),
+		slog.String("org", string(orgID)),
+		slog.String("provider_key", string(key)),
+		slog.String("provider_key_label", providerKeyLabel(p, key)),
+		slog.String("upstream_model", m.RealModel()),
+		slog.Int("status", status),
+		slog.Duration("cooldown", refusedKeyCooldown),
+	)
+	e.state.MarkKeyRefused(orgID, p.ID(), key, m.RealModel(), time.Now().Add(refusedKeyCooldown))
+}
+
+// providerKeyLabel is the label an administrator gave a key, empty for the
+// provider's own.
+func providerKeyLabel(p model.Provider, key model.ProviderKeyID) string {
+	for _, k := range model.ProviderKeys(p) {
+		if k.ID == key {
+			return k.Label
+		}
+	}
+	return ""
 }
 
 // PostResponse implements genaiProxy.PostResponseHook.

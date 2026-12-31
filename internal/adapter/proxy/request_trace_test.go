@@ -87,7 +87,7 @@ func TestKeyFailoverClientTracesEveryAttempt(t *testing.T) {
 	first := &stubCompletionClient{err: planExhausted429}
 	second := &stubCompletionClient{}
 	metadata := map[string]any{}
-	client := newKeyFailoverClient([]keyedClient{{"k1", first}, {"k2", second}}, metadata, nil)
+	client := newKeyFailoverClient([]keyedClient{{"k1", first}, {"k2", second}}, metadata, keyFailoverOptions{})
 
 	_, err := client.ChatCompletion(context.Background())
 	require.NoError(t, err)
@@ -407,7 +407,7 @@ func TestPipelineClientTracesTheModelCall(t *testing.T) {
 		failover := newKeyFailoverClient([]keyedClient{
 			{"k1", &stubCompletionClient{err: planExhausted429}},
 			{"k2", &streamingStub{}},
-		}, metadata, nil)
+		}, metadata, keyFailoverOptions{})
 		client, trace, _ := tracedPipelineClient(failover, metadata)
 
 		_, _ = client.ChatCompletion(context.Background())

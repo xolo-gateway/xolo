@@ -30,6 +30,11 @@ const (
 // cooldown like one the request had ended on.
 type KeyExhaustionHandler func(ctx context.Context, metadata map[string]any, key model.ProviderKeyID, header http.Header)
 
+// KeyRefusalHandler is told that the provider refused an API key, with the
+// status it answered, while another key served the same request: the key is at
+// fault, not the request, and is put in cooldown.
+type KeyRefusalHandler func(ctx context.Context, metadata map[string]any, key model.ProviderKeyID, status int)
+
 // keyedClient is the client of one API key.
 type keyedClient struct {
 	key    model.ProviderKeyID
@@ -39,26 +44,41 @@ type keyedClient struct {
 // keyFailoverClient sends a request through the first key of a list and moves
 // it to the next one when a key answers that its plan is exhausted, so that a
 // user whose key runs out keeps being served, without an error, by another key
-// with room left. Only an exhaustion moves the request: any other error, a
-// capacity 429 of the provider included, is the provider's whatever the key.
+// with room left. A key the provider refuses, revoked or unpaid, moves the
+// request too (#457). Any other error, a capacity 429 of the provider
+// included, is the provider's whatever the key.
 //
-// A stream moves only when the provider refuses it before the first chunk; a
-// refusal carried by the stream itself ends the request, the error hooks
-// putting the key in cooldown for the next one.
+// A refusal can also come from the request, such as a content the provider
+// does not allow: it is held against the key only once another key served the
+// same request.
+//
+// A stream moves until its first chunk: most providers open the stream before
+// they send the request, and carry a refusal in the first chunk. Past it, part
+// of the answer has reached the client and an error ends the request, the error
+// hooks putting an exhausted key in cooldown for the next one.
 type keyFailoverClient struct {
-	clients   []keyedClient
-	metadata  map[string]any
-	exhausted KeyExhaustionHandler
+	clients  []keyedClient
+	metadata map[string]any
+	keyFailoverOptions
 }
 
-func newKeyFailoverClient(clients []keyedClient, metadata map[string]any, exhausted KeyExhaustionHandler) llm.Client {
+// keyFailoverOptions holds what is told of the keys left behind, each
+// optional, and how long an abandoned stream is drained for.
+type keyFailoverOptions struct {
+	exhausted    KeyExhaustionHandler
+	refused      KeyRefusalHandler
+	drainTimeout time.Duration
+}
+
+func newKeyFailoverClient(clients []keyedClient, metadata map[string]any, opts keyFailoverOptions) llm.Client {
 	if len(clients) == 1 {
 		return clients[0].client
 	}
-	return &keyFailoverClient{clients: clients, metadata: metadata, exhausted: exhausted}
+	return &keyFailoverClient{clients: clients, metadata: metadata, keyFailoverOptions: opts}
 }
 
-// try runs call on each key in turn until one does not answer an exhaustion.
+// try runs call on each key in turn until one answers neither an exhaustion
+// nor a refusal of the key.
 // Each call is recorded as an upstream attempt in the trace of the request,
 // which is kept with its usage when it moved from one key to another.
 func try[T any](ctx context.Context, c *keyFailoverClient, call func(llm.Client) (T, error)) (T, error) {
@@ -66,6 +86,11 @@ func try[T any](ctx context.Context, c *keyFailoverClient, call func(llm.Client)
 		res T
 		err error
 	)
+	type refusal struct {
+		key    model.ProviderKeyID
+		status int
+	}
+	var refusals []refusal
 	trace := requestTraceOf(c.metadata)
 	for i, kc := range c.clients {
 		c.metadata[MetaProviderKeyUsed] = kc.key
@@ -76,9 +101,19 @@ func try[T any](ctx context.Context, c *keyFailoverClient, call func(llm.Client)
 		span := upstreamAttemptSpan(kc.key, err)
 		span.Parent = pipeline.SpanParent(ctx)
 		trace.add(span, start, time.Now())
+		if err == nil && c.refused != nil {
+			for _, r := range refusals {
+				c.refused(ctx, c.metadata, r.key, r.status)
+			}
+		}
 		header, exhausted := planExhaustion(err)
-		if !exhausted || i == len(c.clients)-1 {
+		status, refused := keyRefusal(err)
+		if !exhausted && !refused || i == len(c.clients)-1 {
 			return res, err
+		}
+		if refused {
+			refusals = append(refusals, refusal{kc.key, status})
+			continue
 		}
 		if c.exhausted != nil {
 			c.exhausted(ctx, c.metadata, kc.key, header)
@@ -97,6 +132,21 @@ func planExhaustion(err error) (http.Header, bool) {
 	return httpErr.Header, true
 }
 
+// keyRefusal reports whether err is an upstream refusal the API key can be the
+// cause of, with its status: an unknown or revoked key, an unpaid
+// subscription, a key without access to the model.
+func keyRefusal(err error) (int, bool) {
+	var httpErr *llm.HTTPError
+	if !errors.As(err, &httpErr) {
+		return 0, false
+	}
+	switch httpErr.StatusCode {
+	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden:
+		return httpErr.StatusCode, true
+	}
+	return 0, false
+}
+
 func (c *keyFailoverClient) ChatCompletion(ctx context.Context, funcs ...llm.ChatCompletionOptionFunc) (llm.ChatCompletionResponse, error) {
 	return try(ctx, c, func(client llm.Client) (llm.ChatCompletionResponse, error) {
 		return client.ChatCompletion(ctx, funcs...)
@@ -105,8 +155,54 @@ func (c *keyFailoverClient) ChatCompletion(ctx context.Context, funcs ...llm.Cha
 
 func (c *keyFailoverClient) ChatCompletionStream(ctx context.Context, funcs ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
 	return try(ctx, c, func(client llm.Client) (<-chan llm.StreamChunk, error) {
-		return client.ChatCompletionStream(ctx, funcs...)
+		return c.openStream(ctx, client, funcs...)
 	})
+}
+
+// openStream opens a stream and waits for its first chunk, returning the error
+// it carries as the error of the call. The proxy waits for that chunk too
+// before it answers, and treats both errors alike.
+func (c *keyFailoverClient) openStream(ctx context.Context, client llm.Client, funcs ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
+	streamCtx, cancel := context.WithCancel(ctx)
+	chunks, err := client.ChatCompletionStream(streamCtx, funcs...)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	abandon := func() {
+		cancel()
+		llm.DrainStream(chunks, c.drainTimeout)
+	}
+
+	var first llm.StreamChunk
+	select {
+	case <-ctx.Done():
+		go abandon()
+		return nil, errors.WithStack(ctx.Err())
+	case chunk, ok := <-chunks:
+		if !ok {
+			cancel()
+			return nil, errors.New("stream closed with no data")
+		}
+		first = chunk
+	}
+	if err := first.Error(); err != nil {
+		go abandon()
+		return nil, err
+	}
+
+	out := make(chan llm.StreamChunk, 1)
+	out <- first
+	go func() {
+		defer abandon()
+		defer close(out)
+		for chunk := range chunks {
+			if !llm.SendChunk(ctx, out, chunk) {
+				return
+			}
+		}
+	}()
+	return out, nil
 }
 
 func (c *keyFailoverClient) Embeddings(ctx context.Context, inputs []string, funcs ...llm.EmbeddingsOptionFunc) (llm.EmbeddingsResponse, error) {

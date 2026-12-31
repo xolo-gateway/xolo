@@ -222,6 +222,7 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		proxyAdapter.WithUpstreamTimeout(conf.Proxy.UpstreamTimeout),
 		proxyAdapter.WithDrainTimeout(conf.Proxy.DrainTimeout),
 		proxyAdapter.WithKeyExhaustionHandler(subscriptionEnforcer.MarkKeyExhausted),
+		proxyAdapter.WithKeyRefusalHandler(subscriptionEnforcer.MarkKeyRefused),
 	)
 
 	teamStore, err := getTeamStoreFromConfig(ctx, conf)

@@ -439,6 +439,69 @@ func TestSubscriptionEnforcer_PoolCoolsDownTheKeyThe429CameFrom(t *testing.T) {
 	}
 }
 
+func TestSubscriptionEnforcer_PoolLeavesARefusedKeyAside(t *testing.T) {
+	// alice's last request went through k2, which is also the emptiest key:
+	// both would send her there.
+	f := newPoolFixture(t, 0)
+	f.consume("bob", model.PrimaryProviderKey, 6_000_000)
+	f.consume("bob", "k3", 6_000_000)
+	f.consume("alice", "k2", 1_000_000)
+
+	req, _ := f.check(t, "alice")
+	if key := chosenKey(t, req); key != "k2" {
+		t.Fatalf("alice on %q before the refusal, want k2", key)
+	}
+	req.Metadata[MetaModelID] = string(f.kimi.ID())
+	f.enforcer.MarkKeyRefused(context.Background(), req.Metadata, "k2", http.StatusForbidden)
+
+	req, msg := f.check(t, "alice")
+	if msg != "" {
+		t.Fatalf("alice denied (%q), want moved to another key", msg)
+	}
+	if key := chosenKey(t, req); key == "k2" {
+		t.Error("alice kept on k2, want moved off the refused key")
+	}
+	if fallbacks := req.Metadata[metaProviderKeyFallbacks].([]model.ProviderKeyID); slices.Contains(fallbacks, "k2") {
+		t.Errorf("fallbacks = %v, want k2 left out", fallbacks)
+	}
+	if f.state.IsKeyExhausted("org-1", f.provider.ID(), "k2", "5h", "") {
+		t.Error("k2 held exhausted, want refused only: its plan has room left")
+	}
+}
+
+func TestSubscriptionEnforcer_PoolComesBackToAKeyOnceItsRefusalExpires(t *testing.T) {
+	f := newPoolFixture(t, 0)
+	f.consume("alice", "k2", 1_000_000)
+	f.state.MarkKeyRefused("org-1", f.provider.ID(), "k2", f.kimi.RealModel(), time.Now().Add(-time.Second))
+
+	req, _ := f.check(t, "alice")
+	if key := chosenKey(t, req); key != "k2" {
+		t.Errorf("alice on %q, want back on k2", key)
+	}
+}
+
+func TestSubscriptionState_ARefusalConcernsOneModel(t *testing.T) {
+	s := NewSubscriptionState()
+	until := time.Now().Add(time.Minute)
+	s.MarkKeyRefused("org-1", "p", "k2", "kimi-k3", until)
+
+	if got := s.KeyRefusedUntil("org-1", "p", "k2", "kimi-k3"); !got.Equal(until) {
+		t.Errorf("KeyRefusedUntil(kimi-k3) = %s, want %s", got, until)
+	}
+	if got := s.KeyRefusedUntil("org-1", "p", "k2", ""); !got.Equal(until) {
+		t.Errorf("KeyRefusedUntil(any) = %s, want %s", got, until)
+	}
+	for name, got := range map[string]time.Time{
+		"another model":    s.KeyRefusedUntil("org-1", "p", "k2", "glm"),
+		"another key":      s.KeyRefusedUntil("org-1", "p", "k3", "kimi-k3"),
+		"another provider": s.KeyRefusedUntil("org-1", "q", "k2", "kimi-k3"),
+	} {
+		if !got.IsZero() {
+			t.Errorf("%s: refused until %s, want not refused", name, got)
+		}
+	}
+}
+
 func TestSubscriptionEnforcer_SingleKeyProviderChoosesNoKey(t *testing.T) {
 	f := newEnforcerFixture(t, perModelConstraint("5h", 3_000_000, nil))
 

@@ -23,6 +23,14 @@ type constraintKey struct {
 	upstreamModel string
 }
 
+// refusedKey identifies the cooldown of an API key the provider refused for
+// an upstream model.
+type refusedKey struct {
+	scope         scopeKey
+	key           model.ProviderKeyID
+	upstreamModel string
+}
+
 type userScopeKey struct {
 	orgID      model.OrgID
 	providerID model.ProviderID
@@ -37,6 +45,7 @@ type SubscriptionStateDetailed struct {
 	// exhaustedPurgeAt is the size past which MarkExhausted sweeps expired
 	// cooldowns.
 	exhaustedPurgeAt int
+	refusedUntil     map[refusedKey]time.Time
 }
 
 func NewSubscriptionState() *SubscriptionStateDetailed {
@@ -45,6 +54,7 @@ func NewSubscriptionState() *SubscriptionStateDetailed {
 		userInFlight:     make(map[userScopeKey]int),
 		exhaustedUntil:   make(map[constraintKey]time.Time),
 		exhaustedPurgeAt: minPurgeAt,
+		refusedUntil:     make(map[refusedKey]time.Time),
 	}
 }
 
@@ -168,6 +178,40 @@ func (s *SubscriptionStateDetailed) ExhaustedUntil(orgID model.OrgID, providerID
 		}
 	}
 	return first
+}
+
+// MarkKeyRefused leaves an API key the provider refused aside until the given
+// time, for one upstream model.
+func (s *SubscriptionStateDetailed) MarkKeyRefused(orgID model.OrgID, providerID model.ProviderID, key model.ProviderKeyID, upstreamModel string, until time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Few keys are refused at once: every expired entry is dropped here.
+	now := time.Now()
+	for k, u := range s.refusedUntil {
+		if now.After(u) {
+			delete(s.refusedUntil, k)
+		}
+	}
+	s.refusedUntil[refusedKey{scopeKey{orgID, providerID}, key, upstreamModel}] = until
+}
+
+// KeyRefusedUntil returns until when an API key the provider refused is left
+// aside, zero when it is not. With no upstream model it answers for the one
+// left aside the longest.
+func (s *SubscriptionStateDetailed) KeyRefusedUntil(orgID model.OrgID, providerID model.ProviderID, key model.ProviderKeyID, upstreamModel string) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var last time.Time
+	now := time.Now()
+	for k, until := range s.refusedUntil {
+		if k.scope != (scopeKey{orgID, providerID}) || k.key != key || now.After(until) {
+			continue
+		}
+		if (upstreamModel == "" || k.upstreamModel == upstreamModel) && until.After(last) {
+			last = until
+		}
+	}
+	return last
 }
 
 func (s *SubscriptionStateDetailed) exhaustedLocked(key constraintKey) bool {
