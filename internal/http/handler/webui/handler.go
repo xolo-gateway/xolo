@@ -174,7 +174,10 @@ func NewHandler(
 		modelCards:          service.NewModelCardService(orgStore, providerStore, virtualModelStore, personalVMStore, plugin.ModelResolvers(pluginManager)),
 	}
 
-	isActive := authz.Middleware(http.HandlerFunc(h.getInactiveUserPage), authz.Active())
+	assertActive := authz.Middleware(http.HandlerFunc(h.getInactiveUserPage), authz.Active())
+	isActive := func(next http.Handler) http.Handler {
+		return assertActive(requireMemberships(next))
+	}
 
 	mount(h.mux, "/", isActive(http.HandlerFunc(h.getHomePage)))
 	mount(h.mux, "/no-org", isActive(http.HandlerFunc(h.getNoOrgPage)))

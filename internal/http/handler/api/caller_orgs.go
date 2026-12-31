@@ -38,13 +38,10 @@ type callerScope struct {
 }
 
 // requestOrg returns the organization a request of the caller to the proxy
-// is attributed to (service.RequestOrgID), from what the proxy reads: the
-// token's organization, else the first of the memberships the memberships
-// middleware loaded. When that middleware could not load them, the proxy
-// attributes the request to no organization, and so does requestOrg, even
-// though the listing read them from the store.
-func (s callerScope) requestOrg(ctx context.Context) model.OrgID {
-	return service.RequestOrgID(s.tokenOrg, httpCtx.Memberships(ctx))
+// is attributed to (service.RequestOrgID): the token's, else the first of the
+// memberships. The proxy refuses a request whose memberships it cannot read.
+func (s callerScope) requestOrg() model.OrgID {
+	return service.RequestOrgID(s.tokenOrg, s.memberships)
 }
 
 // orgIDs lists the organizations of the scope: the token's, else those of

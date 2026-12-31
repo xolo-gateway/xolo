@@ -55,6 +55,7 @@ func TestPersonalPagesErrorsCarryTheContent(t *testing.T) {
 
 	memberships := []model.Membership{membership}
 	broken := false
+	var membershipsErr error
 	fail := func(tx *gorm.DB) {
 		if broken {
 			_ = tx.AddError(errors.New("store down"))
@@ -75,6 +76,10 @@ func TestPersonalPagesErrorsCarryTheContent(t *testing.T) {
 		}
 		reqCtx := httpCtx.SetBaseURL(httpCtx.SetTenant(req.Context(), tenant), "http://xolo.test")
 		reqCtx = httpCtx.SetMemberships(httpCtx.SetUser(reqCtx, user), memberships)
+		if membershipsErr != nil {
+			reqCtx = httpCtx.SetMembershipsError(httpCtx.SetUser(reqCtx, user), membershipsErr)
+			reqCtx = httpCtx.SetMemberships(reqCtx, nil)
+		}
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req.WithContext(reqCtx))
 		return rec
@@ -126,6 +131,24 @@ func TestPersonalPagesErrorsCarryTheContent(t *testing.T) {
 	page := do("GET", "/profile/personal-models?error=team_not_found", "")
 	require.Equal(t, http.StatusOK, page.Code)
 	require.Contains(t, page.Body.String(), "ne fait plus partie de vos équipes")
+
+	// The store answers again, but the memberships could not be read: the user
+	// is not taken for someone without an organization.
+	membershipsErr = errors.New("store down")
+	for _, path := range []string{"/", "/usage", "/events", "/models", "/no-org", "/switcher", "/profile/tokens", "/orgs/acme/", "/admin/users"} {
+		t.Run("memberships unread GET "+path, func(t *testing.T) {
+			requirePage(t, do("GET", path, ""), http.StatusInternalServerError, internal)
+		})
+	}
+	t.Run("memberships unread on the invitation page", func(t *testing.T) {
+		require.Equal(t, http.StatusNotFound, do("GET", "/join/unknown", "").Code)
+	})
+	t.Run("memberships unread for an inactive user", func(t *testing.T) {
+		user.SetActive(false)
+		defer user.SetActive(true)
+		require.NotEqual(t, http.StatusInternalServerError, do("GET", "/models", "").Code)
+	})
+	membershipsErr = nil
 
 	broken = true
 	for _, r := range [][2]string{

@@ -295,7 +295,7 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 	// charge is where personal cards are charged: the organization a request
 	// of the caller is attributed to, set once its permissions are resolved
 	// below; nil when it is none of the listing.
-	chargeOrg := scope.requestOrg(ctx)
+	chargeOrg := scope.requestOrg()
 	var charge *personalCharge
 
 	data := make([]openRouterModel, 0)
