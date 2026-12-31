@@ -11,7 +11,7 @@ import { builtinPorts, pluginPorts, type ResolvedPort } from '../nodes/ports'
 import { PORT_COLOR } from '../nodes/PortRow'
 import { orgSlug } from '../api'
 import { useInspectorWidth } from './useInspectorWidth'
-import { rich, t } from '../i18n'
+import { locale, rich, t } from '../i18n'
 
 interface NodeInspectorProps {
   node: Node | null
@@ -60,6 +60,12 @@ export function NodeInspector({ node, descriptors, readonly, baseUrl }: NodeInsp
           {KIND_LABEL[kind]}
         </span>
         <span className="pipeline-inspector__name">{inspectorTitle(node, kind)}</span>
+        {descriptor?.documentationUrl && (
+          <a className="pipeline-inspector__docs" href={descriptor.documentationUrl} target="_blank" rel="noopener noreferrer">
+            {t('inspector.documentation')}
+            {documentationNote(descriptor.documentationLanguage)} ↗
+          </a>
+        )}
       </header>
 
       <div className={hasFrame ? 'pipeline-inspector__body pipeline-inspector__body--frame' : 'pipeline-inspector__body'}>
@@ -80,6 +86,12 @@ export function NodeInspector({ node, descriptors, readonly, baseUrl }: NodeInsp
       </div>
     </aside>
   )
+}
+
+/** documentationNote names the language of a page that is not in the reader's. */
+function documentationNote(language: string | undefined): string {
+  if (!language || language === locale) return ''
+  return ` (${new Intl.DisplayNames([locale], { type: 'language' }).of(language) ?? language})`
 }
 
 // ─── Free label ─────────────────────────────────────────────────────────────

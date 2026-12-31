@@ -137,6 +137,8 @@ type Handler struct {
 	catalog *catalog.Source
 	// teamStore keeps team slugs and model names apart, see WithTeams.
 	teamStore port.TeamStore
+	// docsURL is the documentation site, see WithDocumentation.
+	docsURL string
 	// userQuotas, quotaSpend and now serve the caller's quota, see WithUserQuota.
 	userQuotas userQuotaResolver
 	quotaSpend quotaSpendReader

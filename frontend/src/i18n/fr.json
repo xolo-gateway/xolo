@@ -38,6 +38,7 @@
   "validate.dateRange.yearlyLength": "{name} : une période annuelle doit durer moins d'un an",
   "validate.dateRange.timezone": "{name} : fuseau horaire inconnu",
   "inspector.resize": "Redimensionner le panneau",
+  "inspector.documentation": "Documentation",
   "inspector.nodeId": "Identifiant du nœud",
   "inspector.label": "Libellé",
   "inspector.optional": "optionnel",

@@ -63,6 +63,10 @@ type nodeTypeDescriptor struct {
 	OutputPorts  []*proto.PortDescriptor `json:"outputPorts"`
 	ConfigSchema string                  `json:"configSchema,omitempty"`
 	HasUI        bool                    `json:"hasUI"`
+	// DocumentationURL is the page of the node type, empty when it has none.
+	// DocumentationLanguage is its language, empty when unknown.
+	DocumentationURL      string `json:"documentationUrl,omitempty"`
+	DocumentationLanguage string `json:"documentationLanguage,omitempty"`
 }
 
 // ─── List ─────────────────────────────────────────────────────────────────────
@@ -398,6 +402,10 @@ func (h *Handler) handlePipelineNodeTypes(w http.ResponseWriter, r *http.Request
 		},
 	)
 
+	for i := range out {
+		h.setDocumentation(&out[i], nil)
+	}
+
 	// Plugin node types from loaded plugins.
 	if h.pluginManager != nil {
 		for _, desc := range h.pluginManager.List() {
@@ -419,6 +427,7 @@ func (h *Handler) handlePipelineNodeTypes(w http.ResponseWriter, r *http.Request
 			if nd.OutputPorts == nil {
 				nd.OutputPorts = []*proto.PortDescriptor{}
 			}
+			h.setDocumentation(&nd, desc)
 			out = append(out, nd)
 		}
 	}

@@ -189,3 +189,28 @@ func TestValidate_PluginsHeaderAllowlist(t *testing.T) {
 		}
 	}
 }
+
+func TestParse_Documentation(t *testing.T) {
+	for _, tc := range []struct {
+		enabled, url string
+		valid        bool
+		want         string
+	}{
+		{"", "", true, "https://xolo-gateway.org"},
+		{"", "http://docs.test/xolo", true, "http://docs.test/xolo"},
+		{"false", "", true, ""},
+		{"", "docs.test", false, ""},
+		{"", "javascript:alert(1)", false, ""},
+	} {
+		t.Setenv("XOLO_SECRET_KEY", testSecretKey)
+		t.Setenv("XOLO_DOCUMENTATION_ENABLED", tc.enabled)
+		t.Setenv("XOLO_DOCUMENTATION_URL", tc.url)
+		conf, err := Parse()
+		if (err == nil) != tc.valid {
+			t.Errorf("%+v: got %v", tc, err)
+		}
+		if err == nil && conf.Documentation.SiteURL() != tc.want {
+			t.Errorf("%+v: got %q", tc, conf.Documentation.SiteURL())
+		}
+	}
+}

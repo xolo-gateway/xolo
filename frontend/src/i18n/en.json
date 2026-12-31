@@ -38,6 +38,7 @@
   "validate.dateRange.yearlyLength": "{name}: a yearly period must be shorter than a year",
   "validate.dateRange.timezone": "{name}: unknown time zone",
   "inspector.resize": "Resize the panel",
+  "inspector.documentation": "Documentation",
   "inspector.nodeId": "Node ID",
   "inspector.label": "Label",
   "inspector.optional": "optional",

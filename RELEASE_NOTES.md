@@ -1,3 +1,15 @@
+# Unreleased — the pipeline editor links to the documentation of its nodes
+
+The panel of a selected node links to its page on the documentation site, for
+the built-in nodes and the bundled plugins (#403). The page is the one of the
+installed version. The node reference is written in French, which the link says
+in the other languages.
+
+- A plugin of your own declares its page with `documentation_url` in its
+  descriptor. Existing plugins keep working without it.
+- `XOLO_DOCUMENTATION_ENABLED=false` hides every link, on an instance whose
+  users have no Internet access. `XOLO_DOCUMENTATION_URL` changes the site.
+
 # Unreleased — a pipeline can route on calendar dates
 
 The new built-in node `date_range` outputs a boolean, `active`, true during the

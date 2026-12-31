@@ -38,6 +38,7 @@
   "validate.dateRange.yearlyLength": "{name}: un período anual debe durar menos de un año",
   "validate.dateRange.timezone": "{name}: zona horaria desconocida",
   "inspector.resize": "Cambiar el tamaño del panel",
+  "inspector.documentation": "Documentación",
   "inspector.nodeId": "Identificador del nodo",
   "inspector.label": "Etiqueta",
   "inspector.optional": "opcional",

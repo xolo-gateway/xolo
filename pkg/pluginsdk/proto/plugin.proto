@@ -159,6 +159,9 @@ message PluginDescriptor {
   bool default_required = 7;
   repeated PortDescriptor input_ports  = 8; // typed input ports for pipeline graph
   repeated PortDescriptor output_ports = 9; // typed output ports for pipeline graph
+  // documentation_url is the page documenting the plugin, linked from the
+  // pipeline editor. Only an absolute http or https URL is shown.
+  string documentation_url = 10;
 }
 
 message RequestContext {

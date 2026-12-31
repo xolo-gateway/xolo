@@ -37,6 +37,10 @@ export interface NodeTypeDescriptor {
   outputPorts: PortDescriptor[]
   configSchema?: string
   hasUI?: boolean
+  /** The page documenting the node type, http or https. */
+  documentationUrl?: string
+  /** The language of that page, absent when unknown. */
+  documentationLanguage?: string
   /** Plugin capabilities, e.g. "POST_RESPONSE". Absent for built-in types. */
   capabilities?: string[]
 }
