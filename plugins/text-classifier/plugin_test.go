@@ -101,8 +101,9 @@ func TestParseConfig(t *testing.T) {
 	}
 }
 
-// The description is all someone wiring the plugin has to know the values its
-// category takes: it lists those of the embedded model and of the rules.
+// The description of the port is all someone wiring the plugin has to know the
+// values its category takes: it lists those of the embedded model and of the
+// rules.
 func TestTheDescriptionListsEveryCategory(t *testing.T) {
 	p := &Plugin{}
 	classifyText(t, p, "{}", "bonjour")
@@ -110,9 +111,15 @@ func TestTheDescriptionListsEveryCategory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var description string
+	for _, port := range descriptor.OutputPorts {
+		if port.Name == "category" {
+			description = port.Description
+		}
+	}
 	categories := append([]string{"unknown", "conversation"}, p.model.Classes...)
 	for _, category := range categories {
-		if !regexp.MustCompile(`\b` + category + `\b`).MatchString(descriptor.Description) {
+		if !regexp.MustCompile(`\b` + category + `\b`).MatchString(description) {
 			t.Errorf("the description does not list the category %q", category)
 		}
 	}

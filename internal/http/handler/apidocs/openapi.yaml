@@ -3106,6 +3106,12 @@ components:
           enum: [request, response, number, string, boolean]
         required:
           type: boolean
+        description:
+          type: string
+          description: |
+            What the port carries: what a score measures and its range, the
+            values of a string, when a boolean is true. Absent when the
+            plugin does not say.
 
     NodeTypeDescriptor:
       type: object

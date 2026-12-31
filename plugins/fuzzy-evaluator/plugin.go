@@ -19,19 +19,18 @@ type Plugin struct {
 
 func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.PluginDescriptor, error) {
 	return &proto.PluginDescriptor{
-		Name:    PluginName,
-		Version: PluginVersion,
-		Description: "Moteur d'inférence floue générique. Lit des variables numériques depuis les ports d'entrée " +
-			"et produit un ou plusieurs résultats numériques sur les ports de sortie.",
+		Name:         PluginName,
+		Version:      PluginVersion,
+		Description:  "Combine plusieurs nombres en un ou plusieurs scores entre 0 et 1, par des règles de logique floue (« si la complexité est haute et le budget peu entamé, alors la puissance est haute »). Donne des transitions douces là où des seuils créent des sauts. Les règles par défaut calculent power_level, la puissance de modèle à choisir. Les ports suivent les réglages inputs et outputs. Pour deux ou trois signaux simples, math puis compare suffisent.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST},
 		// Default ports shown before configuration.
 		InputPorts: []*proto.PortDescriptor{
-			{Name: "complexity", PortType: "number"},
-			{Name: "budget_pressure", PortType: "number"},
-			{Name: "energy_cost", PortType: "number"},
+			{Name: "complexity", PortType: "number", Description: "Difficulté de la demande, entre 0 et 1 : complexity de complexity-scorer."},
+			{Name: "budget_pressure", PortType: "number", Description: "Part du budget consommée, entre 0 et 1 : budget_pressure de budget-pressure."},
+			{Name: "energy_cost", PortType: "number", Description: "Coût énergétique, entre 0 et 1 : energy_cost d'energy-estimator."},
 		},
 		OutputPorts: []*proto.PortDescriptor{
-			{Name: "power_level", PortType: "number"},
+			{Name: "power_level", PortType: "number", Description: "Puissance de modèle conseillée, entre 0 (le plus léger) et 1 (le plus puissant). À comparer à des seuils pour choisir le modèle."},
 		},
 		ConfigSchema: configSchemaJSON,
 	}, nil
@@ -96,14 +95,16 @@ const configSchemaJSON = `{
     "inputs": {
       "type": "array",
       "title": "Ports d'entrée, des nombres",
-      "items": { "type": "object", "properties": { "name": { "type": "string" } } }
+      "description": "Un port par variable d'entrée des règles, du même nom. Par défaut complexity, budget_pressure et energy_cost.",
+      "items": { "type": "object", "properties": { "name": { "type": "string", "title": "Nom", "description": "Nom du port, et de la variable d'entrée dans les règles." } } }
     },
     "outputs": {
       "type": "array",
       "title": "Ports de sortie, des nombres",
-      "items": { "type": "object", "properties": { "name": { "type": "string" } } }
+      "description": "Un port par variable de sortie des règles, du même nom. Valeurs entre 0 et 1. Par défaut power_level.",
+      "items": { "type": "object", "properties": { "name": { "type": "string", "title": "Nom", "description": "Nom du port, et de la variable de sortie dans les règles." } } }
     },
-    "output_name": { "type": "string", "title": "Port de sortie unique (ancien réglage)" }
+    "output_name": { "type": "string", "title": "Port de sortie unique (ancien réglage)", "description": "Conservé pour les anciens graphes. Utiliser outputs." }
   }
 }`
 

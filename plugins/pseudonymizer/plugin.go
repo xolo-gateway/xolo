@@ -183,16 +183,16 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:        "pseudonymizer",
 		Version:     "0.1.0",
-		Description: "Anonymise les messages avant le LLM et rétablit les données originales dans la réponse.",
+		Description: "Remplace les données personnelles et les secrets (noms, lieux, organisations, adresses électroniques, téléphones, IBAN, clés d'API…) par des jetons avant l'appel au modèle, puis rétablit les valeurs d'origine dans la réponse. À employer quand le modèle est hébergé hors de l'organisation. Se place sur le chemin de la requête, après les nœuds qui y ajoutent du texte et juste avant le modèle.",
 		Capabilities: []proto.PluginDescriptor_Capability{
 			proto.PluginDescriptor_PRE_REQUEST,
 			proto.PluginDescriptor_POST_RESPONSE,
 		},
 		InputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request", Required: true},
+			{Name: "request", PortType: "request", Required: true, Description: "La requête à pseudonymiser."},
 		},
 		OutputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request"},
+			{Name: "request", PortType: "request", Description: "La requête pseudonymisée. À relier au nœud suivant : seul ce qui passe par cette sortie est protégé."},
 		},
 		ConfigSchema:    configSchemaJSON,
 		DefaultRequired: true,

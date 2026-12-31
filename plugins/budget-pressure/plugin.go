@@ -24,17 +24,17 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:         PluginName,
 		Version:      PluginVersion,
-		Description:  "Mesure la pression budgétaire de l'utilisateur (part du budget déjà consommée, entre 0 et 1) sur les périodes jour, mois et année.",
+		Description:  "Mesure la part du budget de l'utilisateur déjà consommée, entre 0 (rien ou aucun budget) et 1 (épuisé), sur le jour, le mois et l'année. Sert à basculer vers un modèle moins cher avant que le quota ne refuse la requête. N'a pas de sortie request : se branche en dérivation. Aucun réglage.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST},
 		InputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request", Required: true},
+			{Name: "request", PortType: "request", Required: true, Description: "La requête à analyser. À relier au generator, ou au nœud qui l'a réécrite."},
 		},
 		OutputPorts: []*proto.PortDescriptor{
-			{Name: "budget_pressure", PortType: "number"},
-			{Name: "daily_pressure", PortType: "number"},
-			{Name: "monthly_pressure", PortType: "number"},
-			{Name: "yearly_pressure", PortType: "number"},
-			{Name: "has_budget", PortType: "boolean"},
+			{Name: "budget_pressure", PortType: "number", Description: "La plus élevée des trois pressions, entre 0 et 1. C'est la sortie à comparer à un seuil, 0,8 par exemple."},
+			{Name: "daily_pressure", PortType: "number", Description: "Part du budget journalier consommée, entre 0 et 1. 0 sans budget journalier."},
+			{Name: "monthly_pressure", PortType: "number", Description: "Part du budget mensuel consommée, entre 0 et 1. 0 sans budget mensuel."},
+			{Name: "yearly_pressure", PortType: "number", Description: "Part du budget annuel consommée, entre 0 et 1. 0 sans budget annuel."},
+			{Name: "has_budget", PortType: "boolean", Description: "Vrai si l'utilisateur a un budget sur au moins une période."},
 		},
 	}, nil
 }

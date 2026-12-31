@@ -8,7 +8,9 @@ import "github.com/hashicorp/go-plugin"
 const PluginName = "xolo_plugin"
 
 // HandshakeConfig is shared between host (Xolo) and plugin binaries.
-// ProtocolVersion must be incremented whenever the gRPC interface changes.
+// ProtocolVersion must be incremented whenever the gRPC interface changes in a
+// way an existing plugin or host cannot read. An optional field added to a
+// message does not count: the side that does not know it ignores it.
 //
 // MagicCookieValue is frozen on purpose and its "v1" suffix is not a version:
 // the cookie only tells a plugin binary that it was launched by a host. Only

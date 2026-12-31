@@ -114,11 +114,12 @@ const configSchemaJSON = `{
     "categories": {
       "type": "array",
       "title": "Catégories",
+      "description": "Les réponses possibles. Le modèle choisit d'après leur description : prévoir une catégorie pour ce qui n'entre dans aucune autre. Sans ce réglage, des types de tâches génériques (code, math, writing, analysis, factual, conversation).",
       "items": {
         "type": "object",
         "properties": {
-          "name": { "type": "string", "title": "Nom" },
-          "description": { "type": "string", "title": "Description" }
+          "name": { "type": "string", "title": "Nom", "description": "Valeur du port category quand la demande est rangée ici. Court, sans espace : support, facturation, hors_sujet." },
+          "description": { "type": "string", "title": "Description", "description": "Une phrase qui dit au modèle ce qui entre dans la catégorie." }
         },
         "required": ["name"]
       }
@@ -126,21 +127,24 @@ const configSchemaJSON = `{
     "instructions": {
       "type": "string",
       "title": "Instructions supplémentaires",
+      "description": "Ajoutées au prompt de classification : comment départager deux catégories, par exemple.",
       "format": "multiline"
     },
     "fallback_category": {
       "type": "string",
       "title": "Catégorie de repli",
+      "description": "Valeur du port category quand l'appel échoue ou que la réponse est inutilisable.",
       "default": "unknown"
     },
     "include_history": {
       "type": "boolean",
       "title": "Joindre un extrait de l'historique",
+      "description": "Donne au modèle le contexte d'une question de suivi (« et en Rust ? »). Sans lui, seul le dernier message est classé.",
       "default": false
     },
-    "max_context_chars": { "type": "integer", "title": "Taille maximale du texte envoyé", "default": 2000 },
-    "max_tokens": { "type": "integer", "title": "Tokens de réponse maximum", "default": 120 },
-    "temperature": { "type": "number", "title": "Température", "default": 0, "minimum": 0, "maximum": 2 },
-    "timeout_seconds": { "type": "number", "title": "Délai maximal (secondes)", "default": 15 }
+    "max_context_chars": { "type": "integer", "title": "Taille maximale du texte envoyé", "description": "En caractères. Au-delà, le message est coupé.", "default": 2000 },
+    "max_tokens": { "type": "integer", "title": "Tokens de réponse maximum", "description": "La réponse attendue tient en quelques dizaines de tokens. À augmenter pour un modèle qui raisonne.", "default": 120 },
+    "temperature": { "type": "number", "title": "Température", "description": "0 donne la même catégorie pour la même demande.", "default": 0, "minimum": 0, "maximum": 2 },
+    "timeout_seconds": { "type": "number", "title": "Délai maximal (secondes)", "description": "Au-delà, le nœud rend la catégorie de repli et la requête continue.", "default": 15 }
   }
 }`

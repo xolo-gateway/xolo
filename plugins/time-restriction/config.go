@@ -21,6 +21,7 @@ const configSchemaJSON = `{
     "slots": {
       "type": "array",
       "title": "Créneaux autorisés",
+      "description": "La requête passe si l'heure courante tombe dans l'un d'eux. Sans créneau, tout est refusé.",
       "items": {
         "type": "object",
         "required": ["days", "start", "end"],
@@ -28,6 +29,7 @@ const configSchemaJSON = `{
           "days": {
             "type": "array",
             "title": "Jours de la semaine",
+            "description": "Les jours auxquels le créneau s'applique.",
             "items": {
               "type": "string",
               "enum": ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"]

@@ -53,15 +53,15 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
     return &proto.PluginDescriptor{
         Name:        "my-plugin",
         Version:     "0.1.0",
-        Description: "A brief description of what this plugin does.",
+        Description: "Scores how urgent a request is, from its last message. Use it to send urgent requests to a fast model.",
         Capabilities: []proto.PluginDescriptor_Capability{
             proto.PluginDescriptor_PRE_REQUEST,
         },
         InputPorts: []*proto.PortDescriptor{
-            {Name: "request", PortType: "request", Required: true},
+            {Name: "request", PortType: "request", Required: true, Description: "The request to score."},
         },
         OutputPorts: []*proto.PortDescriptor{
-            {Name: "score", PortType: "number"},
+            {Name: "score", PortType: "number", Description: "Urgency, from 0 (can wait) to 1 (urgent)."},
         },
         ConfigSchema:     configSchemaJSON,     // org-level config (JSON Schema)
         UserConfigSchema: userConfigSchemaJSON, // per-user config (optional)
@@ -76,7 +76,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 | ------------------ | ---------------------- | -------------------------------------------------------- |
 | `Name`             | `string`               | Unique plugin identifier (kebab-case)                    |
 | `Version`          | `string`               | Semver string                                            |
-| `Description`      | `string`               | Short human-readable description                         |
+| `Description`      | `string`               | What the plugin does, when to use it and what it does not do (see below) |
 | `Capabilities`     | `[]Capability`         | Which lifecycle hooks the plugin implements              |
 | `InputPorts`       | `[]*PortDescriptor`    | Typed data inputs from upstream pipeline nodes           |
 | `OutputPorts`      | `[]*PortDescriptor`    | Typed data outputs to downstream pipeline nodes          |
@@ -84,6 +84,16 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 | `UserConfigSchema` | `string`               | JSON Schema for per-user configuration (optional)        |
 | `DefaultRequired`  | `bool`                 | If true, plugin requires explicit org config to activate |
 | `DocumentationUrl` | `string`               | Page documenting the plugin, linked from the pipeline editor (optional, absolute `http` or `https` URL) |
+
+### Describing a plugin
+
+The pipeline editor shows these texts, and its [design assistant](../organisation/modeles-virtuels.md#concevoir-un-pipeline-avec-lassistant) knows nothing else of your plugin. A capability they leave out is one the assistant will not use.
+
+- `Description` of the plugin: the need it answers, whether it sits on the path of the request, its cost (a call to a model, a delay), and what it is easily taken for but does not do, with the node to use instead.
+- `Description` of each port: what a score measures and its range, every value a string takes, when a boolean is true and the setting that decides it.
+- `description` of each setting in the JSON Schema: its effect, its unit, and what happens without it.
+
+`Description` of a port is optional: a plugin built with an earlier SDK keeps working, and the protocol version does not change.
 
 ### Port types
 

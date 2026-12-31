@@ -23,19 +23,19 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:         PluginName,
 		Version:      PluginVersion,
-		Description:  "Inspecte la structure de la requête : présence d'images, de raisonnement, d'outils, de streaming, et taille estimée du contexte.",
+		Description:  "Relève les faits structurels de la requête, sans juger son contenu : images, raisonnement, outils, streaming, taille. Sert à envoyer une requête vers un modèle capable de la traiter, un modèle de vision par exemple. N'a pas de sortie request : se branche en dérivation. Aucun réglage.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_PRE_REQUEST},
 		InputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request", Required: true},
+			{Name: "request", PortType: "request", Required: true, Description: "La requête à analyser. À relier au generator, ou au nœud qui l'a réécrite."},
 		},
 		OutputPorts: []*proto.PortDescriptor{
-			{Name: "has_vision", PortType: "boolean"},
-			{Name: "has_reasoning", PortType: "boolean"},
-			{Name: "has_tools", PortType: "boolean"},
-			{Name: "is_streaming", PortType: "boolean"},
-			{Name: "message_count", PortType: "number"},
-			{Name: "input_tokens", PortType: "number"},
-			{Name: "max_tokens", PortType: "number"},
+			{Name: "has_vision", PortType: "boolean", Description: "Vrai si un message contient une image. Le modèle choisi doit alors savoir les lire."},
+			{Name: "has_reasoning", PortType: "boolean", Description: "Vrai si l'appelant demande un raisonnement (reasoning_effort, thinking, enable_thinking)."},
+			{Name: "has_tools", PortType: "boolean", Description: "Vrai si l'appelant fournit des outils. Le modèle choisi doit alors savoir les appeler."},
+			{Name: "is_streaming", PortType: "boolean", Description: "Vrai si l'appelant demande une réponse en flux."},
+			{Name: "message_count", PortType: "number", Description: "Nombre de messages de la conversation."},
+			{Name: "input_tokens", PortType: "number", Description: "Taille estimée de toute la conversation, en tokens. Pour écarter un modèle à petit contexte."},
+			{Name: "max_tokens", PortType: "number", Description: "Longueur maximale de réponse demandée, en tokens ; 0 si l'appelant n'en fixe pas."},
 		},
 	}, nil
 }

@@ -1,3 +1,19 @@
+# Unreleased — the design assistant knows what every node output measures
+
+The design assistant of the pipeline editor knew an output by its name alone.
+Asked to refuse requests off the subject, it added a `text-classifier` to a
+graph whose guard already had an unused output for that. Every port of the
+built-in nodes and the bundled plugins now says what it carries, and the
+assistant looks first at the outputs the graph does not use yet.
+
+- The panel of a selected node shows the description of its ports, in French
+  like the other texts of the nodes.
+- The instructions of the assistant are about twice as long, from the
+  descriptions. They are the same from one request to the next, so a provider
+  with a prompt cache serves them from it.
+- A plugin of your own describes its ports with `description` in its
+  descriptor. Existing plugins keep working without it.
+
 # Unreleased — the pipeline editor links to the documentation of its nodes
 
 The panel of a selected node links to its page on the documentation site, for

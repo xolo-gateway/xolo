@@ -103,6 +103,7 @@ Le bouton `Assistant` de l'éditeur ouvre une conversation où vous décrivez le
 - **Il travaille dans votre navigateur, en votre nom.** Ses commandes s'exécutent dans un bac à sable sans accès au réseau. Il ne voit ni les secrets des nœuds, ni un modèle ou un plugin que l'éditeur ne vous montre pas. Le graphe, scripts compris, est envoyé au modèle choisi.
 - **Ses requêtes sont facturées** à l'organisation comme les vôtres. Une demande en fait plusieurs, trente au plus.
 - Choisissez dans le panneau un modèle qui accepte les outils. Votre choix est gardé par le navigateur.
+- **Décrivez le besoin, pas les nœuds.** « Refuse les questions sans rapport avec le portail » suffit : l'assistant connaît ce que mesure chaque sortie, nœuds de plugin compris, et regarde d'abord celles que votre graphe n'utilise pas encore. Quand aucun nœud ne répond au besoin, il doit vous le dire.
 - Avant de proposer, il calcule quel modèle répond selon la valeur de chaque condition du graphe, ce qui révèle une condition inversée. Un script ou une décision de plugin ne sont connus qu'à l'exécution. Relisez donc le résultat, surtout avec un petit modèle.
 - Le bouton `Réorganiser` dispose les nœuds en colonnes selon leurs liaisons ; `Annuler la disposition` rétablit les places d'avant des nœuds encore présents, sans retirer les nœuds ajoutés depuis. L'assistant peut aussi réorganiser le graphe qu'il propose.
 - L'assistant n'exécute pas le pipeline lui-même : enregistrez-le, puis essayez-le avec `Tester`.

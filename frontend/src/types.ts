@@ -24,6 +24,8 @@ export interface PortDescriptor {
   name: string
   port_type: PortType
   required?: boolean
+  /** What the port carries. A plugin may leave it out. */
+  description?: string
 }
 
 export interface NodeTypeDescriptor {

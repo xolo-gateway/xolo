@@ -32,7 +32,7 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:        PluginName,
 		Version:     PluginVersion,
-		Description: "Exécute un script Tengo sur la requête LLM. Entrées et sorties configurables. Peut modifier les messages.",
+		Description: "Exécute un script Tengo sur la requête, avec des entrées et des sorties déclarées dans les réglages. Peut calculer une valeur ou réécrire les messages. Dernier recours, quand aucun autre nœud ne convient : un compare et un select se relisent mieux.",
 		Capabilities: []proto.PluginDescriptor_Capability{
 			proto.PluginDescriptor_PRE_REQUEST,
 		},
@@ -157,22 +157,24 @@ const configSchemaJSON = `{
     "inputs": {
       "type": "array",
       "title": "Entrées",
+      "description": "Les ports d'entrée, lus dans ctx.inputs. Une entrée de type request reçoit la requête.",
       "items": {
         "type": "object",
         "properties": {
-          "name":     { "type": "string" },
-          "portType": { "type": "string", "enum": ["number","string","boolean","request","response"] }
+          "name":     { "type": "string", "title": "Nom", "description": "Nom du port, et de la clé de ctx.inputs." },
+          "portType": { "type": "string", "enum": ["number","string","boolean","request","response"], "title": "Type", "description": "Type de la valeur reçue." }
         }
       }
     },
     "outputs": {
       "type": "array",
       "title": "Sorties",
+      "description": "Les ports de sortie, renvoyés dans outputs. Pour réécrire les messages, déclarer une sortie de type request et la relier au nœud suivant.",
       "items": {
         "type": "object",
         "properties": {
-          "name":     { "type": "string" },
-          "portType": { "type": "string", "enum": ["number","string","boolean","request"] }
+          "name":     { "type": "string", "title": "Nom", "description": "Nom du port, et de la clé à renvoyer dans outputs." },
+          "portType": { "type": "string", "enum": ["number","string","boolean","request"], "title": "Type", "description": "Type de la valeur renvoyée." }
         }
       }
     },

@@ -378,14 +378,14 @@ func (p *Plugin) Describe(_ context.Context, _ *proto.DescribeRequest) (*proto.P
 	return &proto.PluginDescriptor{
 		Name:         "mcp-bridge",
 		Version:      "0.3.0",
-		Description:  "Connecte un serveur MCP (Streamable HTTP) externe : expose ses tools au LLM, résout les appels d'outils côté serveur et injecte les tools et ressources configurés avant le premier appel au modèle.",
+		Description:  "Donne au modèle les outils d'un serveur MCP (Streamable HTTP) : recherche documentaire, base interne, action métier. Xolo exécute les appels d'outils et renvoie leur résultat au modèle. Peut aussi appeler un outil ou lire des ressources avant le premier appel au modèle, pour fonder la réponse sur des documents. Se place sur le chemin de la requête. Le secret d'authentification se saisit dans l'éditeur, jamais dans le graphe.",
 		Capabilities: []proto.PluginDescriptor_Capability{proto.PluginDescriptor_TOOL_PROVIDER},
 		ConfigSchema: configSchemaJSON,
 		InputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request", Required: true},
+			{Name: "request", PortType: "request", Required: true, Description: "La requête à laquelle ajouter les outils."},
 		},
 		OutputPorts: []*proto.PortDescriptor{
-			{Name: "request", PortType: "request", Required: true},
+			{Name: "request", PortType: "request", Required: true, Description: "La requête, avec le contexte injecté s'il y en a. À relier au nœud suivant, jusqu'au modèle."},
 		},
 	}, nil
 }
