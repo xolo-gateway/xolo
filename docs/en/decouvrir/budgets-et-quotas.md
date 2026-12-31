@@ -139,7 +139,7 @@ The organization is chosen in this order:
 2. otherwise the `organization` parameter;
 3. otherwise their oldest still-active organization. A person in several organizations names the one they want in the `organization` parameter: the gateway charges a request without an organization token to the organization its model names.
 
-A user who is a member of no organization gets `400`. If their organizations could not be read, the gateway charges none, and a call without the parameter also gets `400`: pass `organization` then. An organization they are not an active member of, or one other than the token's, gives `404`. An application token gets `403`, since its budget is the application's. No permission is required: everyone reads only their own budget.
+A user who is a member of no organization gets `400`. If their organizations cannot be read, the answer is `500`, and the gateway refuses the requests without an organization token too. An organization they are not an active member of, or one other than the token's, gives `404`. An application token gets `403`, since its budget is the application's. No permission is required: everyone reads only their own budget.
 
 `GET /api/v1/me/usage` returns the same response for each of the user's active organizations, in an `organizations` array. A token bound to an organization only sees that one, and nothing if the user is no longer a member of it. An application token receives `403`.
 

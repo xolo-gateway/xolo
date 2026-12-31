@@ -97,6 +97,8 @@ func writeScopeError(ctx context.Context, w http.ResponseWriter, err error) {
 
 // userMemberships returns the active memberships of the user in active
 // organizations: those the memberships middleware loaded, else the store's.
+// Reading them again after a failure is safe here, where nothing is charged;
+// the proxy refuses the request instead (see proxy.OrgScopeHook).
 func (h *Handler) userMemberships(ctx context.Context, userID model.UserID) ([]model.Membership, error) {
 	if memberships := httpCtx.Memberships(ctx); memberships != nil {
 		return memberships, nil

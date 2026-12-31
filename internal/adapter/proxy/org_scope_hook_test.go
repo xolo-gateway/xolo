@@ -100,6 +100,15 @@ func TestOrgScopeHook(t *testing.T) {
 	})
 }
 
+// answeringHook answers every request that reaches it.
+type answeringHook struct{}
+
+func (answeringHook) Name() string  { return "test.answering" }
+func (answeringHook) Priority() int { return 1 }
+func (answeringHook) PreRequest(context.Context, *genaiProxy.ProxyRequest) (*genaiProxy.HookResult, error) {
+	return &genaiProxy.HookResult{Response: &genaiProxy.ProxyResponse{StatusCode: http.StatusTeapot, Body: map[string]any{}}}, nil
+}
+
 // Attributed to no organization, a request would escape its budgets: it is
 // refused in the format of its route. A token names its organization itself.
 func TestUnreadMembershipsRefuseTheRequest(t *testing.T) {
@@ -107,9 +116,10 @@ func TestUnreadMembershipsRefuseTheRequest(t *testing.T) {
 	server := genaiProxy.NewServer(
 		genaiProxy.WithAuthExtractor(XoloAuthExtractor()),
 		genaiProxy.WithHook(NewOrgScopeHook(slugOrgStore{})),
+		genaiProxy.WithHook(answeringHook{}),
 	)
 	do := func(path string, tokenOrg model.OrgID) *httptest.ResponseRecorder {
-		body := `{"model":"first/gpt","max_tokens":5,"input":"hi","messages":[{"role":"user","content":"hi"}]}`
+		body := `{"model":"first/gpt","max_tokens":5,"input":"hi","state":{"a":"b"},"questions":{"q":{"type":"noul","instructions":"?"}},"messages":[{"role":"user","content":"hi"}]}`
 		req := httptest.NewRequest("POST", path, strings.NewReader(body))
 		ctx := httpCtx.SetMembershipsError(httpCtx.SetUser(memberCtx(tokenOrg), user), errors.New("boom"))
 		ctx = context.WithValue(ctx, contextKeyOrgID, nil)
@@ -122,6 +132,7 @@ func TestUnreadMembershipsRefuseTheRequest(t *testing.T) {
 		"/chat/completions": "server_error",
 		"/embeddings":       "server_error",
 		"/messages":         "api_error",
+		"/decisions":        "server_error",
 	} {
 		t.Run(path, func(t *testing.T) {
 			rec := do(path, "")
@@ -129,7 +140,7 @@ func TestUnreadMembershipsRefuseTheRequest(t *testing.T) {
 			require.Contains(t, rec.Body.String(), message)
 			require.Contains(t, rec.Body.String(), `"type":"`+errorType+`"`)
 
-			require.NotContains(t, do(path, "org-a").Body.String(), message)
+			require.Equal(t, http.StatusTeapot, do(path, "org-a").Code, "a token goes on to the next hooks")
 		})
 	}
 }
