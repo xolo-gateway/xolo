@@ -227,10 +227,12 @@ func (e *XoloSubscriptionEnforcer) pickKey(ctx context.Context, scope planScope,
 
 	open := make([]model.ProviderKeyID, 0, len(keys))
 	var lastDenial *planDenial
+	refused := false
 	for _, key := range keys {
 		if !e.state.KeyRefusedUntil(scope.OrgID, scope.ProviderID, key, m.RealModel()).IsZero() {
-			// Left aside without a word to the user: what closes the plan to
-			// them is the keys that still work having no room left.
+			// What closes the plan to the user is the keys that still work
+			// having no room left: their denial comes first.
+			refused = true
 			continue
 		}
 		if states[key].denial != nil {
@@ -240,6 +242,9 @@ func (e *XoloSubscriptionEnforcer) pickKey(ctx context.Context, scope planScope,
 		open = append(open, key)
 	}
 	if len(open) == 0 {
+		if lastDenial == nil && refused {
+			lastDenial = &planDenial{Message: "plan unavailable: the upstream provider refuses its requests for now, try again in a few minutes"}
+		}
 		if lastDenial == nil {
 			lastDenial = &planDenial{Message: "plan quota exceeded: the plan's budget is used up"}
 		}

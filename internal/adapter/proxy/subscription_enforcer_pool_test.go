@@ -480,6 +480,27 @@ func TestSubscriptionEnforcer_PoolComesBackToAKeyOnceItsRefusalExpires(t *testin
 	}
 }
 
+func TestSubscriptionEnforcer_PoolTellsARefusalFromAUsedUpPlan(t *testing.T) {
+	refuse := func(f *poolFixture, keys ...model.ProviderKeyID) {
+		for _, key := range keys {
+			f.state.MarkKeyRefused("org-1", f.provider.ID(), key, f.kimi.RealModel(), time.Now().Add(time.Minute))
+		}
+	}
+
+	f := newPoolFixture(t, 0)
+	refuse(f, model.PrimaryProviderKey, "k2", "k3")
+	if _, msg := f.check(t, "alice"); !strings.Contains(msg, "refuses its requests") {
+		t.Errorf("every key refused: denial = %q, want the provider's refusal", msg)
+	}
+
+	f = newPoolFixture(t, 0)
+	f.consume("bob", model.PrimaryProviderKey, 10_000_000)
+	refuse(f, "k2", "k3")
+	if _, msg := f.check(t, "alice"); !strings.Contains(msg, "quota exceeded") {
+		t.Errorf("the working key full: denial = %q, want its used up plan", msg)
+	}
+}
+
 func TestSubscriptionState_ARefusalConcernsOneModel(t *testing.T) {
 	s := NewSubscriptionState()
 	until := time.Now().Add(time.Minute)
