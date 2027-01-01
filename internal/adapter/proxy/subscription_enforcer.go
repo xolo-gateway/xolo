@@ -194,8 +194,8 @@ func (e *XoloSubscriptionEnforcer) PreRequest(ctx context.Context, req *genaiPro
 }
 
 // pickedKey is the API key a request of a pooled provider goes through, the
-// ones it may move to, and why the other keys are closed to the user, nil when
-// none is.
+// ones it may move to, and why the other keys are closed to the user when it is
+// the only one left open, nil otherwise.
 type pickedKey struct {
 	key       model.ProviderKeyID
 	fallbacks []model.ProviderKeyID
@@ -253,10 +253,10 @@ func (e *XoloSubscriptionEnforcer) pickKey(ctx context.Context, scope planScope,
 		}
 		open = append(open, key)
 	}
+	if lastDenial == nil && refused {
+		lastDenial = &planDenial{Message: "plan unavailable: the upstream provider refuses its requests for now, try again in a few minutes"}
+	}
 	if len(open) == 0 {
-		if lastDenial == nil && refused {
-			lastDenial = &planDenial{Message: "plan unavailable: the upstream provider refuses its requests for now, try again in a few minutes"}
-		}
 		if lastDenial == nil {
 			lastDenial = &planDenial{Message: "plan quota exceeded: the plan's budget is used up"}
 		}
@@ -268,7 +268,11 @@ func (e *XoloSubscriptionEnforcer) pickKey(ctx context.Context, scope planScope,
 		fill[key] = states[key].fill
 	}
 	open = model.OrderPoolKeys(scope.UserID, open, fill, sticky, hasSticky)
-	return pickedKey{key: open[0], fallbacks: open[1:], closed: lastDenial}, nil, nil
+	picked := pickedKey{key: open[0], fallbacks: open[1:]}
+	if len(open) == 1 {
+		picked.closed = lastDenial
+	}
+	return picked, nil, nil
 }
 
 // keyState is how much of the plan one key of a pool consumed: the fullest of

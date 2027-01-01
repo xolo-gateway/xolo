@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bornholm/genai/llm"
 	genaiProxy "github.com/bornholm/genai/proxy"
@@ -17,7 +18,8 @@ import (
 )
 
 func TestKeyFailoverClientTellsWhyTheOtherKeysAreClosed(t *testing.T) {
-	refusal := &llm.HTTPError{StatusCode: http.StatusForbidden, Body: "Your renewal hasn't been paid yet"}
+	forbidden := &llm.HTTPError{StatusCode: http.StatusForbidden, Body: "Your renewal hasn't been paid yet"}
+	unauthorized := &llm.HTTPError{StatusCode: http.StatusUnauthorized, Body: "Your renewal hasn't been paid yet"}
 	serverError := &llm.HTTPError{StatusCode: http.StatusBadGateway}
 	const share = "your share of the plan is used up"
 
@@ -28,13 +30,13 @@ func TestKeyFailoverClientTellsWhyTheOtherKeysAreClosed(t *testing.T) {
 		told    bool
 		refused []model.ProviderKeyID
 	}{
-		"the only open key is refused":     {errs: []error{refusal}, closed: share, err: refusal, told: true, refused: []model.ProviderKeyID{"k1"}},
-		"every open key is refused":        {errs: []error{refusal, refusal}, closed: share, err: refusal, told: true, refused: []model.ProviderKeyID{"k1", "k2"}},
-		"the last open key serves":         {errs: []error{refusal, nil}, closed: share, refused: []model.ProviderKeyID{"k1"}},
-		"the only open key fails":          {errs: []error{serverError}, closed: share, err: serverError},
-		"the only open key is exhausted":   {errs: []error{planExhausted429}, closed: share, err: planExhausted429},
-		"no key is closed to the user":     {errs: []error{refusal, refusal}, err: refusal},
-		"a single key, the provider's own": {errs: []error{refusal}, err: refusal},
+		"a 401 is about the key":         {errs: []error{unauthorized}, closed: share, err: unauthorized, told: true, refused: []model.ProviderKeyID{"k1"}},
+		"a 403 may be about the request": {errs: []error{forbidden}, closed: share, err: forbidden, told: true},
+		"the only open key serves":       {errs: []error{nil}, closed: share},
+		"the only open key fails":        {errs: []error{serverError}, closed: share, err: serverError},
+		"the only open key is exhausted": {errs: []error{planExhausted429}, closed: share, err: planExhausted429},
+		"several open keys, all refused": {errs: []error{forbidden, forbidden}, err: forbidden},
+		"a provider with a single key":   {errs: []error{forbidden}, err: forbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var refused []model.ProviderKeyID
@@ -110,13 +112,46 @@ func TestSharedKeyUsedUpAndTheLastOneRefused(t *testing.T) {
 	closed, _ := req.Metadata[metaProviderKeyClosed].(string)
 	require.Contains(t, closed, "fair-share")
 
-	f.enforcer.MarkKeyRefused(context.Background(), req.Metadata, "k2", http.StatusForbidden)
+	f.enforcer.MarkKeyRefused(context.Background(), req.Metadata, "k2", http.StatusPaymentRequired)
 	_, msg = f.check(t, "alice")
 	require.Equal(t, closed, msg, "the refused key is left aside, the reason stays the same")
 
-	req, msg = f.check(t, "bob")
+	_, msg = f.check(t, "bob")
 	require.Empty(t, msg, "bob has room left on the key that works")
-	require.NotContains(t, req.Metadata, metaProviderKeyClosed)
+}
+
+func TestPickKeyTellsWhyTheOtherKeysAreClosed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		full, refused []model.ProviderKeyID
+		want          string
+	}{
+		"every key open":                   {},
+		"two keys open, one full":          {full: []model.ProviderKeyID{"k2"}},
+		"two keys open, one refused":       {refused: []model.ProviderKeyID{"k2"}},
+		"one key open, the others full":    {full: []model.ProviderKeyID{"k2", "k3"}, want: "quota exceeded"},
+		"one key open, the others refused": {refused: []model.ProviderKeyID{"k2", "k3"}, want: "refuses its requests"},
+		"a used up plan comes first":       {full: []model.ProviderKeyID{"k2"}, refused: []model.ProviderKeyID{"k3"}, want: "quota exceeded"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newPoolFixture(t, 0)
+			for _, key := range tc.full {
+				f.consume("bob", key, 10_000_000)
+			}
+			for _, key := range tc.refused {
+				f.state.MarkKeyRefused("org-1", f.provider.ID(), key, f.kimi.RealModel(), time.Now().Add(time.Minute))
+			}
+
+			req, msg := f.check(t, "alice")
+
+			require.Empty(t, msg)
+			closed, _ := req.Metadata[metaProviderKeyClosed].(string)
+			if tc.want == "" {
+				require.Empty(t, closed)
+				return
+			}
+			require.Contains(t, closed, tc.want)
+		})
+	}
 }
 
 func TestOrgModelRouterTellsWhyTheOtherKeysAreClosed(t *testing.T) {
@@ -160,7 +195,7 @@ func TestOrgModelRouterTellsWhyTheOtherKeysAreClosed(t *testing.T) {
 			err = call(ctx, client)
 
 			require.Error(t, err)
-			require.Equal(t, map[model.ProviderKeyID]int{"k2": http.StatusForbidden}, refused)
+			require.Empty(t, refused, "a 403 may be about the request")
 			res, _ := (&ClosedKeysHook{}).OnError(ctx, req, err)
 			require.NotNil(t, res)
 			body, _ := json.Marshal(res.Response.Body)

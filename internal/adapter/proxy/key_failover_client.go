@@ -22,7 +22,7 @@ const (
 	// the chosen one turns out exhausted upstream ([]model.ProviderKeyID).
 	metaProviderKeyFallbacks = "xolo.provider.key.fallbacks"
 	// metaProviderKeyClosed is why the other keys of the pool are closed to
-	// the user (string), absent when none is.
+	// the user (string), set when the chosen one is the only one left open.
 	metaProviderKeyClosed = "xolo.provider.key.closed"
 	// MetaProviderKeyUsed is the key the request last went through, the one its
 	// usage is recorded on (model.ProviderKeyID).
@@ -36,8 +36,8 @@ type KeyExhaustionHandler func(ctx context.Context, metadata map[string]any, key
 
 // KeyRefusalHandler is told that the provider refused an API key, with the
 // status it answered, and that the key is held at fault, not the request:
-// another key served the same request, or the keys left are closed to the
-// user. The key is put in cooldown.
+// another key served the same request, or the status can only be about the key.
+// The key is put in cooldown.
 type KeyRefusalHandler func(ctx context.Context, metadata map[string]any, key model.ProviderKeyID, status int)
 
 // keyedClient is the client of one API key.
@@ -57,10 +57,12 @@ type keyedClient struct {
 // does not allow: it is held against the key only once another key served the
 // same request.
 //
-// When no open key is left and the others are closed to the user, their share
-// used up for instance, that is what the user is told (see closedKeysError):
-// the provider's refusal is about a key they know nothing of. The refused keys
-// are then held at fault, no other key being there to tell.
+// When the only key open to the user is refused, they are told why the others
+// are closed, their share used up for instance (see closedKeysError): the
+// provider's refusal is about a key they know nothing of. No other key being
+// there to tell the key from the request, the key is held at fault on a 401 or
+// a 402 only: leaving it aside on a 403 due to the content of one request could
+// close the plan to everyone.
 //
 // A stream moves until its first chunk: most providers open the stream before
 // they send the request, and carry a refusal in the first chunk. Past it, part
@@ -75,8 +77,8 @@ type keyFailoverClient struct {
 // keyFailoverOptions holds what is told of the keys left behind, each
 // optional, and how long an abandoned stream is drained for.
 type keyFailoverOptions struct {
-	// closed is why the keys missing from the list are closed to the user,
-	// empty when none is missing for that reason.
+	// closed is why the other keys of the pool are closed to the user when
+	// the list holds the only one left open, empty otherwise.
 	closed       string
 	exhausted    KeyExhaustionHandler
 	refused      KeyRefusalHandler
@@ -121,9 +123,11 @@ func try[T any](ctx context.Context, c *keyFailoverClient, call func(llm.Client)
 		}
 		last := i == len(c.clients)-1
 		closed := last && refused && c.closed != ""
-		if (err == nil || closed) && c.refused != nil {
+		if c.refused != nil {
 			for _, r := range refusals {
-				c.refused(ctx, c.metadata, r.key, r.status)
+				if err == nil || closed && r.status != http.StatusForbidden {
+					c.refused(ctx, c.metadata, r.key, r.status)
+				}
 			}
 		}
 		if closed {
@@ -142,7 +146,7 @@ func try[T any](ctx context.Context, c *keyFailoverClient, call func(llm.Client)
 	return res, err
 }
 
-// closedKeysError is the refusal of the last key open to a user whose other
+// closedKeysError is the refusal of the only key open to a user whose other
 // keys are closed to them. It wraps the provider's error, which the usage and
 // the events record; message is what the user is told instead.
 type closedKeysError struct {

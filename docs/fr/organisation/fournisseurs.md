@@ -404,12 +404,14 @@ ses éventuels ajustements (voir plus bas) :
   modèle, puis la réessaie : une clé dont l'abonnement est de nouveau payé
   sert de nouveau sans intervention. La page d'usage de l'organisation signale la clé
   refusée. Si toutes les clés refusent la requête, c'est peut-être elle qui est
-  en cause, et aucune n'est mise de côté. Si en revanche les autres clés sont
-  fermées à l'utilisateur, parce que leur plan ou sa part est épuisé, c'est ce
-  motif qu'il reçoit (429), et non le refus du fournisseur. La clé refusée est
-  alors mise de côté elle aussi, et l'événement `proxy.request.failed` garde
-  l'erreur d'origine. Les modèles de décision ne changent pas de clé en cours
-  de requête.
+  en cause, et aucune n'est mise de côté. Si la clé refusée est la seule encore
+  ouverte à l'utilisateur, les autres étant fermées (plan ou part épuisé, clé
+  déjà mise de côté), c'est le motif de cette fermeture qu'il reçoit (429), et
+  non le refus du fournisseur. L'événement `proxy.request.failed` garde
+  l'erreur d'origine. La clé n'est alors mise de côté que sur un 401 ou un 402 :
+  un 403 peut venir du contenu de la requête, et aucune autre clé ne permet de
+  le savoir. Les modèles de décision ne changent pas de clé en cours de
+  requête, et l'utilisateur y reçoit le refus du fournisseur tel quel.
 
 Les clés restent invisibles pour les utilisateurs. Ni leur tableau de bord ni
 les messages de refus ne les mentionnent. Les jauges personnelles sont
