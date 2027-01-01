@@ -28,8 +28,8 @@ github.com/bitly/go-simplejson v0.5.1 h1:xgwPbetQScXt1gh9BmoJ6j9JMr3TElvuIyjR8pg
 github.com/bitly/go-simplejson v0.5.1/go.mod h1:YOPVLzCfwK14b4Sff3oP1AmGhI9T9Vsg84etUnlyp+Q=
 github.com/bornholm/genai v0.52.1 h1:SLnhSmnT8G3jaBI0q95jeaQYOjHPh2tBSbYR3oIoB6Q=
 github.com/bornholm/genai v0.52.1/go.mod h1:lGWEwBkCjUvbx7xkSpQaMKPFZXOtws/iZQiEo4WA4ho=
-github.com/bornholm/go-anon v0.8.2 h1:hJIP/eSYhdSEgG4PyU7eTyExnZleF7TXnxNKrTsDzQY=
-github.com/bornholm/go-anon v0.8.2/go.mod h1:2qUA7qls8CcO/j0pBJEw8rsdtgE1w1GAhHcNGAMP/+Q=
+github.com/bornholm/go-anon v0.8.3 h1:/yNnYFo4w2YMjFrnlWQC7MFo+ioL1iPpAI2uY43FwUw=
+github.com/bornholm/go-anon v0.8.3/go.mod h1:2qUA7qls8CcO/j0pBJEw8rsdtgE1w1GAhHcNGAMP/+Q=
 github.com/bornholm/go-fuzzy v0.0.0-20250815131223-76b121e8632d h1:IUrWuFur+t1DKOMt49Np0vzF/9WcX1A1H9kWpiyMhPA=
 github.com/bornholm/go-fuzzy v0.0.0-20250815131223-76b121e8632d/go.mod h1:0qK9yh4PmCaXwWNvIYDJ9GGIZv/72b90QaSBti6ZZUs=
 github.com/bornholm/go-x v0.0.0-20260127104343-c6737ea35324 h1:urrNBFQGXI3uvAivANnjEBdZVMDfmWn/okKIwDDqJ/w=
