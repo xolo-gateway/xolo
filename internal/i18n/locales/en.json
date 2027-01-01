@@ -822,7 +822,7 @@
   "org.subscription.keys_detail": "Breakdown by API key (%d)",
   "org.subscription.keys_refused": "A key is refused",
   "org.subscription.key_refused": "Refused by the provider",
-  "org.subscription.key_refused_help": "The provider refused this key: it may be revoked, or its subscription unpaid. The other keys stand in for it, and Xolo tries it again every few minutes.",
+  "org.subscription.key_refused_help": "The provider refused this key for at least one model: it may be revoked, or its subscription unpaid. The other keys stand in for it on that model, and Xolo tries it again every few minutes.",
   "org.subscription.primary_key": "Provider's own key",
   "org.subscription.per_model": "Per model",
   "org.subscription.fixed_window_of": "Fixed window of %s",

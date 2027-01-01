@@ -402,7 +402,7 @@ ses éventuels ajustements (voir plus bas) :
   impayé) n'arrête pas non plus la requête, qui repart sur une autre clé. Si
   cette autre clé répond, Xolo laisse la première de côté cinq minutes pour ce
   modèle, puis la réessaie : une clé dont l'abonnement est de nouveau payé
-  resert sans intervention. La page d'usage de l'organisation signale la clé
+  sert de nouveau sans intervention. La page d'usage de l'organisation signale la clé
   refusée. Si toutes les clés refusent la requête, c'est peut-être elle qui est
   en cause, et aucune n'est mise de côté. Les modèles de décision ne changent
   pas de clé en cours de requête.

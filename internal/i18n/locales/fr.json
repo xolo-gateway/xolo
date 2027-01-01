@@ -822,7 +822,7 @@
   "org.subscription.keys_detail": "Détail par clé API (%d)",
   "org.subscription.keys_refused": "Une clé est refusée",
   "org.subscription.key_refused": "Refusée par le fournisseur",
-  "org.subscription.key_refused_help": "Le fournisseur a refusé cette clé : elle est peut-être révoquée, ou son abonnement impayé. Les autres clés prennent le relais, et Xolo la réessaie toutes les quelques minutes.",
+  "org.subscription.key_refused_help": "Le fournisseur a refusé cette clé pour au moins un modèle : elle est peut-être révoquée, ou son abonnement impayé. Les autres clés prennent le relais sur ce modèle, et Xolo la réessaie toutes les quelques minutes.",
   "org.subscription.primary_key": "Clé du fournisseur",
   "org.subscription.per_model": "Par modèle",
   "org.subscription.fixed_window_of": "Fenêtre fixe de %s",
