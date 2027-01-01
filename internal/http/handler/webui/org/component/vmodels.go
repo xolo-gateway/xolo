@@ -289,7 +289,10 @@ type SubscriptionProviderUsage struct {
 // provider.
 type SubscriptionKeyUsage struct {
 	// Label is the key's label, empty for the provider's own key.
-	Label       string
+	Label string
+	// Refused is set while the provider refuses the key and the other keys
+	// stand in for it.
+	Refused     bool
 	Constraints []SubscriptionConstraintUsage
 }
 

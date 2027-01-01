@@ -56,6 +56,10 @@ type OrgModelRouter struct {
 	// keyExhausted is told of the keys a request moved away from after an
 	// upstream exhaustion, see keyFailoverClient.
 	keyExhausted KeyExhaustionHandler
+
+	// keyRefused is told of the keys the provider refused while another one
+	// served the request, see keyFailoverClient.
+	keyRefused KeyRefusalHandler
 }
 
 // clientKey identifies a cached client: a model, through one API key of its
@@ -96,6 +100,14 @@ func WithDrainTimeout(timeout time.Duration) OrgModelRouterOption {
 func WithKeyExhaustionHandler(handler KeyExhaustionHandler) OrgModelRouterOption {
 	return func(r *OrgModelRouter) {
 		r.keyExhausted = handler
+	}
+}
+
+// WithKeyRefusalHandler sets what is told of the API keys the provider
+// refused while another key served the request.
+func WithKeyRefusalHandler(handler KeyRefusalHandler) OrgModelRouterOption {
+	return func(r *OrgModelRouter) {
+		r.keyRefused = handler
 	}
 }
 
@@ -243,7 +255,11 @@ func (r *OrgModelRouter) keyedClient(ctx context.Context, req *genaiProxy.ProxyR
 	if llmModel.Kind() == model.ModelKindDecision {
 		return clients[0].client, nil
 	}
-	return newKeyFailoverClient(clients, req.Metadata, r.keyExhausted), nil
+	return newKeyFailoverClient(clients, req.Metadata, keyFailoverOptions{
+		exhausted:    r.keyExhausted,
+		refused:      r.keyRefused,
+		drainTimeout: r.drainTimeout,
+	}), nil
 }
 
 // clientForModel returns the wrapped LLM client for the given model, building

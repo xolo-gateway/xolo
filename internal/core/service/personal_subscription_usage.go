@@ -246,6 +246,16 @@ func (s *PersonalSubscriptionUsage) pooledUsage(
 			gauges[k].constraints[i] = rows
 			gauges[k].measure(rows, now)
 		}
+		if s.monitor != nil {
+			lastUpstream := ""
+			if lastModel != nil {
+				lastUpstream = lastModel.RealModel()
+			}
+			if until := s.monitor.KeyRefusedUntil(p.OrgID(), p.ID(), key, lastUpstream); !until.IsZero() {
+				gauges[k].closed = true
+				gauges[k].freeAt = latest(gauges[k].freeAt, until)
+			}
+		}
 		gauges[k].keyFill = s.keyPlanFill(ctx, p, kp, key, models, lastModel, now)
 	}
 	shown := pickShownKey(gauges, keys, userID, last.Key, hasLast)
@@ -269,7 +279,8 @@ type keyGauges struct {
 	// keyFill is how much of its own plan the key consumed, all users
 	// together: the enforcer ranks the keys by it.
 	keyFill float64
-	// closed reports that a constraint is used up or in cooldown: the key is
+	// closed reports that a constraint is used up or in cooldown, or that the
+	// provider refuses the key: the key is
 	// closed to the viewer until freeAt, when the last of them frees up.
 	closed bool
 	freeAt time.Time

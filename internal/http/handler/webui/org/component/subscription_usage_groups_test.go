@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/xolo-gateway/xolo/internal/core/model"
+	"github.com/xolo-gateway/xolo/internal/i18n"
 )
 
 func perModelUsage(label string, budget int64, upstream string, used int64) SubscriptionConstraintUsage {
@@ -402,5 +403,25 @@ func TestNewSubscriptionGaugeRow_AZeroBaseBudgetWithModelBudgetsIsNotFull(t *tes
 	cu.Constraint.ModelBudgets = map[string]model.PlanBudget{"m": {TokenBudget: &five}}
 	if row := newSubscriptionGaugeRow(cu); row.Pct != 0 {
 		t.Errorf("gauge = %d%%, want 0%%: model m still has a budget", row.Pct)
+	}
+}
+
+func TestSubscriptionKeysViewMarksARefusedKey(t *testing.T) {
+	render := func(refused bool) string {
+		var out strings.Builder
+		keys := []SubscriptionKeyUsage{{}, {Label: "member 2", Refused: refused}}
+		if err := subscriptionKeysView(keys).Render(context.Background(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	for _, key := range []string{"org.subscription.keys_refused", "org.subscription.key_refused", "org.subscription.key_refused_help"} {
+		text := i18n.T(context.Background(), key)
+		if got := strings.Count(render(true), text); got != 1 {
+			t.Errorf("%q shown %d times with one refused key, want once", text, got)
+		}
+		if strings.Contains(render(false), text) {
+			t.Errorf("%q shown without a refused key", text)
+		}
 	}
 }

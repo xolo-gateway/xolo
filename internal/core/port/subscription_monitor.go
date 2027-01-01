@@ -21,4 +21,8 @@ type SubscriptionMonitor interface {
 	// the given keys to come out of it, zero when one of them is not in
 	// cooldown.
 	ExhaustedUntil(orgID model.OrgID, providerID model.ProviderID, keys []model.ProviderKeyID, label, upstreamModel string) time.Time
+	// KeyRefusedUntil is until when an API key the provider refused, revoked or
+	// unpaid, is left aside for an upstream model, or for any when it is empty;
+	// zero when the key is in use.
+	KeyRefusedUntil(orgID model.OrgID, providerID model.ProviderID, key model.ProviderKeyID, upstreamModel string) time.Time
 }

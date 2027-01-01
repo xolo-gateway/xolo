@@ -3,6 +3,7 @@ package component
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -82,11 +83,24 @@ templ subscriptionKeysView(keys []SubscriptionKeyUsage) {
 	@collapsible.Collapsible() {
 		@collapsible.Trigger(collapsible.TriggerProps{Class: "cursor-pointer text-xs text-muted-foreground hover:text-foreground"}) {
 			{ i18n.T(ctx, "org.subscription.keys_detail", len(keys)) }
+			if slices.ContainsFunc(keys, func(k SubscriptionKeyUsage) bool { return k.Refused }) {
+				<span class="ml-2">
+					@common.Badge(common.ToneNegative, i18n.T(ctx, "org.subscription.keys_refused"))
+				</span>
+			}
 		}
 		@collapsible.Content(collapsible.ContentProps{Class: "mt-3 space-y-4"}) {
 			for _, k := range keys {
 				<div class="space-y-2 border-l-2 border-border pl-3">
-					<p class="text-xs font-medium text-foreground">{ subscriptionKeyLabel(ctx, k) }</p>
+					<div class="flex flex-wrap items-center gap-2">
+						<p class="text-xs font-medium text-foreground">{ subscriptionKeyLabel(ctx, k) }</p>
+						if k.Refused {
+							@common.Badge(common.ToneNegative, i18n.T(ctx, "org.subscription.key_refused"))
+						}
+					</div>
+					if k.Refused {
+						<p class="text-xs text-muted-foreground">{ i18n.T(ctx, "org.subscription.key_refused_help") }</p>
+					}
 					for _, g := range groupSubscriptionConstraints(k.Constraints) {
 						@subscriptionConstraintGroupView(g)
 					}

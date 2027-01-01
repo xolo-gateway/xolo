@@ -2179,8 +2179,9 @@ components:
           application, the organization, the team, the member in the team or
           outside any team); the message names the level and the amounts;
         - `plan_exhausted` (`rate_limit_error`): the caller's share of a
-          subscription plan is used up, its concurrency is reached, or the
-          plan is in cooldown after the provider reported exhaustion;
+          subscription plan is used up, its concurrency is reached, the
+          plan is in cooldown after the provider reported exhaustion, or the
+          provider refuses its requests for now (the message says which);
         - the provider's own `429` (rate limit), passed through with its
           status. Xolo sets no `Retry-After` on its own refusals.
       content:

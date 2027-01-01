@@ -936,6 +936,7 @@ func (h *Handler) buildSubscriptionProviderUsage(ctx context.Context, orgID mode
 				scope.ByKey, scope.KeyID = true, k.ID
 				pu.Keys = append(pu.Keys, component.SubscriptionKeyUsage{
 					Label:       k.Label,
+					Refused:     h.subscriptionMonitor != nil && !h.subscriptionMonitor.KeyRefusedUntil(orgID, p.ID(), k.ID, "").IsZero(),
 					Constraints: h.planConstraintsUsage(ctx, model.KeyPlan(p, k.ID), scope, windows, []model.ProviderKeyID{k.ID}, models, now),
 				})
 			}

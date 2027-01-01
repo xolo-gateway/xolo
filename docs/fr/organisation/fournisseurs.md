@@ -398,6 +398,14 @@ ses éventuels ajustements (voir plus bas) :
   requête repart aussitôt, sans erreur, sur une autre clé qui a de la marge.
   Une saturation momentanée du fournisseur (`server_error`) ne fait pas
   changer de clé.
+- **une clé refusée** (401, 402 ou 403 : clé révoquée, renouvellement
+  impayé) n'arrête pas non plus la requête, qui repart sur une autre clé. Si
+  cette autre clé répond, Xolo laisse la première de côté cinq minutes pour ce
+  modèle, puis la réessaie : une clé dont l'abonnement est de nouveau payé
+  sert de nouveau sans intervention. La page d'usage de l'organisation signale la clé
+  refusée. Si toutes les clés refusent la requête, c'est peut-être elle qui est
+  en cause, et aucune n'est mise de côté. Les modèles de décision ne changent
+  pas de clé en cours de requête.
 
 Les clés restent invisibles pour les utilisateurs. Ni leur tableau de bord ni
 les messages de refus ne les mentionnent. Les jauges personnelles sont

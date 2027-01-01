@@ -175,6 +175,12 @@ type cooldownMonitor struct {
 	port.SubscriptionMonitor
 
 	until map[model.ProviderKeyID]time.Time
+	// refused are the keys the provider refuses until a time each.
+	refused map[model.ProviderKeyID]time.Time
+}
+
+func (m *cooldownMonitor) KeyRefusedUntil(_ model.OrgID, _ model.ProviderID, key model.ProviderKeyID, _ string) time.Time {
+	return m.refused[key]
 }
 
 func (m *cooldownMonitor) ExhaustedUntil(_ model.OrgID, _ model.ProviderID, keys []model.ProviderKeyID, _, _ string) time.Time {
@@ -207,6 +213,19 @@ func TestPooledDashboardUsage_ShowsAKeyThatComesOutOfCooldownFirst(t *testing.T)
 
 	if used, _ := pooledGauges(t, h, p, now); used != 0 {
 		t.Errorf("ValueUsed = %d, want 0: the gauges of the key out of cooldown in five minutes", used)
+	}
+}
+
+func TestPooledDashboardUsage_SkipsAKeyTheProviderRefuses(t *testing.T) {
+	// The enforcer leaves the refused key aside, empty as it is: her next
+	// request goes through k2.
+	now := time.Now()
+	h, store, p := newPooledDashboardFixture(t, now)
+	h.monitor = &cooldownMonitor{refused: map[model.ProviderKeyID]time.Time{model.PrimaryProviderKey: now.Add(5 * time.Minute)}}
+	store.value["alice"] = map[model.ProviderKeyID]int64{"k2": 1_000_000}
+
+	if used, _ := pooledGauges(t, h, p, now); used != 1_000_000 {
+		t.Errorf("ValueUsed = %d, want k2's 1000000", used)
 	}
 }
 
