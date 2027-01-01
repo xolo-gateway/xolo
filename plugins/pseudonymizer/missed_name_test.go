@@ -45,3 +45,24 @@ func TestPreRequest_MasksTheNamesTheRecognizerMisses(t *testing.T) {
 		})
 	}
 }
+
+// A surname two people share could be either's: cited alone it takes a
+// placeholder of its own, and comes back as it was written, not as one of the
+// two full names.
+func TestPreRequest_SharedSurnameKeepsItsOwnPlaceholder(t *testing.T) {
+	out, _ := preRequestWithRecognizer(t, fullNameRecognizer{}, []map[string]any{
+		{"role": "user", "content": "Marie Dupont et Paul Dupont ont signé. Il faut que Dupont rappelle demain."},
+	})
+	marie, paul := placeholderOf(t, out.NodeState, "Marie Dupont"), placeholderOf(t, out.NodeState, "Paul Dupont")
+	surname := placeholderOf(t, out.NodeState, "Dupont")
+	if surname == marie || surname == paul || marie == paul {
+		t.Errorf("want three distinct placeholders, got %q, %q and %q", marie, paul, surname)
+	}
+	if want := "Il faut que " + surname + " rappelle"; !strings.Contains(out.ModifiedMessagesJson, want) {
+		t.Errorf("want %q in %s", want, out.ModifiedMessagesJson)
+	}
+	res, _ := postResponseWithState(t, out.NodeState, surname+" rappellera "+marie+".", "")
+	if got, want := res.ModifiedResponseContent, "Dupont rappellera Marie Dupont."; got != want {
+		t.Errorf("answer = %q, want %q", got, want)
+	}
+}
