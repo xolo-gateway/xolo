@@ -272,4 +272,36 @@ func (c *keyFailoverClient) Transcription(ctx context.Context, audio []byte, fun
 	})
 }
 
-var _ llm.Client = &keyFailoverClient{}
+// RelayMessages implements llm.MessagesRelayClient. The relay returns a refusal
+// as an error, before any chunk.
+func (c *keyFailoverClient) RelayMessages(ctx context.Context, body []byte, header http.Header) (<-chan llm.StreamChunk, error) {
+	return try(ctx, c, func(client llm.Client) (<-chan llm.StreamChunk, error) {
+		return llm.RelayMessages(ctx, client, body, header)
+	})
+}
+
+// SupportsMessagesRelay reports on the wrapped client, see
+// llm.SupportsMessagesRelay. A request that may move between keys is
+// translated.
+func (c *keyFailoverClient) SupportsMessagesRelay() bool {
+	return len(c.clients) == 1 && llm.SupportsMessagesRelay(c.clients[0].client)
+}
+
+// Decision implements llm.DecisionClient.
+func (c *keyFailoverClient) Decision(ctx context.Context, state any, questions llm.Questions, funcs ...llm.DecisionOptionFunc) (llm.DecisionResponse, error) {
+	return try(ctx, c, func(client llm.Client) (llm.DecisionResponse, error) {
+		return llm.Decide(ctx, client, state, questions, funcs...)
+	})
+}
+
+// SupportsDecision reports on the wrapped client, see llm.SupportsDecision. A
+// decision does not move between keys.
+func (c *keyFailoverClient) SupportsDecision() bool {
+	return len(c.clients) == 1 && llm.SupportsDecision(c.clients[0].client)
+}
+
+var (
+	_ llm.Client              = &keyFailoverClient{}
+	_ llm.MessagesRelayClient = &keyFailoverClient{}
+	_ llm.DecisionClient      = &keyFailoverClient{}
+)

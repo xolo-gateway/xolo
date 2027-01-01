@@ -167,17 +167,38 @@ func TestOrgModelRouterTellsWhyTheOtherKeysAreClosed(t *testing.T) {
 	member2, err := crypto.Encrypt(teamsTestSecretKey, "sk-member-2")
 	require.NoError(t, err)
 	w.provider.(*model.BaseProvider).SetExtraAPIKeys([]model.ProviderKey{{ID: "k2", Label: "member 2", APIKey: member2}})
+	claude := model.NewLLMModel(w.provider.ID(), w.org.ID(), "claude", "claude-real", "", 1000, 1000)
+	claude.SetAPIType("anthropic")
+	w.models["claude"] = claude
+	jev := model.NewLLMModel(w.provider.ID(), w.org.ID(), "jev", "jev-latest", "", 1000, 1000)
+	jev.SetAPIType("typesafe")
+	jev.SetKind(model.ModelKindDecision)
+	w.models["jev"] = jev
 	messages := llm.WithMessages(llm.NewMessage(llm.RoleUser, "hi"))
 
-	for name, call := range map[string]func(context.Context, llm.Client) error{
-		"completion": func(ctx context.Context, client llm.Client) error {
+	for name, tc := range map[string]struct {
+		model string
+		typ   genaiProxy.RequestType
+		call  func(context.Context, llm.Client) error
+	}{
+		"completion": {model: "acme/gpt", call: func(ctx context.Context, client llm.Client) error {
 			_, err := client.ChatCompletion(ctx, messages)
 			return err
-		},
-		"stream": func(ctx context.Context, client llm.Client) error {
+		}},
+		"stream": {model: "acme/gpt", call: func(ctx context.Context, client llm.Client) error {
 			_, err := client.ChatCompletionStream(ctx, messages)
 			return err
-		},
+		}},
+		"messages relay": {model: "acme/claude", call: func(ctx context.Context, client llm.Client) error {
+			require.True(t, llm.SupportsMessagesRelay(client), "the request is relayed, not translated")
+			_, err := llm.RelayMessages(ctx, client, []byte(`{"model":"claude","max_tokens":1,"stream":true,"messages":[{"role":"user","content":"hi"}]}`), nil)
+			return err
+		}},
+		"decision": {model: "acme/jev", typ: genaiProxy.RequestTypeDecision, call: func(ctx context.Context, client llm.Client) error {
+			require.True(t, llm.SupportsDecision(client))
+			_, err := llm.Decide(ctx, client, "hi", llm.Questions{"q": llm.NoulQuestion{Instructions: "Is it a greeting?"}})
+			return err
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			refused := map[model.ProviderKeyID]int{}
@@ -186,13 +207,16 @@ func TestOrgModelRouterTellsWhyTheOtherKeysAreClosed(t *testing.T) {
 					refused[key] = status
 				}))
 			ctx := w.ctx([]string{string(rbac.PermModelUseOrg)}, nil, nil)
-			req := w.request("acme/gpt")
+			req := w.request(tc.model)
+			if tc.typ != "" {
+				req.Type = tc.typ
+			}
 			req.Metadata[MetaProviderKey] = model.ProviderKeyID("k2")
 			req.Metadata[metaProviderKeyClosed] = "your share of the plan is used up"
 			client, _, err := router.ResolveModel(ctx, req)
 			require.NoError(t, err)
 
-			err = call(ctx, client)
+			err = tc.call(ctx, client)
 
 			require.Error(t, err)
 			require.Empty(t, refused, "a 403 may be about the request")

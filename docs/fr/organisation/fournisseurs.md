@@ -411,7 +411,7 @@ ses éventuels ajustements (voir plus bas) :
   l'erreur d'origine. La clé n'est alors mise de côté que sur un 401 ou un 402 :
   un 403 peut venir du contenu de la requête, et aucune autre clé ne permet de
   le savoir. Les modèles de décision ne changent pas de clé en cours de
-  requête, et l'utilisateur y reçoit le refus du fournisseur tel quel.
+  requête.
 
 Les clés restent invisibles pour les utilisateurs. Ni leur tableau de bord ni
 les messages de refus ne les mentionnent. Les jauges personnelles sont

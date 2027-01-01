@@ -251,11 +251,9 @@ func (r *OrgModelRouter) keyedClient(ctx context.Context, req *genaiProxy.ProxyR
 		}
 		clients = append(clients, keyedClient{key: key, client: client})
 	}
-	// A decision model answers through its own client, which offers no
-	// completion to fail over: it stays on the chosen key, and its refusal is
-	// answered as is.
+	// A decision stays on the chosen key.
 	if llmModel.Kind() == model.ModelKindDecision {
-		return clients[0].client, nil
+		clients = clients[:1]
 	}
 	return newKeyFailoverClient(clients, req.Metadata, keyFailoverOptions{
 		closed:       closed,
