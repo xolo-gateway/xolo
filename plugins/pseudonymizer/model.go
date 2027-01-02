@@ -223,7 +223,7 @@ func (s modelSource) download(ctx context.Context, f modelFile) error {
 // file already loaded costs its int8 encoder layers only, indecis mapping the
 // weights shared and loading the tokenizer once per content. The detection
 // cache relies on it: it names an indecis model by its configuration only (see
-// buildAnonymizer), so a model reloaded here would need a name of its own.
+// getAnonymizer), so a model reloaded here would need a name of its own.
 type models struct {
 	mu      sync.Mutex
 	loading map[string]*modelLoad

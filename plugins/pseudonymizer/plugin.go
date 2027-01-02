@@ -24,6 +24,7 @@ import (
 	"github.com/bornholm/go-anon/pkg/modelstore"
 	"github.com/bornholm/go-anon/pkg/ner"
 	"github.com/bornholm/indecis-ner/recognizer"
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/xolo-gateway/xolo/pkg/pluginsdk"
 	proto "github.com/xolo-gateway/xolo/pkg/pluginsdk/proto"
 )
@@ -32,20 +33,20 @@ import (
 type Plugin struct {
 	proto.UnimplementedXoloPluginServer
 
-	mu         sync.Mutex
-	store      *modelstore.Store
-	anons      map[string]*anonymizer.Anonymizer
-	detector   goanon.LanguageDetector
-	candidates []string
-	lastCfgKey string
+	// languages holds the files of the CRF engine, shared by the nodes
+	// whatever their settings, and the anonymizers built on them.
+	languages *languages
+
+	// indecisAnons holds the anonymizers of the indecis engine, by
+	// configuration.
+	indecisAnons *lru.Cache[string, *anonymizer.Anonymizer]
 
 	// models holds the indecis models, loaded once per directory and bias
 	// whatever the config changes: see models.
 	models models
 
-	// detections outlives the anonymizers, dropped whenever another
-	// configuration comes in: two nodes configured differently would keep
-	// emptying it.
+	// detections outlives the anonymizers, which go with the files they were
+	// built on.
 	detections *detectionCache
 
 	// verifications keeps the reports of the verification across
@@ -173,7 +174,8 @@ func (p *Plugin) emitFailureEvent(ctx context.Context, in *proto.PreRequestInput
 
 func newPlugin() *Plugin {
 	return &Plugin{
-		anons:         make(map[string]*anonymizer.Anonymizer),
+		languages:     newLanguages(),
+		indecisAnons:  newLRU[string, *anonymizer.Anonymizer](maxAnonymizers),
 		detections:    newDetectionCache(maxDetectionCacheBytes, detectionCacheTTL),
 		verifications: goanon.NewVerificationCache(maxVerificationCacheBytes, verificationCacheTTL),
 	}
@@ -1694,42 +1696,52 @@ func deanonymize(text string, mapping map[string]string) string {
 	return result
 }
 
-// getAnonymizer returns (creating if needed) the Anonymizer for cfg.Language.
-// Thread-safe; recreates the store and anonymizers when config changes.
+// getAnonymizer returns (creating if needed) the Anonymizer of cfg for
+// language. It waits for a model that is being downloaded or loaded; the
+// requests whose anonymizer is built do not. Two requests may build the same
+// anonymizer at once: either one serves both.
 func (p *Plugin) getAnonymizer(ctx context.Context, cfg Config, language string) (*anonymizer.Anonymizer, error) {
-	// The indecis model is downloaded and loaded before taking p.mu: its
-	// first load can take minutes, and the requests whose anonymizer is
-	// built must not wait for it. buildAnonymizer then finds it loaded.
 	if cfg.Engine == engineIndecis {
-		src, err := modelSourceFromConfig(cfg)
+		// One model reads every language.
+		key := buildCfgKey(cfg)
+		if anon, ok := p.indecisAnons.Get(key); ok {
+			return anon, nil
+		}
+		rec, err := p.indecisRecognizer(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}
-		if _, _, err := p.models.get(ctx, src, cfg.Bias); err != nil {
-			return nil, fmt.Errorf("get indecis model: %w", err)
-		}
-	}
-
-	// One critical section from the check of the config to the choice of the
-	// anonymizer: between two, a request of a node configured differently
-	// would put its own anonymizers there.
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if _, err := p.ensureStore(cfg); err != nil {
-		return nil, err
-	}
-
-	if anon, ok := p.anons[language]; ok {
+		// The indecis model is loaded once per process for a configuration,
+		// which is then enough to name it.
+		anon := p.newAnonymizer(rec, cfg, language, engineIndecis)
+		p.indecisAnons.Add(key, anon)
 		return anon, nil
 	}
 
-	anon, err := p.buildAnonymizer(ctx, cfg, language)
+	files, err := p.languages.get(ctx, cfg, language)
 	if err != nil {
 		return nil, err
 	}
-	p.anons[language] = anon
+	key := buildCfgKey(cfg)
+	if anon, ok := files.anons.Get(key); ok {
+		return anon, nil
+	}
+	rec, err := crfRecognizer(ctx, cfg, language, files)
+	if err != nil {
+		return nil, err
+	}
+	anon := p.newAnonymizer(rec, cfg, language, files.identity)
+	files.anons.Add(key, anon)
 	return anon, nil
+}
+
+// newAnonymizer returns the anonymizer of cfg reading with rec. model names
+// what rec reads with, empty when it cannot be named: see recognizerIdentity.
+func (p *Plugin) newAnonymizer(rec goanon.Recognizer, cfg Config, language, model string) *anonymizer.Anonymizer {
+	if cfg.DetectionCache && p.detections != nil && model != "" {
+		rec = cachingRecognizer{rec: rec, cache: p.detections, identity: recognizerIdentity(cfg, language, model)}
+	}
+	return goanon.NewAnonymizer(rec, anonymizerConfig(cfg))
 }
 
 // resolveAnonymizer determines the language of the request — either the one
@@ -1775,78 +1787,23 @@ func (p *Plugin) resolveAnonymizer(ctx context.Context, cfg Config, messages []m
 	return fallback, anon, nil
 }
 
-// ensureStore returns the model store for cfg, recreating it (and dropping the
-// cached anonymizers and language detector) whenever the config changes. Must
-// be called with p.mu held, and p.mu kept as long as what it prepared is read.
-func (p *Plugin) ensureStore(cfg Config) (*modelstore.Store, error) {
-	cfgKey := buildCfgKey(cfg)
+// indecisDetector chooses among every language: the indecis model reads them
+// all, the language only chooses the instruction, and no manifest is consulted.
+var indecisDetector = sync.OnceValue(func() goanon.LanguageDetector {
+	return goanon.NewWhatlangDetector(goanon.SupportedLanguages()...)
+})
 
-	if p.store != nil && p.lastCfgKey == cfgKey {
-		return p.store, nil
-	}
-
-	store, err := modelstore.New(storeOptionsFromConfig(cfg)...)
-	if err != nil {
-		return nil, fmt.Errorf("create model store: %w", err)
-	}
-
-	p.store = store
-	p.anons = make(map[string]*anonymizer.Anonymizer)
-	p.detector = nil
-	p.candidates = nil
-	p.lastCfgKey = cfgKey
-
-	return p.store, nil
-}
-
-// getDetector returns the language detector and the languages it is restricted
-// to. Both are built once per config: restricting the detector to the languages
-// actually servable by the model store makes detection far more reliable on
-// short texts.
+// getDetector returns the language detector of cfg and the languages it is
+// restricted to.
 func (p *Plugin) getDetector(ctx context.Context, cfg Config) (goanon.LanguageDetector, []string, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if _, err := p.ensureStore(cfg); err != nil {
+	if cfg.Engine == engineIndecis {
+		return indecisDetector(), goanon.SupportedLanguages(), nil
+	}
+	d, err := p.languages.detector(ctx, cfg)
+	if err != nil {
 		return nil, nil, err
 	}
-
-	if p.detector == nil {
-		p.candidates = supportedLanguages(ctx, p.store)
-		if cfg.Engine == engineIndecis {
-			// The indecis model reads every language: the language only
-			// chooses the instruction, and the manifest is not consulted.
-			p.candidates = goanon.SupportedLanguages()
-		}
-		p.detector = goanon.NewWhatlangDetector(p.candidates...)
-		slog.DebugContext(ctx, "pseudonymizer: language detector ready",
-			slog.Any("candidates", p.candidates),
-		)
-	}
-
-	return p.detector, p.candidates, nil
-}
-
-// buildAnonymizer downloads the model and creates a new Anonymizer for language.
-// Must be called with p.mu held.
-func (p *Plugin) buildAnonymizer(ctx context.Context, cfg Config, language string) (*anonymizer.Anonymizer, error) {
-	var rec goanon.Recognizer
-	// model names what the recognizer loaded. The indecis model is loaded
-	// once per process for a configuration, which is then enough to name it.
-	model := engineIndecis
-	var err error
-	if cfg.Engine == engineIndecis {
-		rec, err = p.indecisRecognizer(ctx, cfg)
-	} else {
-		rec, model, err = p.crfRecognizer(ctx, cfg, language)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if cfg.DetectionCache && p.detections != nil && model != "" {
-		rec = cachingRecognizer{rec: rec, cache: p.detections, identity: recognizerIdentity(cfg, language, model)}
-	}
-	return goanon.NewAnonymizer(rec, anonymizerConfig(cfg)), nil
+	return d.detector, d.candidates, nil
 }
 
 // anonymizerConfig returns the anonymizer config of cfg.
@@ -1897,34 +1854,10 @@ func (p *Plugin) indecisRecognizer(ctx context.Context, cfg Config) (goanon.Reco
 	return gatedRecognizer{rec: rec, decisions: decisions, wait: maxDecisionWait}, nil
 }
 
-// crfRecognizer downloads the CRF model of language and builds go-anon's
-// recognizer on it, with the gazetteers and clusters published with it. The
-// returned string names the files it read: a new release of one of them, or one
-// that could not be loaded, changes it. It is empty when they cannot be named.
-func (p *Plugin) crfRecognizer(ctx context.Context, cfg Config, language string) (goanon.Recognizer, string, error) {
-	modelPath, err := p.store.Get(ctx, language)
-	if err != nil {
-		return nil, "", fmt.Errorf("get model for language %q: %w", language, err)
-	}
-
-	f, err := os.Open(modelPath)
-	if err != nil {
-		return nil, "", fmt.Errorf("open model file: %w", err)
-	}
-	defer f.Close()
-
-	model, err := goanon.LoadModel(f)
-	if err != nil {
-		return nil, "", fmt.Errorf("load model: %w", err)
-	}
-	files := map[string]string{"model": modelPath}
-
-	// Load gazetteers (may be empty if not available).
-	gazs, _ := p.store.GetGazetteers(ctx, language)
-	loadedGazs, firstnamesGaz := loadGazetteers(ctx, gazs)
-	for name := range loadedGazs {
-		files["gazetteer:"+name] = gazs[name]
-	}
+// crfRecognizer builds go-anon's recognizer on the files of language, with the
+// filters of cfg.
+func crfRecognizer(ctx context.Context, cfg Config, language string, files *languageFiles) (goanon.Recognizer, error) {
+	firstnamesGaz := files.firstnames
 
 	// Build recognizer options in the correct filter application order.
 	var recOpts []goanon.RecognizerOption
@@ -1936,12 +1869,11 @@ func (p *Plugin) crfRecognizer(ctx context.Context, cfg Config, language string)
 	if cfg.BuiltinSecretPatterns {
 		recOpts = append(recOpts, goanon.WithBuiltinSecretPatterns())
 	}
-	if len(loadedGazs) > 0 {
-		recOpts = append(recOpts, goanon.WithGazetteers(loadedGazs))
+	if len(files.gazetteers) > 0 {
+		recOpts = append(recOpts, goanon.WithGazetteers(files.gazetteers))
 	}
-	if clusters, path := loadClusters(ctx, p.store, language); clusters != nil {
-		recOpts = append(recOpts, goanon.WithBrownClusters(clusters))
-		files["clusters"] = path
+	if files.clusters != nil {
+		recOpts = append(recOpts, goanon.WithBrownClusters(files.clusters))
 	}
 
 	var filters []goanon.EntityFilter
@@ -1966,9 +1898,9 @@ func (p *Plugin) crfRecognizer(ctx context.Context, cfg Config, language string)
 		recOpts = append(recOpts, goanon.WithFirstNameDetectionPass(firstnamesGaz))
 	}
 
-	rec, err := goanon.NewRecognizer(model, recOpts...)
+	rec, err := goanon.NewRecognizer(files.model, recOpts...)
 	if err != nil {
-		return nil, "", fmt.Errorf("create recognizer: %w", err)
+		return nil, fmt.Errorf("create recognizer: %w", err)
 	}
 
 	// Warnings report mismatches between the model's training configuration and
@@ -1981,22 +1913,12 @@ func (p *Plugin) crfRecognizer(ctx context.Context, cfg Config, language string)
 		)
 	}
 
-	identity, err := filesIdentity(files)
-	if err != nil {
-		// The recognizer works: only the cache does without it. An error here
-		// would let the request through in clear.
-		slog.WarnContext(ctx, "pseudonymizer: detections not cached, the model files could not be identified",
-			slog.String("language", language),
-			slog.Any("error", err),
-		)
-		return rec, "", nil
-	}
-	return rec, identity, nil
+	return rec, nil
 }
 
 // postFilters builds the entity filters pruning the recognizer output, in
 // application order: span size, then blocklists. The confidence threshold
-// comes first, and is the engine's own: see buildAnonymizer.
+// comes first, and is the engine's own: see crfRecognizer.
 func postFilters(cfg Config) []goanon.EntityFilter {
 	var filters []goanon.EntityFilter
 	if cfg.MinRunes > 0 {
@@ -2045,42 +1967,6 @@ func builtinRegexPatterns(cfg Config) []goanon.RegexPattern {
 	return patterns
 }
 
-// loadClusters fetches the Brown clusters published for language, if any.
-//
-// Missing clusters are not an error: a model published before the store
-// started distributing them still works, only with a degraded feature set —
-// Recognizer.Warnings() then reports the mismatch, which buildAnonymizer
-// already relays.
-//
-// It also returns the path they were read from.
-func loadClusters(ctx context.Context, store *modelstore.Store, language string) (*goanon.BrownClusters, string) {
-	path, err := store.GetClusters(ctx, language)
-	if err != nil {
-		slog.WarnContext(ctx, "pseudonymizer: failed to get brown clusters",
-			slog.String("language", language),
-			slog.Any("error", err),
-		)
-		return nil, ""
-	}
-	if path == "" {
-		return nil, ""
-	}
-
-	f, err := os.Open(path)
-	if err != nil {
-		slog.WarnContext(ctx, "pseudonymizer: failed to open brown clusters", slog.Any("error", err))
-		return nil, ""
-	}
-	defer f.Close()
-
-	clusters, err := goanon.LoadBrownClusters(f)
-	if err != nil {
-		slog.WarnContext(ctx, "pseudonymizer: failed to load brown clusters", slog.Any("error", err))
-		return nil, ""
-	}
-	return clusters, path
-}
-
 // loadGazetteers opens and parses gazetteer files from the given path map.
 func loadGazetteers(ctx context.Context, paths map[string]string) (map[string]*goanon.Gazetteer, *goanon.Gazetteer) {
 	gazs := make(map[string]*goanon.Gazetteer, len(paths))
@@ -2121,7 +2007,7 @@ func storeOptionsFromConfig(cfg Config) []modelstore.Option {
 }
 
 // buildCfgKey returns a string that changes whenever the config changes in a way
-// that requires recreating the store or the anonymizers.
+// that requires another anonymizer.
 func buildCfgKey(cfg Config) string {
 	b, _ := json.Marshal(cfg)
 	return string(b)

@@ -71,12 +71,7 @@ func preRequestWithRecognizer(t *testing.T, recognizer anonymizer.Recognizer, me
 	host := &captureHost{HostClient: newFakeUIHost()}
 	p := newPlugin()
 	host.attachTo(p)
-	p.mu.Lock()
-	if _, err := p.ensureStore(cfg); err != nil {
-		t.Fatalf("ensure store: %v", err)
-	}
-	p.anons[cfg.Language] = anonymizer.New(recognizer, anonymizer.Config{Strategy: anonymizer.TagReplace, ConsistentMap: true})
-	p.mu.Unlock()
+	useAnonymizer(t, p, cfg, anonymizer.New(recognizer, anonymizer.Config{Strategy: anonymizer.TagReplace, ConsistentMap: true}))
 
 	cfgJSON, err := json.Marshal(cfg)
 	if err != nil {

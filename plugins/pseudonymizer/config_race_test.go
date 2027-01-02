@@ -15,9 +15,10 @@ import (
 )
 
 // Two nodes configured differently serve requests at once: each reads with its
-// own settings. The plugin holds the anonymizers of one configuration at a
-// time, and a request once picked the one another node had just put there,
-// which left in clear what its own node had to mask.
+// own settings. The plugin once held the anonymizers of one configuration at a
+// time, and a request could pick the one another node had just put there, which
+// left in clear what its own node had to mask. They now share the files of the
+// language, and nothing else.
 func TestPreRequest_ConcurrentNodesKeepTheirSettings(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs the French CRF model")

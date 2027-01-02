@@ -43,12 +43,7 @@ func preRequestWith(t *testing.T, cfg Config, anon *anonymizer.Anonymizer, messa
 	host := &captureHost{HostClient: newFakeUIHost()}
 	p := newPlugin()
 	host.attachTo(p)
-	p.mu.Lock()
-	if _, err := p.ensureStore(cfg); err != nil {
-		t.Fatalf("ensure store: %v", err)
-	}
-	p.anons[cfg.Language] = anon
-	p.mu.Unlock()
+	useAnonymizer(t, p, cfg, anon)
 
 	cfgJSON, err := json.Marshal(cfg)
 	if err != nil {
