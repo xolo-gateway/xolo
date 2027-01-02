@@ -411,6 +411,7 @@ func NewHTTPServerFromConfig(ctx context.Context, conf *config.Config) (*http.Se
 		proxy.WithHook(subscriptionEnforcer),
 		proxy.WithHook(usageTracker),
 		proxy.WithHook(proxyAdapter.NewXoloEventEmitterHook(eventEmitter)),
+		proxy.WithHook(&proxyAdapter.ClosedKeysHook{}),
 	)
 
 	// apiActiveCheck rejects authenticated-but-deactivated users on every API

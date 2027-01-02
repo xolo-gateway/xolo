@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/bornholm/genai/llm"
+	genaiProxy "github.com/bornholm/genai/proxy"
 	"github.com/pkg/errors"
 	"github.com/xolo-gateway/xolo/internal/core/model"
 	"github.com/xolo-gateway/xolo/internal/pipeline"
@@ -20,6 +21,9 @@ const (
 	// metaProviderKeyFallbacks are the other keys the request may move to when
 	// the chosen one turns out exhausted upstream ([]model.ProviderKeyID).
 	metaProviderKeyFallbacks = "xolo.provider.key.fallbacks"
+	// metaProviderKeyClosed is why the other keys of the pool are closed to
+	// the user (string), set when the chosen one is the only one left open.
+	metaProviderKeyClosed = "xolo.provider.key.closed"
 	// MetaProviderKeyUsed is the key the request last went through, the one its
 	// usage is recorded on (model.ProviderKeyID).
 	MetaProviderKeyUsed = "xolo.provider.key.used"
@@ -31,8 +35,9 @@ const (
 type KeyExhaustionHandler func(ctx context.Context, metadata map[string]any, key model.ProviderKeyID, header http.Header)
 
 // KeyRefusalHandler is told that the provider refused an API key, with the
-// status it answered, while another key served the same request: the key is at
-// fault, not the request, and is put in cooldown.
+// status it answered, and that the key is held at fault, not the request:
+// another key served the same request, or the status can only be about the key.
+// The key is put in cooldown.
 type KeyRefusalHandler func(ctx context.Context, metadata map[string]any, key model.ProviderKeyID, status int)
 
 // keyedClient is the client of one API key.
@@ -52,6 +57,13 @@ type keyedClient struct {
 // does not allow: it is held against the key only once another key served the
 // same request.
 //
+// When the only key open to the user is refused, they are told why the others
+// are closed, their share used up for instance (see closedKeysError): the
+// provider's refusal is about a key they know nothing of. No other key being
+// there to tell the key from the request, the key is held at fault on a 401 or
+// a 402 only: leaving it aside on a 403 due to the content of one request could
+// close the plan to everyone.
+//
 // A stream moves until its first chunk: most providers open the stream before
 // they send the request, and carry a refusal in the first chunk. Past it, part
 // of the answer has reached the client and an error ends the request, the error
@@ -65,13 +77,16 @@ type keyFailoverClient struct {
 // keyFailoverOptions holds what is told of the keys left behind, each
 // optional, and how long an abandoned stream is drained for.
 type keyFailoverOptions struct {
+	// closed is why the other keys of the pool are closed to the user when
+	// the list holds the only one left open, empty otherwise.
+	closed       string
 	exhausted    KeyExhaustionHandler
 	refused      KeyRefusalHandler
 	drainTimeout time.Duration
 }
 
 func newKeyFailoverClient(clients []keyedClient, metadata map[string]any, opts keyFailoverOptions) llm.Client {
-	if len(clients) == 1 {
+	if len(clients) == 1 && opts.closed == "" {
 		return clients[0].client
 	}
 	return &keyFailoverClient{clients: clients, metadata: metadata, keyFailoverOptions: opts}
@@ -101,18 +116,27 @@ func try[T any](ctx context.Context, c *keyFailoverClient, call func(llm.Client)
 		span := upstreamAttemptSpan(kc.key, err)
 		span.Parent = pipeline.SpanParent(ctx)
 		trace.add(span, start, time.Now())
-		if err == nil && c.refused != nil {
-			for _, r := range refusals {
-				c.refused(ctx, c.metadata, r.key, r.status)
-			}
-		}
 		header, exhausted := planExhaustion(err)
 		status, refused := keyRefusal(err)
-		if !exhausted && !refused || i == len(c.clients)-1 {
+		if refused {
+			refusals = append(refusals, refusal{kc.key, status})
+		}
+		last := i == len(c.clients)-1
+		closed := last && refused && c.closed != ""
+		if c.refused != nil {
+			for _, r := range refusals {
+				if err == nil || closed && r.status != http.StatusForbidden {
+					c.refused(ctx, c.metadata, r.key, r.status)
+				}
+			}
+		}
+		if closed {
+			return res, &closedKeysError{message: c.closed, err: err}
+		}
+		if !exhausted && !refused || last {
 			return res, err
 		}
 		if refused {
-			refusals = append(refusals, refusal{kc.key, status})
 			continue
 		}
 		if c.exhausted != nil {
@@ -121,6 +145,37 @@ func try[T any](ctx context.Context, c *keyFailoverClient, call func(llm.Client)
 	}
 	return res, err
 }
+
+// closedKeysError is the refusal of the only key open to a user whose other
+// keys are closed to them. It wraps the provider's error, which the usage and
+// the events record; message is what the user is told instead.
+type closedKeysError struct {
+	message string
+	err     error
+}
+
+func (e *closedKeysError) Error() string { return e.err.Error() }
+
+func (e *closedKeysError) Unwrap() error { return e.err }
+
+// ClosedKeysHook answers a request that ended on a closedKeysError with why
+// the keys are closed to the user. The first error hook that answers ends the
+// chain, so it comes after those recording the failure.
+type ClosedKeysHook struct{}
+
+func (h *ClosedKeysHook) Name() string  { return "xolo.closed-keys" }
+func (h *ClosedKeysHook) Priority() int { return 120 } // after the usage tracker (100) and the event emitter (110)
+
+// OnError implements genaiProxy.ErrorHook.
+func (h *ClosedKeysHook) OnError(_ context.Context, _ *genaiProxy.ProxyRequest, err error) (*genaiProxy.HookResult, error) {
+	var closed *closedKeysError
+	if !errors.As(err, &closed) {
+		return nil, nil
+	}
+	return &genaiProxy.HookResult{Response: planExhaustedResponse(closed.message)}, nil
+}
+
+var _ genaiProxy.ErrorHook = &ClosedKeysHook{}
 
 // planExhaustion reports whether err is an upstream 429 putting the refusal
 // on the plan, with the headers that say when to come back.
@@ -217,4 +272,36 @@ func (c *keyFailoverClient) Transcription(ctx context.Context, audio []byte, fun
 	})
 }
 
-var _ llm.Client = &keyFailoverClient{}
+// RelayMessages implements llm.MessagesRelayClient. The relay returns a refusal
+// as an error, before any chunk.
+func (c *keyFailoverClient) RelayMessages(ctx context.Context, body []byte, header http.Header) (<-chan llm.StreamChunk, error) {
+	return try(ctx, c, func(client llm.Client) (<-chan llm.StreamChunk, error) {
+		return llm.RelayMessages(ctx, client, body, header)
+	})
+}
+
+// SupportsMessagesRelay reports on the wrapped client, see
+// llm.SupportsMessagesRelay. A request that may move between keys is
+// translated.
+func (c *keyFailoverClient) SupportsMessagesRelay() bool {
+	return len(c.clients) == 1 && llm.SupportsMessagesRelay(c.clients[0].client)
+}
+
+// Decision implements llm.DecisionClient.
+func (c *keyFailoverClient) Decision(ctx context.Context, state any, questions llm.Questions, funcs ...llm.DecisionOptionFunc) (llm.DecisionResponse, error) {
+	return try(ctx, c, func(client llm.Client) (llm.DecisionResponse, error) {
+		return llm.Decide(ctx, client, state, questions, funcs...)
+	})
+}
+
+// SupportsDecision reports on the wrapped client, see llm.SupportsDecision. A
+// decision does not move between keys.
+func (c *keyFailoverClient) SupportsDecision() bool {
+	return len(c.clients) == 1 && llm.SupportsDecision(c.clients[0].client)
+}
+
+var (
+	_ llm.Client              = &keyFailoverClient{}
+	_ llm.MessagesRelayClient = &keyFailoverClient{}
+	_ llm.DecisionClient      = &keyFailoverClient{}
+)

@@ -57,8 +57,8 @@ type OrgModelRouter struct {
 	// upstream exhaustion, see keyFailoverClient.
 	keyExhausted KeyExhaustionHandler
 
-	// keyRefused is told of the keys the provider refused while another one
-	// served the request, see keyFailoverClient.
+	// keyRefused is told of the keys held at fault for a refusal of the
+	// provider, see keyFailoverClient.
 	keyRefused KeyRefusalHandler
 }
 
@@ -103,8 +103,8 @@ func WithKeyExhaustionHandler(handler KeyExhaustionHandler) OrgModelRouterOption
 	}
 }
 
-// WithKeyRefusalHandler sets what is told of the API keys the provider
-// refused while another key served the request.
+// WithKeyRefusalHandler sets what is told of the API keys held at fault for a
+// refusal of the provider.
 func WithKeyRefusalHandler(handler KeyRefusalHandler) OrgModelRouterOption {
 	return func(r *OrgModelRouter) {
 		r.keyRefused = handler
@@ -234,6 +234,7 @@ func (r *OrgModelRouter) ResolveModel(ctx context.Context, req *genaiProxy.Proxy
 func (r *OrgModelRouter) keyedClient(ctx context.Context, req *genaiProxy.ProxyRequest, llmModel model.LLMModel, p model.Provider) (llm.Client, error) {
 	chosen, _ := req.Metadata[MetaProviderKey].(model.ProviderKeyID)
 	fallbacks, _ := req.Metadata[metaProviderKeyFallbacks].([]model.ProviderKeyID)
+	closed, _ := req.Metadata[metaProviderKeyClosed].(string)
 	req.Metadata[MetaProviderKeyUsed] = chosen
 
 	clients := make([]keyedClient, 0, 1+len(fallbacks))
@@ -250,12 +251,12 @@ func (r *OrgModelRouter) keyedClient(ctx context.Context, req *genaiProxy.ProxyR
 		}
 		clients = append(clients, keyedClient{key: key, client: client})
 	}
-	// A decision model answers through its own client, which offers no
-	// completion to fail over: it stays on the chosen key.
+	// A decision stays on the chosen key.
 	if llmModel.Kind() == model.ModelKindDecision {
-		return clients[0].client, nil
+		clients = clients[:1]
 	}
 	return newKeyFailoverClient(clients, req.Metadata, keyFailoverOptions{
+		closed:       closed,
 		exhausted:    r.keyExhausted,
 		refused:      r.keyRefused,
 		drainTimeout: r.drainTimeout,
