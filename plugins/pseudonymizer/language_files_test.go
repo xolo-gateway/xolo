@@ -204,6 +204,52 @@ func TestLanguages_MissingListComesInLater(t *testing.T) {
 	})
 }
 
+// A list that stays out of reach does not hold a new release of the model back,
+// unless the files in use have theirs.
+func TestLanguages_NewReleaseWithAMissingList(t *testing.T) {
+	old, next := []string{"O", "B-PER"}, []string{"O", "B-PER", "I-PER"}
+	for _, test := range []struct {
+		name, firstnames string
+		replaced         bool
+	}{
+		{"the list was already missing", "missing", true},
+		{"the files in use have the list", "marie\n", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p := newPlugin()
+				cfg := releaseConfig(t)
+				release(t, cfg.CacheDir, old, test.firstnames, "fr")
+				refreshedFiles := func() *languageFiles {
+					t.Helper()
+					var files *languageFiles
+					for range 2 {
+						var err error
+						if files, err = p.languages.get(t.Context(), cfg, "fr"); err != nil {
+							t.Fatal(err)
+						}
+						synctest.Wait()
+					}
+					return files
+				}
+				before := refreshedFiles()
+
+				release(t, cfg.CacheDir, next, "missing", "fr")
+				time.Sleep(modelstore.DefaultManifestTTL)
+				if got := refreshedFiles(); (got != before) != test.replaced {
+					t.Errorf("model replaced = %v, want %v", got != before, test.replaced)
+				}
+
+				release(t, cfg.CacheDir, next, "marie\njeanne\n", "fr")
+				time.Sleep(refreshFailureDelay)
+				if got := refreshedFiles(); got == before || got.firstnames == nil {
+					t.Error("the whole release did not come in")
+				}
+			})
+		})
+	}
+}
+
 // Two languages are never loaded at once: go-anon keeps their gazetteers under
 // the same names.
 func TestLanguages_OneLoadAtATime(t *testing.T) {

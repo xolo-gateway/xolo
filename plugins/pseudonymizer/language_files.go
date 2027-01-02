@@ -54,9 +54,11 @@ type languageFiles struct {
 	firstnames *goanon.Gazetteer
 	clusters   *goanon.BrownClusters
 	// identity names the content of the files: a new release of one of them,
-	// or one that could not be loaded, changes it. It is empty when they
+	// or one that could not be fetched, changes it. It is empty when they
 	// cannot be named.
 	identity string
+	// complete tells that every file published for the language was fetched.
+	complete bool
 
 	// anons holds the anonymizers built on these files, by configuration:
 	// they go with them.
@@ -145,7 +147,8 @@ func newStore(cfg Config) (*modelstore.Store, error) {
 // loadLanguageFiles downloads the CRF model of language and loads it, with the
 // gazetteers and clusters published with it. Those two are optional: detection
 // is less good without them, and they are looked for again sooner. It returns
-// current when the files have not changed.
+// current when the files have not changed, or when current has every file and a
+// new release does not: it would find less than what is in use.
 func loadLanguageFiles(ctx context.Context, cfg Config, language string, current *languageFiles) (*languageFiles, time.Duration, error) {
 	store, err := newStore(cfg)
 	if err != nil {
@@ -155,14 +158,14 @@ func loadLanguageFiles(ctx context.Context, cfg Config, language string, current
 	if err != nil {
 		return nil, 0, fmt.Errorf("get model for language %q: %w", language, err)
 	}
-	delay := modelstore.DefaultManifestTTL
+	complete := true
 	gazetteerPaths, err := store.GetGazetteers(ctx, language)
 	if err != nil {
 		slog.WarnContext(ctx, "pseudonymizer: failed to get gazetteers",
 			slog.String("language", language),
 			slog.Any("error", err),
 		)
-		delay = refreshFailureDelay
+		complete = false
 	}
 	clustersPath, err := store.GetClusters(ctx, language)
 	if err != nil {
@@ -170,12 +173,14 @@ func loadLanguageFiles(ctx context.Context, cfg Config, language string, current
 			slog.String("language", language),
 			slog.Any("error", err),
 		)
-		delay = refreshFailureDelay
+		complete = false
 	}
-	if current != nil && delay == refreshFailureDelay {
-		// A file the one in use may have been loaded with is missing: what is
-		// in use is at least as good.
-		return current, delay, nil
+	delay := modelstore.DefaultManifestTTL
+	if !complete {
+		delay = refreshFailureDelay
+		if current != nil && current.complete {
+			return current, delay, nil
+		}
 	}
 
 	paths := map[string]string{"model": modelPath}
@@ -211,15 +216,11 @@ func loadLanguageFiles(ctx context.Context, cfg Config, language string, current
 	files := &languageFiles{
 		model:    model,
 		identity: identity,
+		complete: complete,
 		anons:    newLRU[string, *anonymizer.Anonymizer](maxAnonymizers),
 	}
 	files.gazetteers, files.firstnames = loadGazetteers(ctx, gazetteerPaths)
 	files.clusters = loadClusters(ctx, clustersPath)
-	if len(files.gazetteers) < len(gazetteerPaths) || (files.clusters == nil && clustersPath != "") {
-		// Not what identity names: the next refresh must not take them for it.
-		files.identity = ""
-		delay = refreshFailureDelay
-	}
 	return files, delay, nil
 }
 
