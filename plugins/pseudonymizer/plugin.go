@@ -1799,12 +1799,11 @@ func (p *Plugin) getDetector(ctx context.Context, cfg Config) (goanon.LanguageDe
 	if cfg.Engine == engineIndecis {
 		return indecisDetector(), goanon.SupportedLanguages(), nil
 	}
-	store, err := p.languages.store(cfg)
+	d, err := p.languages.detector(ctx, cfg)
 	if err != nil {
 		return nil, nil, err
 	}
-	detector, candidates := store.detect(ctx)
-	return detector, candidates, nil
+	return d.detector, d.candidates, nil
 }
 
 // anonymizerConfig returns the anonymizer config of cfg.

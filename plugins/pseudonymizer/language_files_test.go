@@ -1,37 +1,76 @@
 package main
 
 import (
-	"context"
-	"errors"
-	"sync"
-	"sync/atomic"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/bornholm/go-anon/pkg/anonymizer"
+	"github.com/bornholm/go-anon/pkg/model"
 	"github.com/bornholm/go-anon/pkg/modelstore"
 )
 
 // useAnonymizer makes p read the language of cfg with anon, without any model.
 func useAnonymizer(t *testing.T, p *Plugin, cfg Config, anon *anonymizer.Anonymizer) {
 	t.Helper()
-	key := languageKey{store: storeKeyOf(cfg), language: cfg.Language}
-	p.languages.mu.Lock()
-	defer p.languages.mu.Unlock()
-	files, ok := p.languages.loaded.Peek(key)
-	if !ok {
-		files = &languageFiles{anons: newLRU[string, *anonymizer.Anonymizer](maxAnonymizers)}
-		p.languages.loaded.Add(key, files)
-	}
+	files := &languageFiles{anons: newLRU[string, *anonymizer.Anonymizer](maxAnonymizers)}
 	files.anons.Add(buildCfgKey(cfg), anon)
+	p.languages.files.values.Add(
+		languageKey{store: storeKeyOf(cfg), language: cfg.Language},
+		refreshedValue[*languageFiles]{value: files, refreshAt: time.Now().Add(24 * time.Hour)},
+	)
 }
 
-func emptyLanguageFiles() *languageFiles {
-	return &languageFiles{anons: newLRU[string, *anonymizer.Anonymizer](maxAnonymizers)}
+// release publishes in the cache directory of an offline store a model per
+// language, with labels, and a list of first names when firstnames is not
+// empty. The list is announced but missing when it is "missing".
+func release(t *testing.T, dir string, labels []string, firstnames string, languages ...string) {
+	t.Helper()
+	write := func(name string, content []byte) string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		digest := sha256.Sum256(content)
+		return hex.EncodeToString(digest[:])
+	}
+	manifest := modelstore.Manifest{
+		SchemaVersion: modelstore.SupportedSchemaVersion,
+		Version:       "1",
+		PublishedAt:   time.Now(),
+		Models:        map[string]modelstore.ModelEntry{},
+		Gazetteers:    map[string]modelstore.GazetteerEntry{},
+	}
+	var raw bytes.Buffer
+	if err := model.NewCRFForTestAPI(labels).Save(&raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, language := range languages {
+		manifest.Models[language] = modelstore.ModelEntry{URL: "https://example.com/model", SHA256: write(language+".crf.gz", raw.Bytes()), SizeBytes: 1}
+	}
+	switch firstnames {
+	case "":
+	case "missing":
+		manifest.Gazetteers["names"] = modelstore.GazetteerEntry{URL: "https://example.com/names", SHA256: "00", SizeBytes: 1, Languages: languages, Type: "firstnames"}
+	default:
+		manifest.Gazetteers["names"] = modelstore.GazetteerEntry{URL: "https://example.com/names", SHA256: write("firstnames.txt", []byte(firstnames)), SizeBytes: 1, Languages: languages, Type: "firstnames"}
+	}
+	content, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(".manifest.json", content)
+	write(".manifest-meta.json", []byte(`{}`))
 }
 
-func languageConfig(t *testing.T) Config {
+func releaseConfig(t *testing.T) Config {
 	t.Helper()
 	cfg := defaultConfig()
 	cfg.CacheDir = t.TempDir()
@@ -39,199 +78,154 @@ func languageConfig(t *testing.T) Config {
 	return cfg
 }
 
-// Nodes that differ by anything but the source of the files share them: going
-// from one to the other loads nothing (#422).
-func TestLanguages_SharedByTheSettings(t *testing.T) {
-	l := newLanguages()
-	var loads atomic.Int32
-	l.load = func(context.Context, *modelstore.Store, string) (*languageFiles, error) {
-		loads.Add(1)
-		return emptyLanguageFiles(), nil
-	}
-	first := languageConfig(t)
+// Nodes that differ by anything but the source of the files share them, and
+// keep an anonymizer each (#422).
+func TestGetAnonymizer_NodesShareTheFiles(t *testing.T) {
+	p := newPlugin()
+	first := releaseConfig(t)
+	release(t, first.CacheDir, []string{"O", "B-PER"}, "", "fr")
 	second := first
 	second.SkipTypes = []string{"EMAIL"}
-	second.MinConfidence = 0.9
 
-	var want *languageFiles
+	anons := map[int]*anonymizer.Anonymizer{}
+	var files *languageFiles
 	for range 3 {
-		for _, cfg := range []Config{first, second} {
-			got, err := l.get(t.Context(), cfg, "fr")
+		for i, cfg := range []Config{first, second} {
+			anon, err := p.getAnonymizer(t.Context(), cfg, "fr")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want == nil {
-				want = got
+			if anons[i] == nil {
+				anons[i] = anon
 			}
-			if got != want {
-				t.Error("the two nodes do not read with the same files")
+			if anons[i] != anon {
+				t.Errorf("node %d: its anonymizer was built again", i)
+			}
+			got, err := p.languages.get(t.Context(), cfg, "fr")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if files == nil {
+				files = got
+			}
+			if got != files {
+				t.Errorf("node %d: the files were loaded again", i)
 			}
 		}
 	}
-	if n := loads.Load(); n != 1 {
-		t.Errorf("%d loads, want 1", n)
+	if anons[0] == anons[1] {
+		t.Error("two nodes configured differently read with the same anonymizer")
 	}
 
-	elsewhere := first
-	elsewhere.CacheDir = t.TempDir()
-	if got, err := l.get(t.Context(), elsewhere, "fr"); err != nil || got == want {
+	elsewhere := releaseConfig(t)
+	release(t, elsewhere.CacheDir, []string{"O", "B-PER"}, "", "fr")
+	if got, err := p.languages.get(t.Context(), elsewhere, "fr"); err != nil || got == files {
 		t.Errorf("a node with its own cache directory got the files of another (err %v)", err)
 	}
 }
 
-// A language being loaded does not hold the requests of one that is, nor does
-// it load along with another: go-anon keeps their gazetteers under the same
-// names.
-func TestLanguages_LoadHoldsNoOtherRequest(t *testing.T) {
+// A new release comes in without a restart, for the model and for the list of
+// the languages, and files that have not changed are not loaded again.
+func TestLanguages_NewReleaseIsPickedUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		l := newLanguages()
-		release := make(chan struct{})
-		var running, most atomic.Int32
-		l.load = func(_ context.Context, _ *modelstore.Store, language string) (*languageFiles, error) {
-			most.Store(max(most.Load(), running.Add(1)))
-			defer running.Add(-1)
-			if language != "fr" {
-				<-release
+		p := newPlugin()
+		cfg := releaseConfig(t)
+		release(t, cfg.CacheDir, []string{"O", "B-PER"}, "", "fr")
+		read := func() (*languageFiles, *anonymizer.Anonymizer, []string) {
+			t.Helper()
+			anon, err := p.getAnonymizer(t.Context(), cfg, "fr")
+			if err != nil {
+				t.Fatal(err)
 			}
-			return emptyLanguageFiles(), nil
-		}
-		cfg := languageConfig(t)
-		if _, err := l.get(t.Context(), cfg, "fr"); err != nil {
-			t.Fatal(err)
+			files, err := p.languages.get(t.Context(), cfg, "fr")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, candidates, err := p.getDetector(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			return files, anon, candidates
 		}
 
-		var wg sync.WaitGroup
-		for _, language := range []string{"en", "es"} {
-			wg.Go(func() {
-				if _, err := l.get(t.Context(), cfg, language); err != nil {
-					t.Error(err)
-				}
-			})
+		files, anon, _ := read()
+		time.Sleep(modelstore.DefaultManifestTTL)
+		read()
+		if got, gotAnon, _ := read(); got != files || gotAnon != anon {
+			t.Error("unchanged files were loaded again")
 		}
-		synctest.Wait()
 
-		if _, err := l.get(t.Context(), cfg, "fr"); err != nil {
-			t.Error(err)
+		release(t, cfg.CacheDir, []string{"O", "B-PER", "I-PER"}, "", "fr", "en")
+		time.Sleep(modelstore.DefaultManifestTTL)
+		read()
+		got, gotAnon, candidates := read()
+		if got == files || got.identity == files.identity || gotAnon == anon {
+			t.Error("the new release of the model is not used")
 		}
-		close(release)
-		wg.Wait()
-		if n := most.Load(); n != 1 {
-			t.Errorf("%d loads at once, want 1", n)
+		if !slices.Equal(candidates, []string{"fr", "en"}) {
+			t.Errorf("languages = %v, want the new one too", candidates)
 		}
 	})
 }
 
-// A request that gives up does not stop the load: the next one finds it done.
-func TestLanguages_LoadOutlivesItsRequest(t *testing.T) {
+// A list that could not be fetched does not stop the node from reading, and
+// comes in once it can be.
+func TestLanguages_MissingListComesInLater(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		l := newLanguages()
-		var loads atomic.Int32
-		l.load = func(ctx context.Context, _ *modelstore.Store, _ string) (*languageFiles, error) {
-			loads.Add(1)
-			select {
-			case <-time.After(time.Minute):
-				return emptyLanguageFiles(), nil
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-		}
-		cfg := languageConfig(t)
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		defer cancel()
-		if _, err := l.get(ctx, cfg, "fr"); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("error = %v, want the end of the request", err)
-		}
-		if _, err := l.get(t.Context(), cfg, "fr"); err != nil {
-			t.Fatal(err)
-		}
-		if n := loads.Load(); n != 1 {
-			t.Errorf("%d loads, want 1", n)
-		}
-	})
-}
-
-// A failed load is tried again by the next request.
-func TestLanguages_FailedLoadIsTriedAgain(t *testing.T) {
-	l := newLanguages()
-	failure := errors.New("unreachable")
-	l.load = func(context.Context, *modelstore.Store, string) (*languageFiles, error) { return nil, failure }
-	cfg := languageConfig(t)
-	if _, err := l.get(t.Context(), cfg, "fr"); !errors.Is(err, failure) {
-		t.Fatalf("error = %v, want %v", err, failure)
-	}
-	l.load = func(context.Context, *modelstore.Store, string) (*languageFiles, error) {
-		return emptyLanguageFiles(), nil
-	}
-	if _, err := l.get(t.Context(), cfg, "fr"); err != nil {
-		t.Errorf("second request: %v", err)
-	}
-}
-
-// Files loaded without one of them serve the requests until they are loaded
-// whole, and go on serving them when that fails.
-func TestLanguages_IncompleteFilesAreLoadedAgain(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		l := newLanguages()
-		cfg := languageConfig(t)
+		p := newPlugin()
+		cfg := releaseConfig(t)
+		labels := []string{"O", "B-PER"}
+		release(t, cfg.CacheDir, labels, "missing", "fr")
 		get := func() *languageFiles {
 			t.Helper()
-			files, err := l.get(t.Context(), cfg, "fr")
+			files, err := p.languages.get(t.Context(), cfg, "fr")
 			if err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
 			return files
 		}
-		var loads atomic.Int32
-		whole := emptyLanguageFiles()
-		l.load = func(context.Context, *modelstore.Store, string) (*languageFiles, error) {
-			switch loads.Add(1) {
-			case 1:
-				files := emptyLanguageFiles()
-				files.retryAt = time.Now().Add(incompleteRetryDelay)
-				return files, nil
-			case 2:
-				return nil, errors.New("unreachable")
-			default:
-				return whole, nil
-			}
+		without := get()
+		if without.firstnames != nil {
+			t.Fatal("the list was not expected")
 		}
-
-		incomplete := get()
-		if get(); loads.Load() != 1 {
-			t.Fatalf("%d loads before the delay, want 1", loads.Load())
-		}
-		time.Sleep(incompleteRetryDelay)
-		if got := get(); got != incomplete {
-			t.Error("the request did not get the files in use")
-		}
-		if got := get(); got != incomplete || loads.Load() != 2 {
-			t.Errorf("after a failed load: %d loads, files kept = %v", loads.Load(), got == incomplete)
-		}
-		time.Sleep(incompleteRetryDelay)
+		time.Sleep(refreshFailureDelay)
 		get()
-		if got := get(); got != whole || loads.Load() != 3 {
-			t.Errorf("after a whole load: %d loads, files replaced = %v", loads.Load(), got == whole)
+		if get() != without {
+			t.Error("the model was loaded again while the list is still missing")
 		}
-		time.Sleep(24 * time.Hour)
-		if get(); loads.Load() != 3 {
-			t.Errorf("whole files were loaded again")
+		release(t, cfg.CacheDir, labels, "marie\n", "fr")
+		time.Sleep(refreshFailureDelay)
+		get()
+		if get().firstnames == nil {
+			t.Error("the list did not come in")
 		}
 	})
 }
 
-// The memory is bounded, whatever the sources the nodes are given.
-func TestLanguages_Bounded(t *testing.T) {
-	l := newLanguages()
-	l.load = func(context.Context, *modelstore.Store, string) (*languageFiles, error) {
-		return emptyLanguageFiles(), nil
-	}
-	for range maxLanguageFiles + 2 {
-		if _, err := l.get(t.Context(), languageConfig(t), "fr"); err != nil {
-			t.Fatal(err)
+// Two languages are never loaded at once: go-anon keeps their gazetteers under
+// the same names.
+func TestLanguages_OneLoadAtATime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newPlugin()
+		cfg := releaseConfig(t)
+		release(t, cfg.CacheDir, []string{"O", "B-PER"}, "", "fr")
+		p.languages.reading <- struct{}{}
+		done := make(chan error, 1)
+		go func() {
+			_, err := p.languages.get(t.Context(), cfg, "fr")
+			done <- err
+		}()
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("loaded during another load (err %v)", err)
+		default:
 		}
-	}
-	if n := l.loaded.Len(); n != maxLanguageFiles {
-		t.Errorf("%d languages in memory, want %d", n, maxLanguageFiles)
-	}
+		<-p.languages.reading
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
 }

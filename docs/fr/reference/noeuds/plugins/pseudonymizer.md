@@ -58,7 +58,7 @@ Le modèle `indecis` (environ 310 Mo) est téléchargé depuis la release d'inde
 
 `PER` et `PERSON` désignent le même type dans `skip_types` et `blocklist`. Une configuration écrite pour un moteur ignore et bloque les mêmes personnes avec l'autre.
 
-Avec le moteur `crf`, les fichiers d'une langue (100 à 160 Mo en mémoire) sont chargés une fois par réplica, à la première requête dans cette langue, et servent à tous les nœuds, quels que soient leurs réglages. Seuls `cache_dir`, `manifest_url` et `offline` demandent un chargement à part. Trois jeux de fichiers restent en mémoire, de quoi couvrir les trois langues lues. Au-delà, le moins récemment utilisé est libéré. Pendant un chargement, les requêtes dans une langue déjà chargée n'attendent pas. Si une liste de noms ou de lieux n'a pas pu être téléchargée, le nœud lit sans elle et retente toutes les dix minutes.
+Avec le moteur `crf`, les fichiers d'une langue (100 à 160 Mo en mémoire) sont chargés une fois par réplica, à la première requête dans cette langue, et servent à tous les nœuds, quels que soient leurs réglages. Seuls `cache_dir`, `manifest_url` et `offline` demandent un chargement à part. Trois jeux de fichiers restent en mémoire, de quoi couvrir les trois langues lues. Au-delà, le moins récemment utilisé est libéré. Pendant un chargement, les requêtes dans une langue déjà chargée n'attendent pas. Une nouvelle version publiée est prise en compte sans redémarrage : la première requête reçue six heures après le dernier contrôle en lance un autre en arrière-plan, et le modèle n'est rechargé que si ses fichiers ont changé. Si une liste de noms ou de lieux n'a pas pu être téléchargée, le nœud lit sans elle, et ce délai passe à dix minutes.
 
 ## Cache des détections
 

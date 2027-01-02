@@ -6,6 +6,8 @@ during which every node waited (#422). The files are now loaded once per
 instance and shared by the nodes, with the `crf` engine.
 
 - A request no longer waits for another language to load.
+- A new release of a model comes in without a restart: an instance in use looks
+  for one every six hours, and loads the files again only if they changed.
 - At most three sets of files stay in memory. Nodes pinned to different
   languages now keep theirs loaded side by side: about 390 MB for the three
   languages, what a node detecting the language could already use.
