@@ -147,8 +147,10 @@ func newStore(cfg Config) (*modelstore.Store, error) {
 // loadLanguageFiles downloads the CRF model of language and loads it, with the
 // gazetteers and clusters published with it. Those two are optional: detection
 // is less good without them, and they are looked for again sooner. It returns
-// current when the files have not changed, or when current has every file and a
-// new release does not: it would find less than what is in use.
+// current when the files have not changed, or when current has every file and one
+// the new release announces is out of reach: it would find less than what is in
+// use. A list the release no longer announces was withdrawn by its publisher,
+// and is no longer read.
 func loadLanguageFiles(ctx context.Context, cfg Config, language string, current *languageFiles) (*languageFiles, time.Duration, error) {
 	store, err := newStore(cfg)
 	if err != nil {
