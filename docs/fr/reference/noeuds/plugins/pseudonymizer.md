@@ -58,6 +58,8 @@ Le modèle `indecis` (environ 310 Mo) est téléchargé depuis la release d'inde
 
 `PER` et `PERSON` désignent le même type dans `skip_types` et `blocklist`. Une configuration écrite pour un moteur ignore et bloque les mêmes personnes avec l'autre.
 
+Avec le moteur `crf`, les fichiers d'une langue (100 à 160 Mo en mémoire) sont chargés une fois par réplica, à la première requête dans cette langue, et servent à tous les nœuds, quels que soient leurs réglages. Seuls `cache_dir`, `manifest_url` et `offline` demandent un chargement à part. Trois jeux de fichiers restent en mémoire, de quoi couvrir les trois langues lues. Au-delà, le moins récemment utilisé est libéré. Pendant un chargement, les requêtes dans une langue déjà chargée n'attendent pas. Si une liste de noms ou de lieux n'a pas pu être téléchargée, le nœud lit sans elle et retente toutes les dix minutes.
+
 ## Cache des détections
 
 Un client, un agent surtout, renvoie tout l'historique de la conversation à chaque requête. Pour ne pas le relire en entier à chaque fois, le plugin retient ce que le moteur a trouvé dans chaque texte et ne lit que les textes nouveaux. Les jetons, eux, sont attribués à chaque requête comme sans cache : la requête envoyée au modèle est la même.

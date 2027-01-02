@@ -203,12 +203,7 @@ func TestPreRequest_VerificationCacheServesLeaks(t *testing.T) {
 		counted := &countingVerificationCache{VerificationCache: p.verifications}
 		p.verifications = counted
 		host.attachTo(p)
-		p.mu.Lock()
-		if _, err := p.ensureStore(cfg); err != nil {
-			t.Fatalf("ensure store: %v", err)
-		}
-		p.anons[cfg.Language] = goanon.NewAnonymizer(blindRecognizer{}, goanon.Config{Strategy: goanon.TagReplace, ConsistentMap: true})
-		p.mu.Unlock()
+		useAnonymizer(t, p, cfg, goanon.NewAnonymizer(blindRecognizer{}, goanon.Config{Strategy: goanon.TagReplace, ConsistentMap: true}))
 
 		cfgJSON, err := json.Marshal(cfg)
 		if err != nil {

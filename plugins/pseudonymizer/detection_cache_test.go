@@ -468,8 +468,8 @@ func TestPreRequest_ReadsOnlyTheNewTexts(t *testing.T) {
 	}
 	p := attachmentPlugin(t, cfg)
 	rec := &countingRecognizer{}
-	p.anons[cfg.Language] = goanon.NewAnonymizer(
-		cachingRecognizer{rec: rec, cache: p.detections, identity: "a"}, anonymizerConfig(cfg))
+	useAnonymizer(t, p, cfg, goanon.NewAnonymizer(
+		cachingRecognizer{rec: rec, cache: p.detections, identity: "a"}, anonymizerConfig(cfg)))
 
 	history := conversation(3)
 	preRequestAs(t, p, "user-1", string(raw), history)

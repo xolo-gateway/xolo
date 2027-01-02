@@ -1,3 +1,17 @@
+# Unreleased — pseudonymizer nodes share the files of a language
+
+Two `pseudonymizer` nodes with different settings made the plugin load its
+language files again each time the other one served a request, 0.6 s or more
+during which every node waited (#422). The files are now loaded once per
+instance and shared by the nodes, with the `crf` engine.
+
+- A request no longer waits for another language to load.
+- At most three sets of files stay in memory. Nodes pinned to different
+  languages now keep theirs loaded side by side: about 390 MB for the three
+  languages, what a node detecting the language could already use.
+- An instance whose nodes use more than one `cache_dir` or `manifest_url` counts
+  a set for each language of each.
+
 # Unreleased — the design assistant knows what every node output measures
 
 The design assistant of the pipeline editor knew an output by its name alone.
